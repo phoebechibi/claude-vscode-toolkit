@@ -409,6 +409,14 @@ export function activate(context: vscode.ExtensionContext): void {
       checkCompatibility(context),
     ),
     vscode.commands.registerCommand(`${CFG}.repairWorkbench`, () => {
+      // Respect the switch: a command must not write to the installation while
+      // the setting that governs it says off.
+      if (!vscode.workspace.getConfiguration(CFG).get<boolean>(WORKBENCH, false)) {
+        void vscode.window.showInformationMessage(
+          "UI Tweaks: workbench borders are off. Enable claudeUiTweaks.workbenchBorders first.",
+        );
+        return;
+      }
       const result = workbench.ensureWorkbench(context.extensionPath, log);
       const text =
         {
