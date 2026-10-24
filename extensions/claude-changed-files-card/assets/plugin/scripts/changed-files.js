@@ -352,8 +352,8 @@ function handleStop(input) {
     pruneOldState();
 
     const context = [
-      '【UI card payload — changed-files】请在本条回复末尾原样输出下面的 changed-files 围栏：',
-      'JSON 逐字符复制（不改写、不增删）；围栏外不重复列文件、不调用任何工具。围栏：',
+      '[UI card payload - changed-files] Output the following changed-files fence verbatim at the end of this reply:',
+      'Copy the JSON character for character, with no rewording and nothing added or removed. Do not list the files again outside the fence, and do not call any tools. Fence:',
       '```changed-files',
       JSON.stringify(payload),
       '```',

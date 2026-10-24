@@ -6,7 +6,7 @@
  * The Stop hook makes the model end a turn with a ```changed-files fence:
  *   {"version":1,"files":[{"abs":"...","rel":"...","status":"modified",...}]}
  * This script upgrades each fence into a native-looking, COLLAPSED card:
- * only the header ("本轮修改文件 (N)") shows until clicked. Rows open the file
+ * only the header ("Changed files (N)") shows until clicked. Rows open the file
  * via window.__ccFileOpen (installed next to the webview's RPC class by the
  * extension's patcher). Framework-free; a MutationObserver + interval keep
  * the card reconciled across React's streaming re-renders.
@@ -21,13 +21,13 @@
   var LIST_MAX_HEIGHT = "260px";
 
   var STATUS_LABELS = {
-    added: "新增",
-    modified: "修改",
-    written: "写入",
-    deleted: "删除",
-    renamed: "重命名",
-    copied: "复制",
-    conflict: "冲突",
+    added: "Added",
+    modified: "Modified",
+    written: "Written",
+    deleted: "Deleted",
+    renamed: "Renamed",
+    copied: "Copied",
+    conflict: "Conflict",
   };
   var STATUS_COLORS = {
     added: "var(--app-diff-addition-foreground,#2ea043)",
@@ -89,7 +89,7 @@
     // Patcher inactive (window not reloaded after install): make the failure
     // visible instead of swallowing the click.
     if (row) {
-      row.setAttribute("title", "点击打开未启用：请先执行 Developer: Reload Window");
+      row.setAttribute("title", "Click-to-open is not active yet: run Developer: Reload Window first");
       var t = row.querySelector("[data-ccf-hint]");
       if (!t) {
         var h = el("span", {
@@ -100,7 +100,7 @@
           fontSize: "11px",
         });
         h.setAttribute("data-ccf-hint", "1");
-        h.textContent = "需重载窗口";
+        h.textContent = "Reload required";
         row.appendChild(h);
       }
     }
@@ -165,7 +165,7 @@
     header.appendChild(chev);
     header.appendChild(icon(ICON_FILE, 14));
     var title = el("span", { flex: "1 1 auto" });
-    title.textContent = "本轮修改文件（" + total + "）";
+    title.textContent = "Changed files (" + total + ")";
     header.appendChild(title);
 
     var list = el("div", {
@@ -218,7 +218,7 @@
         opacity: gone ? ".65" : "1",
       });
       row.setAttribute("role", gone ? "status" : "button");
-      row.setAttribute("title", gone ? f.abs + "（文件已删除）" : f.abs);
+      row.setAttribute("title", gone ? f.abs + " (file deleted)" : f.abs);
 
       row.appendChild(dot(color));
 
@@ -274,7 +274,7 @@
         fontSize: "11.5px",
         opacity: ".65",
       });
-      more.textContent = "…还有 " + (total - files.length) + " 个未列出";
+      more.textContent = "…" + (total - files.length) + " more not listed";
       list.appendChild(more);
     }
 
