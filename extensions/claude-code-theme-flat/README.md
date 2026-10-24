@@ -116,8 +116,8 @@ extension therefore activates on startup:
 
 Commands in the Command Palette:
 
-- `Claude Code Flat: 检查并修复工作台样式` (manual run; reports the result)
-- `Claude Code Flat: 显示日志`
+- `Claude Code Flat: Check and Repair Workbench Styles` (manual run; reports the result)
+- `Claude Code Flat: Show Log`
 
 > Safety rails: it writes only when all anchors are present; the `.ccbak`
 > backups are created only on the first application; every error is logged

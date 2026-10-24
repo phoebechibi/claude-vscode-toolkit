@@ -68,8 +68,8 @@ VS Code 官方更新会覆盖 `workbench.desktop.main.css`，注入随之丢失�
 
 命令面板：
 
-- `Claude Code Flat: 检查并修复工作台样式`（手动触发，输出结果提示）
-- `Claude Code Flat: 显示日志`
+- `Claude Code Flat: Check and Repair Workbench Styles`（手动触发，输出结果提示）
+- `Claude Code Flat: Show Log`
 
 > 安全护栏：只在锚点齐全时写入；首次应用才创建 `.ccbak` 备份；任何异常都只记日志、不抛错，不影响 VS Code 启动。
 

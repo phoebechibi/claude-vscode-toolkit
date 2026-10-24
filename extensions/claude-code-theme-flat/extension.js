@@ -139,7 +139,7 @@ function activate(context) {
       );
     } else if (result === "error" && announce) {
       vscode.window.showWarningMessage(
-        "Claude Code Flat：无法写入 VS Code 安装目录，工作台样式未修复。可运行命令「Claude Code Flat: 检查并修复」查看详情。"
+        "Claude Code Flat：无法写入 VS Code 安装目录，工作台样式未修复。可运行命令「Claude Code Flat: Check and Repair Workbench Styles」查看详情。"
       );
     }
     return result;

@@ -26,8 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `product.json`. Both target files are backed up once as `*.ccbak`; the repair
   is skipped when the floating-panel anchors are missing or the application
   directory is not writable.
-- Commands "Claude Code Flat: 检查并修复工作台样式" and
-  "Claude Code Flat: 显示日志".
+- Commands "Claude Code Flat: Check and Repair Workbench Styles" and
+  "Claude Code Flat: Show Log".
 - English README, with the original Chinese documentation preserved verbatim in
   `README.zh-CN.md`.
 - Marketplace metadata: publisher `phoebechibi`, MIT license, repository, bugs,

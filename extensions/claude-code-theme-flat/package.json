@@ -54,11 +54,11 @@
         "commands": [
             {
                 "command": "claudeCodeThemeFlat.repair",
-                "title": "Claude Code Flat: 检查并修复工作台样式"
+                "title": "Claude Code Flat: Check and Repair Workbench Styles"
             },
             {
                 "command": "claudeCodeThemeFlat.showLog",
-                "title": "Claude Code Flat: 显示日志"
+                "title": "Claude Code Flat: Show Log"
             }
         ]
     }
