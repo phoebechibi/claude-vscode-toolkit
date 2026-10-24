@@ -2,7 +2,7 @@
 
 **[English](README.md)** | 简体中文
 
-一个 VS Code 扩展，为 Claude Code 对话界面增加可折叠的变更文件卡片，并提供可选的语法高亮与针对侧边面板调优的排版。
+一个 VS Code 扩展，为 Claude Code 对话界面增加可折叠的变更文件卡片，并提供默认开启的聊天润色层：highlight.js 语法高亮、语言标签、针对侧边面板调优的排版与可滚动表格。
 
 本扩展为非官方扩展，与 Anthropic 或 Microsoft 无隶属、背书或赞助关系。
 

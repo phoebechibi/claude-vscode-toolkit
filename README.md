@@ -13,7 +13,7 @@ A monorepo of four independent, unofficial VS Code extensions that extend the Cl
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | Context window breakdown, turn timing, cost, and editors for subagents/skills/MCP/plugins. | Intended first public release. |
 | [`extensions/claude-changed-files-card`](extensions/claude-changed-files-card) | Collapsible changed-files card at the end of each Claude Code turn, plus chat syntax highlighting and typography. | Pre-release. |
 | [`extensions/claude-session-tweaks`](extensions/claude-session-tweaks) | Session manager tweaks: full-width Search button, date grouping, aligned session rows. | Pre-release. |
-| [`extensions/claude-code-theme-flat`](extensions/claude-code-theme-flat) | Two flat color themes derived from a MIT-licensed upstream, plus an optional workbench CSS injection. | Themes ready, injection experimental. |
+| [`extensions/claude-code-theme-flat`](extensions/claude-code-theme-flat) | Two flat color themes derived from a MIT-licensed upstream, plus an automatic workbench CSS repair that runs on activation, rewrites `product.json`'s checksum entry, and creates one-time `.ccbak` backups. | Themes ready, repair experimental. |
 
 ## How these work
 

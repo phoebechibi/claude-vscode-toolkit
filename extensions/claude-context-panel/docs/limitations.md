@@ -16,7 +16,8 @@ Known limits and the fallbacks when something is unavailable.
 - Claude writes each assistant message several times as the stream redraws
   (same `message.id`, different `uuid`, identical usage). All totals are deduped
   on `message.id`; without this, totals inflate about 2.8x.
-- Reads only. It never touches your credentials. Its only network call is the
+- The usage panel is read-only; the Subagents and Skills editors write files by
+  design. It never touches your credentials. Its only network call is the
   public model-price list (`claudeContextPanel.pricingFetch`, on by default):
   one GET per refresh period, no session data or identifiers, cached on disk.
   Set it to `false` to keep the extension entirely offline.
@@ -37,8 +38,4 @@ Known limits and the fallbacks when something is unavailable.
 - Cost is priced per request at that request's own model rate and summed, so a
   session that changes models is costed correctly. When a model has no
   published price the panel says the figure is partial rather than guessing.
-- Reads only. It never touches your credentials. Its only network call is the
-  public model-price list (`claudeContextPanel.pricingFetch`, on by default):
-  one GET per refresh period, no session data or identifiers, cached on disk.
-  Set it to `false` to keep the extension entirely offline.
 

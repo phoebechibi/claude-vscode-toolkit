@@ -8,7 +8,7 @@ How the Context view measures each row, and which figures are exact.
 
 | Row | Source |
 |---|---|
-| Messages | **exact**, from the session transcript |
+| Messages | derived from the session transcript, then rescaled to fit the window |
 | System prompt | estimated |
 | System tools | estimated |
 | MCP tools | estimated |

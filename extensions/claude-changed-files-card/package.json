@@ -1,7 +1,7 @@
 {
   "name": "claude-changed-files-card",
   "displayName": "Claude Changed Files Card",
-  "description": "Collapsible, clickable changed-files card at the end of each Claude Code chat turn (VS Code native UI only).",
+  "description": "Collapsible, clickable changed-files card at the end of each Claude Code chat turn, plus an on-by-default chat polish layer with highlight.js syntax highlighting, language labels, panel-tuned typography, and scrollable tables (VS Code native UI only).",
   "version": "0.5.0",
   "publisher": "phoebechibi",
   "license": "MIT",
@@ -80,7 +80,7 @@
     "vscode:prepublish": "node esbuild.js --production",
     "compile": "node esbuild.js --production",
     "watch": "node esbuild.js --watch",
-    "package": "vsce package --no-dependencies"
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-changed-files-card"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

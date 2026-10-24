@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Two flat Claude Code-inspired color themes for VS Code, plus an optional workbench CSS auto-repair.
+Two flat Claude Code-inspired color themes for VS Code, plus an automatic workbench CSS repair that runs on activation, rewrites `product.json`'s checksum entry, and creates one-time `.ccbak` backups.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
@@ -70,7 +70,7 @@ secondary island outlines keep their upstream colors.
   `#F8F6F4`; the center area `#FEFCFA` keeps the same warm offset (R−B = +4) as
   the shell.
 
-### Optional workbench CSS injection
+### Automatic workbench CSS injection
 
 In the floating-island layout the primary and secondary sidebars share
 `surface.background` / `surface.border`, so there is no token that targets one
@@ -173,7 +173,7 @@ Files it reads:
 - `<appRoot>/product.json`
 - its own bundled `resources/inject.css`
 
-Files it writes, only when the optional injection is applied or repaired:
+Files it writes when activation applies or repairs the injection:
 
 - `<appRoot>/out/vs/workbench/workbench.desktop.main.css` (the marked CSS block
   is appended; on restore it is removed)
@@ -188,7 +188,7 @@ No other files are read or written, and no data leaves the machine.
 ## Compatibility
 
 The color themes themselves are plain color-theme JSON and are always safe. The
-optional auto-repair depends on private VS Code internals and on Claude Code's
+automatic repair depends on private VS Code internals and on Claude Code's
 sidebar view, so treat it as experimental:
 
 - **Internal VS Code CSS and layout:** the injected rules rely on the
@@ -228,12 +228,15 @@ What you will see when those change:
 - **Warnings are expected:** modifying the installed workbench triggers VS Code
   warnings by design. This is not a supported VS Code configuration.
 
-The injection is optional: the themes are complete on their own and do not need
-it. If it is disabled or cannot run, you keep both color themes and lose only
-the secondary-sidebar stroke removal, the primary/rail split, and the
+The repair runs automatically on every activation and there is no setting that
+turns it off: it rewrites `product.json`'s checksum entry and creates one-time
+`.ccbak` backups the first time it applies the block. The themes themselves are
+complete without the injection; if the repair cannot run (anchors missing or a
+non-writable install), you keep both color themes and lose only the
+secondary-sidebar stroke removal, the primary/rail split, and the
 editor-island border. To remove an applied injection from a source checkout, run
-`node patch.mjs --restore` and fully restart; this version has no setting that
-turns off the startup check, so a later launch may apply the injection again.
+`node patch.mjs --restore` and fully restart; because there is no opt-out, a
+later launch may apply the injection again.
 
 ## Development
 

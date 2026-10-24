@@ -23,7 +23,7 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 | 区块 | 显示内容 |
 |---|---|
 | **Context** | 当前上下文大小占模型窗口的比例，进度条超过 60% 变琥珀色、超过 85% 变红色 |
-| **Context windows** | 六路拆分——消息部分直接来自 transcript，是精确值；系统提示词、系统工具、MCP 工具、技能和元上下文为估算值——外加每次请求的平均缓存命中率 |
+| **Context windows** | 六路拆分——消息部分由 transcript 推导并按实测上下文重新缩放，因此是近似值；系统提示词、系统工具、MCP 工具、技能和元上下文为估算值——外加每次请求的平均缓存命中率 |
 | **Turn stats** | 响应与整轮的 token 速率、耗时、模型时间、工具时间、*你的*时间、TTFT 中位数、输入/输出 token、缓存命中率、成本和请求数 |
 | **Context sources** | 模型实际看到的技能（包括已启用插件贡献的技能）、来自用户/项目配置和已启用插件的 MCP 服务器，以及已安装插件中有多少个已启用 |
 | **Subagents** | 每个 Task 代理一行，从其自身的 transcript 增量读取：层级、实时计时器、请求数、token、成本和上下文。上下文和实际耗时按代理分别统计；token、成本、请求数和缓存则是真实总计 |
@@ -102,7 +102,7 @@ transcript 必须已存在：至少要启动过一个 Claude Code 会话，才�
 
 - `~/.claude/projects` 下完整的 Claude Code transcript（主会话、子代理 transcript 和工作流日志），以及 `~/.claude/sessions/*.json`、`~/.claude/tasks`、`~/.claude/plans` 和项目记忆目录；
 - `~/.claude.json`，以及代理、技能、MCP 和插件配置文件——包括 `~/.claude/settings.json`、`.claude/settings.json`、`.claude/settings.local.json`、`.mcp.json`、`~/.claude/agents`、`~/.claude/skills`、`~/.claude/plugins/installed_plugins.json` 和 `~/.claude/plugins/known_marketplaces.json`；
-- 每个 VS Code `workspaceStorage` 的 `state.vscdb`——每个数据库都会复制到临时文件并以只读方式打开，因此绝不会干扰正在运行的编辑器的锁——用于建立标签页到会话的映射。
+- 每个 VS Code `workspaceStorage` 的 `state.vscdb`——每个数据库都以只读方式就地打开且从不修改；编辑器短暂的写入锁会通过重试来容忍——用于建立标签页到会话的映射。
 
 只有在你使用编辑器时才会写入配置：即上面列出的代理、技能、MCP 和插件设置文件，包括删除某个代理或技能文件。除此之外，唯一会写入的是它自己缓存的模型价格列表，存放在扩展的全局存储中。用量视图和知识视图是只读的。
 

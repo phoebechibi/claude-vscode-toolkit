@@ -156,7 +156,7 @@
   function injectStyles(): void {
     var style = document.createElement("style");
     style.setAttribute(TAG, "");
-    style.textContent = [
+    var css: string[] = [
       // Our own wrapper: a trailing foreign child, ordered into place.
       "[" + TAG + '="strip"]{',
       "display:flex;",
@@ -251,67 +251,89 @@
       "color:var(--app-list-active-foreground,inherit);",
       "}",
       "[" + TAG + '="mirror"] > svg{width:16px;height:16px;}',
-      // The host's own action row is superseded by our mirrors. It is moved
-      // OFFSCREEN rather than display:none: it must keep real geometry, because
-      // the host anchors the status-filter popup to the live
-      // getBoundingClientRect() of its filter button (a 0×0 hidden button
-      // made the popup fly to the top-left corner).
-      //
-      // It is hidden with `visibility`, not `opacity`: an opacity<1 ancestor
-      // becomes the containing block for a fixed-position descendant in
-      // Chromium, which would break the parking trick in parkOver(). A
-      // visibility:hidden box still reports a real rect.
-      "body[" + TAG + '] ' + SEARCH_ROW_ACTIONS + "{",
-      "position:fixed !important;",
-      "left:0 !important;",
-      "top:-320px !important;",
-      "margin:0 !important;",
-      "visibility:hidden !important;",
-      "}",
-      // The host's icon-only search toggle is superseded by our Search row.
-      // It has no popup, so display:none is fine (programmatic .click() still
-      // fires its React handler).
-      "body[" + TAG + '] ' + SEARCH_TOGGLE + "{display:none !important;}",
-      // The host's own "New group" text button shares searchRowTail with the
-      // search toggle. Our icon-only mirror replaces it in Group mode, and it
-      // must not appear at all in Timeline, so hide it specifically (targeted
-      // by title: the `.newGroupButton_` class is also on the filter/active
-      // buttons, which must stay rendered for the filter popup anchor). A
-      // hidden button still receives our mirror's programmatic .click().
-      'body[' + TAG + '] [class*="searchRowTail_"] button[title="New group"]{',
-      "display:none !important;",
-      "}",
-      // With the toggle, the host new-group button and the actions gone, the
-      // host search row is empty until the search input opens; kill its
-      // residual 12px vertical padding so it does not leave a dead band above
-      // the strip. Restored automatically while an input is present.
-      "body[" + TAG + '] [class*="searchRow_"]:not(:has(' + SEARCH_INPUT + ")){",
-      "padding-top:0 !important;padding-bottom:0 !important;row-gap:0 !important;",
-      "min-height:0 !important;",
-      "}",
-      // --- Group mode: hollow dashed gutter dot on rows with no status light.
-      // Same 8px box as a real dot so titles line up, but unmistakably not a
-      // state. Hung off the row's own `span.sessionName`, which is a normal
-      // inline-flex child where a ::before with padding-left is reliable.
-      'body[' + TAG + '-mode="group"] ' + SESSION_ITEM + "[data-stw-nolight] [class*=\"sessionName_\"]{",
-      "position:relative;",
-      "padding-left:16px;",
-      "}",
-      'body[' + TAG + '-mode="group"] ' + SESSION_ITEM + "[data-stw-nolight] [class*=\"sessionName_\"]::before{",
-      'content:"";',
-      "position:absolute;",
-      "left:0;",
-      "top:50%;",
-      "width:8px;height:8px;",
-      "box-sizing:border-box;",
-      "margin-top:-4px;",
-      "border:1px dashed var(--app-secondary-foreground,var(--vscode-descriptionForeground,#999));",
-      "border-radius:50%;",
-      "background:transparent;",
-      "opacity:.35;",
-      "pointer-events:none;",
-      "}",
-    ].join("") + timelineCss();
+    ];
+
+    // Hiding a host control is what makes our control a replacement, so every
+    // such rule is gated on its feature: with that feature off, the host must
+    // keep its own control visible and usable.
+    if (options.modeSwitcher) {
+      css.push(
+        // The host's own action row is superseded by our mirrors. It is moved
+        // OFFSCREEN rather than display:none: it must keep real geometry, because
+        // the host anchors the status-filter popup to the live
+        // getBoundingClientRect() of its filter button (a 0×0 hidden button
+        // made the popup fly to the top-left corner).
+        //
+        // It is hidden with `visibility`, not `opacity`: an opacity<1 ancestor
+        // becomes the containing block for a fixed-position descendant in
+        // Chromium, which would break the parking trick in parkOver(). A
+        // visibility:hidden box still reports a real rect.
+        "body[" + TAG + '] ' + SEARCH_ROW_ACTIONS + "{",
+        "position:fixed !important;",
+        "left:0 !important;",
+        "top:-320px !important;",
+        "margin:0 !important;",
+        "visibility:hidden !important;",
+        "}",
+        // The host's own "New group" text button shares searchRowTail with the
+        // search toggle. Our icon-only mirror replaces it in Group mode, and it
+        // must not appear at all in Timeline, so hide it specifically (targeted
+        // by title: the `.newGroupButton_` class is also on the filter/active
+        // buttons, which must stay rendered for the filter popup anchor). A
+        // hidden button still receives our mirror's programmatic .click().
+        'body[' + TAG + '] [class*="searchRowTail_"] button[title="New group"]{',
+        "display:none !important;",
+        "}",
+      );
+    }
+    if (options.searchButton) {
+      css.push(
+        // The host's icon-only search toggle is superseded by our Search row.
+        // It has no popup, so display:none is fine (programmatic .click() still
+        // fires its React handler).
+        "body[" + TAG + '] ' + SEARCH_TOGGLE + "{display:none !important;}",
+      );
+    }
+    if (options.searchButton && options.modeSwitcher) {
+      css.push(
+        // With the toggle, the host new-group button and the actions gone, the
+        // host search row is empty until the search input opens; kill its
+        // residual 12px vertical padding so it does not leave a dead band above
+        // the strip. Restored automatically while an input is present.
+        "body[" + TAG + '] [class*="searchRow_"]:not(:has(' + SEARCH_INPUT + ")){",
+        "padding-top:0 !important;padding-bottom:0 !important;row-gap:0 !important;",
+        "min-height:0 !important;",
+        "}",
+      );
+    }
+    if (options.inactiveIndicator) {
+      css.push(
+        // --- Group mode: hollow dashed gutter dot on rows with no status light.
+        // Same 8px box as a real dot so titles line up, but unmistakably not a
+        // state. Hung off the row's own `span.sessionName`, which is a normal
+        // inline-flex child where a ::before with padding-left is reliable.
+        'body[' + TAG + '-mode="group"] ' + SESSION_ITEM + "[data-stw-nolight] [class*=\"sessionName_\"]{",
+        "position:relative;",
+        "padding-left:16px;",
+        "}",
+        'body[' + TAG + '-mode="group"] ' + SESSION_ITEM + "[data-stw-nolight] [class*=\"sessionName_\"]::before{",
+        'content:"";',
+        "position:absolute;",
+        "left:0;",
+        "top:50%;",
+        "width:8px;height:8px;",
+        "box-sizing:border-box;",
+        "margin-top:-4px;",
+        "border:1px dashed var(--app-secondary-foreground,var(--vscode-descriptionForeground,#999));",
+        "border-radius:50%;",
+        "background:transparent;",
+        "opacity:.35;",
+        "pointer-events:none;",
+        "}",
+      );
+    }
+    css.push(timelineCss());
+    style.textContent = css.join("");
     (document.head || document.documentElement).appendChild(style);
   }
 
@@ -384,16 +406,20 @@
 
     // Placeholder gutter dot for rows with no real status light. padding-left
     // on the name span reserves the same 16px lead-in a real light + gap take.
-    r.push(
-      scope + SESSION_ITEM + "[data-stw-nolight] " + nameSel +
-        "{position:relative;padding-left:16px;}"
-    );
-    r.push(
-      scope + SESSION_ITEM + "[data-stw-nolight] " + nameSel + "::after{" +
-        'content:"";position:absolute;left:0;top:50%;width:8px;height:8px;' +
-        "box-sizing:border-box;margin-top:-4px;border:" + dotBorder + ";" +
-        "border-radius:50%;background:transparent;opacity:.35;pointer-events:none;}"
-    );
+    // Off with the inactiveIndicator setting, together with the row attribute
+    // that selects these rules.
+    if (options.inactiveIndicator) {
+      r.push(
+        scope + SESSION_ITEM + "[data-stw-nolight] " + nameSel +
+          "{position:relative;padding-left:16px;}"
+      );
+      r.push(
+        scope + SESSION_ITEM + "[data-stw-nolight] " + nameSel + "::after{" +
+          'content:"";position:absolute;left:0;top:50%;width:8px;height:8px;' +
+          "box-sizing:border-box;margin-top:-4px;border:" + dotBorder + ";" +
+          "border-radius:50%;background:transparent;opacity:.35;pointer-events:none;}"
+      );
+    }
 
     // The host's user-group headers group by something other than date.
     r.push(scope + GROUP_HEADER + "{display:none !important;}");
@@ -566,7 +592,9 @@
     for (var i = 0; i < all.length; i++) {
       var row = all[i] as HTMLElement;
       var lit = row.querySelector(":scope > " + STATUS_DOT) !== null;
-      if (lit) row.removeAttribute("data-stw-nolight");
+      // Without the indicator no rule matches the attribute, so leave it off
+      // entirely rather than carrying a dead marker on every row.
+      if (!options.inactiveIndicator || lit) row.removeAttribute("data-stw-nolight");
       else row.setAttribute("data-stw-nolight", "");
 
       var time = row.querySelector(SESSION_TIME);
@@ -738,40 +766,44 @@
   function rebuildStrip(strip: HTMLElement): void {
     strip.textContent = "";
 
-    var btn = document.createElement("button");
-    btn.type = "button";
-    btn.setAttribute(TAG, "search");
-    btn.title = "Search sessions";
-    btn.setAttribute("aria-label", "Search sessions");
-    btn.appendChild(searchIcon());
-    var label = document.createElement("span");
-    label.textContent = "Search";
-    btn.appendChild(label);
-    btn.addEventListener("click", function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      // Delegate entirely to the host: click its own toggle and let it render
-      // and focus its real input. We keep no state of our own, so there is
-      // nothing to get out of sync — our button stays put and the host owns
-      // the whole search interaction from here.
-      if (!clickHost(SEARCH_TOGGLE)) {
-        var input = document.querySelector(SEARCH_INPUT) as HTMLInputElement | null;
-        if (input) input.focus();
-      }
-    });
-    strip.appendChild(btn);
+    if (options.searchButton) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.setAttribute(TAG, "search");
+      btn.title = "Search sessions";
+      btn.setAttribute("aria-label", "Search sessions");
+      btn.appendChild(searchIcon());
+      var label = document.createElement("span");
+      label.textContent = "Search";
+      btn.appendChild(label);
+      btn.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        // Delegate entirely to the host: click its own toggle and let it render
+        // and focus its real input. We keep no state of our own, so there is
+        // nothing to get out of sync — our button stays put and the host owns
+        // the whole search interaction from here.
+        if (!clickHost(SEARCH_TOGGLE)) {
+          var input = document.querySelector(SEARCH_INPUT) as HTMLInputElement | null;
+          if (input) input.focus();
+        }
+      });
+      strip.appendChild(btn);
+    }
 
-    var bar = document.createElement("div");
-    bar.setAttribute(TAG, "toolbar");
-    var seg = document.createElement("div");
-    seg.setAttribute(TAG, "seg");
-    seg.setAttribute("role", "group");
-    seg.setAttribute("aria-label", "Session grouping");
-    seg.appendChild(buildSegButton("group", "Group", hashIcon()));
-    seg.appendChild(buildSegButton("timeline", "Timeline", folderIcon()));
-    bar.appendChild(seg);
-    buildMirrors(bar);
-    strip.appendChild(bar);
+    if (options.modeSwitcher) {
+      var bar = document.createElement("div");
+      bar.setAttribute(TAG, "toolbar");
+      var seg = document.createElement("div");
+      seg.setAttribute(TAG, "seg");
+      seg.setAttribute("role", "group");
+      seg.setAttribute("aria-label", "Session grouping");
+      seg.appendChild(buildSegButton("group", "Group", hashIcon()));
+      seg.appendChild(buildSegButton("timeline", "Timeline", folderIcon()));
+      bar.appendChild(seg);
+      buildMirrors(bar);
+      strip.appendChild(bar);
+    }
   }
 
   function positionStrip(strip: HTMLElement): void {

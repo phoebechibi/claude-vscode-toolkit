@@ -210,7 +210,7 @@
 		"vscode:prepublish": "node esbuild.js --production",
 		"compile": "node esbuild.js --production",
 		"watch": "node esbuild.js --watch",
-		"package": "vsce package --no-dependencies"
+		"package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-context-panel"
 	},
 	"devDependencies": {
 		"@types/node": "^22.10.0",

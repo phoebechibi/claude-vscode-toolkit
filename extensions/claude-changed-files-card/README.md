@@ -3,7 +3,8 @@
 **English** | [简体中文](README.zh-CN.md)
 
 A VS Code extension that adds a collapsible changed-files card to Claude Code
-chat, plus optional syntax highlighting and panel-tuned typography.
+chat, plus an on-by-default chat polish layer with highlight.js syntax
+highlighting, language labels, panel-tuned typography, and scrollable tables.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 

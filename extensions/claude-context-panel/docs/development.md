@@ -4,9 +4,10 @@ Building, running and packaging the extension, plus the source layout.
 
 ## Install (development)
 
+From the extension directory (`extensions/claude-context-panel`):
+
 ```bash
-cd ~/vscode-ext/claude-context-panel
-npm install
+npm ci
 npm run compile        # or: npm run watch
 npm run package        # produces claude-context-panel-0.17.0.vsix
 ```
@@ -56,7 +57,7 @@ walking out of a file that is otherwise about token counts; the Knowledge view
 does not load it at all.
 
 `node:sqlite` (built into Node 22.5+) reads VS Code's state database. Each db is
-copied to a temp file and opened read-only, so the running editor's locks are
-never disturbed.
+opened read-only in place and never modified; the editor's short write-lock is
+tolerated by retrying.
 
 Output is logged to the **Claude Context Panel** output channel.

@@ -1,7 +1,7 @@
 {
     "name": "claude-code-theme-flat",
     "displayName": "Claude Code Theme - Flat",
-    "description": "Flat dark and light Claude Code color themes for VS Code, with an optional workbench CSS auto-repair.",
+    "description": "Flat dark and light Claude Code color themes for VS Code, with an automatic workbench CSS repair that runs on activation, rewrites product.json's checksum entry, and creates one-time .ccbak backups.",
     "version": "0.4.0",
     "publisher": "phoebechibi",
     "license": "MIT",
@@ -61,5 +61,11 @@
                 "title": "Claude Code Flat: Show Log"
             }
         ]
+    },
+    "scripts": {
+        "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-code-theme-flat"
+    },
+    "devDependencies": {
+        "@vscode/vsce": "^3.9.2"
     }
 }

@@ -33,6 +33,42 @@ function sha256b64(buf) {
   return crypto.createHash("sha256").update(buf).digest("base64").replace(/=+$/, "");
 }
 
+// These are VS Code's own files: a write interrupted halfway through would leave
+// product.json or the stylesheet truncated, and product.json is read during
+// startup. Writing a sibling temp file, flushing it to disk and renaming it over
+// the target makes readers see either the old bytes or the new ones, never a
+// partial file. The temp file must live in the same directory so the rename
+// stays on one filesystem.
+function writeFileAtomic(file, data) {
+  const tmp = path.join(
+    path.dirname(file),
+    `.${path.basename(file)}.${process.pid}.${Date.now().toString(36)}.tmp`
+  );
+  let fd;
+  try {
+    fd = fs.openSync(tmp, "w");
+    fs.writeFileSync(fd, data);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Already failing; the original error is the one worth reporting.
+      }
+    }
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      // The temp file may never have been created; nothing to clean up.
+    }
+    throw e;
+  }
+}
+
 function paths() {
   const root = (vscode.env && vscode.env.appRoot) || "";
   if (!root) return null;
@@ -48,25 +84,35 @@ function readInject(extensionPath) {
 
 function writeChecksum(productPath, cssPath) {
   const sum = sha256b64(fs.readFileSync(cssPath));
-  let prod = fs.readFileSync(productPath, "utf8");
   const re = new RegExp(
     `("${CSS_REL.replace(/[/.]/g, (m) => (m === "." ? "\\." : "/"))}"\\s*:\\s*")[^"]*(")`
   );
+  // Re-read at the last moment instead of trusting whatever the caller saw
+  // earlier: product.json may have been replaced by an update since then, and
+  // writing back a stale copy would undo that update.
+  const prod = fs.readFileSync(productPath, "utf8");
   if (!re.test(prod)) {
     log("No checksum entry for the stylesheet in product.json; skipped writing it.");
     return false;
   }
-  prod = prod.replace(re, `$1${sum}$2`);
-  fs.writeFileSync(productPath, prod);
+  backupOnce(productPath);
+  writeFileAtomic(productPath, prod.replace(re, `$1${sum}$2`));
   return true;
 }
 
 function backupOnce(p) {
   const bak = p + ".ccbak";
-  if (!fs.existsSync(bak)) {
-    fs.copyFileSync(p, bak);
-    log(`Backed up ${path.basename(p)} -> ${path.basename(bak)}`);
-  }
+  const current = fs.readFileSync(p);
+  if (fs.existsSync(bak) && fs.readFileSync(bak).equals(current)) return;
+  // A backup taken from an earlier VS Code build must not outlive an update:
+  // restoring it would roll the whole workbench back, not just this patch.
+  const refresh = fs.existsSync(bak);
+  fs.copyFileSync(p, bak);
+  log(
+    refresh
+      ? `Refreshed stale backup ${path.basename(bak)} for the current build.`
+      : `Backed up ${path.basename(p)} -> ${path.basename(bak)}`
+  );
 }
 
 /**
@@ -98,7 +144,7 @@ function ensurePatched(extensionPath) {
       const live = sha256b64(fs.readFileSync(p.css));
       const prod = JSON.parse(fs.readFileSync(p.product, "utf8"));
       if (prod.checksums && prod.checksums[CSS_REL] !== live) {
-        writeChecksum(p.product, p.css);
+        if (!writeChecksum(p.product, p.css)) return "error";
         log("Checksum did not match the current file; corrected it.");
         return "repaired";
       }
@@ -118,9 +164,18 @@ function ensurePatched(extensionPath) {
     backupOnce(p.css);
     backupOnce(p.product);
     const inject = `\n${MARK_START}\n${readInject(extensionPath)}\n${MARK_END}\n`;
-    fs.writeFileSync(p.css, css.replace(/\s*$/, "") + inject);
-    writeChecksum(p.product, p.css);
-    log("Re-injected the workbench styles and updated the checksum.");
+    // Stylesheet first, manifest last. The checksum is derived from the
+    // stylesheet, so this way a failed stylesheet write leaves product.json
+    // still describing the untouched file; the reverse order would leave the
+    // manifest vouching for bytes that were never written. If only the checksum
+    // write fails, the stale checksum is the milder state: the marker check at
+    // the top corrects it on the next startup.
+    writeFileAtomic(p.css, css.replace(/\s*$/, "") + inject);
+    if (writeChecksum(p.product, p.css)) {
+      log("Re-injected the workbench styles and updated the checksum.");
+    } else {
+      log("Re-injected the workbench styles but left product.json unchanged.");
+    }
     return "repaired";
   } catch (e) {
     // Typical cause: the app bundle is not writable for this user.

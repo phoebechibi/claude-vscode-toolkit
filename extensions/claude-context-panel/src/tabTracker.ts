@@ -113,6 +113,11 @@ interface PersistedEditorTab {
   sessionId?: string;
 }
 
+/** The subset of `node:sqlite` this module uses. */
+type SqliteModule = {
+  DatabaseSync: new (p: string, opts?: { readOnly?: boolean }) => any;
+};
+
 export class TabTracker {
   private changeEmitter = new vscode.EventEmitter<void>();
   /** Fires when the active Claude tab may have changed. */
@@ -122,10 +127,18 @@ export class TabTracker {
   /** folder uri -> its state.vscdb path */
   private workspaceDbCache: Map<string, string> | null = null;
   private dbCacheBuiltAt = 0;
-  /** Set when node:sqlite is unavailable, so we stop trying. */
+  /** Set when a sqlite read failed for a non-lock reason, so we back off. */
   private sqliteBroken = false;
   /** When the last sqlite failure happened, for the retry backoff. */
   private sqliteBrokenAt = 0;
+  /** undefined until first load; null once `node:sqlite` proved unloadable. */
+  private sqliteModule: SqliteModule | null | undefined = undefined;
+  /**
+   * Sticky: `node:sqlite` is absent from this host (Node < 22.5, which is what
+   * the declared VS Code engine ships). The module cannot appear while the
+   * process runs, so this flag must survive the 2s `sqliteBroken` reset.
+   */
+  private sqliteUnavailable = false;
   /**
    * Last successfully read value per `dbPath|key`.
    *
@@ -520,7 +533,12 @@ export class TabTracker {
    */
   private getWorkspaceDbPaths(): string[] {
     const now = Date.now();
-    // A hard sqlite failure backs off briefly so a missing module does not
+    // A module that cannot be loaded at all is sticky for the process, so it
+    // is never retried and never reaches the backoff below.
+    if (this.sqliteUnavailable) {
+      return this.workspaceDbCache ? [...this.workspaceDbCache.values()] : [];
+    }
+    // A hard sqlite failure backs off briefly so a broken reader does not
     // throw on every refresh; transient SQLITE_BUSY never reaches this flag
     // (readDbValue retries and serves the last good value instead).
     if (this.sqliteBroken && now - this.sqliteBrokenAt < 2_000) {
@@ -599,10 +617,31 @@ export class TabTracker {
   }
 
   /**
+   * Load `node:sqlite` once. Returns null when the module does not exist in
+   * this host, which is permanent per process — so it is cached as null and
+   * never retried, and the failure is logged exactly once here.
+   */
+  private getSqlite(): SqliteModule | null {
+    if (this.sqliteModule !== undefined) {
+      return this.sqliteModule;
+    }
+    try {
+      this.sqliteModule = require("node:sqlite") as SqliteModule;
+    } catch (e) {
+      this.sqliteModule = null;
+      this.sqliteUnavailable = true;
+      this.log(`node:sqlite unavailable (${String(e)}); tab tracking degraded`);
+    }
+    return this.sqliteModule;
+  }
+
+  /**
    * Read a single key from a VS Code state db.
    *
    * Uses Node's built-in sqlite (`node:sqlite`, available from Node 22.5+) so
-   * there is no native dependency and nothing is spawned.
+   * there is no native dependency and nothing is spawned. Where that module
+   * does not exist (the declared VS Code engine ships Node 20) the load is
+   * guarded: reads return the stale/empty fallback rather than throwing.
    *
    * The db is opened **read-only directly**, without copying. VS Code holds
    * these files open in WAL mode, and a read-only connection still sees the
@@ -611,23 +650,31 @@ export class TabTracker {
    * 1s busy interval. Measured: the copy changed nothing about which keys were
    * readable.
    *
-   * A single failure marks the reader unavailable so we stop hammering it, but
-   * it is retried on the next db-cache expiry rather than being permanent.
+   * A single read failure backs off briefly, but it is retried on the next
+   * db-cache expiry rather than being permanent. A module that cannot be
+   * loaded at all is different: it is sticky for the process and never retried.
    */
   private readDbValue(dbPath: string, key: string): string | null {
     const cacheKey = dbPath + "|" + key;
     const stale = this.lastGoodDbValues.get(cacheKey) ?? null;
 
-    // Hard-failure backoff (e.g. the sqlite module itself is unusable). A
-    // transient lock never sets this; but if it is set, serve stale rather than
-    // null so the active tab stays resolvable while we wait.
+    // A missing module is permanent for the process; serve stale forever
+    // rather than letting the require throw through resolveActiveSession().
+    if (this.sqliteUnavailable) {
+      return stale;
+    }
+
+    // Hard-failure backoff (e.g. an unusable reader). A transient lock never
+    // sets this; but if it is set, serve stale rather than null so the active
+    // tab stays resolvable while we wait.
     if (this.sqliteBroken && Date.now() - this.sqliteBrokenAt < 2_000) {
       return stale;
     }
 
-    const sqlite = require("node:sqlite") as {
-      DatabaseSync: new (p: string, opts?: { readOnly?: boolean }) => any;
-    };
+    const sqlite = this.getSqlite();
+    if (!sqlite) {
+      return stale;
+    }
 
     // VS Code takes the state.vscdb write lock while opening a new window; the
     // lock clears within milliseconds. Retry briefly instead of returning null,

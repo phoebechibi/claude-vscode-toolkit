@@ -27,7 +27,7 @@ be open or closed without affecting the other.
 | Section | What it shows |
 |---|---|
 | **Context** | Current context size as a share of the model's window, with a progress bar that turns amber past 60% and red past 85% |
-| **Context windows** | The six-way split — messages are exact from the transcript; system prompt, system tools, MCP tools, skills and meta context are estimated — plus the average per-request cache hit rate |
+| **Context windows** | The six-way split — messages are derived from the transcript and rescaled to fit the measured context, so they are approximate; system prompt, system tools, MCP tools, skills and meta context are estimated — plus the average per-request cache hit rate |
 | **Turn stats** | Response and whole-turn token rate, elapsed, model time, tool time, *your* time, median TTFT, tokens in/out, cache hit rate, cost and request count |
 | **Context sources** | The skills the model is actually shown (including ones enabled plugins contribute), MCP servers from user/project config and enabled plugins, and how many plugins are enabled out of installed |
 | **Subagents** | One row per Task agent, read incrementally from its own transcript: tier, live timer, requests, tokens, cost and context. Context and wall-clock time stay per agent; tokens, cost, requests and cache are true totals |
@@ -166,9 +166,9 @@ Everything is read from local files. The extension reads:
   `.claude/settings.local.json`, `.mcp.json`, `~/.claude/agents`,
   `~/.claude/skills`, `~/.claude/plugins/installed_plugins.json` and
   `~/.claude/plugins/known_marketplaces.json`;
-- every VS Code `workspaceStorage` `state.vscdb` — each database is copied to a
-  temp file and opened read-only, so the running editor's locks are never
-  disturbed — to map tabs to sessions.
+- every VS Code `workspaceStorage` `state.vscdb` — each database is opened
+  read-only in place and never modified; the extension tolerates the editor's
+  short write-lock by retrying — to map tabs to sessions.
 
 Configuration is written only when you use the editors: the agent, skill, MCP
 and plugin settings files listed above, including deletion of an agent or skill
