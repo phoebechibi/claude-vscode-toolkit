@@ -53,7 +53,7 @@ function writeChecksum(productPath, cssPath) {
     `("${CSS_REL.replace(/[/.]/g, (m) => (m === "." ? "\\." : "/"))}"\\s*:\\s*")[^"]*(")`
   );
   if (!re.test(prod)) {
-    log("product.json 中未找到该文件的校验项，跳过校验和写入。");
+    log("No checksum entry for the stylesheet in product.json; skipped writing it.");
     return false;
   }
   prod = prod.replace(re, `$1${sum}$2`);
@@ -65,7 +65,7 @@ function backupOnce(p) {
   const bak = p + ".ccbak";
   if (!fs.existsSync(bak)) {
     fs.copyFileSync(p, bak);
-    log(`已备份 ${path.basename(p)} -> ${path.basename(bak)}`);
+    log(`Backed up ${path.basename(p)} -> ${path.basename(bak)}`);
   }
 }
 
@@ -75,11 +75,11 @@ function backupOnce(p) {
 function ensurePatched(extensionPath) {
   const p = paths();
   if (!p) {
-    log("无法确定 VS Code 安装目录（vscode.env.appRoot 为空）。");
+    log("Cannot determine the VS Code installation directory (vscode.env.appRoot is empty).");
     return "skipped";
   }
   if (!fs.existsSync(p.css) || !fs.existsSync(p.product)) {
-    log(`找不到目标文件：${p.css}`);
+    log(`Target file not found: ${p.css}`);
     return "skipped";
   }
 
@@ -87,7 +87,7 @@ function ensurePatched(extensionPath) {
   try {
     css = fs.readFileSync(p.css, "utf8");
   } catch (e) {
-    log(`读取核心 CSS 失败：${e.message}`);
+    log(`Failed to read the core stylesheet: ${e.message}`);
     return "error";
   }
 
@@ -99,18 +99,18 @@ function ensurePatched(extensionPath) {
       const prod = JSON.parse(fs.readFileSync(p.product, "utf8"));
       if (prod.checksums && prod.checksums[CSS_REL] !== live) {
         writeChecksum(p.product, p.css);
-        log("校验和与当前文件不一致，已修正。");
+        log("Checksum did not match the current file; corrected it.");
         return "repaired";
       }
     } catch (e) {
-      log(`校验检查失败：${e.message}`);
+      log(`Checksum check failed: ${e.message}`);
     }
     return "patched";
   }
 
   // Refuse to patch blind if the floating-panel structure changed.
   if (!css.includes("floating-card-edge-color") || !css.includes(".part.auxiliarybar")) {
-    log("未找到浮岛布局锚点，疑似 VS Code 结构变化；本次跳过自动修复。");
+    log("Floating-panel anchors not found; the VS Code layout may have changed, so automatic repair was skipped.");
     return "skipped";
   }
 
@@ -120,11 +120,11 @@ function ensurePatched(extensionPath) {
     const inject = `\n${MARK_START}\n${readInject(extensionPath)}\n${MARK_END}\n`;
     fs.writeFileSync(p.css, css.replace(/\s*$/, "") + inject);
     writeChecksum(p.product, p.css);
-    log("已重新注入工作台样式并更新校验和。");
+    log("Re-injected the workbench styles and updated the checksum.");
     return "repaired";
   } catch (e) {
     // Typical cause: the app bundle is not writable for this user.
-    log(`写入失败（可能需要管理员权限）：${e.message}`);
+    log(`Write failed (administrator rights may be required): ${e.message}`);
     return "error";
   }
 }
@@ -134,12 +134,12 @@ function activate(context) {
     const result = ensurePatched(context.extensionPath);
     if (result === "repaired") {
       vscode.window.setStatusBarMessage(
-        "Claude Code Flat：工作台样式已自动修复，重启 VS Code 后生效",
+        "Claude Code Flat: workbench styles repaired automatically. Restart VS Code to apply.",
         15000
       );
     } else if (result === "error" && announce) {
       vscode.window.showWarningMessage(
-        "Claude Code Flat：无法写入 VS Code 安装目录，工作台样式未修复。可运行命令「Claude Code Flat: Check and Repair Workbench Styles」查看详情。"
+        "Claude Code Flat: cannot write to the VS Code installation directory, so the workbench styles were not repaired. Run \"Claude Code Flat: Check and Repair Workbench Styles\" for details."
       );
     }
     return result;
@@ -150,12 +150,12 @@ function activate(context) {
       const result = run(true);
       const text =
         {
-          patched: "已是最新，无需修复。",
-          repaired: "已修复，请完全退出并重新打开 VS Code。",
-          skipped: "已跳过（未找到目标或结构不符），详见输出面板。",
-          error: "修复失败，详见输出面板。",
+          patched: "Already up to date; nothing to repair.",
+          repaired: "Repaired. Quit and reopen VS Code completely.",
+          skipped: "Skipped (target not found or layout changed); see the output panel.",
+          error: "Repair failed; see the output panel.",
         }[result] || String(result);
-      vscode.window.showInformationMessage(`Claude Code Flat：${text}`);
+      vscode.window.showInformationMessage(`Claude Code Flat: ${text}`);
     }),
     vscode.commands.registerCommand("claudeCodeThemeFlat.showLog", () => {
       if (!channel) channel = vscode.window.createOutputChannel("Claude Code Flat");
