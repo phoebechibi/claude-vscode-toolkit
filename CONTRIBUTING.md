@@ -29,6 +29,44 @@ Development Host starts with only that extension loaded.
 `npm run package` builds a VSIX; `scripts/verify-vsix.mjs` checks that every
 file the manifest references actually made it into the archive. CI runs both.
 
+## Install into your own VS Code to see a change
+
+An Extension Development Host is not enough for these extensions. They take
+effect by rewriting files that are already installed — a webview bundle, the
+workbench stylesheet — so a change is invisible until the packaged extension
+runs and rewrites them again. After every source change:
+
+```bash
+npm run compile
+npm run package
+code --install-extension ./*.vsix --force
+# then run "Developer: Reload Window" in VS Code
+```
+
+`--force` matters: the version usually has not changed, and without it VS Code
+considers the build already installed and does nothing.
+
+If `code` is not on your PATH, use the binary inside the app bundle:
+
+```bash
+"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+  --install-extension ./*.vsix --force
+```
+
+**Never leave two copies active.** `claude-changed-files-card` and
+`claude-session-tweaks` both own a marker block in the same webview bundle and
+each removes the other's block and appends its own. When you change the
+publisher or the version, uninstall the old id first:
+
+```bash
+code --uninstall-extension local.claude-changed-files-card
+```
+
+Then confirm the patch actually landed rather than assuming it: run the
+extension's **Check Compatibility** command, or open the Output panel and look
+for the `patched:` line. The old build keeps running until you reload, so a
+missing line usually means the reload was skipped.
+
 ## Testing a patch-based extension
 
 `claude-changed-files-card` and `claude-session-tweaks` rewrite the installed
