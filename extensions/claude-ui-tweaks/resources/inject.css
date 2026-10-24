@@ -32,13 +32,18 @@
    and reads as a black edge, so the step has to be absolute and small.
 
    Light uses a fixed perceptual step instead - mix in oklab, where blending
-   with black scales lightness linearly, so 9% of it is 9% at #FFFFFF, at
+   with black scales lightness linearly, so 3.5% of it is 3.5% at #FFFFFF, at
    #FAFAFA and at #F5F3F1 alike. This is the same idea as subtracting a
    constant from OKLCH L, written as color-mix: the relative-colour form
-   (oklch(from var(...) calc(l - .09) c h)) parses everywhere but resolves to
+   (oklch(from var(...) calc(l - .035) c h)) parses everywhere but resolves to
    an invalid value at computed-value time, which silently drops the whole
    declaration rather than falling back, and the border then stayed at the
-   theme's own colour. */
+   theme's own colour.
+
+   The light step is small on purpose. It only has to separate the island
+   from the theme's own editorGroup.border (#E6E2DC in the theme this was
+   tuned against, 24 levels off the editor); a deeper seam lands beside that
+   border and reads as a drawn line rather than a softened edge. */
 .monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
   border-color:var(--vscode-editor-background,#151515)!important;
   border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 88%,#000)!important
@@ -47,8 +52,8 @@
   border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 93%,#000)!important
 }
 .vs.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
-  border-color:color-mix(in srgb,var(--vscode-editor-background,#FEFCFA) 88%,#000)!important;
-  border-color:color-mix(in oklab,var(--vscode-editor-background,#FEFCFA) 91%,#000)!important
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#FEFCFA) 95%,#000)!important;
+  border-color:color-mix(in oklab,var(--vscode-editor-background,#FEFCFA) 96.5%,#000)!important
 }
 /* Detach the primary content panel from the Explorer icon rail (non-compact
    floating layout). The panel becomes its own fully-rounded bordered card;
