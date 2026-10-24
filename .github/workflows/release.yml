@@ -1,0 +1,72 @@
+name: Release
+
+# Tags are per extension:  claude-context-panel@0.18.0
+on:
+  push:
+    tags:
+      - "*@*"
+  workflow_dispatch:
+    inputs:
+      extension:
+        description: Extension directory name
+        required: true
+      version:
+        description: Version to publish; must match package.json
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: tag
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_EXT: ${{ inputs.extension }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$INPUT_EXT" ]; then
+            ext="$INPUT_EXT"; version="$INPUT_VERSION"
+          else
+            ext="${REF_NAME%@*}"; version="${REF_NAME#*@}"
+          fi
+          test -d "extensions/$ext" || { echo "no such extension: $ext"; exit 1; }
+          echo "extension=$ext" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: extensions/${{ steps.tag.outputs.extension }}/package-lock.json
+
+      - name: Install and build
+        working-directory: extensions/${{ steps.tag.outputs.extension }}
+        env:
+          WANT: ${{ steps.tag.outputs.version }}
+        run: |
+          npm ci
+          node -e "const v=require('./package.json').version; if (v!==process.env.WANT) { console.error('tag version '+process.env.WANT+' does not match package.json '+v); process.exit(1) }"
+          npm run typecheck --if-present
+          npm run package
+          node ../../scripts/verify-vsix.mjs
+
+      - name: Publish to VS Code Marketplace
+        working-directory: extensions/${{ steps.tag.outputs.extension }}
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then echo "::warning::VSCE_PAT is not configured; skipping Marketplace"; exit 0; fi
+          npx vsce publish --no-dependencies --packagePath ./*.vsix -p "$VSCE_PAT"
+
+      - name: Publish to Open VSX
+        working-directory: extensions/${{ steps.tag.outputs.extension }}
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then echo "::warning::OVSX_PAT is not configured; skipping Open VSX"; exit 0; fi
+          npx --yes ovsx publish ./*.vsix -p "$OVSX_PAT"

@@ -1,0 +1,71 @@
+name: Bug report
+description: Something in one of the extensions does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These extensions depend on private Claude Code and VS Code formats, so
+        the two version numbers below decide most reports. Please fill them in.
+
+  - type: dropdown
+    id: extension
+    attributes:
+      label: Extension
+      options:
+        - Claude Context Panel
+        - Claude Changed Files Card
+        - Claude Session Tweaks
+        - Claude Code Theme - Flat
+    validations:
+      required: true
+
+  - type: input
+    id: vscode
+    attributes:
+      label: VS Code version
+      description: Help → About
+      placeholder: 1.142.0
+    validations:
+      required: true
+
+  - type: input
+    id: claude
+    attributes:
+      label: Claude Code extension version
+      description: Extensions view → Claude Code
+      placeholder: 2.1.310
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      placeholder: macOS 15.2 / Windows 11 / Ubuntu 24.04
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output panel
+      description: |
+        View → Output, then pick the extension's channel. For the theme
+        extension also mention whether the repair command reports
+        "already up to date", "repaired", or an error.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I ran "Developer: Reload Window" after installing or changing a setting
+        - label: I checked whether the official Claude Code extension still works correctly on its own

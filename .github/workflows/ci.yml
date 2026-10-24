@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.extension }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        extension:
+          - claude-context-panel
+          - claude-changed-files-card
+          - claude-session-tweaks
+          - claude-code-theme-flat
+    defaults:
+      run:
+        working-directory: extensions/${{ matrix.extension }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: extensions/${{ matrix.extension }}/package-lock.json
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck --if-present
+
+      - name: Package
+        run: npm run package
+
+      - name: Verify packaged contents
+        run: node ../../scripts/verify-vsix.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.extension }}
+          path: extensions/${{ matrix.extension }}/*.vsix
+          if-no-files-found: error
