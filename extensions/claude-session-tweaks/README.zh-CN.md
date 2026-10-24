@@ -48,8 +48,21 @@
 
 占位圆点在两种模式下都会出现；Group 模式使用行的名称 span，Timeline 模式在行侧槽中使用伪元素。
 
+### 扁平化工作台边框
+
+VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以配色主题无法只压暗中间那一块。这个选项会向 VS Code 的 workbench 样式表追加一段带标记的样式，为编辑区覆盖这些变量并隐藏面板接缝，然后同步更新 `product.json` 中该样式表的校验和，使编辑器不会提示「安装已损坏」。
+
+这是本扩展唯一会写到 Claude Code 之外的部分：
+
+- 需要可写的应用安装目录。安装目录只读时，扩展只记一行日志，其余功能照常。
+- 每次 VS Code 更新都会覆盖这两个文件；下次启动时会重新应用。关闭该设置会移除样式并恢复校验和。
+- 只在仍暴露浮岛布局锚点的版本上生效；布局变化时直接跳过，不做猜测。
+
+可与任何配色主题搭配：它改的是边框和接缝，不是颜色。
+
 ### 命令
 
+- **Session Tweaks: Check and Repair Workbench Styles**（`claudeSessionTweaks.repairWorkbench`）—— 重新应用工作台样式，或修正过期的校验和，并报告检查结果。
 - **Session Tweaks: Re-apply After an Official Extension Update**（`claudeSessionTweaks.reapply`）——重新同步已安装的 Claude Code webview，并在本次处理中强制启用所有调整，同时在输出通道中报告修补了哪些内容。
 - **Session Tweaks: Disable and Restore Everything**（`claudeSessionTweaks.restore`）——关闭 `claudeSessionTweaks.enabled`，并从已修补的 webview 中剪除本扩展的片段。
 - **Session Tweaks: Check Compatibility**（`claudeSessionTweaks.checkCompatibility`）——报告已安装的官方扩展版本、其 `webview/index.js` 是否存在、补丁标记是否存在，以及渲染器所需的 DOM 锚点是否仍然存在。结果是一行结论（fully applied、not applied yet 或 incompatible with this Claude Code build），详细信息写入输出通道。
@@ -64,6 +77,7 @@
 | `claudeSessionTweaks.searchButton` | `true` | 把搜索图标替换为 **New session** 下方的全宽 **Search** 按钮。搜索行为本身不变。更改后需要重载。 |
 | `claudeSessionTweaks.modeSwitcher` | `true` | 在会话列表上方添加 Group/Timeline 分段控件，并把原有的筛选和活跃按钮放在旁边（Group 模式下还有新建分组）。在 Timeline 模式下，会话按日期分组。更改后需要重载。 |
 | `claudeSessionTweaks.defaultMode` | `"timeline"` | 会话管理器启动时使用的分组模式：`"timeline"`（按日期分组会话）或 `"group"`（使用面板自己的会话分组）。可以随时在面板中切换。更改后需要重载。 |
+| `claudeSessionTweaks.workbenchBorders` | `true` | 向 VS Code 的 workbench 样式表追加扁平边框样式并更新 `product.json` 的校验和。需要可写的安装目录；每次 VS Code 更新后需重新应用。关闭后不改动安装目录。需要重载窗口。 |
 | `claudeSessionTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
 
 ## 安装与要求

@@ -26,6 +26,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
+import * as workbench from "./workbench";
 
 const CFG = "claudeSessionTweaks";
 const OFFICIAL_EXTENSION = "anthropic.claude-code";
@@ -34,6 +35,7 @@ const SEARCH_BUTTON = "searchButton";
 const MODE_SWITCHER = "modeSwitcher";
 const DEFAULT_MODE = "defaultMode";
 const INACTIVE_INDICATOR = "inactiveIndicator";
+const WORKBENCH = "workbenchBorders";
 
 const WEBVIEW_OPEN = "/*cc-session-tweaks-start*/";
 const WEBVIEW_CLOSE = "/*cc-session-tweaks-end*/";
@@ -185,6 +187,7 @@ function checkCompatibility(context: vscode.ExtensionContext): void {
         (missing.length > 0 ? ` (missing: ${missing.join(", ")})` : ""),
     );
     log(`verdict: ${verdict}`);
+    log(workbench.describeWorkbench());
 
     void vscode.window.showInformationMessage(`Session Tweaks: ${verdict}.`);
   } catch (e) {
@@ -333,17 +336,45 @@ function disableFeature(): void {
   }
 }
 
+/**
+ * Workbench chrome is independent of the webview patch: it can stay on while
+ * the session-panel adjustments are off, and it survives a Claude Code update.
+ * It is re-applied on every activation because a VS Code update replaces the
+ * stylesheet it lives in.
+ */
+function applyWorkbench(extensionPath: string, enabled: boolean): void {
+  if (enabled) {
+    const result = workbench.ensureWorkbench(extensionPath, log);
+    if (result === "applied") {
+      offerReload("workbench styles applied.");
+    } else if (result === "repaired") {
+      offerReload("workbench styles re-synced with this VS Code build.");
+    } else if (result === "error") {
+      void vscode.window.showWarningMessage(
+        "Session Tweaks: cannot write to the VS Code installation, so the workbench styles were not applied. See the output channel.",
+      );
+    } else if (result === "unavailable") {
+      log("workbench styles are not supported on this build; continuing without them");
+    }
+  } else {
+    const result = workbench.removeWorkbench(log);
+    if (result === "removed") offerReload("workbench styles removed.");
+  }
+}
+
 export function activate(context: vscode.ExtensionContext): void {
   output = vscode.window.createOutputChannel("Claude Session Tweaks");
   context.subscriptions.push(output);
 
   const cfg = vscode.workspace.getConfiguration(CFG);
-  if (cfg.get<boolean>(ENABLED, true)) {
+  const enabled = cfg.get<boolean>(ENABLED, true);
+  if (enabled) {
     installAll(context);
   } else {
     log("disabled in settings; ensuring feature is off");
     disableFeature();
   }
+  applyWorkbench(context.extensionPath, enabled && cfg.get<boolean>(WORKBENCH, true));
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -352,9 +383,14 @@ export function activate(context: vscode.ExtensionContext): void {
         e.affectsConfiguration(`${CFG}.${SEARCH_BUTTON}`) ||
         e.affectsConfiguration(`${CFG}.${MODE_SWITCHER}`) ||
         e.affectsConfiguration(`${CFG}.${DEFAULT_MODE}`) ||
+        e.affectsConfiguration(`${CFG}.${WORKBENCH}`) ||
         e.affectsConfiguration(`${CFG}.${INACTIVE_INDICATOR}`)
       ) {
         const on = vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true);
+        applyWorkbench(
+          context.extensionPath,
+          on && vscode.workspace.getConfiguration(CFG).get<boolean>(WORKBENCH, true),
+        );
         if (on) {
           // Not `force`: a sub-setting change must preserve the others, and
           // the prelude comparison is what makes this re-patch instead of
@@ -372,6 +408,21 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(`${CFG}.checkCompatibility`, () =>
       checkCompatibility(context),
     ),
+    vscode.commands.registerCommand(`${CFG}.repairWorkbench`, () => {
+      const result = workbench.ensureWorkbench(context.extensionPath, log);
+      const text =
+        {
+          applied: "workbench styles applied. Reload, or quit and reopen VS Code if they do not appear.",
+          present: "workbench styles are already applied.",
+          repaired: "checksum corrected. Reload to apply.",
+          unavailable: "not supported on this VS Code build; see the output channel.",
+          error: "could not write to the VS Code installation; see the output channel.",
+          removed: "",
+          absent: "",
+        }[result] || String(result);
+      if (!text) return;
+      void vscode.window.showInformationMessage(`Session Tweaks: ${text}`);
+    }),
     vscode.commands.registerCommand(`${CFG}.restore`, async () => {
       restoring = true;
       try {
@@ -379,6 +430,7 @@ export function activate(context: vscode.ExtensionContext): void {
           .getConfiguration(CFG)
           .update(ENABLED, false, vscode.ConfigurationTarget.Global);
         restoreBundles();
+        workbench.removeWorkbench(log);
         offerReload("everything restored. Reload to release the old webview.");
       } finally {
         setTimeout(() => {

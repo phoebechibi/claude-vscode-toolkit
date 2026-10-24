@@ -10,7 +10,6 @@ work inside one directory at a time.
 extensions/claude-context-panel      TypeScript, esbuild
 extensions/claude-changed-files-card TypeScript, esbuild, bundles a Claude Code plugin
 extensions/claude-session-tweaks     TypeScript, esbuild, patches a webview bundle
-extensions/claude-code-theme-flat    plain JavaScript, no build step
 ```
 
 ## Build and run

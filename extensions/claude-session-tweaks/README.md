@@ -48,8 +48,29 @@ Session titles in the panel are indented only on rows that have a real status li
 
 The placeholder appears in both modes; Group mode uses the row's name span, Timeline mode uses a pseudo-element in the row gutter.
 
+### Flat workbench borders
+
+VS Code draws the editor island and the sidebars with a shared floating-card
+border variable, so a colour theme cannot dim only the middle pane. This
+option appends a marked block to VS Code's workbench stylesheet that overrides
+those variables for the editor island and hides the panel seams, then rewrites
+the checksum entry for that stylesheet in `product.json` so the editor does not
+report a corrupted installation.
+
+It is the only part of this extension that writes outside Claude Code:
+
+- It needs a writable application directory. On a read-only install the
+  extension logs a line and leaves everything else working.
+- Every VS Code update replaces both files. The block is re-applied on the next
+  start, and switching the setting off removes it and restores the checksum.
+- It only applies to builds that still expose the floating-panel anchors. When
+  the layout changes it skips instead of guessing.
+
+Works with any colour theme: it changes borders and seams, not colours.
+
 ### Commands
 
+- **Session Tweaks: Check and Repair Workbench Styles** (`claudeSessionTweaks.repairWorkbench`) — re-applies the workbench block or corrects a stale checksum, and reports what it found.
 - **Session Tweaks: Re-apply After an Official Extension Update** (`claudeSessionTweaks.reapply`) — re-syncs the installed Claude Code webview with all tweaks forced on for this pass, and reports what was patched in the output channel.
 - **Session Tweaks: Disable and Restore Everything** (`claudeSessionTweaks.restore`) — turns `claudeSessionTweaks.enabled` off and splices this extension's segment out of the patched webview.
 - **Session Tweaks: Check Compatibility** (`claudeSessionTweaks.checkCompatibility`) — reports the installed official extension's version, whether its `webview/index.js` exists, whether the patch marker is present, and whether the DOM anchors the renderer needs are still there. The result is a one-line verdict (fully applied, not applied yet, or incompatible with this Claude Code build); details go to the output channel.
@@ -65,6 +86,7 @@ All settings live under `claudeSessionTweaks`. Changing any of them re-applies o
 | `claudeSessionTweaks.modeSwitcher` | `true` | Add the Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date. A reload is required after changing this. |
 | `claudeSessionTweaks.defaultMode` | `"timeline"` | Which grouping mode the session manager starts in: `"timeline"` (group sessions by date) or `"group"` (use the panel's own session groups). Can be switched in the panel at any time. A reload is required after changing this. |
 | `claudeSessionTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
+| `claudeSessionTweaks.workbenchBorders` | `true` | Append the flat-border block to VS Code's workbench stylesheet and update `product.json`'s checksum. Needs a writable install; undone by every VS Code update until repaired. Turn it off to leave the installation untouched. A reload is required. |
 
 ## Install and requirements
 

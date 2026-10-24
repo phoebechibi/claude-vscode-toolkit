@@ -2,12 +2,6 @@
 
 This repository is distributed under the MIT License (see [LICENSE](LICENSE)). It also contains or derives from the following third-party material.
 
-## claude-code-theme-flat
-
-The color themes in `extensions/claude-code-theme-flat` are derived from
-https://github.com/ashwingopalsamy/claude-code-theme, which is licensed under
-the MIT License, Copyright (c) 2024 Claude Theme.
-
 ## claude-changed-files-card
 
 `extensions/claude-changed-files-card` bundles highlight.js v11, which is

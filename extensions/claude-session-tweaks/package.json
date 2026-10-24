@@ -1,7 +1,7 @@
 {
   "name": "claude-session-tweaks",
   "displayName": "Claude Session Tweaks",
-  "description": "Session manager tweaks for Claude Code: a full-width Search button, a Group/Timeline date grouping switch, and aligned session rows (VS Code native UI only).",
+  "description": "Claude Code UI tweaks: a full-width Search button, a Group/Timeline session switch, aligned session rows, and optional flat workbench borders (VS Code native UI only).",
   "version": "0.1.0",
   "publisher": "phoebechibi",
   "license": "MIT",
@@ -50,7 +50,7 @@
         "claudeSessionTweaks.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Master switch for all tweaks: the Search button, the Group/Timeline switch and the placeholder dots that keep session rows aligned. Turning this off restores the original bundles. A reload is required."
+          "description": "Master switch for all tweaks: the Search button, the Group/Timeline switch, the placeholder dots that keep session rows aligned, and the flat workbench borders. Turning this off restores the original bundles and removes the workbench block. A reload is required."
         },
         "claudeSessionTweaks.inactiveIndicator": {
           "type": "boolean",
@@ -79,6 +79,11 @@
             "Use the panel's own session groups; the extra button creates a new group."
           ],
           "description": "Which grouping mode the session manager starts in. Can be switched in the panel at any time. A reload is required after changing this."
+        },
+        "claudeSessionTweaks.workbenchBorders": {
+          "type": "boolean",
+          "default": true,
+          "description": "Append a marked block to VS Code's own workbench stylesheet so the floating islands read as flat panels, and rewrite the matching checksum in product.json so VS Code does not report a corrupt installation. Writes to the VS Code application directory (a writable install is required) and is undone by every VS Code update until the extension repairs it on the next start. Turn this off to leave the installation untouched; a reload is required."
         }
       }
     },
@@ -94,6 +99,10 @@
       {
         "command": "claudeSessionTweaks.checkCompatibility",
         "title": "Session Tweaks: Check Compatibility"
+      },
+      {
+        "command": "claudeSessionTweaks.repairWorkbench",
+        "title": "Session Tweaks: Check and Repair Workbench Styles"
       }
     ]
   },

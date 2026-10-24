@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A monorepo of four independent, unofficial VS Code extensions that extend the Claude Code experience inside VS Code. Each extension is self-contained: it has its own `package.json`, build scripts, and changelog, and can be built, installed, and removed on its own.
+A monorepo of three independent, unofficial VS Code extensions that extend the Claude Code experience inside VS Code. Each extension is self-contained: it has its own `package.json`, build scripts, and changelog, and can be built, installed, and removed on its own.
 
 **Not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.**
 
@@ -13,7 +13,6 @@ A monorepo of four independent, unofficial VS Code extensions that extend the Cl
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | Context window breakdown, turn timing, cost, and editors for subagents/skills/MCP/plugins. | Intended first public release. |
 | [`extensions/claude-changed-files-card`](extensions/claude-changed-files-card) | Collapsible changed-files card at the end of each Claude Code turn, plus chat syntax highlighting and typography. | Pre-release. |
 | [`extensions/claude-session-tweaks`](extensions/claude-session-tweaks) | Session manager tweaks: full-width Search button, date grouping, aligned session rows. | Pre-release. |
-| [`extensions/claude-code-theme-flat`](extensions/claude-code-theme-flat) | Two flat color themes derived from a MIT-licensed upstream, plus an automatic workbench CSS repair that runs on activation, rewrites `product.json`'s checksum entry, and creates one-time `.ccbak` backups. | Themes ready, repair experimental. |
 
 ## How these work
 
@@ -21,13 +20,13 @@ These extensions work by integrating with parts of VS Code and Claude Code that 
 
 - Two of them (`claude-changed-files-card` and `claude-session-tweaks`) patch the official `anthropic.claude-code` webview bundle append-only, between marker comments, so the original bundle content is preserved and the added code is clearly delimited.
 - One (`claude-context-panel`) reads Claude Code's local transcript files to compute its context, timing, and cost figures.
-- One (`claude-code-theme-flat`) rewrites VS Code's workbench CSS and updates the corresponding `product.json` checksum so the modified workbench still loads.
+- `claude-session-tweaks` can also append a marked block to VS Code's own workbench stylesheet (flat panel borders, hidden seams) and update the matching `product.json` checksum so the modified workbench still loads. That part writes to the VS Code installation, is on by default, and can be switched off independently.
 
 Because these approaches depend on the exact contents and layout of files shipped by other projects, the extensions are version-fragile: a Claude Code or VS Code update can change the files they target and break or degrade the extensions until they are updated.
 
 ## Privacy
 
-All four extensions run entirely locally. None of them uploads data, and none includes telemetry.
+All three extensions run entirely locally. None of them uploads data, and none includes telemetry.
 
 ## Development
 
