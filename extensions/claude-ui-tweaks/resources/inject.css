@@ -25,9 +25,20 @@
 /* The seam is the editor's own background mixed with black, so it is always
    darker than the surface it belongs to. One ratio cannot serve both ends:
    sRGB is gamma-encoded, so removing 15% from #141413 moves it 3 levels while
-   the same 15% from #FEFCFA moves it 39. Hence one strength per theme kind -
-   dark barely visible, light clearly visible - with a neutral rule first for
-   any kind that matches neither (high contrast, future layouts). */
+   the same 15% from #FEFCFA moves it 39. So each kind gets its own strength.
+
+   Dark keeps a ratio in sRGB: at the dark end the eye is already near the
+   noise floor, a fixed perceptual step becomes most of the remaining light
+   and reads as a black edge, so the step has to be absolute and small.
+
+   Light uses a fixed perceptual step instead - mix in oklab, where blending
+   with black scales lightness linearly, so 9% of it is 9% at #FFFFFF, at
+   #FAFAFA and at #F5F3F1 alike. This is the same idea as subtracting a
+   constant from OKLCH L, written as color-mix: the relative-colour form
+   (oklch(from var(...) calc(l - .09) c h)) parses everywhere but resolves to
+   an invalid value at computed-value time, which silently drops the whole
+   declaration rather than falling back, and the border then stayed at the
+   theme's own colour. */
 .monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
   border-color:var(--vscode-editor-background,#151515)!important;
   border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 88%,#000)!important
@@ -36,7 +47,8 @@
   border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 93%,#000)!important
 }
 .vs.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
-  border-color:color-mix(in srgb,var(--vscode-editor-background,#FEFCFA) 78%,#000)!important
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#FEFCFA) 88%,#000)!important;
+  border-color:color-mix(in oklab,var(--vscode-editor-background,#FEFCFA) 91%,#000)!important
 }
 /* Detach the primary content panel from the Explorer icon rail (non-compact
    floating layout). The panel becomes its own fully-rounded bordered card;
