@@ -59,9 +59,11 @@ that stylesheet in `product.json` so the editor does not report a corrupted
 installation.
 
 The seam colour is not a fixed hex. It is the active theme's
-`editor.background` mixed with 15% black, so it is always a little darker than
-the editor and follows theme switches live. Layout is untouched: only the
-border colour of the editor pane changes.
+`editor.background` mixed with black, so it is always a little darker than the
+theme's own surface and follows theme switches live. The strength differs by
+theme kind - 7% on dark, 22% on light - because sRGB is gamma-encoded: the same
+percentage moves a near-black background by a couple of levels and a near-white
+one by tens. Layout is untouched: only the border colour of the editor changes.
 
 **This needs a restart.** The stylesheet is read when VS Code starts, so a
 window reload is not always enough: quit and reopen VS Code to see the change.

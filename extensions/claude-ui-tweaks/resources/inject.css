@@ -23,13 +23,20 @@
    stroke to the editor island so it reads as an inset seam (not a lit outline)
    while the primary/secondary islands keep their normal border. */
 /* The seam is the editor's own background mixed with black, so it is always
-   darker than the surface it belongs to, on any theme. Plain color-mix() is
-   used rather than relative colour syntax (oklch(from ...)): the latter is
-   newer and silently failed here, leaving the border at its original value.
-   15% black is a visible step that stays subtle on already-dark themes. */
+   darker than the surface it belongs to. One ratio cannot serve both ends:
+   sRGB is gamma-encoded, so removing 15% from #141413 moves it 3 levels while
+   the same 15% from #FEFCFA moves it 39. Hence one strength per theme kind -
+   dark barely visible, light clearly visible - with a neutral rule first for
+   any kind that matches neither (high contrast, future layouts). */
 .monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
   border-color:var(--vscode-editor-background,#151515)!important;
-  border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 85%,#000)!important
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 88%,#000)!important
+}
+.vs-dark.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 93%,#000)!important
+}
+.vs.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#FEFCFA) 78%,#000)!important
 }
 /* Detach the primary content panel from the Explorer icon rail (non-compact
    floating layout). The panel becomes its own fully-rounded bordered card;
