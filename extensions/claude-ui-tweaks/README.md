@@ -58,14 +58,11 @@ editor island and hides the panel seams, then rewrites the checksum entry for
 that stylesheet in `product.json` so the editor does not report a corrupted
 installation.
 
-The point is to stop the editor pane from reading as a card lifted off the
-chrome. Three things make it float: the margin the layout leaves around it, the
-large corner radius, and the light outline. The block closes the gap, squares
-the corners and drops the outline, then paints a soft inset shadow along the
-top and left edges - the same technique VS Code uses for its non-modern
-layout. The shadow is alpha black, which darkens whatever is underneath by a
-fixed fraction, so it works with any colour theme instead of turning into a
-hard black line on dark ones.
+The seam colour is not a fixed hex. It is the active theme's
+`editor.background` lowered by a fixed 4% in OKLCH lightness, so the same rule
+covers light and dark themes, follows theme switches live, and cannot collapse
+towards pure black the way a percentage-of-black mix does. Layout is untouched:
+only the border colour of the editor pane changes.
 
 **This needs a restart.** The stylesheet is read when VS Code starts, so a
 window reload is not always enough: quit and reopen VS Code to see the change.
