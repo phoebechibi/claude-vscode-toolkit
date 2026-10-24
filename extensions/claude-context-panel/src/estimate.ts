@@ -324,8 +324,11 @@ function scanSkillRoots(
         modelDisabled: /^disable-model-invocation:\s*true\s*$/m.test(fm?.[1] ?? ""),
         hidden: false,
       };
-      // First root wins. Project roots are pushed last, so a project skill of
-      // the same name correctly overrides a global one.
+      // A shared skill name resolves enterprise > personal > project
+      // (code.claude.com/docs/en/skills, "Resolve skills that share a name").
+      // User roots are pushed before the project root, so first-wins keeps the
+      // personal skill, which is the one /<name> actually runs. Plugin names
+      // are namespaced, so they never collide here.
       if (!byName.has(name)) {
         byName.set(name, entry);
         seenReal.add(real);

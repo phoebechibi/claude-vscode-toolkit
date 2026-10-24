@@ -493,12 +493,24 @@ export function readWorkflows(
   const runs: WorkflowRun[] = [];
   const seen = new Set<string>();
 
+  // The id comes from transcript tool input, so a prompt-injected transcript
+  // could spell it `../../..` and point the journal read outside the session.
+  // The runtime only ever emits `wf_` ids; anything else is skipped.
+  const runIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
+
   for (const launch of launches) {
     const runId = launch.runId;
     if (!runId || seen.has(runId)) {
       continue;
     }
     seen.add(runId);
+    if (!runIdPattern.test(runId)) {
+      // Seen-set membership means a repeated bad id logs once, not per launch.
+      // console.debug rather than the shared output channel: this module is
+      // filesystem-only and must not depend on vscode.
+      console.debug(`[claude-context-panel] skipped workflow run with unsafe id: ${runId}`);
+      continue;
+    }
 
     const transcriptDir = path.join(base, "subagents", "workflows", runId);
     const journal = readJournal(path.join(transcriptDir, "journal.jsonl"));

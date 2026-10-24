@@ -47,8 +47,9 @@
 
 ### 命令
 
-- **Session Tweaks: Re-apply After an Official Extension Update**（`claudeSessionTweaks.reapply`）——重新同步每个已安装的 Claude Code webview，并在本次处理中强制启用所有调整，同时在输出通道中报告修补了哪些内容。
-- **Session Tweaks: Disable and Restore Everything**（`claudeSessionTweaks.restore`）——关闭 `claudeSessionTweaks.enabled`，并从每个已修补的 webview 中剪除本扩展的片段。
+- **Session Tweaks: Re-apply After an Official Extension Update**（`claudeSessionTweaks.reapply`）——重新同步已安装的 Claude Code webview，并在本次处理中强制启用所有调整，同时在输出通道中报告修补了哪些内容。
+- **Session Tweaks: Disable and Restore Everything**（`claudeSessionTweaks.restore`）——关闭 `claudeSessionTweaks.enabled`，并从已修补的 webview 中剪除本扩展的片段。
+- **Session Tweaks: Check Compatibility**（`claudeSessionTweaks.checkCompatibility`）——报告已安装的官方扩展版本、其 `webview/index.js` 是否存在、补丁标记是否存在，以及渲染器所需的 DOM 锚点是否仍然存在。结果是一行结论（fully applied、not applied yet 或 incompatible with this Claude Code build），详细信息写入输出通道。
 
 ### 设置
 
@@ -66,14 +67,14 @@
 
 1. 安装官方 **Claude Code** 扩展（`anthropic.claude-code`）。本扩展将其声明为扩展依赖，没有它就不会激活。
 2. 从 Marketplace 安装 **Claude Session Tweaks**，或者通过 **Extensions: Install from VSIX…** 从 `.vsix` 文件安装。
-3. 首次激活时会修补它能找到的每个已安装的 Claude Code webview。如果改动了某个 bundle，它会提示 **Reload Window**——接受该提示，以便打开的面板加载修补后的 bundle。
+3. 首次激活时会修补已安装的 Claude Code webview。如果改动了该 bundle，它会提示 **Reload Window**——接受该提示，以便打开的面板加载修补后的 bundle。
 4. 打开 Claude Code 会话管理面板（会话列表）即可看到这些调整。
 
 要求：
 
-- VS Code `^1.94.0`（`engines.vscode` 的下限），或兼容的 Cursor 构建。扩展宿主必须是一个桌面应用：它需要访问主目录的文件系统，无法在 `vscode.dev` 中运行。
+- VS Code `^1.94.0`（`engines.vscode` 的下限），或兼容的 Cursor 构建。扩展宿主必须是一个桌面应用：它需要访问扩展安装目录的文件系统，无法在 `vscode.dev` 中运行。
 - Claude Code 原生 UI。终端 CLI、独立桌面应用和 JetBrains 插件不使用此 webview，因此不受影响。
-- 在 `~/.vscode/extensions`、`~/.vscode-insiders/extensions` 或 `~/.cursor/extensions` 下存在一份常规安装的 Claude Code 扩展。每次激活都会扫描这三处。
+- 已在 VS Code 中安装并启用官方 Claude Code 扩展。其位置通过 Extension API 解析，因此 Remote-SSH、便携安装和自定义扩展目录同样可用。
 
 本扩展跟随面板，而不是工作区：它以全局方式安装，并作用于每个窗口。
 
@@ -84,13 +85,12 @@
 读取的文件：
 
 - 扩展自身安装目录中的 `media/session-tweaks.js`（它注入的载荷）。
-- `~/.vscode/extensions`、`~/.vscode-insiders/extensions` 和 `~/.cursor/extensions` 的目录列表，用于查找 `anthropic.claude-code-*` 文件夹。
-- 对每个匹配项，读取 `webview/index.js`。
+- 已安装官方扩展的 `webview/index.js`，通过 VS Code Extension API 定位（不再扫描目录）。
 - `claudeSessionTweaks.*` 的 VS Code 配置值。
 
 写入的文件：
 
-- 同样的那些 `webview/index.js` 文件。扩展会在文件最末尾追加 `window.__ccStweaksOpts={…};` 以及一个由 `/*cc-session-tweaks-start*/` 和 `/*cc-session-tweaks-end*/` 界定的 IIFE。当功能被禁用或设置发生变化时，它只移除末尾的这一段。这些是它唯一会修改的文件。
+- 同一个 `webview/index.js` 文件。扩展会在文件最末尾追加 `window.__ccStweaksOpts={…};` 以及一个由 `/*cc-session-tweaks-start*/` 和 `/*cc-session-tweaks-end*/` 界定的 IIFE。当功能被禁用或设置发生变化时，它只移除末尾的这一段。这些是它唯一会修改的文件。
 - 你的用户（`global`）设置，且仅当你在运行 **Session Tweaks: Disable and Restore Everything** 时，会写入 `claudeSessionTweaks.enabled: false`。
 
 它永远不会触碰官方扩展的宿主 bundle（`extension.js`），不会创建或读取 `.ccbak` 备份文件，也不会写入你的工作区、Claude Code 会话记录或任何其他位置。诊断信息会进入 VS Code 中的 **Claude Session Tweaks** 输出通道，而不会写到磁盘上的日志文件。
@@ -101,7 +101,7 @@
 
 它依赖以下内容：
 
-- 官方扩展 id `anthropic.claude-code` 及其带版本号的安装文件夹（`anthropic.claude-code-<version>`），其中包含 `webview/index.js`。
+- 官方扩展 id `anthropic.claude-code`（通过 `vscode.extensions.getExtension` 解析）及其扩展路径中的 `webview/index.js`。
 - webview bundle 在会话列表页面上暴露 `window.IS_SESSION_LIST_ONLY === true`；载荷在任何其他页面上都不做任何事。
 - 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`。
 - 宿主用于真实状态灯的 `[data-status-dot]` 标记。

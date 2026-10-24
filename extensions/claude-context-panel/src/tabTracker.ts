@@ -353,10 +353,9 @@ export class TabTracker {
   private dbPathsForCwd(cwd: string): string[] {
     // Builds/refreshes the folder->path cache as a side effect.
     const all = this.getWorkspaceDbPaths();
-    const target = normFsPath(cwd);
     const matched: string[] = [];
     for (const [folder, p] of this.workspaceDbCache ?? []) {
-      if (folder && normFsPath(folder) === target) {
+      if (folder && sameFsPath(folder, cwd)) {
         matched.push(p);
       }
     }
@@ -791,4 +790,19 @@ function normFsPath(p: string): string {
   } catch {
     return path.resolve(s);
   }
+}
+
+/**
+ * Identity check for two filesystem paths, including the workspace folder
+ * recorded in workspace.json.
+ *
+ * Windows paths are case-insensitive, so `C:\Dev\App` and `c:\dev\app` are the
+ * same folder; comparing them literally used to miss the match and make
+ * dbPathsForCwd() fall back to every workspace db. POSIX paths stay
+ * case-sensitive because there those spellings really are different folders.
+ */
+function sameFsPath(a: string, b: string): boolean {
+  const pa = normFsPath(a);
+  const pb = normFsPath(b);
+  return process.platform === "win32" ? pa.toLowerCase() === pb.toLowerCase() : pa === pb;
 }

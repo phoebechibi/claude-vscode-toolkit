@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import * as fs from "fs";
+import * as os from "os";
 import { TabTracker, type PanelTabEntry } from "./tabTracker";
 import {
   buildCostBreakdown,
@@ -77,13 +78,97 @@ import { canMatchProcesses, killProcessGroup, matchBackgroundProcess, processTre
 const VIEW_ID = "claudeContextPanelView";
 const CUSTOMIZE_VIEW_ID = "claudeCustomizePanelView";
 const CFG = "claudeContextPanel";
+/** The official extension whose tabs the panel auto-follows when present. */
+const CLAUDE_CODE_EXTENSION_ID = "anthropic.claude-code";
+/** globalState key for the one-time "official extension missing" notice. */
+const MISSING_CLAUDE_EXTENSION_KEY = "missingClaudeCodeNoticeDismissed";
 
 /** Shared output channel so nested classes can log without threading it through. */
 let outputChannel: vscode.OutputChannel | null = null;
 
+/** The one panel provider, held for deactivate-time disposal. */
+let panelProvider: PanelViewProvider | null = null;
+
 /** Log from module-level helpers, which have no `this.log` to call. */
 function logToChannel(m: string): void {
   outputChannel?.appendLine(`[${new Date().toISOString()}] ${m}`);
+}
+
+/**
+ * Whether this extension set CLAUDE_CONFIG_DIR itself. Only a value we own may
+ * be replaced or cleared by a later settings change; an environment variable
+ * the user exported before launch always wins.
+ */
+let claudeHomeEnvOwned = false;
+
+/**
+ * Push the `claudeHome` setting into CLAUDE_CONFIG_DIR, which every config
+ * reader resolves against.
+ *
+ * A leading "~" is expanded against the real home directory here: the value
+ * reaches Node as a path, not a shell word, so "~/x" would otherwise name a
+ * literal directory called "~". Running this on setting changes as well as on
+ * activation means a new path applies without reloading the window.
+ */
+function syncClaudeHomeEnv(): void {
+  const configured = vscode.workspace
+    .getConfiguration(CFG)
+    .get<string>("claudeHome", "")
+    .trim();
+  const defaultHome = path.join(os.homedir(), ".claude");
+  let resolved = configured;
+  if (configured === "~") {
+    resolved = os.homedir();
+  } else if (configured.startsWith("~/")) {
+    resolved = path.join(os.homedir(), configured.slice(2));
+  }
+
+  // The default is where every reader already looks, so leaving the variable
+  // unset keeps an explicitly exported environment in charge.
+  if (!resolved || resolved === defaultHome) {
+    if (claudeHomeEnvOwned) {
+      delete process.env.CLAUDE_CONFIG_DIR;
+      claudeHomeEnvOwned = false;
+    }
+    return;
+  }
+  if (process.env.CLAUDE_CONFIG_DIR && !claudeHomeEnvOwned) {
+    return;
+  }
+  process.env.CLAUDE_CONFIG_DIR = resolved;
+  claudeHomeEnvOwned = true;
+}
+
+/**
+ * Tell the user once that auto-following tabs needs the official extension.
+ *
+ * The panel still works without it (sessions can be picked manually), so this
+ * is an informational notice rather than a dependency failure. Both the
+ * dismissal and the extension's presence suppress it for good.
+ */
+function notifyMissingClaudeExtension(context: vscode.ExtensionContext): void {
+  if (vscode.extensions.getExtension(CLAUDE_CODE_EXTENSION_ID)) {
+    return;
+  }
+  if (context.globalState.get<boolean>(MISSING_CLAUDE_EXTENSION_KEY)) {
+    return;
+  }
+  void vscode.window
+    .showInformationMessage(
+      "No Claude Code VS Code extension found. Session auto-follow is off; sessions can still be picked manually.",
+      "Install Claude Code",
+      "Don't show again",
+    )
+    .then((choice) => {
+      if (choice === "Install Claude Code") {
+        void vscode.commands.executeCommand(
+          "workbench.extensions.installExtension",
+          CLAUDE_CODE_EXTENSION_ID,
+        );
+      } else if (choice === "Don't show again") {
+        void context.globalState.update(MISSING_CLAUDE_EXTENSION_KEY, true);
+      }
+    });
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -97,15 +182,18 @@ export function activate(context: vscode.ExtensionContext): void {
   // Honour the `claudeHome` setting. Every reader resolves the config dir as
   // CLAUDE_CONFIG_DIR ?? ~/.claude, so exporting the setting as that env var
   // wires it in one place. An explicitly set environment still wins.
-  const configuredHome = vscode.workspace
-    .getConfiguration(CFG)
-    .get<string>("claudeHome", "")
-    .trim();
-  if (configuredHome && configuredHome !== "~/.claude" && !process.env.CLAUDE_CONFIG_DIR) {
-    process.env.CLAUDE_CONFIG_DIR = configuredHome;
-  }
+  syncClaudeHomeEnv();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration(`${CFG}.claudeHome`)) {
+        syncClaudeHomeEnv();
+      }
+    }),
+  );
+  notifyMissingClaudeExtension(context);
 
   const provider = new PanelViewProvider(context, log);
+  panelProvider = provider;
   // The knowledge view shares the usage panel's TabTracker rather than building
   // its own: both views must resolve to the same session, and a second tracker
   // would race the first on the same workspace state databases.
@@ -1366,7 +1454,10 @@ function escapeHtml(s: string): string {
 
 
 export function deactivate(): void {
-  /* nothing persistent */
+  // The panel's tracker listener outlives the webview, so it is not covered by
+  // the view's own onDidDispose when the extension itself goes away.
+  panelProvider?.dispose();
+  panelProvider = null;
 }
 
 /**
@@ -1491,6 +1582,11 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
   private tracker: TabTracker;
   private timer: NodeJS.Timeout | null = null;
   private fileWatcher: vscode.FileSystemWatcher | null = null;
+  /**
+   * The tracker listener is attached per resolved view, so it is replaced on
+   * every resolve and kept here to dispose the previous one.
+   */
+  private trackerListener: vscode.Disposable | null = null;
 
   /** Session the user pinned manually; suppresses auto-following. */
   private pinnedSessionId: string | null = null;
@@ -1606,16 +1702,33 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       this.stopHandshakeWatchdog();
       this.fileWatcher?.dispose();
       this.fileWatcher = null;
+      this.trackerListener?.dispose();
+      this.trackerListener = null;
       this.view = null;
     });
 
     this.tracker.start();
     context_subscribe(this.context, this.tracker);
-    this.tracker.onDidChange(() => {
+    // The tracker is shared and long-lived, so its listener outlives this
+    // webview. Recreating the view (hide/show, move, reload) resolves again;
+    // without dropping the previous listener each recreation would stack
+    // another refresh per tab change.
+    this.trackerListener?.dispose();
+    this.trackerListener = this.tracker.onDidChange(() => {
       // A pinned session keeps following its own transcript (the file watcher
       // handles that), but we still refresh so its status and numbers update.
       void this.refresh();
     });
+  }
+
+  /** Release the tracker listener; called on deactivate via subscriptions. */
+  dispose(): void {
+    this.trackerListener?.dispose();
+    this.trackerListener = null;
+    this.stopTimer();
+    this.stopHandshakeWatchdog();
+    this.fileWatcher?.dispose();
+    this.fileWatcher = null;
   }
 
   /** Force a refresh now. */

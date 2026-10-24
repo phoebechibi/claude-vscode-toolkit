@@ -35,13 +35,13 @@
 
 一切均在本地运行。本扩展只读写以下本地文件（当设置了 `CLAUDE_CONFIG_DIR` 环境变量时，以其替代 `~/.claude`）：
 
-- **读取并修补官方 Webview bundle。** 它会扫描 `~/.vscode/extensions`、`~/.vscode-insiders/extensions` 和 `~/.cursor/extensions` 中的 `anthropic.claude-code-*`，读取 `webview/index.js` 并把修补后的 bundle 写回。原始未修改的文件保留在旁边，名为 `webview/index.js.ccbak`。找不到预期锚点的 bundle 不会被改动。
+- **读取并修补官方 Webview bundle。** 它向 VS Code 询问当前启用的 Claude Code 扩展（`vscode.extensions.getExtension`），读取其 `webview/index.js` 并把修补后的 bundle 写回。使用自定义 `--extensions-dir` 或 Remote-SSH 时同样有效。原始未修改的文件保留在旁边，名为 `webview/index.js.ccbak`。找不到预期锚点的 bundle 不会被改动。
 - **发布 Claude 插件。** 它把 `assets/plugin` 复制到本地目录市场 `~/.agents/claude-plugins/personal-marketplace/plugins/changed-files-card`（或 `known_marketplaces.json` 中记录的 `installLocation`），并更新该市场的 `.claude-plugin/marketplace.json`。
 - **安装缓存副本。** 它把插件复制到 `~/.claude/plugins/cache/personal/changed-files-card/<version>/`。
 - **写入插件记录。** 它会写入 `~/.claude/plugins/installed_plugins.json`、`~/.claude/plugins/known_marketplaces.json`，以及 `~/.claude/settings.json` 中的 `enabledPlugins` / `extraKnownMarketplaces`。如果 `settings.json` 含有注释，首次规范化重写前会在 `~/.claude/settings.json.ccf-bak` 保留一份一次性副本。每次 JSON 写入都是原子的（临时文件 + 重命名），已有的共享文件若解析失败绝不会被默认值覆盖。同步前它会读取这些相同的文件（包括 `settings.json`），以探测在 Claude 自己的插件 UI 中被禁用或卸载的插件。
 - **安装清理辅助脚本**至 `~/.claude/hooks/changed-files-card-cleanup.cjs`。
 - **维护存活主机标记**于 `~/.claude/hooks/.changed-files-state/hosts.json`，其中包含运行本扩展的 VS Code 扩展宿主进程 PID（窗口打开期间每 30 秒刷新一次）。Hook 借助它在扩展被禁用时保持静默。
-- **运行本地 Hooks。** 插件注册了 `Stop` 和 `PostToolUse` 两个 Hook，在 `Write`、`Edit`、`MultiEdit` 和 `NotebookEdit`（以及 `Stop`）时运行本地 Node 脚本。Hook 输入从 stdin 传入（会话 id、cwd、工具名、文件路径）。脚本把每个会话的编辑条目存到 `~/.claude/hooks/.changed-files-state/<session>.json`（`.lock` 文件、原子写入、7 天 TTL 清理），检查记录的文件是否仍然存在，并运行只读的 `git -C <cwd> rev-parse` 和 `git status --porcelain` 用于给状态徽标着色。它还会读取扩展根目录下的 `.obsolete` 文件以确认本扩展仍处于安装状态。它不读取文件内容或对话记录。
+- **运行本地 Hooks。** 插件注册了 `Stop` 和 `PostToolUse` 两个 Hook，在 `Write`、`Edit`、`MultiEdit` 和 `NotebookEdit`（以及 `Stop`）时运行本地 Node 脚本。Hook 输入从 stdin 传入（会话 id、cwd、工具名、文件路径）。脚本把每个会话的编辑条目存到 `~/.claude/hooks/.changed-files-state/<session>.json`（`.lock` 文件、原子写入、7 天 TTL 清理），检查记录的文件是否仍然存在，并运行只读的 `git -C <cwd> rev-parse` 和 `git status --porcelain` 用于给状态徽标着色。它不读取文件内容或对话记录。
 - **卸载路径。** 独立的清理程序在手动运行时移除上述所有产物。
 
 不上传任何内容。没有网络请求，没有遥测，也没有统计分析。
@@ -66,7 +66,7 @@
 - 已安装副本：`~/.claude/plugins/cache/personal/changed-files-card/<version>/`
 - 记录于 `installed_plugins.json` 和 `enabledPlugins`
 
-该插件提供 Stop/PostToolUse Hooks，因此可以在 Claude 自己的插件 UI 中独立启用/禁用/卸载。其脚本在运行时仍会自行把关：`CLAUDE_CODE_ENTRYPOINT=claude-vscode`（终端/桌面/SDK 会话会静默退出）、VS Code 扩展已安装（不在 `.obsolete` 中），以及扩展至少有一个宿主进程存活（`hooks/.changed-files-state/hosts.json`，30 秒心跳）。因此禁用 VS Code 扩展并重载，即便插件状态尚未同步，Hook 也会立即静默。
+该插件提供 Stop/PostToolUse Hooks，因此可以在 Claude 自己的插件 UI 中独立启用/禁用/卸载。其脚本在运行时仍会自行把关：`CLAUDE_CODE_ENTRYPOINT=claude-vscode`（终端/桌面/SDK 会话会静默退出）、扩展至少有一个宿主进程存活（`hooks/.changed-files-state/hosts.json`，30 秒心跳）。因此禁用 VS Code 扩展并重载，即便插件状态尚未同步，Hook 也会立即静默。
 
 **VS Code 侧 —— Webview 补丁**（Claude 插件无法做到的部分）：对每个 `anthropic.claude-code-*` bundle 做受锚点约束的补丁，安装 `window.__ccFileOpen` RPC 桥、追加卡片渲染器，并在启用时追加 Chat Polish 片段：
 
@@ -87,6 +87,7 @@
 - `Changed Files Card: Toggle Enabled`
 - `Changed Files Card: Toggle Chat Polish` —— 独立于卡片切换助手消息的排版层。
 - `Changed Files Card: Re-apply After an Official Extension Update` —— 扩展在每次启动时也会自动重新检查。
+- `Changed Files Card: Check Compatibility` —— 报告已安装的官方 Claude Code 版本、`webview/index.js` 是否存在、卡片渲染标记与 RPC 桥接锚点是否就位，以及 Claude 插件是否已安装并启用；结论（`applied`、`not applied` 或 `incompatible`）写入输出通道。
 - `Changed Files Card: Disable and Restore Everything`
 
 Webview 补丁在安装/启用/禁用后需要 **Developer: Reload Window**。Hooks 在会话启动时加载，因此新卡片会出现在新会话中。

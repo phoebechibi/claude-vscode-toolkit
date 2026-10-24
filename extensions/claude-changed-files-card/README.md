@@ -70,12 +70,12 @@ Everything runs locally. The extension reads and writes only these local
 files (with `CLAUDE_CONFIG_DIR` replacing `~/.claude` when that environment
 variable is set):
 
-- **Reads and patches the official webview bundle.** It scans
-  `~/.vscode/extensions`, `~/.vscode-insiders/extensions` and
-  `~/.cursor/extensions` for `anthropic.claude-code-*`, reads
+- **Reads and patches the official webview bundle.** It asks VS Code which
+  Claude Code extension is active (`vscode.extensions.getExtension`), reads
   `webview/index.js`, and writes the patched bundle back. The pristine
   original is kept beside it as `webview/index.js.ccbak`. Bundles without the
-  expected anchors are left untouched.
+  expected anchors are left untouched. This also works with a custom
+  `--extensions-dir` and over Remote-SSH.
 - **Publishes the Claude plugin.** It copies `assets/plugin` into the local
   directory marketplace under
   `~/.agents/claude-plugins/personal-marketplace/plugins/changed-files-card`
@@ -107,9 +107,8 @@ variable is set):
   `~/.claude/hooks/.changed-files-state/<session>.json` (`.lock` files,
   atomic writes, 7-day TTL pruning), checks whether the recorded files still
   exist, and runs read-only `git -C <cwd> rev-parse` and
-  `git status --porcelain` to color status badges. It also reads the
-  extension root's `.obsolete` file to confirm this extension is still
-  installed. It does not read file contents or transcripts.
+  `git status --porcelain` to color status badges. It does not read file
+  contents or transcripts.
 - **Uninstall path.** The standalone cleaner removes these artifacts when
   run manually.
 
@@ -157,9 +156,9 @@ marketplace (the same mechanism as `claude-notify@personal`):
 The plugin contributes the Stop/PostToolUse hooks, so it can be
 enabled/disabled/uninstalled from Claude's own plugin UI independently.
 Its script still self-gates at runtime: `CLAUDE_CODE_ENTRYPOINT=claude-vscode`
-(terminal/desktop/SDK sessions exit silently), the VS Code extension is
-installed (not in `.obsolete`), and at least one of the extension's host
-processes is alive (`hooks/.changed-files-state/hosts.json`, 30s heartbeat).
+(terminal/desktop/SDK sessions exit silently) and at least one of the
+extension's host processes is alive (`hooks/.changed-files-state/hosts.json`,
+30s heartbeat).
 Disabling the VS Code extension and reloading therefore mutes the hooks even
 before plugin state catches up.
 
@@ -196,6 +195,11 @@ The feature exists only in the Claude Code **VS Code native UI**.
   typography layer independently of the card.
 - `Changed Files Card: Re-apply After an Official Extension Update` — the
   extension also re-checks automatically at every startup.
+- `Changed Files Card: Check Compatibility` — report the installed official
+  Claude Code version, whether `webview/index.js` exists, whether the
+  card-renderer markers and RPC bridge anchors are present, and whether the
+  Claude plugin is installed and enabled. The verdict (`applied`, `not applied`,
+  or `incompatible`) is printed to the output channel.
 - `Changed Files Card: Disable and Restore Everything`
 
 The webview patch needs **Developer: Reload Window** after install/enable/

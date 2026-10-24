@@ -47,8 +47,9 @@ The placeholder appears in both modes; Group mode uses the row's name span, Time
 
 ### Commands
 
-- **Session Tweaks: Re-apply After an Official Extension Update** (`claudeSessionTweaks.reapply`) — re-syncs every installed Claude Code webview with all tweaks forced on for this pass, and reports what was patched in the output channel.
-- **Session Tweaks: Disable and Restore Everything** (`claudeSessionTweaks.restore`) — turns `claudeSessionTweaks.enabled` off and splices this extension's segment out of every patched webview.
+- **Session Tweaks: Re-apply After an Official Extension Update** (`claudeSessionTweaks.reapply`) — re-syncs the installed Claude Code webview with all tweaks forced on for this pass, and reports what was patched in the output channel.
+- **Session Tweaks: Disable and Restore Everything** (`claudeSessionTweaks.restore`) — turns `claudeSessionTweaks.enabled` off and splices this extension's segment out of the patched webview.
+- **Session Tweaks: Check Compatibility** (`claudeSessionTweaks.checkCompatibility`) — reports the installed official extension's version, whether its `webview/index.js` exists, whether the patch marker is present, and whether the DOM anchors the renderer needs are still there. The result is a one-line verdict (fully applied, not applied yet, or incompatible with this Claude Code build); details go to the output channel.
 
 ### Settings
 
@@ -66,14 +67,14 @@ All settings live under `claudeSessionTweaks`. Changing any of them re-applies o
 
 1. Install the official **Claude Code** extension (`anthropic.claude-code`). This extension declares it as an extension dependency and will not activate without it.
 2. Install **Claude Session Tweaks** from the Marketplace, or from a `.vsix` via **Extensions: Install from VSIX…**.
-3. The first activation patches every installed Claude Code webview it can find. If it changed a bundle it offers **Reload Window** — accept it so the open panel loads the patched bundle.
+3. The first activation patches the installed Claude Code webview. If it changed the bundle it offers **Reload Window** — accept it so the open panel loads the patched bundle.
 4. Open the Claude Code session manager panel (the session list) to see the tweaks.
 
 Requirements:
 
-- VS Code `^1.94.0` (the `engines.vscode` floor), or a compatible Cursor build. The extension host must be a desktop application: it needs filesystem access to the home directory and cannot run in `vscode.dev`.
+- VS Code `^1.94.0` (the `engines.vscode` floor), or a compatible Cursor build. The extension host must be a desktop application: it needs filesystem access to the extension install directory and cannot run in `vscode.dev`.
 - The Claude Code native UI. The terminal CLI, the standalone desktop app, and the JetBrains plugin do not use this webview and are unaffected.
-- A normal installation of the Claude Code extension under `~/.vscode/extensions`, `~/.vscode-insiders/extensions`, or `~/.cursor/extensions`. All three are scanned on every activation.
+- The official Claude Code extension installed and enabled in VS Code. Its location is resolved through the Extension API, so Remote-SSH, portable installs and custom extension directories work too.
 
 The extension follows the panel, not the workspace: it is installed globally and applies to every window.
 
@@ -84,13 +85,12 @@ Everything runs locally. Nothing is uploaded, there is no telemetry, no analytic
 Files read:
 
 - The extension's own `media/session-tweaks.js` (the payload it injects) from its installed folder.
-- The directory listings of `~/.vscode/extensions`, `~/.vscode-insiders/extensions`, and `~/.cursor/extensions`, to find `anthropic.claude-code-*` folders.
-- For each match, `webview/index.js`.
+- The installed official extension's `webview/index.js`, located through the VS Code Extension API (no folder scan).
 - VS Code configuration values for `claudeSessionTweaks.*`.
 
 Files written:
 
-- The same `webview/index.js` files. The extension appends `window.__ccStweaksOpts={…};` plus one IIFE delimited by `/*cc-session-tweaks-start*/` and `/*cc-session-tweaks-end*/` at the very end of the file. When the feature is disabled or a setting changes, it removes only that trailing segment. These are the only files it ever modifies.
+- The same `webview/index.js` file. The extension appends `window.__ccStweaksOpts={…};` plus one IIFE delimited by `/*cc-session-tweaks-start*/` and `/*cc-session-tweaks-end*/` at the very end of the file. When the feature is disabled or a setting changes, it removes only that trailing segment. These are the only files it ever modifies.
 - Your user (`global`) settings, and only when you run **Session Tweaks: Disable and Restore Everything**, which writes `claudeSessionTweaks.enabled: false`.
 
 It never touches the official extension's host bundle (`extension.js`), never creates or reads a `.ccbak` backup file, and never writes to your workspace, your Claude Code transcripts, or any other location. Diagnostics go to the **Claude Session Tweaks** output channel in VS Code, not to a log file on disk.
@@ -101,7 +101,7 @@ This extension depends on details of the official Claude Code extension that are
 
 What it relies on:
 
-- The official extension id `anthropic.claude-code` and its versioned install folders (`anthropic.claude-code-<version>`) containing `webview/index.js`.
+- The official extension id `anthropic.claude-code`, resolved through `vscode.extensions.getExtension`, and the `webview/index.js` inside its extension path.
 - The webview bundle exposing `window.IS_SESSION_LIST_ONLY === true` on the session-list page; the payload does nothing on any other page.
 - The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`.
 - The host's `[data-status-dot]` marker for real status lights.

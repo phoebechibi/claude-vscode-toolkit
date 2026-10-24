@@ -27,32 +27,6 @@ function claudeHome() {
   return cfg && cfg.trim() ? cfg : path.join(os.homedir(), '.claude');
 }
 
-function extensionInstalled() {
-  const homes = [
-    path.join(os.homedir(), '.vscode', 'extensions'),
-    path.join(os.homedir(), '.vscode-insiders', 'extensions'),
-    path.join(os.homedir(), '.cursor', 'extensions'),
-  ];
-  for (const root of homes) {
-    let names;
-    try {
-      names = fs.readdirSync(root);
-    } catch {
-      continue;
-    }
-    let obsolete = {};
-    try {
-      obsolete = JSON.parse(fs.readFileSync(path.join(root, '.obsolete'), 'utf8') || '{}');
-    } catch { /* absent/empty */ }
-    // Match any publisher: the installed folder is "<publisher>.claude-changed-files-card-<version>".
-    // Gating on a fixed publisher prefix silently disabled the hooks after the public release.
-    if (names.some((n) => n.includes('.claude-changed-files-card-') && !obsolete[n])) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function pidAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -78,15 +52,15 @@ function liveExtensionHost(stateDir) {
   return alive.length > 0;
 }
 
+// The heartbeat written by the VS Code extension is the authoritative signal.
+// A folder-name scan cannot see the extension when VS Code runs with a custom
+// --extensions-dir or over Remote-SSH, so it would mute the hooks exactly for
+// the users whose bundle was patched successfully.
+const STATE_DIR = path.join(claudeHome(), 'hooks', '.changed-files-state');
 if (
   process.env.CLAUDE_CODE_ENTRYPOINT !== 'claude-vscode' ||
-  !extensionInstalled()
+  !liveExtensionHost(STATE_DIR)
 ) {
-  return;
-}
-
-const STATE_DIR = path.join(claudeHome(), 'hooks', '.changed-files-state');
-if (!liveExtensionHost(STATE_DIR)) {
   return;
 }
 

@@ -90,6 +90,10 @@
       {
         "command": "claudeSessionTweaks.restore",
         "title": "Session Tweaks: Disable and Restore Everything"
+      },
+      {
+        "command": "claudeSessionTweaks.checkCompatibility",
+        "title": "Session Tweaks: Check Compatibility"
       }
     ]
   },

@@ -1,8 +1,8 @@
 /**
  * Claude Session Tweaks — VS Code extension.
  *
- * Injects a self-contained IIFE into each installed `anthropic.claude-code-*`
- * webview bundle. The IIFE adjusts the session manager panel's DOM at
+ * Injects a self-contained IIFE into the active Claude Code webview bundle.
+ * The IIFE adjusts the session manager panel's DOM at
  * runtime: a full-width Search button, a Group/Project segmented control,
  * date grouping, and placeholder dots that keep session titles aligned.
  *
@@ -24,11 +24,11 @@
  *     "Claude Changed Files Card") are unaffected.
  */
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 
 const CFG = "claudeSessionTweaks";
+const OFFICIAL_EXTENSION = "anthropic.claude-code";
 const ENABLED = "enabled";
 const SEARCH_BUTTON = "searchButton";
 const MODE_SWITCHER = "modeSwitcher";
@@ -48,30 +48,25 @@ function log(m: string): void {
 // Discovery
 // ---------------------------------------------------------------------------
 
+/**
+ * Resolved through the Extension API instead of scanning well-known folders:
+ * Remote-SSH, portable installs and custom extension directories do not keep
+ * extensions under ~/.vscode/extensions. `extensionDependencies` guarantees
+ * the official extension is installed and activated before ours, so there is
+ * also no ambiguity between several installed versions.
+ */
 function extensionDirs(): string[] {
-  const homes = [
-    path.join(os.homedir(), ".vscode", "extensions"),
-    path.join(os.homedir(), ".vscode-insiders", "extensions"),
-    path.join(os.homedir(), ".cursor", "extensions"),
-  ];
-  const out: string[] = [];
-  for (const root of homes) {
-    let names: string[] = [];
-    try {
-      names = fs.readdirSync(root);
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      if (
-        name.startsWith("anthropic.claude-code-") &&
-        fs.existsSync(path.join(root, name, "webview", "index.js"))
-      ) {
-        out.push(path.join(root, name));
-      }
-    }
+  const dir = vscode.extensions.getExtension(OFFICIAL_EXTENSION)?.extensionPath;
+  if (!dir) {
+    log(`official ${OFFICIAL_EXTENSION} extension not found; nothing to patch`);
+    return [];
   }
-  return out;
+  const file = path.join(dir, "webview", "index.js");
+  if (!fs.existsSync(file)) {
+    log(`no webview bundle at ${file}; nothing to patch`);
+    return [];
+  }
+  return [dir];
 }
 
 // ---------------------------------------------------------------------------
@@ -130,6 +125,74 @@ function patchWebview(src: string, renderer: string, prelude: string): string {
     out = out.replace(/\s*$/, "") + "\n;" + prelude + renderer.trim() + "\n";
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Compatibility check
+// ---------------------------------------------------------------------------
+
+/**
+ * The host selectors the renderer keys on, read from the payload itself so
+ * this check cannot drift from what actually gets injected. Class-prefix
+ * selectors contribute their prefix (`sessionItem_`); the host's status-light
+ * attribute contributes `data-status-dot`.
+ */
+function rendererAnchors(renderer: string): string[] {
+  const anchors = new Set<string>();
+  for (const m of renderer.matchAll(/\[class\*="([^"]+)"\]/g)) {
+    anchors.add(m[1]);
+  }
+  if (renderer.includes("[data-status-dot]")) anchors.add("data-status-dot");
+  return [...anchors];
+}
+
+function checkCompatibility(context: vscode.ExtensionContext): void {
+  try {
+    const official = vscode.extensions.getExtension(OFFICIAL_EXTENSION);
+    const version =
+      (official?.packageJSON as { version?: string } | undefined)?.version ??
+      "unknown";
+    const dir = official?.extensionPath;
+    const file = dir ? path.join(dir, "webview", "index.js") : undefined;
+    const anchors = rendererAnchors(
+      fs.readFileSync(
+        path.join(context.extensionPath, "media", "session-tweaks.js"),
+        "utf8",
+      ),
+    );
+
+    let src: string | undefined;
+    if (file && fs.existsSync(file)) src = fs.readFileSync(file, "utf8");
+    const missing = src
+      ? anchors.filter((anchor) => !src.includes(anchor))
+      : anchors;
+    const patched = src ? isPatched(src) : false;
+
+    let verdict: string;
+    if (!official || !src || missing.length > 0) {
+      verdict = "incompatible with this Claude Code build";
+    } else if (patched) {
+      verdict = "fully applied";
+    } else {
+      verdict = "not applied yet";
+    }
+
+    log(`compatibility check: official version ${version}`);
+    log(`webview bundle: ${src ? file : "missing (webview/index.js)"}`);
+    log(`marker block: ${patched ? "present" : "absent"}`);
+    log(
+      `DOM anchors: ${anchors.length - missing.length}/${anchors.length} present` +
+        (missing.length > 0 ? ` (missing: ${missing.join(", ")})` : ""),
+    );
+    log(`verdict: ${verdict}`);
+
+    void vscode.window.showInformationMessage(`Session Tweaks: ${verdict}.`);
+  } catch (e) {
+    log(`compatibility check failed: ${(e as Error).message}`);
+    void vscode.window.showWarningMessage(
+      `Session Tweaks compatibility check failed: ${(e as Error).message}. See the output channel.`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -306,6 +369,9 @@ export function activate(context: vscode.ExtensionContext): void {
       installAll(context, true);
       void vscode.window.showInformationMessage("Session Tweaks: re-synced.");
     }),
+    vscode.commands.registerCommand(`${CFG}.checkCompatibility`, () =>
+      checkCompatibility(context),
+    ),
     vscode.commands.registerCommand(`${CFG}.restore`, async () => {
       restoring = true;
       try {

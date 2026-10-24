@@ -21,8 +21,8 @@
  * matching native "disabled" semantics). The restore command performs a full
  * physical uninstall of both halves.
  */
+import * as crypto from "crypto";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import {
@@ -31,6 +31,7 @@ import {
   syncPluginInstall,
   uninstallPluginArtifacts,
   claudeHome,
+  PLUGIN_ID,
 } from "./plugin-sync";
 
 const CFG = "claudeChangedFilesCard";
@@ -92,6 +93,15 @@ function hostsFile(): string {
   return path.join(hooksDir(), ".changed-files-state", "hosts.json");
 }
 
+/** Same tmp+rename idiom as plugin-sync: the hook treats an unparseable
+ *  hosts.json as "no live host", so a reader must never see a torn write. */
+function writeHostsAtomic(file: string, hosts: Array<{ pid: number }>): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(3).toString("hex")}`;
+  fs.writeFileSync(tmp, JSON.stringify(hosts));
+  fs.renameSync(tmp, file);
+}
+
 function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -117,8 +127,7 @@ function claimHost(): void {
     if (!hosts.some((h) => h.pid === process.pid)) {
       hosts.push({ pid: process.pid });
     }
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(hosts));
+    writeHostsAtomic(file, hosts);
   } catch (e) {
     log(`host claim failed: ${(e as Error).message}`);
   }
@@ -136,7 +145,7 @@ function releaseHost(): void {
     }
     const rest = hosts.filter((h) => h && h.pid !== process.pid);
     if (rest.length > 0) {
-      fs.writeFileSync(file, JSON.stringify(rest));
+      writeHostsAtomic(file, rest);
     } else {
       fs.rmSync(file, { force: true });
     }
@@ -181,30 +190,24 @@ function removeCleanupHelper(): void {
 // Webview bundle patch
 // ---------------------------------------------------------------------------
 
+const CLAUDE_CODE_ID = "anthropic.claude-code";
+
+/**
+ * The official extension's install dir, resolved through the extension
+ * registry so custom --extensions-dir, portable and remote installs work.
+ * Absent or without a webview bundle: log and leave the patch alone.
+ */
 function extensionDirs(): string[] {
-  const homes = [
-    path.join(os.homedir(), ".vscode", "extensions"),
-    path.join(os.homedir(), ".vscode-insiders", "extensions"),
-    path.join(os.homedir(), ".cursor", "extensions"),
-  ];
-  const out: string[] = [];
-  for (const root of homes) {
-    let names: string[] = [];
-    try {
-      names = fs.readdirSync(root);
-    } catch {
-      continue;
-    }
-    for (const name of names) {
-      if (
-        name.startsWith("anthropic.claude-code-") &&
-        fs.existsSync(path.join(root, name, "webview", "index.js"))
-      ) {
-        out.push(path.join(root, name));
-      }
-    }
+  const ext = vscode.extensions.getExtension(CLAUDE_CODE_ID);
+  if (!ext) {
+    log(`${CLAUDE_CODE_ID} not found; webview patch skipped`);
+    return [];
   }
-  return out;
+  if (!fs.existsSync(path.join(ext.extensionPath, "webview", "index.js"))) {
+    log(`webview/index.js missing in ${ext.extensionPath}; webview patch skipped`);
+    return [];
+  }
+  return [ext.extensionPath];
 }
 
 function countOccurrences(s: string, sub: string): number {
@@ -346,6 +349,110 @@ function restoreBundles(): string[] {
     }
   }
   return restored;
+}
+
+// ---------------------------------------------------------------------------
+// Compatibility check
+// ---------------------------------------------------------------------------
+
+/** Read-only view of the Claude-side half at the paths plugin-sync owns. */
+function pluginState(): { installed: boolean; enabled: boolean } {
+  let enabled = false;
+  try {
+    const d = JSON.parse(
+      fs.readFileSync(path.join(claudeHome(), "settings.json"), "utf8"),
+    );
+    enabled = d?.enabledPlugins?.[PLUGIN_ID] === true;
+  } catch {
+    /* absent/unreadable */
+  }
+  let installed = false;
+  try {
+    const d = JSON.parse(
+      fs.readFileSync(
+        path.join(claudeHome(), "plugins", "installed_plugins.json"),
+        "utf8",
+      ),
+    );
+    installed = Boolean(d?.plugins?.[PLUGIN_ID]?.length);
+  } catch {
+    /* absent/unreadable */
+  }
+  return { installed, enabled };
+}
+
+function compatibilityReport(): { lines: string[]; verdict: string } {
+  const lines: string[] = [];
+  let verdict = "incompatible";
+  const ext = vscode.extensions.getExtension(CLAUDE_CODE_ID);
+  if (!ext) {
+    lines.push(`official Claude Code: not installed (${CLAUDE_CODE_ID})`);
+  } else {
+    const version = String(ext.packageJSON?.version ?? "unknown");
+    const file = path.join(ext.extensionPath, "webview", "index.js");
+    lines.push(`official Claude Code: ${version} (${ext.extensionPath})`);
+    if (!fs.existsSync(file)) {
+      lines.push("webview/index.js: missing");
+    } else {
+      const onDisk = fs.readFileSync(file, "utf8");
+      // Anchors are measured against the bundle without our insertions, so a
+      // patched install reports the same anchor health as a pristine one.
+      const baseline = isPatched(onDisk) ? unpatchSurgical(onDisk) : onDisk;
+      const cardMarkers =
+        onDisk.includes(CARD_OPEN) && onDisk.includes(CARD_CLOSE);
+      const bridgeMarkers =
+        onDisk.includes(MARKER_A) ||
+        onDisk.includes(MARKER_B) ||
+        onDisk.includes(MARKER_C);
+      const anchorCounts = [ANCHOR_A, ANCHOR_B, ANCHOR_C].map((a) =>
+        countOccurrences(baseline, a),
+      );
+      const patchable = anchorCounts.some((n) => n === 1);
+      lines.push("webview/index.js: present");
+      lines.push(
+        `card-renderer markers: ${cardMarkers ? "present" : "missing"}`,
+      );
+      lines.push(`RPC bridge markers: ${bridgeMarkers ? "present" : "missing"}`);
+      lines.push(
+        `RPC bridge anchors: A ${anchorCounts[0]}×, B ${anchorCounts[1]}×, ` +
+          `C ${anchorCounts[2]}×${patchable ? "" : " (no usable anchor)"}`,
+      );
+      verdict = !patchable
+        ? "incompatible"
+        : cardMarkers && bridgeMarkers
+          ? "applied"
+          : "not applied";
+      if (patchable && isPatched(onDisk) && !(cardMarkers && bridgeMarkers)) {
+        lines.push("partial patch detected; run Re-apply");
+      }
+    }
+  }
+  const plugin = pluginState();
+  lines.push(
+    `Claude plugin: ${plugin.installed ? "installed" : "not installed"}, ` +
+      `${plugin.enabled ? "enabled" : "not enabled"}`,
+  );
+  if (verdict === "applied" && !(plugin.installed && plugin.enabled)) {
+    lines.push("note: cards stay empty until the plugin is installed and enabled");
+  }
+  lines.push(`verdict: ${verdict}`);
+  return { lines, verdict };
+}
+
+function checkCompatibility(): void {
+  try {
+    const { lines, verdict } = compatibilityReport();
+    for (const line of lines) log(line);
+    output.show(true);
+    void vscode.window.showInformationMessage(
+      `Changed Files Card: ${verdict}. See the output channel for details.`,
+    );
+  } catch (e) {
+    log(`compatibility check failed: ${(e as Error).message}`);
+    void vscode.window.showWarningMessage(
+      `Changed Files Card: compatibility check failed: ${(e as Error).message}`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -504,6 +611,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(`${CFG}.reapply`, () => {
       installAll(context, true);
       void vscode.window.showInformationMessage("Changed Files Card: re-synced.");
+    }),
+    vscode.commands.registerCommand("claudeChangedFilesCard.checkCompatibility", () => {
+      checkCompatibility();
     }),
     vscode.commands.registerCommand(`${CFG}.restore`, async () => {
       // Flip first so the change handler performs the functional disable,

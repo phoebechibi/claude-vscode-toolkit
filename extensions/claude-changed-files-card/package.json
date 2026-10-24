@@ -73,6 +73,10 @@
       {
         "command": "claudeChangedFilesCard.restore",
         "title": "Changed Files Card: Disable and Restore Everything"
+      },
+      {
+        "command": "claudeChangedFilesCard.checkCompatibility",
+        "title": "Changed Files Card: Check Compatibility"
       }
     ]
   },
