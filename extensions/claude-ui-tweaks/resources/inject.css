@@ -22,17 +22,14 @@
    so a theme token cannot dim only the middle pane. Scope an explicit dark
    stroke to the editor island so it reads as an inset seam (not a lit outline)
    while the primary/secondary islands keep their normal border. */
-/* The seam is a fixed perceptual step below the editor background, in OKLCH
-   lightness, rather than a fixed percentage of black mixed in. A ratio makes
-   the seam collapse towards black on already-dark themes; subtracting from L
-   keeps the same visual weight on every theme and can never go darker than
-   black. One rule covers light and dark, so nothing depends on the theme-kind
-   class names. The earlier declarations are fallbacks: without color-mix()
-   there is no seam, without relative colour syntax the mix approximates it. */
+/* The seam is the editor's own background mixed with black, so it is always
+   darker than the surface it belongs to, on any theme. Plain color-mix() is
+   used rather than relative colour syntax (oklch(from ...)): the latter is
+   newer and silently failed here, leaving the border at its original value.
+   15% black is a visible step that stays subtle on already-dark themes. */
 .monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
   border-color:var(--vscode-editor-background,#151515)!important;
-  border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 90%,#000)!important;
-  border-color:oklch(from var(--vscode-editor-background,#151515) calc(l - 0.04) c h)!important
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 85%,#000)!important
 }
 /* Detach the primary content panel from the Explorer icon rail (non-compact
    floating layout). The panel becomes its own fully-rounded bordered card;
