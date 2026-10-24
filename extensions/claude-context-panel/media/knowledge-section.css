@@ -1,0 +1,475 @@
+/* Workflow and Background sections — rendered by the Context panel.
+ *
+ * These two sections moved out of the Knowledge view because they describe what
+ * a session is *doing* (a running orchestration, a shell process) rather than
+ * what it has accumulated, and the running state belongs next to the turn stats
+ * rather than behind a second activity-bar icon.
+ *
+ * The widget primitives they share with the Knowledge view — status pills,
+ * `.ic-*` marks, meta chips, empty states, badge tones — live in shared.css,
+ * which both panels load. Only the two sections' own structure is here, so the
+ * Context panel does not have to ship Knowledge's todo/skill/file/card rules.
+ *
+ * Class names are unchanged from their Knowledge origins (`media/*.js` builds
+ * `className` strings by hand, so renaming would mean touching the JS too).
+ */
+
+/* ---------- background rows ---------- */
+
+/* Rows carry NO horizontal padding: the Context panel's `.row` is `padding:
+   1px 0`, so text starts at the section's 10px gutter and gets the full width.
+   Adding per-row padding on top of that gutter pushed text to x=40 and cut the
+   usable width from 260px to 200px — 23% of a 300px sidebar, spent on a
+   background tint. The hover background is painted with a spread box-shadow
+   instead, which extends past the row without consuming layout. */
+.task-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  border-radius: 5px;
+}
+
+/* A background row is a block stack: head line, then (when expanded) the
+   detail block underneath. The clickable head is the flex row. */
+.task {
+  padding: 2px 0;
+  border-radius: 5px;
+}
+
+/* Background rows expand on click, so they get the affordance of a control. */
+.task-head {
+  cursor: pointer;
+}
+
+/* Hover highlight painted outward: the 5px spread re-creates an inset without
+   shrinking the text column. */
+.task-head:hover,
+.task:focus-within .task-head {
+  box-shadow: 0 0 0 5px var(--hover);
+  border-radius: 3px;
+}
+
+/* A spread shadow needs room on both sides; the section gutter is 10px, so
+   rows clear it by 5px on each side with no clipping. */
+.task-head:hover {
+  position: relative;
+  z-index: 1;
+}
+
+.task-head:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.task-mark {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 19px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.task-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.task-label {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+/* Finished rows keep the end-time on the same line as the label. */
+.task-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.task-line .task-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.task-line .meta-when {
+  flex: 0 0 auto;
+  font-size: 10px;
+}
+
+/* Collapsed rows are one line: the title is truncated with an ellipsis and the
+   chevron sits at the row end. Expanding reveals the command below. */
+.task-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-chev {
+  flex: 0 0 auto;
+  font-size: 7px;
+  color: var(--muted);
+  transform: rotate(0deg);
+  transition: transform 0.15s ease;
+}
+
+.task.task-open .task-chev {
+  transform: rotate(90deg);
+}
+
+/* ---------- expanded detail ---------- */
+
+/* The expansion is a filled block, not just an indented continuation: at 260px
+   the command and the result run together without a surface to separate them,
+   and a bare rule read as more of the same text. A recessed panel — tinted
+   background, full border, rounded — makes it obvious the detail belongs to
+   the row above it and is not another row.
+   The tint is a theme variable (`--vscode-editorWidget-background`) so it
+   stays a recessive surface in light and dark rather than a fixed grey that
+   fights the sidebar.
+
+   The indent is 12px, not the 24px an indented continuation would use and not
+   0. Measured on a 300px sidebar, 24px cost ~9% of the text column for a shell
+   command that wraps anyway — but 0 loses the only depth cue separating an
+   expanded detail from the next collapsed row's head, which matters most now
+   that Background starts collapsed. Half keeps a clear offset (comparable to the
+   row mark's own 16px) while giving the command back ~12px of width. */
+.task-detail {
+  display: none;
+  margin: 5px 0 4px 12px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(
+    --vscode-editorWidget-background,
+    color-mix(in srgb, var(--fg) 6%, transparent)
+  );
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.task.task-open .task-detail {
+  display: block;
+}
+
+/* Fallback for engines without color-mix: the border and radius already
+   delimit the block, so losing the tint costs hierarchy, not legibility. */
+@supports not (background: color-mix(in srgb, red 10%, transparent)) {
+  .task-detail {
+    background: rgba(128, 128, 128, 0.1);
+  }
+}
+
+.detail-label {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.detail-label:first-child {
+  margin-top: 0;
+}
+
+/* The command is literal shell, so it uses the editor font and breaks anywhere
+   rather than overflowing a 250px-wide sidebar. */
+.detail-cmd {
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: var(--fg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  opacity: 0.92;
+}
+
+.detail-text {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The output-file row is a bare clickable path: no leading icon (a document
+   glyph read as "copy" at this size), the whole row is the target. */
+.detail-file {
+  margin-top: 5px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.detail-file:hover {
+  background: var(--hover);
+}
+
+.detail-file-path {
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 9.5px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- background status ---------- */
+
+.task-stale .task-label {
+  color: var(--muted);
+}
+/* Finished rows are reference history: dim the label so running work stands out. */
+.task-completed .task-label,
+.task-killed .task-label {
+  color: var(--muted);
+}
+
+.task-stop {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s, background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+/* Reveal on row hover or keyboard focus; turns red when armed. */
+.task-head:hover .task-stop,
+.task-stop:focus-visible {
+  opacity: 0.85;
+}
+
+.task-stop:hover {
+  opacity: 1;
+  color: var(--err);
+  background: color-mix(in srgb, var(--err) 14%, transparent);
+  border-color: color-mix(in srgb, var(--err) 40%, transparent);
+}
+
+.task-stop:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* color-mix fallback for older engines: the button still arms, tint is lost. */
+@supports not (background: color-mix(in srgb, red 10%, transparent)) {
+  .task-stop:hover {
+    background: rgba(241, 76, 76, 0.14);
+  }
+}
+
+/* ---------- workflow runs ---------- */
+
+/* A run is a stack: one compact head line, then the phase tree. */
+/* No horizontal padding. A background row's container (`.task`) has none, so
+   6px here pushed every workflow block 6px deeper than its counterpart — the
+   run's head line and its expansion both sat off-axis from the Background
+   section's rows. The hover tint is painted with a spread shadow on
+   `.wf-head`, which extends past the row without needing layout padding. */
+.wf {
+  padding: 1px 0;
+  border-radius: 5px;
+}
+
+.wf-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.wf-head:hover,
+.wf:focus-within .wf-head {
+  background: var(--hover);
+}
+
+.wf-head:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.wf-mark {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.wf-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wf-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  font-size: 12px;
+}
+
+/* The inline status pill sits on the same line as the name; shrink it a touch
+   so a long name + pill + count still fit 260px of sidebar. */
+.wf-head .pill {
+  padding: 1px 7px;
+  font-size: 10px;
+}
+
+/* done/total, tabular so the digits of successive rows line up. */
+.wf-count {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-count.is-complete {
+  color: var(--ok);
+}
+
+.wf-count.is-pending {
+  color: var(--warn);
+}
+
+/* One level only: the tree sits under the run's own mark, no deeper. A second
+   indent level here cost 21px of a 300px sidebar without adding information —
+   collapsing a run already establishes that its phases belong to it. */
+/* Same recessed-surface treatment as .task-detail, so a workflow run's
+   expansion reads as the same kind of thing as a background task's: a surface
+   belonging to the row above, not more rows. */
+/* Same recessed-surface treatment and the same 12px indent and vertical rhythm
+   as .task-detail: the two expansions sit at the same depth, so a workflow
+   run's tree and a background task's command line up. */
+.wf-detail {
+  display: none;
+  margin: 5px 0 4px 12px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(
+    --vscode-editorWidget-background,
+    color-mix(in srgb, var(--fg) 6%, transparent)
+  );
+}
+
+.wf.wf-open .wf-detail {
+  display: block;
+}
+
+@supports not (background: color-mix(in srgb, red 10%, transparent)) {
+  .wf-detail {
+    background: rgba(128, 128, 128, 0.1);
+  }
+}
+
+/* Launch summary, visible only when expanded — kept out of the collapsed head
+   so the list stays one line per run. */
+.wf-desc {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+  margin: 2px 0 4px;
+}
+
+/* Phase group: a short rail marks the agents as children of the phase. */
+.wf-phase {
+  margin-top: 3px;
+}
+
+.wf-phase-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 1px 0;
+}
+
+.wf-phase-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.wf-agent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 0;
+  border-radius: 4px;
+}
+
+.wf-agent-mark {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wf-agent-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
+/* Finished agents are reference history; dim them so in-flight work leads. */
+.wf-agent.is-done .wf-agent-label {
+  color: var(--muted);
+}
+
+/* A replaced attempt: struck through. The ban mark shows it was abandoned,
+   not failed. */
+.wf-agent.is-superseded .wf-agent-label {
+  color: var(--muted);
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+/* "retry 2" suffix distinguishing attempts that share one label. */
+.wf-attempt {
+  margin-left: 6px;
+  font-size: 9px;
+  color: var(--muted);
+  background: var(--chip-bg);
+  padding: 0 5px;
+  border-radius: 4px;
+  vertical-align: 1px;
+}
+
+.wf-agent.is-action {
+  cursor: pointer;
+}
+
+.wf-agent.is-action:hover {
+  box-shadow: 0 0 0 5px var(--hover);
+  border-radius: 3px;
+  position: relative;
+  z-index: 1;
+}
+
+.wf-agent:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}

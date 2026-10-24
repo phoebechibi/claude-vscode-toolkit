@@ -1,0 +1,27 @@
+# Session detection
+
+How the panel decides which session to show.
+
+## How it finds the session
+
+In priority order:
+
+1. **The active tab.** The extension reads `vscode.window.tabGroups` and picks
+   the focused tab when its input is a `TabInputWebview` whose `viewType`
+   contains `claudeVSCodePanel` — the same test the official extension uses.
+2. **The official sidebar's selection**, read from workspace state
+   (`memento/webviewView.claudeVSCodeSidebarSecondary` → `sessionID`).
+3. **The busiest live session** for the current workspace, from
+   `~/.claude/sessions/*.json`.
+
+`TabInputWebview` does not expose the session id at runtime, but VS Code
+persists each webview tab's own state (`state.sessionID`) in the editor memento,
+and that is the primary binding now: it distinguishes two tabs both titled
+"Claude Code" and survives a rename. The tab's title against the official
+extension's `panelTabSessions` is the fallback, with inferred titles excluded
+(the official extension does the same) and the resolved id validated against
+the live session records. If several tabs remain genuinely ambiguous the panel
+says so and asks you to pick one. Use the list button in the panel's title bar
+(*Select Session Manually*) to pin a session manually; pinning disables
+auto-following until you choose "Follow active tab again".
+

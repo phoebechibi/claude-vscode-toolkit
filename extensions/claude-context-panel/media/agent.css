@@ -1,0 +1,169 @@
+/* Agent transcript panel — one workflow agent's work in an editor tab.
+   Theme-aware: every colour comes from a VS Code variable. */
+
+:root {
+  --border: var(--vscode-panel-border, rgba(128, 128, 128, 0.22));
+  --muted: var(--vscode-descriptionForeground, #8a8a8a);
+  --fg: var(--vscode-foreground, #cccccc);
+  --accent: var(--vscode-focusBorder, #4daafc);
+  --ok: var(--vscode-testing-iconPassed, #3fb950);
+  --code-bg: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.1));
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  line-height: 1.55;
+  color: var(--fg);
+  background: var(--vscode-editor-background, transparent);
+}
+
+.app {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 20px 24px 64px;
+}
+
+/* ---------- header ---------- */
+
+.head {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
+  margin-bottom: 20px;
+}
+
+.head h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.head-sub {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.run-link {
+  color: var(--accent);
+}
+
+/* ---------- tool chips ---------- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--code-bg);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- blocks ---------- */
+
+.block {
+  margin: 0 0 16px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+}
+
+.block.user {
+  border-left-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.block.assistant {
+  border-left-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+
+.block.thinking {
+  border-left-color: transparent;
+  opacity: 0.72;
+}
+
+.role {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+/* Markdown-ish rendering: the transcript holds real prose, so newlines and
+   code fences would otherwise be unreadable in one paragraph. */
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.text code,
+.tool-detail {
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 12px;
+  background: var(--code-bg);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+
+.tool {
+  margin: 0 0 8px;
+}
+
+.tool-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.tool-name.is-result {
+  color: var(--muted);
+}
+
+.tool-detail {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 6px 8px;
+  margin-top: 4px;
+  border-radius: 4px;
+  color: var(--fg);
+}
+
+.empty {
+  padding: 48px 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* color-mix fallback for older engines. */
+@supports not (background: color-mix(in srgb, red 10%, transparent)) {
+  .block.user {
+    border-left-color: rgba(77, 170, 252, 0.55);
+  }
+  .block.assistant {
+    border-left-color: rgba(63, 185, 80, 0.45);
+  }
+}

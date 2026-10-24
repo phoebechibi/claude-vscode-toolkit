@@ -1,0 +1,13 @@
+{
+  "name": "changed-files-card",
+  "version": "1.0.1",
+  "description": "在 VS Code 原生聊天中，每轮任务结束时把本轮修改文件渲染成可点击的折叠卡片（由 Claude Changed Files Card VS Code 扩展安装和联动）。纯终端、桌面端及扩展禁用时静默。",
+  "author": {
+    "name": "Phoebe Chibi"
+  },
+  "keywords": [
+    "vscode",
+    "ui",
+    "files"
+  ]
+}

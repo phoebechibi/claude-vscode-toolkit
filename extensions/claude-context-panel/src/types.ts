@@ -1,0 +1,554 @@
+/** Shared types for the Claude Context Panel extension. */
+
+/** A session discovered on disk or via the tab tracker. */
+export interface SessionInfo {
+  sessionId: string;
+  /** Project cwd the session belongs to. */
+  cwd: string;
+  /** Absolute path to the transcript jsonl, or null when not found. */
+  transcriptPath: string | null;
+  /** Human label: tab title, or first user message. */
+  title: string;
+  /** Whether a claude process reports this session as busy. */
+  status: "busy" | "idle" | "unknown";
+  /** How this session was located. */
+  source: "tab" | "sidebar" | "process" | "manual" | "panelTab";
+  lastUpdated: number;
+}
+
+/** Aggregated usage counters over deduped assistant messages. */
+export interface UsageTotals {
+  /** Unique assistant messages counted. */
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheCreation: number;
+  /**
+   * Sum of thinkingDurationMs (ms).
+   *
+   * Only ~22% of requests carry this field, so this is NOT the model's total
+   * generation time — `timing` measures that from record timestamps instead.
+   * Kept so the UI can report how sparse the field is.
+   */
+  modelTimeMs: number;
+  /** Number of messages that carried thinkingDurationMs. */
+  modelTimeSamples: number;
+  /** Mean per-request cache hit ratio, 0..1. */
+  cacheHitRate: number;
+  /** Number of requests that contributed to cacheHitRate. */
+  cacheHitSamples: number;
+  /**
+   * Cost in USD accumulated per model, keyed by model id.
+   *
+   * A session can switch models mid-flight (observed: 519 opus requests then 3
+   * sonnet). Pricing the whole session at the last model's rate overcharges
+   * the minority model, so each request is priced at its own rate and summed
+   * here. Keys with a null value are models we could not price.
+   */
+  costByModel: Record<string, number>;
+  /**
+   * Requests served per model id, keyed the same way as `costByModel`.
+   *
+   * A router can switch backends between requests (observed: one subagent
+   * split across step-5-preview, auto and hy4-preview), so "the" model is a
+   * distribution, not a single value. Counts, not costs, decide the dominant
+   * one — a cheap model would otherwise lose to an expensive minority.
+   */
+  requestsByModel: Record<string, number>;
+  /** Model ids seen but not priceable, for the UI to say so. */
+  unpricedModels: string[];
+}
+
+/**
+ * One API request's usage, as accumulated in `ParseState.messages`.
+ *
+ * Claude writes the same message several times while it streams: an early
+ * fragment with an all-zero usage object, then the final record with the real
+ * (cumulative) usage. The entry therefore stores the *latest* values seen for
+ * the id, and totals are adjusted by the delta on every redraw.
+ */
+export interface IngestedMessage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheCreation: number;
+  /** Per-request cache hit ratio, or null when the denominator was zero. */
+  cacheRatio: number | null;
+  durationMs: number;
+  model: string | null;
+  cost: number | null;
+  /** Index into ParseState.events, so a redraw can update its output count. */
+  eventIndex: number;
+}
+
+/** Token counters for one scope (main transcript or its subagents). */
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheCreation: number;
+  total: number;
+}
+
+/** Usage consumed by subagent transcripts under `<sessionId>/subagents/`. */
+export interface SubagentUsage extends TokenUsage {
+  requests: number;
+  files: number;
+  /** Sum of per-request cache hit ratios (divide by cacheHitSamples for the mean). */
+  cacheHitRate: number;
+  cacheHitSamples: number;
+  /** Priced cost of the subagent transcripts, or null when none was priceable. */
+  costUsd: number | null;
+  costByModel: Record<string, number>;
+  unpricedModels: string[];
+}
+
+/** Where the effective price table came from. */
+export interface PricingStatus {
+  source: "builtin" | "file" | "cache" | "file+cache";
+  overrideCount: number;
+  /** Epoch ms of the last successful fetch, or null. */
+  fetchedAt: number | null;
+  userFile: string;
+  fetchEnabled: boolean;
+}
+
+/** Cost of the whole session: main transcript plus its subagents. */
+export interface CostBreakdown {
+  /** Sum of the two, or null when nothing could be priced. */
+  totalUsd: number | null;
+  mainUsd: number | null;
+  subagentsUsd: number | null;
+  /** Priced cost per model, main and subagents merged. */
+  byModel: Record<string, number>;
+  unpricedModels: string[];
+}
+
+/** The Tokens row: main transcript plus the subagents it spawned. */
+export interface TokenBreakdown extends TokenUsage {
+  requests: number;
+  subagents: SubagentUsage;
+  /** Main + subagents. */
+  grandTotal: number;
+}
+
+/** The last assistant message, which represents current context size. */
+export interface LastUsage {
+  inputTokens: number;
+  cacheRead: number;
+  cacheCreation: number;
+  outputTokens: number;
+  model: string;
+  /** Context window size we assume for this model. */
+  windowSize: number;
+  /** True when the window size was assumed rather than known. */
+  windowAssumed: boolean;
+}
+
+/** Timing metrics derived from record timestamps. */
+export interface TimingStats {
+  /** Session wall-clock span in seconds. */
+  elapsedSec: number;
+  /**
+   * Time the model spent generating, seconds.
+   *
+   * Measured from record timestamps (trigger record -> assistant record), so it
+   * covers every request. The previous figure summed `thinkingDurationMs`,
+   * which only 22% of requests carry and so under-reported by ~5x.
+   */
+  modelTimeSec: number;
+  /**
+   * Time spent executing tools, seconds.
+   *
+   * Measured as assistant -> next tool_result record. A plain `user` record is
+   * NOT a tool result: it is the human's next prompt, and counting it here
+   * inflated this row by the user's typing time (measured 2.8x on a real
+   * session, where 64% of the old "tool time" was the user thinking).
+   */
+  toolTimeSec: number;
+  /**
+   * Time between the last assistant message and the human's next prompt.
+   * The complement of toolTimeSec, reported separately so a long session's
+   * wall clock has a visible owner.
+   */
+  humanTimeSec: number;
+  /**
+   * Median user -> next assistant gap in seconds (TTFT proxy).
+   * Only tool_result-triggered turns count; a human-triggered turn measures
+   * how long the human took to send the prompt, not model latency.
+   */
+  ttftMedianSec: number;
+  ttftSamples: number;
+  /**
+   * Output tokens per second over model generation.
+   *
+   * Generation time is the gap from the triggering record (tool_result or
+   * human prompt) to the assistant record that follows it, because the
+   * assistant timestamp marks the END of the stream. This covers every
+   * request, unlike the old thinkingDurationMs-only rate, which silently
+   * excluded the 78% of requests that carry no such field.
+   */
+  tokensPerSec: number;
+  /** Output tokens per second including tool execution, per whole turn. */
+  turnTokensPerSec: number;
+  /** Requests that contributed to tokensPerSec. */
+  speedSamples: number;
+}
+
+/** One row of the estimated category breakdown. */
+export interface CategoryEstimate {
+  key: string;
+  label: string;
+  tokens: number;
+  /** True when the value is derived from real transcript data. */
+  exact: boolean;
+  /** Optional qualification shown as a tooltip instead of a warning banner. */
+  note?: string;
+}
+
+/** Static, enumerable context sources. */
+export interface ContextSources {
+  /** Skills Claude Code actually lists: excludes those hidden by skillOverrides. */
+  skills: number;
+  /** Every skill found on disk, including disabled ones. */
+  installedSkills: number;
+  /** Skills hidden from the model by a skillOverride or `disable-model-invocation`. */
+  hiddenSkills: number;
+  /** MCP servers from user/project config and enabled plugins. */
+  mcpServers: number;
+  /** Enabled plugins, of the installed ones. */
+  plugins: number;
+  installedPlugins: number;
+  /** Skills contributed by enabled plugins (a subset of `skills`). */
+  pluginSkills: number;
+  /** MCP servers contributed by enabled plugins (a subset of `mcpServers`). */
+  pluginMcpServers: number;
+  /** Enabled plugin names, for the tooltip. */
+  pluginNames: string[];
+  /** Skills/mcp/plugins that failed to enumerate. */
+  errors: string[];
+}
+
+/** One item of a session's task list, from either tool family. */
+export interface TodoItem {
+  /** `#<n>` for task items, `todo-<n>` for TodoWrite items. */
+  id: string;
+  content: string;
+  status: "pending" | "in_progress" | "completed" | "deleted";
+  activeForm?: string;
+  description?: string;
+  blockedBy: string[];
+  blocks: string[];
+  source: "task" | "todo";
+}
+
+export interface TodoListSnapshot {
+  items: TodoItem[];
+  /** How the list was reconstructed, so the panel can say so. */
+  source: "tasks-dir" | "tasks-transcript" | "todo-transcript" | "none";
+  errors: string[];
+}
+
+export interface PlanSnapshot {
+  path: string;
+  name: string;
+  modifiedAt: number;
+  bytes: number;
+  preview: string;
+  /** True when the transcript named this file; false when inferred by recency. */
+  confirmed: boolean;
+}
+
+export interface MemoryFileSnapshot {
+  path: string;
+  name: string;
+  relative: string;
+  isIndex: boolean;
+  modifiedAt: number;
+  bytes: number;
+  /** True when the transcript says this session loaded the file. */
+  loaded: boolean;
+}
+
+/** A skill the session actually invoked via the Skill tool, aggregated. */
+export interface SkillInvocation {
+  /** Skill name as passed to the Skill tool. */
+  name: string;
+  /** Number of invocations in this session. */
+  count: number;
+  /** The args of the most recent invocation, truncated. */
+  lastArgs?: string;
+  /** Epoch ms of the most recent invocation. */
+  lastAt?: number;
+}
+
+export type BackgroundTaskStatus = "running" | "completed" | "failed" | "killed";
+
+/**
+ * A real background **process** the session launched: a Bash command run with
+ * `run_in_background` (an explicit background launch, or a foreground command
+ * the tool auto-backgrounded on timeout).
+ *
+ * Background *agents* are deliberately excluded — they are delegated
+ * subagents, not processes the user manages, and the official extension shows
+ * them in its own panel. This section is for the things a user thinks of as a
+ * background process: a server, a watcher, a long build, a data pipeline.
+ */
+export interface BackgroundTask {
+  /** The originating tool_use id, which the notification maps back to. */
+  useId: string;
+  /** The short runtime id (e.g. `bc73c8ovo`), once a result/notification names it. */
+  taskId?: string;
+  /** The full shell command, for process matching and a tooltip. */
+  command: string;
+  /** The command's first line, shown as the row label. */
+  label: string;
+  startedAt?: number;
+  endedAt?: number;
+  status: BackgroundTaskStatus;
+  /**
+   * A running task in a session that is no longer live: no completion
+   * notification ever arrived, so "running" is really "no result recorded".
+   */
+  stale?: boolean;
+  /** The engine's own summary line, present once the task stopped. */
+  summary?: string;
+  /** Path of the captured output file, when the notification names one. */
+  outputFile?: string;
+  /** The OS pid the kill action resolved the command to, when one is live. */
+  pid?: number;
+  /** True when a live descendant of the session matched the command. */
+  liveProcess?: boolean;
+  /**
+   * Description of the subagent that launched this task, when it came from a
+   * subagent transcript rather than the main conversation.
+   */
+  agent?: string;
+}
+
+/** Terminal status of a Task agent, from its `<task-notification>`. */
+export interface AgentCompletion {
+  taskId: string;
+  useId?: string;
+  status: "completed" | "failed" | "killed";
+  at: number;
+  summary: string;
+}
+
+/**
+ * One subagent run, for the Subagents section.
+ *
+ * Subagents write their own transcripts (`<sessionId>/subagents/agent-*.jsonl`)
+ * and never touch the main one while they run, so without this the panel looks
+ * frozen during a delegated task even though work is happening.
+ */
+export interface SubagentInfo {
+  agentId: string;
+  /** Human label from the agent's meta file (the Task description). */
+  description: string;
+  agentType: string;
+  /**
+   * Model requested at spawn time (`Task(model=...)`), when the caller passed
+   * one. This is an override, not the agent's configured tier: it is absent
+   * for `launchedWithDefaults` spawns even when the definition pins a model.
+   */
+  model?: string;
+  /**
+   * The agent's configured tier: its definition frontmatter, falling back to
+   * the spawn override and then "inherit".
+   */
+  declaredModel?: string;
+  /** Backend model that answered the most requests, per the transcript. */
+  servedModel?: string;
+  /** Full served-model distribution when the router switched mid-run. */
+  servedModels?: Array<{ model: string; requests: number }>;
+  toolUseId?: string;
+  /** Terminal notification, when the main transcript has one. */
+  completion?: "completed" | "failed" | "killed";
+  /** No terminal notification yet and the session is still in a turn. */
+  running: boolean;
+  startedAt: number | null;
+  lastAt: number | null;
+  /** Wall clock: lastAt - startedAt, or now - startedAt while running. */
+  elapsedSec: number;
+  requests: number;
+  tokens: TokenUsage;
+  costUsd: number | null;
+  /** The subagent's own last request, i.e. its context size. */
+  last: LastUsage | null;
+}
+
+/** Lifecycle of one `agent()` call inside a workflow run. */
+export type WorkflowAgentState = "start" | "progress" | "done" | "error";
+
+/**
+ * One subagent of a workflow run.
+ *
+ * Reconstructed from two files the runtime writes, because the transcript has
+ * no per-agent rows: the run's journal (`started` lines carry label + phase,
+ * `result` lines mark completion) and each `agent-*.meta.json` sibling.
+ */
+export interface WorkflowAgent {
+  /** 1-based position in the journal's start order. */
+  index: number;
+  label: string;
+  phase?: string;
+  agentId?: string;
+  /** Replayed from a prior run's journal instead of re-run. */
+  cached?: boolean;
+  /**
+   * 2 for the second attempt at the same label, 3 for the third, and so on.
+   * A resumed run re-runs a call whose (prompt, opts) did not change, so the
+   * journal can hold several attempts under one label.
+   */
+  attempt?: number;
+  /**
+   * An earlier attempt at a label that a later attempt took over: it never
+   * returned a result and no longer will. Distinct from `error` — it was not
+   * a failure, it was abandoned.
+   */
+  superseded?: boolean;
+  state: WorkflowAgentState;
+  error?: string;
+}
+
+/**
+ * A dynamic `Workflow(...)` run: a script that orchestrates many subagents.
+ *
+ * Distinct from `BackgroundTask`, which is a shell process. A workflow is a
+ * tree — a run with phases and agents under it — and it lives in the session's
+ * own artifact directories rather than as an OS process.
+ */
+export interface WorkflowRun {
+  /** Runtime id, `wf_<hex>-<hex>`. */
+  runId: string;
+  /** The task id the launch result reported (e.g. `wjdyya4b4`). */
+  taskId?: string;
+  /** `meta.name` when the script declared one; else derived from the script file. */
+  name: string;
+  description?: string;
+  /**
+   * `incomplete` is distinct from `running`: the run stopped with agents that
+   * never reported a result. A dead session leaves "running" rows that will
+   * never move, so they must not claim to be running.
+   */
+  status: "running" | "completed" | "incomplete" | "failed" | "killed";
+  /** Failure reason from the terminal notification, when status is failed. */
+  error?: string;
+  startedAt?: number;
+  endedAt?: number;
+  /** Derived from the journal: completed vs. ever-started agent count. */
+  agentCount: number;
+  doneCount: number;
+  /** Grouped in journal order — agents are listed under their phase. */
+  phases: WorkflowPhase[];
+  /** Agents that ran before/without a phase, plus any phase-less stragglers. */
+  orphanAgents: WorkflowAgent[];
+  /** Directory holding `journal.jsonl` and one transcript per agent. */
+  transcriptDir?: string;
+  /** The persisted script, opened from the row's detail. */
+  scriptPath?: string;
+}
+
+export interface WorkflowPhase {
+  title: string;
+  agents: WorkflowAgent[];
+}
+
+export interface KnowledgeSnapshot {
+  todos: TodoListSnapshot;
+  plan: PlanSnapshot | null;
+  memory: MemoryFileSnapshot[];
+  memoryDir: string | null;
+  skills: SkillInvocation[];
+  background: BackgroundTask[];
+  workflows: WorkflowRun[];
+}
+
+/** Everything the webview needs to render. */
+export interface PanelSnapshot {
+  session: SessionInfo | null;
+  last: LastUsage | null;
+  totals: UsageTotals;
+  /** Whole-session token consumption, main transcript plus subagents. */
+  tokens: TokenBreakdown;
+  timing: TimingStats;
+  categories: CategoryEstimate[];
+  sources: ContextSources;
+  /** Cost in USD summed across every model used (main + subagents). */
+  costUsd: number | null;
+  /** Model ids seen but not priceable, so the UI can say the cost is partial. */
+  unpricedModels: string[];
+  /** Main/subagent/model split behind the Cost row. */
+  cost: CostBreakdown;
+  /** Where the active price table came from. */
+  pricing: PricingStatus;
+  /**
+   * Background shell processes this session launched, or omitted/`[]` when it
+   * launched none. The panel renders the section only when this is non-empty:
+   * an idle session must not carry an empty header for it.
+   */
+  background?: BackgroundTask[];
+  /** `Workflow(...)` runs this session started; same empty-means-omitted rule. */
+  workflows?: WorkflowRun[];
+  /** Task-tool subagent runs, newest first; omitted when there are none. */
+  subagents?: SubagentInfo[];
+  /** Parse warnings worth surfacing to the user. */
+  warnings: string[];
+  /** How the session was located, e.g. `active tab "foo"`. */
+  reason: string;
+  /** Wall-clock ms when this snapshot was built. */
+  builtAt: number;
+}
+
+/** Incremental parse state kept per session. */
+export interface ParseState {
+  transcriptPath: string;
+  byteOffset: number;
+  /**
+   * message.id -> the latest usage counted for it.
+   *
+   * Streaming writes the same message several times with cumulative usage, so
+   * this is both the dedupe key and the value used to adjust totals by delta.
+   * Zero-usage fragments never enter the map.
+   */
+  messages: Map<string, IngestedMessage>;
+  totals: UsageTotals;
+  last: LastUsage | null;
+  timing: TimingStats;
+  /** First and last timestamps seen, epoch ms. */
+  firstTs: number | null;
+  lastTs: number | null;
+  /**
+   * Rolling list of transcript records for timing recomputation.
+   *
+   * `kind` distinguishes the three kinds of record that bound a turn, which is
+   * what makes the tool/human split possible:
+   *   - `assistant`: a deduped assistant message (the model's output)
+   *   - `tool`:      a user record carrying a tool_result
+   *   - `human`:     a user record carrying the human's actual next prompt
+   *
+   * `out` carries the assistant message's output token count, so the rate rows
+   * can be computed in a single pass without a second lookup structure.
+   */
+  events: Array<{
+    ts: number;
+    kind: "user" | "assistant" | "tool" | "human";
+    out?: number;
+  }>;
+  badLines: number;
+  totalLines: number;
+  /**
+   * Retained for compatibility with older snapshots. Generation duration is now
+   * measured from record timestamps (see `events`), because only 22% of
+   * requests carry a usable `thinkingDurationMs`.
+   */
+  speedSamples: Array<{ out: number; ms: number }>;
+  /**
+   * Estimated tokens occupied by conversation content (user text, assistant
+   * text, tool calls and tool results), derived from the transcript. Used to
+   * separate the conversation from system overhead in the category breakdown.
+   */
+  messageTokens: number;
+}

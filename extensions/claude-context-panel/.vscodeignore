@@ -1,0 +1,19 @@
+# Ship only what the running extension needs. The package otherwise includes
+# the TypeScript sources, build scripts and the throwaway prototype.
+src/**
+media-src/**
+docs/**
+README.zh-CN.md
+assets/icon.svg
+tsconfig.json
+esbuild.js
+prototype.py
+package-lock.json
+
+**/*.map
+*.vsix
+**/.DS_Store
+.git/**
+.github/**
+node_modules/**
+.scratch/**

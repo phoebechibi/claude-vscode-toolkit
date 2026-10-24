@@ -1,0 +1,324 @@
+/* Claude Context Panel — context window usage, turn stats and context sources.
+ *
+ * Shell, section chrome and theme variables come from shared.css, which the
+ * Knowledge panel also loads. Only Context-specific widgets are defined here.
+ */
+
+/* ---------- context bar ---------- */
+
+.ctx {
+  padding: var(--pad);
+  border-bottom: 1px solid var(--border);
+}
+
+.ctx-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+
+.ctx-label {
+  font-weight: 600;
+}
+
+.ctx-pct {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.ctx-pct.val-warn {
+  color: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground, #e5a000));
+}
+
+.ctx-pct.val-bad {
+  color: var(--vscode-charts-red, var(--vscode-editorError-foreground, #f14c4c));
+}
+
+.bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bar-bg);
+  overflow: hidden;
+}
+
+.bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+.bar-fill.val-good {
+  background: var(--vscode-charts-green, #3c9e4f);
+}
+
+.bar-fill.val-warn {
+  background: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground, #e5a000));
+}
+
+.bar-fill.val-bad {
+  background: var(--vscode-charts-red, var(--vscode-editorError-foreground, #f14c4c));
+}
+
+.ctx-sub {
+  margin-top: 5px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- sections ---------- */
+
+/* ---------- rows ---------- */
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--row-h);
+  padding: 1px 0;
+}
+
+.row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Exact values sit at full foreground weight; estimated ones are dimmed. This
+   is the only channel that distinguishes them — see panel.js row(). */
+.row-value {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.row-value:not(.est) {
+  color: var(--fg);
+}
+
+/* Semantic good→bad tones. Only metrics with an intrinsic direction get one
+   (context fill, prompt-cache hit rate, latency). Durations, counts, token
+   totals and cost have no good/bad direction and stay neutral, so colour never
+   asserts something the number does not mean.
+   Equal specificity to :not(.est) above, so this block must stay after it. */
+.val-good,
+.row-value.val-good {
+  color: var(--vscode-charts-green, #3c9e4f);
+}
+
+.val-ok,
+.row-value.val-ok {
+  color: var(--vscode-charts-blue, #3794ff);
+}
+
+.val-warn,
+.row-value.val-warn {
+  color: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground, #e5a000));
+}
+
+.val-bad,
+.row-value.val-bad {
+  color: var(--vscode-charts-red, var(--vscode-editorError-foreground, #f14c4c));
+}
+
+/* A row whose number carries a qualification tooltip shows a dotted underline
+   so the affordance is discoverable without a permanent banner. It inherits
+   the value's own colour (including a semantic tone) rather than forcing grey. */
+.row.hintable {
+  position: relative;
+  cursor: help;
+}
+
+.row.hintable .row-value {
+  text-decoration: underline dotted currentColor;
+  text-underline-offset: 2px;
+}
+
+/* Custom tooltip: native title tooltips are unreliable inside a sidebar
+   webview. Shown on hover or pinned by a click (see panel.js). */
+.row.hintable::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, #ddd);
+  border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  /* Breakdown tooltips carry one figure per line; prose tips are unaffected. */
+  white-space: pre-line;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s ease;
+}
+
+.row.hintable:hover::after,
+.row.hintable.tip-open::after {
+  opacity: 1;
+}
+
+/* A hover-only tip must not block clicks on rows behind it, but a PINNED tip
+   has to swallow the click that dismisses it — otherwise the click passes
+   through the popup and collapses the section header above. Pseudo-element
+   clicks target the originating .row, whose handler toggles tip-open off. */
+.row.hintable.tip-open::after {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* No per-row leading dot: 17 of 22 rows carried a 7px accent-coloured bullet
+   that encoded nothing, and it competed with the mini-bars in the category
+   section so "which rows have a chart" stopped being visually certain. */
+
+/* category bar inside a row */
+.mini-bar {
+  flex: 0 0 42px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bar-bg);
+  overflow: hidden;
+}
+
+.mini-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.mini-bar span.est {
+  opacity: 0.55;
+}
+
+/* ---------- subagents ---------- */
+
+.sub-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  position: relative;
+  cursor: help;
+}
+
+.sub-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.sub-dot.running {
+  background: var(--run);
+  animation: subpulse 1.4s ease-in-out infinite;
+}
+
+.sub-dot.done {
+  background: var(--ok);
+}
+
+.sub-dot.failed {
+  background: var(--err);
+}
+
+.sub-dot.unknown {
+  background: var(--warn);
+}
+
+@keyframes subpulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.sub-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sub-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sub-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sub-value {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.sub-meta {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Same custom tooltip mechanism as .row.hintable, but for a two-line row. */
+.sub-row::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, #ddd);
+  border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-line;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s ease;
+}
+
+.sub-row:hover::after {
+  opacity: 1;
+}
+
+/* ---------- warnings ---------- */
+
+/* ---------- footer ---------- */
+
+.footnote {
+  padding: 8px 10px 12px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.footnote code {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 10px;
+}

@@ -1,0 +1,47 @@
+# Changelog
+
+All notable changes to this extension are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.17.0] - 2026-10-24
+
+Initial public release.
+
+### Added
+
+- **Claude Ctx** sidebar view: current context size as a share of the model's
+  window, with a progress bar that turns amber past 60% and red past 85%.
+- Six-way context breakdown — messages (exact, from the transcript) plus
+  estimated system prompt, system tools, MCP tools, skills and meta context —
+  and the average per-request cache hit rate.
+- Turn stats: response and whole-turn token rate, elapsed time, model time,
+  tool time, time spent by the user, median TTFT, tokens in/out, cache hit
+  rate, cost and request count.
+- Context sources: the skills the model is actually shown, MCP servers from
+  user/project config and enabled plugins, and how many plugins are enabled
+  out of installed.
+- Subagents section that reads each agent's own transcript incrementally and
+  shows its tier, live timer, requests, tokens, cost and context.
+- Workflow section that reconstructs a run's three-level tree (run → phases →
+  agents) from its `journal.jsonl` and opens an agent's transcript in an
+  editor.
+- Background section for shell tasks launched with `run_in_background`,
+  reconstructed from the transcript, with a best-effort, guarded stop button.
+- **Claude Knowledge** view: the session's task list (`TodoWrite` and
+  `TaskCreate`/`TaskUpdate`, preferring the on-disk task files), its plan file
+  with confirmed and inferred paths marked differently, the memory files it
+  actually loaded, and the skills it invoked.
+- **Claude Customize** launcher plus a configuration editor for subagents,
+  skills and MCP servers, using Claude Code's User / Project / Local tiers and
+  writing the same files the CLI reads. Agent enable/disable renames the file;
+  skills use `skillOverrides`; MCP servers cover stdio, http, sse and ws.
+- Plugin editor with Plugins and Marketplace tabs; install and marketplace-add
+  run the `claude plugin` CLI in a terminal rather than reimplementing it.
+- Follow the active Claude Code tab, with fallbacks to the official sidebar's
+  selection and the busiest live session, plus manual session pinning.
+- Incremental transcript parsing so refreshes only read newly appended bytes.
+- Optional third-party model price fetch (one public HTTPS GET per refresh
+  period, no session data) with a local price-file override.
+- Packaging metadata for the first public release: MIT license, `phoebechibi`
+  publisher, repository/homepage/bugs links and a 256×256 icon.

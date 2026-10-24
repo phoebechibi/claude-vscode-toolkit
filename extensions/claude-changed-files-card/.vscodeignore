@@ -1,0 +1,17 @@
+# Ship only what the running extension needs. Sources, build inputs, docs and
+# development artifacts stay in the repository.
+src/**
+media-src/**
+docs/**
+assets/icon.svg
+tsconfig.json
+README.zh-CN.md
+esbuild.js
+node_modules/**
+**/*.map
+*.vsix
+**/.DS_Store
+package-lock.json
+.git/**
+.github/**
+.scratch/**

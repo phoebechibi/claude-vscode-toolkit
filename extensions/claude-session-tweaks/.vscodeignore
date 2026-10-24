@@ -1,0 +1,13 @@
+src/**
+media-src/**
+docs/**
+assets/icon.svg
+tsconfig.json
+esbuild.js
+node_modules/**
+**/*.map
+*.vsix
+**/.DS_Store
+.git/**
+package-lock.json
+README.zh-CN.md

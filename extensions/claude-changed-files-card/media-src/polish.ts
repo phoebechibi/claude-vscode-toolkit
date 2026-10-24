@@ -1,0 +1,333 @@
+/*
+ * Chat Polish level 2 — typography + real syntax highlighting.
+ *
+ * Bundled (esbuild IIFE) with highlight.js core (BSD-3-Clause) plus a curated
+ * language set; see media/third-party-licenses.txt for the license text.
+ *
+ * Runtime contract: this file is appended verbatim to the official webview's
+ * index.js, so it must stay a self-contained IIFE with no module imports left
+ * (esbuild inlines everything). It must not throw on unknown DOM shapes.
+ */
+
+import hljs from "highlight.js/lib/core";
+import typescript from "highlight.js/lib/languages/typescript";
+import javascript from "highlight.js/lib/languages/javascript";
+import python from "highlight.js/lib/languages/python";
+import json from "highlight.js/lib/languages/json";
+import bash from "highlight.js/lib/languages/bash";
+import xml from "highlight.js/lib/languages/xml";
+import css from "highlight.js/lib/languages/css";
+import markdown from "highlight.js/lib/languages/markdown";
+import sql from "highlight.js/lib/languages/sql";
+import yaml from "highlight.js/lib/languages/yaml";
+import go from "highlight.js/lib/languages/go";
+import rust from "highlight.js/lib/languages/rust";
+import java from "highlight.js/lib/languages/java";
+import c from "highlight.js/lib/languages/c";
+import cpp from "highlight.js/lib/languages/cpp";
+import csharp from "highlight.js/lib/languages/csharp";
+import ruby from "highlight.js/lib/languages/ruby";
+import php from "highlight.js/lib/languages/php";
+import dockerfile from "highlight.js/lib/languages/dockerfile";
+import ini from "highlight.js/lib/languages/ini";
+import toml from "highlight.js/lib/languages/ini"; // highlight.js has no TOML grammar; INI is the closest neutral fallback
+import diff from "highlight.js/lib/languages/diff";
+import plaintext from "highlight.js/lib/languages/plaintext";
+import kotlin from "highlight.js/lib/languages/kotlin";
+import swift from "highlight.js/lib/languages/swift";
+import powershell from "highlight.js/lib/languages/powershell";
+
+hljs.registerLanguage("typescript", typescript);
+hljs.registerLanguage("javascript", javascript);
+hljs.registerLanguage("python", python);
+hljs.registerLanguage("json", json);
+hljs.registerLanguage("bash", bash);
+hljs.registerLanguage("xml", xml);
+hljs.registerLanguage("css", css);
+hljs.registerLanguage("markdown", markdown);
+hljs.registerLanguage("sql", sql);
+hljs.registerLanguage("yaml", yaml);
+hljs.registerLanguage("go", go);
+hljs.registerLanguage("rust", rust);
+hljs.registerLanguage("java", java);
+hljs.registerLanguage("c", c);
+hljs.registerLanguage("cpp", cpp);
+hljs.registerLanguage("csharp", csharp);
+hljs.registerLanguage("ruby", ruby);
+hljs.registerLanguage("php", php);
+hljs.registerLanguage("dockerfile", dockerfile);
+hljs.registerLanguage("ini", ini);
+hljs.registerLanguage("toml", toml);
+hljs.registerLanguage("diff", diff);
+hljs.registerLanguage("plaintext", plaintext);
+hljs.registerLanguage("kotlin", kotlin);
+hljs.registerLanguage("swift", swift);
+hljs.registerLanguage("powershell", powershell);
+
+hljs.registerAliases(
+  ["ts", "tsx", "mts", "cts"],
+  { languageName: "typescript" },
+);
+hljs.registerAliases(
+  ["js", "jsx", "mjs", "cjs", "node"],
+  { languageName: "javascript" },
+);
+hljs.registerAliases(["sh", "shell", "zsh", "fish"], { languageName: "bash" });
+hljs.registerAliases(["py", "python3"], { languageName: "python" });
+hljs.registerAliases(["yml"], { languageName: "yaml" });
+hljs.registerAliases(["html", "htm", "vue", "svelte", "svg", "xhtml"], {
+  languageName: "xml",
+});
+hljs.registerAliases(["md", "mdx"], { languageName: "markdown" });
+hljs.registerAliases(["cs"], { languageName: "csharp" });
+hljs.registerAliases(["c++", "cc", "cxx", "hpp"], { languageName: "cpp" });
+hljs.registerAliases(["rb", "erb"], { languageName: "ruby" });
+hljs.registerAliases(["ps1", "pwsh"], { languageName: "powershell" });
+hljs.registerAliases(["docker"], { languageName: "dockerfile" });
+hljs.registerAliases(["text", "txt", "conf"], { languageName: "plaintext" });
+hljs.registerAliases(["jsonc"], { languageName: "json" });
+
+declare global {
+  interface Window {
+    __ccChatPolish?: boolean;
+  }
+}
+
+const SCOPE = '[data-testid="assistant-message"] .cc-md';
+
+// Design notes: numbers stay close to the official 13px base so the narrow
+// side panel does not balloon; colors prefer VS Code's own injected theme
+// vars and fall back to the Light/Dark+ palette per body class, so custom
+// themes adapt and default themes still look native.
+const CSS = `
+.cc-md{--cc-body:calc(var(--vscode-chat-font-size,13px) + 1px);font-size:var(--cc-body);line-height:1.6;max-width:min(100%,820px)}
+.cc-md.cc-md-think{--cc-body:var(--vscode-chat-font-size,13px)}
+.cc-md>*:first-child{margin-top:0}
+.cc-md>*:last-child{margin-bottom:0}
+.cc-md p{margin:.4em 0 .5em}
+.cc-md :is(h1,h2,h3,h4,h5,h6){font-weight:600;line-height:1.4}
+.cc-md h1{font-size:1.28em;margin:.7em 0 .35em}
+.cc-md h2{font-size:1.14em;margin:.7em 0 .35em}
+.cc-md h3{font-size:1.05em;margin:.6em 0 .3em}
+.cc-md :is(h4,h5,h6){font-size:1em;margin:.55em 0 .25em}
+${SCOPE} ul{padding-inline-start:1.35em}
+${SCOPE} ol{padding-inline-start:max(1.25rem,3ch)}
+.cc-md ol:has(>li:nth-child(10)){padding-inline-start:max(1.25rem,4ch)}
+.cc-md ol:has(>li:nth-child(100)){padding-inline-start:max(1.25rem,5ch)}
+.cc-md li{margin:.12em 0}
+.cc-md li::marker{color:var(--app-secondary-foreground)}
+.cc-md li:has(>input[type=checkbox]){list-style:none;padding-inline-start:0}
+.cc-md blockquote{margin:.55em 0;padding:1px 0 1px 11px;border-left:3px solid var(--app-widget-border);color:var(--app-secondary-foreground)}
+.cc-md blockquote code{color:inherit}
+.cc-md hr{border:0;border-top:1px solid var(--app-widget-border);margin:.9em 0}
+.cc-md a{text-underline-offset:2px}
+${SCOPE} [class*="codeBlockWrapper_"]{margin:9px 0}
+${SCOPE} [class*="codeBlockWrapper_"] pre{box-sizing:border-box;padding:11px 14px;border:1px solid var(--app-widget-border);border-radius:6px;line-height:1.55;tab-size:4}
+${SCOPE} [class*="codeBlockWrapper_"].cc-codelabelled pre{padding-top:26px}
+${SCOPE} [class*="codeBlockWrapper_"] pre code{font-size:var(--app-monospace-font-size-small);line-height:1.55}
+${SCOPE} [class*="codeBlockWrapper_"] pre::-webkit-scrollbar{height:6px}
+${SCOPE} [class*="codeBlockWrapper_"] pre::-webkit-scrollbar-thumb{background:var(--app-widget-border);border-radius:9999px}
+.cc-codelabel{position:absolute;top:5px;left:11px;font-family:var(--app-monospace-font-family);font-size:10.5px;line-height:1;color:var(--app-secondary-foreground);opacity:.75;pointer-events:none;user-select:none}
+${SCOPE} table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;border:1px solid var(--app-widget-border);border-radius:4px;font-size:calc(var(--cc-body) - 1px);margin:.6em 0}
+${SCOPE} th,${SCOPE} td{padding:4px 9px;border:1px solid var(--app-widget-border)}
+.cc-md th{font-weight:600;text-align:left}
+${SCOPE} table code{font-size:12px;white-space:nowrap;overflow-wrap:normal;word-break:normal}
+${SCOPE} table::-webkit-scrollbar{height:6px}
+${SCOPE} table::-webkit-scrollbar-thumb{background:var(--app-widget-border);border-radius:9999px}
+.vscode-dark .cc-md .hljs,.vscode-high-contrast .cc-md .hljs{
+ --cc-hl-kw:var(--vscode-symbolIcon-keywordForeground,var(--vscode-terminal-ansiBlue,#569cd6));
+ --cc-hl-str:var(--vscode-symbolIcon-stringForeground,#ce9178);
+ --cc-hl-num:var(--vscode-symbolIcon-numberForeground,#b5cea8);
+ --cc-hl-fn:var(--vscode-symbolIcon-functionForeground,#dcdcaa);
+ --cc-hl-type:var(--vscode-symbolIcon-classForeground,var(--vscode-terminal-ansiCyan,#4ec9b0));
+ --cc-hl-var:#9cdcfe;
+ --cc-hl-comment:var(--vscode-terminal-ansiBrightBlack,#6a9955);
+ --cc-hl-add:rgba(0,160,80,.18);
+ --cc-hl-del:rgba(250,80,80,.18)}
+.vscode-light .cc-md .hljs{
+ --cc-hl-kw:var(--vscode-symbolIcon-keywordForeground,var(--vscode-terminal-ansiBlue,#0000ff));
+ --cc-hl-str:var(--vscode-symbolIcon-stringForeground,#a31515);
+ --cc-hl-num:var(--vscode-symbolIcon-numberForeground,#098658);
+ --cc-hl-fn:var(--vscode-symbolIcon-functionForeground,#795e26);
+ --cc-hl-type:var(--vscode-symbolIcon-classForeground,var(--vscode-terminal-ansiCyan,#267f99));
+ --cc-hl-var:#001080;
+ --cc-hl-comment:var(--vscode-terminal-ansiBrightBlack,#008000);
+ --cc-hl-add:rgba(0,128,0,.1);
+ --cc-hl-del:rgba(180,0,0,.1)}
+.cc-md .hljs-comment,.cc-md .hljs-quote{color:var(--cc-hl-comment);font-style:italic}
+.cc-md .hljs-keyword,.cc-md .hljs-selector-tag,.cc-md .hljs-doctag,.cc-md .hljs-name{color:var(--cc-hl-kw)}
+.cc-md .hljs-string,.cc-md .hljs-regexp,.cc-md .hljs-char{color:var(--cc-hl-str)}
+.cc-md .hljs-number,.cc-md .hljs-literal,.cc-md .hljs-symbol,.cc-md .hljs-bullet{color:var(--cc-hl-num)}
+.cc-md .hljs-title,.cc-md .hljs-section{color:var(--cc-hl-fn)}
+.cc-md .hljs-title.class_,.cc-md .hljs-type,.cc-md .hljs-built_in,.cc-md .hljs-class .hljs-title{color:var(--cc-hl-type)}
+.cc-md .hljs-attr,.cc-md .hljs-attribute,.cc-md .hljs-variable,.cc-md .hljs-template-variable,.cc-md .hljs-property,.cc-md .hljs-params{color:var(--cc-hl-var)}
+.cc-md .hljs-meta{color:var(--app-secondary-foreground)}
+.cc-md .hljs-addition{background:var(--cc-hl-add);border-radius:2px}
+.cc-md .hljs-deletion{background:var(--cc-hl-del);border-radius:2px}
+.cc-md .hljs-emphasis{font-style:italic}
+.cc-md .hljs-strong{font-weight:700}
+.vscode-high-contrast .cc-md code [class^="hljs-"]{color:inherit!important;background:0 0!important}
+`;
+
+const STYLE_ID = "cc-chat-polish-style";
+const BLOCK_TAGS = {
+  P: 1,
+  PRE: 1,
+  UL: 1,
+  OL: 1,
+  TABLE: 1,
+  BLOCKQUOTE: 1,
+  HR: 1,
+  H1: 1,
+  H2: 1,
+  H3: 1,
+  H4: 1,
+  H5: 1,
+  H6: 1,
+} as const;
+const SPECIAL_DIV = /(?:^|\s)(codeBlockWrapper_[\w-]+|katex-display(?:_[\w-]+)?)(?:\s|$)/;
+const ROOT_CLASS = /(?:^|\s)root_[\w-]+(?:\s|$)/;
+const LANG_CLASS = /(?:^|\s)language-([\w#+-]+)(?:\s|$)/;
+const MAX_HIGHLIGHT = 50_000;
+
+let rafPending = false;
+
+function injectStyle(): void {
+  if (document.getElementById(STYLE_ID)) return;
+  const el = document.createElement("style");
+  el.id = STYLE_ID;
+  el.textContent = CSS;
+  (document.head || document.documentElement).appendChild(el);
+}
+
+function isMarkdownRoot(el: Element): boolean {
+  if (el.tagName !== "SPAN" || !ROOT_CLASS.test(el.className)) return false;
+  if (el.classList.contains("cc-md")) return false;
+  const kids = el.children;
+  if (!kids.length) return false;
+  let blocks = 0;
+  for (let i = 0; i < kids.length; i++) {
+    const kid = kids[i];
+    if (BLOCK_TAGS[kid.tagName as keyof typeof BLOCK_TAGS]) {
+      blocks++;
+    } else if (kid.tagName === "DIV" && SPECIAL_DIV.test(kid.className || "")) {
+      blocks++;
+    } else {
+      return false;
+    }
+  }
+  return blocks > 0;
+}
+
+function tagRoots(scope: ParentNode): void {
+  const msgs = scope.querySelectorAll('[data-testid="assistant-message"]');
+  for (let m = 0; m < msgs.length; m++) {
+    const spans = msgs[m].querySelectorAll("span[class]");
+    for (let i = 0; i < spans.length; i++) {
+      const root = spans[i];
+      if (!isMarkdownRoot(root)) continue;
+      root.classList.add("cc-md");
+      if (root.closest('[class*="thinkingContent_"]')) {
+        root.classList.add("cc-md-think");
+      }
+    }
+  }
+}
+
+function languageOf(code: HTMLElement): string | null {
+  const m = LANG_CLASS.exec(code.className || "");
+  return m ? m[1].toLowerCase() : null;
+}
+
+function decorate(code: HTMLElement): void {
+  const lang = languageOf(code);
+  if (!lang) return;
+  const wrapper = code.closest('[class*="codeBlockWrapper_"]');
+
+  const known = hljs.getLanguage(lang);
+  if (!known) {
+    // Unknown grammar: still show the fence label so the chrome matches, but
+    // never highlight with autodetection (that produces wrong colors).
+    if (wrapper) {
+      let label = wrapper.querySelector(":scope > .cc-codelabel");
+      if (!label) {
+        label = document.createElement("span");
+        label.className = "cc-codelabel";
+        wrapper.insertBefore(label, wrapper.firstChild);
+        wrapper.classList.add("cc-codelabelled");
+      }
+      label.textContent = lang;
+    }
+    return;
+  }
+
+  const raw = code.textContent ?? "";
+  // textContent of an already-highlighted block recovers the exact source
+  // (token spans add no characters), so signature = length + tail is enough.
+  const sig = raw.length + ":" + raw.slice(-32);
+  if (code.dataset.ccSig === sig) return;
+
+  if (wrapper) {
+    let label = wrapper.querySelector(":scope > .cc-codelabel");
+    if (!label) {
+      label = document.createElement("span");
+      label.className = "cc-codelabel";
+      wrapper.insertBefore(label, wrapper.firstChild);
+      wrapper.classList.add("cc-codelabelled");
+    }
+    label.textContent = known.name;
+  }
+
+  if (raw.length > MAX_HIGHLIGHT) return;
+  try {
+    const out = hljs.highlight(raw, { language: lang, ignoreIllegals: true });
+    code.innerHTML = out.value; // hljs output is entity-escaped; safe to assign
+    code.dataset.ccSig = sig;
+  } catch {
+    /* leave plain on any grammar failure */
+  }
+}
+
+function scanCode(scope: ParentNode): void {
+  const codes = scope.querySelectorAll(
+    '[data-testid="assistant-message"] [class*="codeBlockWrapper_"] pre code[class]',
+  );
+  for (let i = 0; i < codes.length; i++) {
+    decorate(codes[i] as HTMLElement);
+  }
+}
+
+function scan(): void {
+  rafPending = false;
+  injectStyle();
+  tagRoots(document);
+  scanCode(document);
+}
+
+function schedule(): void {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(scan);
+}
+
+function boot(): void {
+  injectStyle();
+  schedule();
+  try {
+    new MutationObserver(schedule).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  } catch {
+    /* body not ready; interval below covers it */
+  }
+  // Safety net for mutations the observer coalescing misses.
+  setInterval(schedule, 1500);
+}
+
+if (!window.__ccChatPolish) {
+  window.__ccChatPolish = true;
+  if (document.body) boot();
+  else document.addEventListener("DOMContentLoaded", boot, { once: true });
+}

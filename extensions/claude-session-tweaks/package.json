@@ -1,0 +1,109 @@
+{
+  "name": "claude-session-tweaks",
+  "displayName": "Claude Session Tweaks",
+  "description": "Session manager tweaks for Claude Code: a full-width Search button, a Group/Timeline date grouping switch, and aligned session rows (VS Code native UI only).",
+  "version": "0.1.0",
+  "publisher": "phoebechibi",
+  "license": "MIT",
+  "author": {
+    "name": "Phoebe Chibi"
+  },
+  "icon": "assets/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit.git",
+    "directory": "extensions/claude-session-tweaks"
+  },
+  "bugs": {
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit/issues"
+  },
+  "homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-session-tweaks#readme",
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "claude",
+    "claude code",
+    "sessions",
+    "session manager",
+    "session search",
+    "search",
+    "timeline",
+    "date grouping",
+    "anthropic",
+    "productivity"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "extensionDependencies": [
+    "anthropic.claude-code"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "Claude Session Tweaks",
+      "properties": {
+        "claudeSessionTweaks.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Master switch for all tweaks: the Search button, the Group/Timeline switch and the placeholder dots that keep session rows aligned. Turning this off restores the original bundles. A reload is required."
+        },
+        "claudeSessionTweaks.inactiveIndicator": {
+          "type": "boolean",
+          "default": true,
+          "description": "Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. The real status lights are never touched. A reload is required after changing this."
+        },
+        "claudeSessionTweaks.searchButton": {
+          "type": "boolean",
+          "default": true,
+          "description": "Replace the search icon in the session manager with a full-width \"Search\" button under \"New session\". Searching itself is unchanged. A reload is required after changing this."
+        },
+        "claudeSessionTweaks.modeSwitcher": {
+          "type": "boolean",
+          "default": true,
+          "description": "Add a Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date (Today, Yesterday, 3 days ago, Last week, This month, Last month, Older). A reload is required after changing this."
+        },
+        "claudeSessionTweaks.defaultMode": {
+          "type": "string",
+          "default": "timeline",
+          "enum": [
+            "timeline",
+            "group"
+          ],
+          "enumDescriptions": [
+            "Group sessions by date.",
+            "Use the panel's own session groups; the extra button creates a new group."
+          ],
+          "description": "Which grouping mode the session manager starts in. Can be switched in the panel at any time. A reload is required after changing this."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "claudeSessionTweaks.reapply",
+        "title": "Session Tweaks: Re-apply After an Official Extension Update"
+      },
+      {
+        "command": "claudeSessionTweaks.restore",
+        "title": "Session Tweaks: Disable and Restore Everything"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "node esbuild.js --production",
+    "compile": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.94.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

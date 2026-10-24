@@ -1,0 +1,834 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import type { CategoryEstimate, ContextSources } from "./types";
+import { claudeHome } from "./scanner";
+
+/**
+ * Estimated 6-way context breakdown.
+ *
+ * The exact split is not recoverable from disk: Claude Code does not persist the
+ * system prompt, tool schemas, skill bodies or MCP tool definitions anywhere we
+ * can read (the `api-request` record only carries model/betas/max_tokens/
+ * thinking/context_management, and `api-request-blob` only the final user
+ * message). So every category except Messages is an estimate.
+ *
+ * The constants below were calibrated against a real session whose exact
+ * per-request input sizes we can measure. They are deliberately centralised so
+ * they can be corrected in one place.
+ */
+
+/**
+ * System prompt baseline, tokens.
+ *
+ * Calibrated so the estimated categories account for a plausible share of a
+ * real session's context. These are deliberately coarse: the exact values are
+ * not recoverable from disk, so the split is indicative rather than precise.
+ */
+const SYSTEM_PROMPT_BASE = 3_000;
+/** Tokens added per line of CLAUDE.md that was loaded. */
+const CLAUDE_MD_PER_LINE = 4;
+/** Built-in tool schema cost per tool, tokens. */
+const TOOL_SCHEMA_PER_TOOL = 150;
+/** Number of built-in tools typically available. */
+const BUILTIN_TOOL_COUNT = 30;
+/** MCP tool schema cost per server, tokens. */
+const MCP_TOKENS_PER_SERVER = 900;
+/**
+ * Skill overhead, tokens. Only a skill's frontmatter (name + description) sits
+ * in context until the skill is invoked, so this is intentionally small.
+ */
+const SKILL_OVERHEAD = 40;
+
+/** Rough token estimate for text: ~4 chars per token. */
+function approxTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/** 241424 -> "241K", for tooltip text. */
+function fmtTok(n: number): string {
+  if (n >= 1e6) {
+    return `${(n / 1e6).toFixed(1)}M`;
+  }
+  if (n >= 1e3) {
+    return `${Math.round(n / 1e3)}K`;
+  }
+  return String(n);
+}
+
+/** Count non-empty lines in a file, 0 when unreadable. */
+function countLines(p: string): number {
+  try {
+    const txt = fs.readFileSync(p, "utf8");
+    return txt.split("\n").filter((l) => l.trim()).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** Enumerate skills across the config dir and the user skills dir. */
+/**
+ * Per-skill listing overrides, as written to `settings.json`.
+ *
+ * `on` / absent  - listed with its description (default)
+ * `name-only`    - listed without its description, so ~0 context cost
+ * `user-invocable-only` - hidden from the model, still /name
+ * `off`          - hidden from the model entirely, 0 context cost
+ *
+ * See the `skillOverrides` key in Claude Code's settings schema.
+ */
+export type SkillOverride = "on" | "name-only" | "user-invocable-only" | "off";
+
+export interface SkillEntry {
+  name: string;
+  /** Directory the skill was read from. */
+  root: string;
+  /** Where the skill files live, independent of where overrides are written. */
+  installScope: "user" | "project" | "plugin";
+  description: string;
+  /** Approximate tokens this skill adds to the listing. */
+  tokens: number;
+  /** Effective override, defaulting to "on". */
+  override: SkillOverride;
+  /** `disable-model-invocation: true` in the frontmatter. */
+  modelDisabled: boolean;
+  /** True when the skill is hidden from the model and costs nothing. */
+  hidden: boolean;
+}
+
+/** A skill as shown in one scope of the editor. */
+export interface ScopedSkill {
+  name: string;
+  description: string;
+  installScope: "user" | "project" | "plugin";
+  /** Effective state after merging user then project (project wins). */
+  effective: SkillOverride;
+  /** Override defined in the scope's own settings file, or null when inherited. */
+  inScope: SkillOverride | null;
+  /** True when the effective state is inherited rather than set in scope. */
+  inherited: boolean;
+  hidden: boolean;
+  /** `disable-model-invocation: true`: user-invocable but never auto-listed. */
+  modelDisabled?: boolean;
+  /** Enabled plugin that ships this skill; undefined for user/project skills. */
+  plugin?: string;
+  /**
+   * Which tier supplied the effective value when this scope has no entry for
+   * the skill. "default" means no settings file mentions it.
+   */
+  effectiveFrom?: "user" | "project" | "local" | "default";
+  /**
+   * In User scope, a higher tier that shadows the global value (project or
+   * local), so the UI can explain why a global edit does not apply to this
+   * checkout. Undefined otherwise.
+   */
+  higherOverride?: { scope: "project" | "local"; value: SkillOverride };
+}
+
+/** One scope's view of skills for the editor. */
+export interface ScopedSkills {
+  scope: "user" | "project" | "local";
+  skills: ScopedSkill[];
+}
+
+/**
+ * Read `skillOverrides` from every settings source that honours it.
+ *
+ * Mirrors Claude Code's precedence: user, then the project's checked-in
+ * `settings.json`, then the project's private `settings.local.json`. All three
+ * are read by the CLI; local wins over project, project wins over user.
+ */
+export function readSkillOverrides(cwd?: string): Record<string, SkillOverride> {
+  const files: string[] = [path.join(claudeHome(), "settings.json")];
+  if (cwd) {
+    files.push(
+      path.join(cwd, ".claude", "settings.json"),
+      path.join(cwd, ".claude", "settings.local.json"),
+    );
+  }
+  const out: Record<string, SkillOverride> = {};
+  for (const f of files) {
+    let d: unknown;
+    try {
+      d = JSON.parse(fs.readFileSync(f, "utf8"));
+    } catch {
+      continue;
+    }
+    const ov = (d as { skillOverrides?: unknown })?.skillOverrides;
+    if (!ov || typeof ov !== "object") {
+      continue;
+    }
+    for (const [k, v] of Object.entries(ov as Record<string, unknown>)) {
+      if (v === "on" || v === "name-only" || v === "user-invocable-only" || v === "off") {
+        out[k] = v;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Enumerate skills across the config dir, the user skills dir and the project.
+ *
+ * Two subtleties that both inflate the count if ignored:
+ *  - `~/.claude/skills/<name>` is frequently a *symlink* to
+ *    `~/.agents/skills/<name>`, so scanning both roots double-counts. We key
+ *    on the skill's own `name:` field and dedupe.
+ *  - `skillOverrides` can hide a skill from the model entirely. A hidden skill
+ *    costs no context and must not be counted as active.
+ */
+export function enumerateSkills(
+  cwd?: string,
+  opts?: { includePlugins?: boolean },
+): {
+  count: number;
+  tokens: number;
+  errors: string[];
+  entries: SkillEntry[];
+} {
+  const roots = skillRoots(cwd, opts?.includePlugins === true);
+  const overrides = readSkillOverrides(cwd);
+  const byName = scanSkillRoots(roots, overrides);
+  const errors: string[] = [];
+
+  // Apply overrides last so a duplicate in a later root cannot resurrect a
+  // skill that a higher-precedence root hid.
+  let tokens = 0;
+  let count = 0;
+  for (const e of byName.values()) {
+    const ov = e.override;
+    // `disable-model-invocation` hides the skill from the model the same way
+    // an "off" override does; it stays user-invocable. Without this the panel
+    // counted skills Claude Code never lists.
+    e.hidden = ov === "off" || ov === "user-invocable-only" || e.modelDisabled;
+    if (e.hidden) {
+      // Hidden from the model: contributes nothing to the listing.
+      e.tokens = 0;
+      continue;
+    }
+    if (ov === "name-only") {
+      // Listed by name only, no description: a few tokens at most.
+      e.tokens = approxTokens(e.name) + 4;
+    }
+    tokens += e.tokens;
+    count++;
+  }
+
+  return { count, tokens, errors, entries: [...byName.values()] };
+}
+
+interface SkillRoot {
+  dir: string;
+  scope: "user" | "project" | "plugin";
+  /** Namespace prefix for plugin skills, e.g. `exa:`. */
+  prefix?: string;
+}
+
+/** The roots that define skills, tagged by the scope they belong to. */
+function skillRoots(cwd?: string, includePlugins = false): SkillRoot[] {
+  const roots: SkillRoot[] = [
+    { dir: path.join(claudeHome(), "skills"), scope: "user" },
+    { dir: path.join(os.homedir(), ".agents", "skills"), scope: "user" },
+  ];
+  if (cwd) {
+    roots.push({ dir: path.join(cwd, ".claude", "skills"), scope: "project" });
+  }
+  if (includePlugins) {
+    for (const plugin of enumeratePlugins(cwd).enabled) {
+      if (plugin.skillDirs.length) {
+        roots.push({
+          dir: path.join(plugin.installPath, "skills"),
+          scope: "plugin",
+          prefix: `${plugin.name}:`,
+        });
+      }
+    }
+  }
+  return roots;
+}
+
+/** Read every skill from the given roots, deduped by frontmatter name. */
+function scanSkillRoots(
+  roots: SkillRoot[],
+  overrides: Record<string, SkillOverride>,
+): Map<string, SkillEntry> {
+  const byName = new Map<string, SkillEntry>();
+  // A plugin skill symlinked into a user root would otherwise be counted twice
+  // under two different names.
+  const seenReal = new Set<string>();
+
+  for (const { dir: root, scope, prefix } of roots) {
+    let entries: string[] = [];
+    try {
+      entries = fs.readdirSync(root);
+    } catch {
+      continue;
+    }
+    for (const dirName of entries) {
+      const dir = path.join(root, dirName);
+      try {
+        if (!fs.statSync(dir).isDirectory()) {
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      let real = dir;
+      try {
+        real = fs.realpathSync(dir);
+      } catch {
+        /* keep the literal path */
+      }
+      if (seenReal.has(real)) {
+        continue;
+      }
+      const skillFile = path.join(dir, "SKILL.md");
+      let txt = "";
+      try {
+        txt = fs.readFileSync(skillFile, "utf8");
+      } catch {
+        try {
+          const alt = fs
+            .readdirSync(dir)
+            .filter((f) => f.toLowerCase().endsWith(".md"))
+            .sort((a, b) => a.length - b.length)[0];
+          if (alt) {
+            txt = fs.readFileSync(path.join(dir, alt), "utf8");
+          }
+        } catch {
+          /* unreadable skill dir */
+        }
+      }
+      if (!txt) {
+        continue;
+      }
+
+      const fm = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+      const rawName = fm?.[1]?.match(/^name:\s*(.+)$/m)?.[1]?.trim() || dirName;
+      // Plugin skills are listed as `plugin:skill`; the override key Claude
+      // Code uses is that namespaced name, not the bare frontmatter name.
+      const name = prefix ? `${prefix}${rawName}` : rawName;
+      const description =
+        fm?.[1]?.match(/^description:\s*([\s\S]*?)(?=^\w|\Z)/m)?.[1]?.replace(/\s+/g, " ").trim() ??
+        "";
+
+      const fmEnd = txt.indexOf("\n---", 4);
+      const header = fmEnd > 0 ? txt.slice(0, fmEnd) : txt.slice(0, 600);
+      const entry: SkillEntry = {
+        name,
+        root,
+        installScope: scope,
+        description,
+        tokens: approxTokens(header) + SKILL_OVERHEAD,
+        override: overrides[name] ?? "on",
+        modelDisabled: /^disable-model-invocation:\s*true\s*$/m.test(fm?.[1] ?? ""),
+        hidden: false,
+      };
+      // First root wins. Project roots are pushed last, so a project skill of
+      // the same name correctly overrides a global one.
+      if (!byName.has(name)) {
+        byName.set(name, entry);
+        seenReal.add(real);
+      }
+    }
+  }
+  return byName;
+}
+
+/**
+ * Skills for ONE editor scope.
+ *
+ * This is the distinction the flat enumeration blurred:
+ *  - User scope: only globally installed skills; overrides read/written in
+ *    `~/.claude/settings.json`, so changes apply to every project.
+ *  - Project scope: every skill available in this project (global ones load
+ *    here too, so they can be disabled for the repository), plus any
+ *    project-installed skills. Overrides read/written in the checked-in
+ *    `.claude/settings.json`.
+ *  - Local scope: the same list, but overrides read/written in the private
+ *    `.claude/settings.local.json`, which Claude Code sorts above project.
+ *
+ * The toggle reflects the override defined in the scope's own file; when that
+ * file says nothing the skill is marked inherited and shows the merged
+ * effective state up to that tier.
+ */
+export function enumerateScopedSkills(
+  cwd: string,
+  scope: "user" | "project" | "local",
+  overridesInScope: Record<string, SkillOverride>,
+  effectiveOverrides: Record<string, SkillOverride>,
+): ScopedSkills {
+  const all = skillRoots(cwd);
+  const visible =
+    scope === "user"
+      ? all.filter((r) => r.scope === "user")
+      : all; // project sees global + project skills
+  const byName = scanSkillRoots(visible, effectiveOverrides);
+
+  const skills: ScopedSkill[] = [...byName.values()]
+    .map((e) => {
+      const own = overridesInScope[e.name] ?? null;
+      const effective = effectiveOverrides[e.name] ?? "on";
+      return {
+        name: e.name,
+        description: e.description,
+        installScope: e.installScope,
+        effective,
+        inScope: own,
+        inherited: own === null,
+        hidden: effective === "off" || effective === "user-invocable-only",
+        modelDisabled: e.modelDisabled,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return { scope, skills };
+}
+
+/**
+ * Skills shipped by enabled plugins, grouped by plugin.
+ *
+ * They are listed alongside user/project skills because Claude Code lists them
+ * too (`plugin:skill`), but their files are read-only: the panel can write a
+ * `skillOverrides` entry, never the plugin's own directory.
+ */
+export function enumeratePluginSkills(
+  cwd: string,
+  overridesInScope: Record<string, SkillOverride>,
+  effectiveOverrides: Record<string, SkillOverride>,
+): ScopedSkill[] {
+  const out: ScopedSkill[] = [];
+  for (const plugin of enumeratePlugins(cwd).enabled) {
+    if (!plugin.skillDirs.length) {
+      continue;
+    }
+    const byName = scanSkillRoots(
+      [
+        {
+          dir: path.join(plugin.installPath, "skills"),
+          scope: "plugin",
+          prefix: `${plugin.name}:`,
+        },
+      ],
+      effectiveOverrides,
+    );
+    for (const e of byName.values()) {
+      const own = overridesInScope[e.name] ?? null;
+      const effective = effectiveOverrides[e.name] ?? "on";
+      out.push({
+        name: e.name,
+        description: e.description,
+        installScope: "plugin",
+        plugin: plugin.name,
+        effective,
+        inScope: own,
+        inherited: own === null,
+        hidden: effective === "off" || effective === "user-invocable-only",
+        modelDisabled: e.modelDisabled,
+      });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** One enabled plugin and what it contributes to a session's context. */
+export interface PluginInfo {
+  /** `name@marketplace`, the key `enabledPlugins` uses. */
+  spec: string;
+  /** Bare name, used to namespace its skills (`exa:search`). */
+  name: string;
+  version?: string;
+  installPath: string;
+  /** Absolute skill directories the plugin ships. */
+  skillDirs: string[];
+  agentCount: number;
+  /** MCP server names from the plugin's `mcp.json` / `.mcp.json`. */
+  mcpServers: string[];
+}
+
+/**
+ * Plugins enabled for this workspace.
+ *
+ * Plugin skills and MCP servers are listed to the model exactly like user ones,
+ * so leaving them out undercounts both the Context sources row and the skills /
+ * MCP token estimate. Hook-only plugins (notifiers, session bands) contribute
+ * nothing here, which is why an "enabled plugins" count and a "skills/MCP from
+ * plugins" count are reported separately.
+ */
+export function enumeratePlugins(cwd?: string): {
+  enabled: PluginInfo[];
+  installed: number;
+  errors: string[];
+} {
+  const errors: string[] = [];
+  const installedFile = path.join(claudeHome(), "plugins", "installed_plugins.json");
+  const installedRaw = readJson(installedFile);
+  const installedMap = installedRaw?.plugins;
+  if (!installedMap || typeof installedMap !== "object") {
+    return { enabled: [], installed: 0, errors };
+  }
+
+  const enabledMap = readEnabledPlugins(cwd);
+  const enabled: PluginInfo[] = [];
+  let installed = 0;
+
+  for (const [spec, value] of Object.entries(installedMap as Record<string, unknown>)) {
+    const list = Array.isArray(value) ? value : [value];
+    const rec = list[list.length - 1] as any;
+    const installPath =
+      rec && typeof rec.installPath === "string" ? rec.installPath : "";
+    if (!installPath || !fs.existsSync(installPath)) {
+      continue;
+    }
+    installed++;
+    // Installing a plugin enables it, and only an explicit false disables it.
+    // The exception is a project-scoped install: it belongs to one workspace,
+    // so it needs an explicit `true` in that workspace's settings.
+    const explicit = enabledMap[spec];
+    if (explicit === false || (explicit === undefined && rec?.scope === "project")) {
+      continue;
+    }
+    const name = spec.split("@")[0];
+    const skillDirs = listSkillDirs(path.join(installPath, "skills"));
+    const agentsDir = path.join(installPath, "agents");
+    let agentCount = 0;
+    try {
+      agentCount = fs
+        .readdirSync(agentsDir)
+        .filter((f) => f.endsWith(".md")).length;
+    } catch {
+      agentCount = 0;
+    }
+    const mcpServers: string[] = [];
+    for (const file of ["mcp.json", ".mcp.json"]) {
+      const d = readJson(path.join(installPath, file));
+      const servers = d?.mcpServers;
+      if (servers && typeof servers === "object") {
+        for (const key of Object.keys(servers)) {
+          if (!mcpServers.includes(key)) {
+            mcpServers.push(key);
+          }
+        }
+      }
+    }
+    enabled.push({
+      spec,
+      name,
+      version: typeof rec?.version === "string" ? rec.version : undefined,
+      installPath,
+      skillDirs,
+      agentCount,
+      mcpServers,
+    });
+  }
+
+  enabled.sort((a, b) => a.name.localeCompare(b.name));
+  return { enabled, installed, errors };
+}
+
+/**
+ * Count MCP servers the session can call: user config, approved project
+ * servers, and enabled plugins' manifests.
+ *
+ * A plugin server is only counted when no user/project server already owns the
+ * name (user config wins), which is also how Claude Code resolves duplicates.
+ */
+export function enumerateMcpServers(cwd?: string): {
+  count: number;
+  names: string[];
+  pluginCount: number;
+  errors: string[];
+} {
+  const errors: string[] = [];
+  const names = new Set<string>();
+
+  for (const p of [
+    path.join(claudeHome(), ".claude.json"),
+    path.join(os.homedir(), ".claude.json"),
+  ]) {
+    const d = readJson(p);
+    const servers = d?.mcpServers;
+    if (servers && typeof servers === "object") {
+      for (const key of Object.keys(servers)) {
+        names.add(key);
+      }
+    } else if (fs.existsSync(p) && d === null) {
+      errors.push(`${p}: unreadable`);
+    }
+  }
+
+  // Project `.mcp.json` servers need approval; an unapproved server is not
+  // active for the session and must not be counted.
+  if (cwd) {
+    const d = readJson(path.join(cwd, ".mcp.json"));
+    const servers = d?.mcpServers;
+    if (servers && typeof servers === "object") {
+      const approval = readProjectMcpApproval(cwd);
+      for (const key of Object.keys(servers)) {
+        if (approval.disabled.has(key)) {
+          continue;
+        }
+        if (approval.all || approval.enabled.has(key)) {
+          names.add(key);
+        }
+      }
+    }
+  }
+
+  const pluginNames = new Set<string>();
+  const plugins = enumeratePlugins(cwd);
+  for (const plugin of plugins.enabled) {
+    for (const server of plugin.mcpServers) {
+      if (!names.has(server)) {
+        pluginNames.add(server);
+      }
+      names.add(server);
+    }
+  }
+  errors.push(...plugins.errors);
+
+  return {
+    count: names.size,
+    names: [...names].sort(),
+    pluginCount: pluginNames.size,
+    errors,
+  };
+}
+
+/** Approved project MCP servers, from `~/.claude.json`'s project record. */
+function readProjectMcpApproval(cwd: string): {
+  all: boolean;
+  enabled: Set<string>;
+  disabled: Set<string>;
+} {
+  const d = readJson(path.join(os.homedir(), ".claude.json"));
+  const projects = d?.projects;
+  let project: any = null;
+  if (projects && typeof projects === "object") {
+    const target = path.resolve(cwd);
+    for (const [key, value] of Object.entries(projects)) {
+      try {
+        if (path.resolve(key) === target) {
+          project = value;
+          break;
+        }
+      } catch {
+        /* not a path */
+      }
+    }
+  }
+  return {
+    all: project?.enableAllProjectMcpServers === true,
+    enabled: new Set(
+      Array.isArray(project?.enabledMcpjsonServers)
+        ? project.enabledMcpjsonServers.filter((x: unknown) => typeof x === "string")
+        : [],
+    ),
+    disabled: new Set(
+      Array.isArray(project?.disabledMcpjsonServers)
+        ? project.disabledMcpjsonServers.filter((x: unknown) => typeof x === "string")
+        : [],
+    ),
+  };
+}
+
+/** Merged `enabledPlugins` (user, then project settings, project local last). */
+function readEnabledPlugins(cwd?: string): Record<string, boolean> {
+  const files = [path.join(claudeHome(), "settings.json")];
+  if (cwd) {
+    files.push(
+      path.join(cwd, ".claude", "settings.json"),
+      path.join(cwd, ".claude", "settings.local.json"),
+    );
+  }
+  const out: Record<string, boolean> = {};
+  for (const file of files) {
+    const d = readJson(file);
+    const map = d?.enabledPlugins;
+    if (map && typeof map === "object") {
+      for (const [spec, value] of Object.entries(map as Record<string, unknown>)) {
+        if (typeof value === "boolean") {
+          out[spec] = value;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Skill directories (containing a markdown file) under one plugin's skills/. */
+function listSkillDirs(root: string): string[] {
+  let entries: string[] = [];
+  try {
+    entries = fs.readdirSync(root);
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const name of entries) {
+    const dir = path.join(root, name);
+    try {
+      if (!fs.statSync(dir).isDirectory()) {
+        continue;
+      }
+      const hasMd = fs
+        .readdirSync(dir)
+        .some((f) => f.toLowerCase().endsWith(".md"));
+      if (hasMd) {
+        out.push(dir);
+      }
+    } catch {
+      /* unreadable skill dir */
+    }
+  }
+  return out;
+}
+
+function readJson(p: string): any {
+  try {
+    return JSON.parse(fs.readFileSync(p, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** CLAUDE.md files that would be auto-loaded for a cwd. */
+export function loadedClaudeMdLines(cwd: string): number {
+  const files = [
+    path.join(cwd, "CLAUDE.md"),
+    path.join(cwd, ".claude", "CLAUDE.md"),
+  ];
+  return files.reduce((sum, f) => sum + countLines(f), 0);
+}
+
+export interface EstimateInput {
+  /** Exact token count from the transcript. */
+  messageTokens: number;
+  /** Total context the API actually reported. */
+  totalContext: number;
+  cwd: string;
+  skills: ReturnType<typeof enumerateSkills>;
+  mcpServers: ReturnType<typeof enumerateMcpServers>;
+}
+
+/**
+ * Build the 6 rows shown in the panel.
+ *
+ * `messageTokens` is the only exact figure; it is subtracted from the measured
+ * context total, and the remaining budget is split across the estimated
+ * categories in proportion to their independently computed sizes. Scaling by
+ * relative weight (rather than clamping to the raw total) keeps every category
+ * visible with a meaningful share even when the absolute estimates are off.
+ */
+export function estimateCategories(input: EstimateInput): CategoryEstimate[] {
+  const systemPrompt =
+    SYSTEM_PROMPT_BASE + loadedClaudeMdLines(input.cwd) * CLAUDE_MD_PER_LINE;
+  const systemTools = BUILTIN_TOOL_COUNT * TOOL_SCHEMA_PER_TOOL;
+  const mcpTools = input.mcpServers.count * MCP_TOKENS_PER_SERVER;
+  const skills = input.skills.tokens;
+
+  // `messageTokens` is a character/4 approximation of every content block. It
+  // systematically overcounts, because it sums every tool_result ever written
+  // to the transcript while the API truncates and evicts old ones as the
+  // conversation grows — measured 1.12x on a 400-request session, and worse in
+  // longer ones.
+  //
+  // Clamping it to `totalContext` (the obvious fix) is also wrong: it makes the
+  // estimated budget exactly zero, every other category collapses to 0, and
+  // Messages renders as 100.0% — which reads as a real signal and is pure
+  // artefact.
+  //
+  // So the estimate is scaled to the measured total: Messages keeps the share
+  // its raw size implies, and the remainder is split across the static
+  // categories. This is the same "scale to fit" approach used for the static
+  // categories, applied to the one row that was assumed exact.
+  const rawMessages = input.messageTokens;
+  const over = rawMessages > input.totalContext;
+  const weights = systemPrompt + systemTools + mcpTools + skills;
+  // In the overflow regime the raw count is known to include evicted content,
+  // so do not let it drag Messages toward 100%. Give the static sources their
+  // independently-estimated share and let Messages take the remainder. At a
+  // large context the fixed overhead is genuinely small (~5-6%), so a high
+  // Messages share is real; the difference from a flat-out clamp is that the
+  // other rows stay visible instead of collapsing to exactly 0.
+  const messages = over
+    ? Math.max(0, input.totalContext - weights)
+    : rawMessages;
+
+  // Everything that is not the conversation itself.
+  const budget = Math.max(0, input.totalContext - messages);
+  const total = weights || 1;
+
+  const staticSpecs: Array<{ key: string; label: string; weight: number }> = [
+    { key: "systemPrompt", label: "System prompt", weight: systemPrompt },
+    { key: "systemTools", label: "System tools", weight: systemTools },
+    { key: "mcpTools", label: "MCP tools", weight: mcpTools },
+    { key: "skills", label: "Skills", weight: skills },
+  ];
+
+  // Round each share, then dump the residual (rounding can sum to budget ±2)
+  // into the largest weighted row so the static categories always total the
+  // budget exactly.
+  let allocated = 0;
+  const staticRows = staticSpecs.map((s) => {
+    const t = Math.round((s.weight / total) * budget);
+    allocated += t;
+    return { key: s.key, label: s.label, tokens: t, exact: false as const };
+  });
+  const biggest = staticRows.reduce((a, b) => (b.tokens > a.tokens ? b : a), staticRows[0]);
+  if (biggest && allocated !== budget) {
+    biggest.tokens = Math.max(0, biggest.tokens + (budget - allocated));
+  }
+
+  const rows: CategoryEstimate[] = [
+    // Marked estimated whenever the raw count had to be scaled to fit. Even
+    // when it fits, the figure is still a character/4 approximation, so the
+    // UI's tilde is honest rather than decorative.
+    {
+      key: "messages",
+      label: "Messages",
+      tokens: messages,
+      exact: false,
+      note: over
+        ? `Conversation estimate (${fmtTok(rawMessages)}) exceeds the API-reported context (${fmtTok(input.totalContext)}), because it counts tool results the API has since evicted. The split is scaled to fit and is indicative.`
+        : undefined,
+    },
+    ...staticRows,
+  ];
+
+  // Static categories now consume exactly `budget`; Meta only appears when a
+  // weight was zero and the residual could not be placed (e.g. no tools/skills
+  // modelled at all), in which case it carries the remainder.
+  const attributed = rows.reduce((a, r) => a + r.tokens, 0);
+  const meta = input.totalContext - attributed;
+  if (meta > 0) {
+    rows.push({ key: "meta", label: "Meta context", tokens: meta, exact: false });
+  }
+
+  return rows;
+}
+
+/** Static context sources for the panel footer. */
+export function buildContextSources(cwd?: string): ContextSources {
+  // The panel shows what the model actually sees, so plugin-provided skills
+  // are included; the Skills editor keeps its user/project-only view.
+  const skills = enumerateSkills(cwd, { includePlugins: true });
+  const mcp = enumerateMcpServers(cwd);
+  const plugins = enumeratePlugins(cwd);
+  const hidden = skills.entries.filter((e) => e.hidden).length;
+  const pluginSkills = skills.entries.filter(
+    (e) => e.installScope === "plugin" && !e.hidden,
+  ).length;
+  return {
+    skills: skills.count,
+    installedSkills: skills.entries.length,
+    hiddenSkills: hidden,
+    mcpServers: mcp.count,
+    plugins: plugins.enabled.length,
+    installedPlugins: plugins.installed,
+    pluginSkills,
+    pluginMcpServers: mcp.pluginCount,
+    pluginNames: plugins.enabled.map((p) => p.name),
+    errors: [...skills.errors, ...mcp.errors],
+  };
+}

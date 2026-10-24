@@ -1,0 +1,1113 @@
+/* Claude Context Panel — subagent / skill editor.
+ *
+ * Styled with VS Code theme variables so it adapts to any colour theme. The
+ * HEADER follows Claude Code's own Plugins panel (large greyscale title, a
+ * trackless pill segmented control with inline counts, generous whitespace and
+ * no dividers). The reference's literal palette is near-black and would break
+ * every light theme, so each colour below is the nearest VS Code theme
+ * variable with a fallback drawn from that palette.
+ */
+
+:root {
+  --border: var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  --muted: var(--vscode-descriptionForeground, #8a8a8a);
+  --fg: var(--vscode-foreground, #cccccc);
+  --accent: var(--vscode-focusBorder, #4daafc);
+  --input-bg: var(--vscode-input-background, rgba(128, 128, 128, 0.12));
+  --btn-bg: var(--vscode-button-background, #0e639c);
+  --btn-fg: var(--vscode-button-foreground, #ffffff);
+  --card-bg: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+
+  /* Header scale, inherited from the reference: ~48px title, ~20px toolbar
+     text, 40px control height. VS Code's default editor font-size is 13px, so
+     these are deliberately larger than the body and set in absolute units. */
+  --header-pad-x: 22px;
+  --control-h: 28px;
+  --title-size: 22px;
+  --toolbar-size: 13px;
+  /* Two rounding conventions, as in the reference: stadium pills for the
+     segmented control and the scope selector, moderate rectangles for inputs
+     and action buttons. */
+  --r-pill: 999px;
+  --r-box: 6px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  color: var(--fg);
+  background: var(--vscode-editor-background, transparent);
+  line-height: 1.5;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+/* ---------- header ---------- */
+
+.header {
+  flex: 0 0 auto;
+  padding: 18px var(--header-pad-x) 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Title row. The reference sets the page name in large, lightly-weighted
+   greyscale type; nothing else shares the line so no flex box is needed. */
+.header .title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.header .title {
+  margin: 0;
+  font-size: var(--title-size);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+}
+
+/* The toolbar is one horizontal run: scope, then tabs, then search pushed to
+   the right edge. No dividers — separation is whitespace, except the single
+   hairline between the scope control and the tabs. */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.grow {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+/* One hairline, and only between the scope control and the tab group. The
+   reference uses a single short vertical rule there to say "these two are
+   different axes"; repeating it down the row would add weight, not clarity. */
+.divider {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 6px;
+}
+
+/* ---------- scope control ---------- */
+
+.scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  color: var(--muted);
+}
+
+.scope svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+
+/* Chrome-free select: the pill border above is the control, so a second
+   bordered box inside it would read as a nested widget. */
+.scope-select {
+  font: inherit;
+  font-size: var(--toolbar-size);
+  color: var(--fg);
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 0;
+  cursor: pointer;
+  max-width: 260px;
+}
+
+.scope:focus-within {
+  border-color: var(--accent);
+}
+
+/* ---------- tab switcher ---------- */
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* No outer track: the reference's tabs are independent pills in whitespace,
+   and a surrounding container would turn two choices into a toolbar widget. */
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--toolbar-size);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tab svg {
+  width: 14px;
+  height: 14px;
+  opacity: 0.85;
+}
+
+.tab:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+  color: var(--fg);
+}
+
+/* Selected state is a filled pill and brighter text — there is no underline
+   indicator anywhere in the reference. */
+.tab.active {
+  background: var(--vscode-list-activeSelectionBackground, rgba(128, 128, 128, 0.24));
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.tab.active svg {
+  opacity: 1;
+}
+
+/* No explicit size: the label inherits the tab's --toolbar-size, so the two
+   tabs and every other header control sit on one type scale. */
+.tab-label {
+  line-height: 1;
+}
+
+/* Counts sit inline at the same size as the label, dimmed. Separate badges or
+   pills here would add three boxes competing with the two tabs. */
+.tab-count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.6;
+}
+
+/* ---------- search ---------- */
+
+.search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  background: var(--input-bg);
+  color: var(--muted);
+  /* Wide but bounded: it fills what is left of the toolbar up to ~360px, then
+     stops, rather than stretching across a wide editor column. */
+  flex: 0 1 300px;
+  min-width: 120px;
+}
+
+.search-wrap:focus-within {
+  border-color: var(--accent);
+}
+
+.search-wrap svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+
+.search {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--toolbar-size);
+  color: var(--fg);
+  background: transparent;
+  border: none;
+  outline: none;
+  padding: 0;
+}
+
+/* Panel-wide actions live IN the toolbar row, not beneath it. */
+
+/* ---------- buttons ---------- */
+
+/* The generic button rule is scoped to real buttons only: the tab switcher
+   and the colour dots are also <button>s and must keep their own chrome. */
+button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close) {
+  font: inherit;
+  font-size: var(--toolbar-size);
+  color: var(--btn-fg);
+  background: var(--btn-bg);
+  border: 1px solid transparent;
+  border-radius: var(--r-box);
+  padding: 5px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
+button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close):hover {
+  background: var(--vscode-button-hoverBackground, var(--btn-bg));
+}
+
+button.ghost {
+  color: var(--fg);
+  background: transparent;
+  border-color: var(--border);
+}
+
+button.ghost:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+
+/* The panel's primary action. The reference makes it solid white on dark;
+   here it is the theme's own button foreground/background reversed, which is
+   the same "one bright solid affordance" gesture in any theme. */
+button.primary {
+  color: var(--vscode-button-foreground, #ffffff);
+  background: var(--vscode-button-background, #0e639c);
+}
+
+button.primary:hover {
+  background: var(--vscode-button-hoverBackground, var(--btn-bg));
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* A destructive control, always attached to the row it acts on. Icon-only so
+   it cannot outweigh the row's own name. */
+.icon-btn {
+  font: inherit;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: var(--r-box);
+  padding: 4px 6px;
+  cursor: pointer;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-btn:hover {
+  color: var(--vscode-errorForeground, #f14c4c);
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+
+/* Framed group-row actions. One shape for every action (Refresh, New, Browse,
+   Add marketplace): same 26px height, padding, border and icon size. Mixing
+   icon-only boxes with borderless links made the row look misaligned. */
+button.group-btn {
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  height: 26px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+button.group-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+button.group-btn:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+  border-color: var(--accent);
+}
+
+button.group-btn.primary {
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  border-color: transparent;
+}
+
+button.group-btn.primary:hover {
+  background: var(--vscode-button-hoverBackground, var(--btn-bg));
+}
+
+/* A quiet inline action (legacy; the plugin panel uses group-btn). */
+button.link-btn {
+  font: inherit;
+  font-size: 11px;
+  color: var(--vscode-textLink-foreground, #4aa3df);
+  background: transparent;
+  border: none;
+  padding: 4px 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+button.link-btn:hover {
+  text-decoration: underline;
+}
+
+/* A compact filled action on a card (Install). */
+button.mini-btn {
+  font: inherit;
+  font-size: 11px;
+  color: var(--btn-fg);
+  background: var(--btn-bg);
+  border: 1px solid transparent;
+  border-radius: var(--r-box);
+  padding: 3px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
+button.mini-btn:hover {
+  background: var(--vscode-button-hoverBackground, var(--btn-bg));
+}
+
+/* Marketplace filter pills, a smaller sibling of the header's tab control. */
+.sub-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 2px 2px;
+}
+
+button.sub-tab {
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  padding: 3px 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+button.sub-tab:hover {
+  color: var(--fg);
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+
+button.sub-tab.active {
+  color: var(--fg);
+  background: var(--vscode-list-activeSelectionBackground, rgba(128, 128, 128, 0.24));
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.sub-tab-count {
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Component inventory under a plugin's description. */
+.plugin-meta {
+  color: var(--muted);
+  font-size: 10.5px;
+  margin-top: 2px;
+}
+
+/* Focus ring for every interactive control. VS Code draws one for its own
+   widgets, and a keyboard user tabbing through the list needs the same cue. */
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Form controls, at the tighter editor scale. The header's scope select and
+   search input render their own chrome, so both are excluded here. */
+select:not(.scope-select),
+input[type="text"]:not(.search),
+textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  padding: 4px 6px;
+}
+
+select:not(.scope-select):focus,
+input[type="text"]:not(.search):focus,
+textarea:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* ---------- list ---------- */
+
+.list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 4px var(--header-pad-x) 24px;
+}
+
+/* A group heading with the panel-wide actions at its right edge, as in the
+   reference's "Installed 8" row. */
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 18px 2px 8px;
+}
+
+.group-grow {
+  flex: 1 1 auto;
+}
+
+.group-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* Group-row actions sit on one optical line: fixed 24px boxes with a hairline
+   border (matching the reference's refresh button) instead of bare glyphs with
+   different visual weights. The box is what makes + and ⟳ read as aligned. */
+.group-head .icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.group-head .icon-btn svg {
+  display: block;
+}
+
+.group-head .icon-btn:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+
+/* Text actions on a group row (Browse marketplace, ← Installed) share the
+   icon button's height so the row reads as one control cluster. */
+.group-head .link-btn {
+  height: 24px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  background: var(--card-bg);
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+/* Editable rows are the click target that opens the editor, so they take a
+   pointer and a lift. Built-ins are inert and get neither. */
+.card.clickable {
+  cursor: pointer;
+}
+
+.card.clickable:hover {
+  border-color: var(--vscode-focusBorder, rgba(128, 128, 128, 0.4));
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
+}
+
+.card.clickable:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.card.readonly {
+  opacity: 0.92;
+}
+
+/* A switched-off agent. Dimmed but not disabled-looking: the row stays
+   clickable and the toggle stays usable, because the whole point is to be able
+   to turn it back on. */
+.card.off {
+  opacity: 0.6;
+}
+
+.card.off .name {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+
+/* The edit state's header: one back affordance and nothing else. */
+.edit-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 2px;
+}
+
+/* An SVG icon in a tinted square: reads as an entity marker rather than text,
+   which is what distinguished the two panels' rows before they shared a list. */
+.avatar {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-box);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  color: var(--fg);
+}
+
+/* Built-ins are read-only, so their marker is muted along with the row. */
+.avatar.dim {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.avatar svg {
+  width: 16px;
+  height: 16px;
+}
+
+.body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.chip {
+  font-size: 10px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.chip.builtin {
+  color: var(--vscode-textLink-foreground, #4aa3df);
+}
+
+/* Provenance of a non-default override: project and local chips stand out
+   from global (user) ones so the tiers are not confused at a glance. */
+.chip.origin-project {
+  color: var(--vscode-textLink-foreground, #4aa3df);
+  border-color: var(--vscode-textLink-foreground, #4aa3df);
+}
+
+.chip.origin-local {
+  color: var(--vscode-charts-purple, #b180d7);
+  border-color: var(--vscode-charts-purple, #b180d7);
+}
+
+.chip.inherited {
+  font-style: italic;
+  opacity: 0.7;
+}
+
+/* A value that is displayed but cannot be edited here (built-in model). */
+.chip.readonly-chip {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+  cursor: help;
+}
+
+.desc {
+  color: var(--muted);
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+
+.desc.clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.controls {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.controls select {
+  font-size: 11px;
+  padding: 2px 4px;
+}
+
+/* ---------- toggle ---------- */
+
+.toggle {
+  position: relative;
+  width: 30px;
+  height: 16px;
+  border-radius: 9px;
+  background: var(--vscode-input-background, rgba(128, 128, 128, 0.35));
+  border: 1px solid var(--border);
+  cursor: pointer;
+  flex: 0 0 auto;
+  padding: 0;
+  transition: background 0.15s ease;
+}
+
+.toggle::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--fg);
+  transition: transform 0.15s ease;
+}
+
+.toggle.on {
+  background: var(--accent);
+}
+
+.toggle.on::after {
+  transform: translateX(14px);
+}
+
+/* ---------- editor ---------- */
+
+.editor {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 12px 24px;
+}
+
+.field {
+  margin-bottom: 10px;
+}
+
+.field > label {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 3px;
+}
+
+.field input[type="text"],
+.field textarea {
+  width: 100%;
+}
+
+.field textarea {
+  min-height: 180px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 12px;
+  resize: vertical;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 3px;
+}
+
+.row2 {
+  display: flex;
+  gap: 8px;
+}
+
+.row2 > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ---------- subagent form ---------- */
+
+.editor-head h2.editor-title {
+  margin: 0 0 2px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.editor-subtitle {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.4fr) minmax(150px, 1.6fr) minmax(96px, 0.7fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.form-grid .field input,
+.form-grid .field select {
+  width: 100%;
+}
+
+.color-row {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-height: 24px;
+}
+
+.color-dot {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border-radius: 50%;
+  padding: 0;
+  border: 2px solid transparent;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.color-dot:hover {
+  opacity: 1;
+}
+
+.color-dot.selected {
+  border-color: var(--fg);
+  opacity: 1;
+}
+
+.color-yellow {
+  background: #e5c23e;
+}
+.color-red {
+  background: #f14c4c;
+}
+.color-orange {
+  background: #e8852f;
+}
+.color-green {
+  background: #4ec07a;
+}
+.color-cyan {
+  background: #3fd0e0;
+}
+.color-blue {
+  background: #4aa3df;
+}
+.color-purple {
+  background: #a07ce0;
+}
+.color-pink {
+  background: #f072b0;
+}
+
+.tools-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.tools-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 9px 11px;
+  margin-bottom: 6px;
+  background: var(--card-bg);
+}
+
+.tool-group-label {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.tool-group-label:first-child {
+  margin-top: 0;
+}
+
+.tool-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tool-item.disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tool-item input {
+  margin: 0;
+}
+
+.tool-risk {
+  color: var(--vscode-errorForeground, #f14c4c);
+  font-weight: 700;
+  margin-left: auto;
+}
+
+input.disabled-input {
+  opacity: 0.5;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 8px 11px;
+  margin: 10px 0;
+  cursor: pointer;
+  background: var(--card-bg);
+}
+
+.switch-row input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+}
+
+.editor-actions {
+  justify-content: flex-end;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  align-items: center;
+}
+
+.empty {
+  padding: 24px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.notice {
+  margin: 8px 10px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--vscode-editorWarning-foreground, #e5a000);
+  background: var(--vscode-inputValidation-warningBackground, rgba(229, 160, 0, 0.1));
+  font-size: 11px;
+}
+
+.save-ok {
+  margin: 8px 10px 0;
+  padding: 6px 10px;
+  border-left: 2px solid var(--vscode-testing-iconPassed, #4ec07a);
+  background: var(--vscode-testing-iconPassed, #4ec07a22);
+  color: var(--vscode-testing-iconPassed, #4ec07a);
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 3px;
+}
+
+/* ---------- footer notes ---------- */
+
+/* One quiet row instead of a stack of yellow banners. Collapsed by default so
+   the list keeps its height; the explanatory text is read once, not constantly. */
+.notes {
+  flex: 0 0 auto;
+  padding: 2px var(--header-pad-x) 8px;
+  border-top: 1px solid var(--border);
+}
+
+.notes-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.notes-toggle:hover {
+  color: var(--fg);
+}
+
+.notes-toggle svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+}
+
+.notes-caret {
+  font-size: 9px;
+  opacity: 0.7;
+}
+
+.notes-body {
+  padding: 0 0 2px 19px;
+}
+
+.notes-body[hidden] {
+  display: none;
+}
+
+.note-line {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  margin: 3px 0;
+}
+
+/* An unreadable config file is a real problem, not a footnote: it stays
+   visible even while the notes are collapsed. */
+.note-line.err {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+/* Errors sit directly under .notes (outside the disclosure body), so they need
+   the same indent the toggle + body use. */
+.notes > .note-line {
+  padding-left: 19px;
+}
+
+/* ---------- mcp ---------- */
+
+/* The identifying line under an MCP server's name: transport then the command
+   or URL. Monospace because these are literal shell strings and paths; one
+   line with an ellipsis because a long command must not reflow the card. */
+.mcp-cmd {
+  font-family: var(--vscode-editor-font-family, monospace);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mcp-kind {
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+/* A server that needs this project's approval, or was rejected by it. These
+   are states the card must call out, not merely a muted hint. */
+.chip.warn {
+  color: var(--vscode-editorWarning-foreground, #e5a000);
+  border-color: var(--vscode-editorWarning-foreground, #e5a000);
+}
+
+.chip.err {
+  color: var(--vscode-errorForeground, #f14c4c);
+  border-color: var(--vscode-errorForeground, #f14c4c);
+}
+
+/* The MCP form's first row: name, scope and transport. Scope labels are long
+   ("Local (this project, private)"), so this grid gives that column more room
+   than the agent form's color column. */
+.form-grid.mcp-grid {
+  grid-template-columns:
+    minmax(140px, 1.1fr) minmax(190px, 1.5fr) minmax(150px, 1fr);
+}
+
+/* Arguments and env/headers JSON are shorter than the agent's system prompt;
+   the textarea keeps the monospace editor font and stays resizable. */
+.field textarea.compact {
+  min-height: 88px;
+}
+
+.field textarea.json {
+  min-height: 110px;
+}
+
+/* Timeout + Always load share one row below the transport fields. */
+.form-grid.mcp-extra {
+  grid-template-columns: minmax(190px, 1fr) auto;
+  align-items: end;
+  margin-top: 4px;
+}
+
+.switch-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.switch-inline input {
+  margin: 0;
+}
+
+/* Inline validation: a bad name or malformed JSON must not replace the whole
+   form (showError would discard typed API keys). */
+.form-error {
+  color: var(--vscode-errorForeground, #f14c4c);
+  font-size: 11.5px;
+  margin-top: 10px;
+}
+
+.form-error:empty {
+  display: none;
+}

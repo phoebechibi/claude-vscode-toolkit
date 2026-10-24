@@ -1,0 +1,138 @@
+# Claude Session Tweaks
+
+**English** | [简体中文](README.zh-CN.md)
+
+A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, and placeholder dots that keep session rows aligned.
+
+This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
+
+## What it does
+
+Everything here is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)).
+
+### Full-width Search button
+
+Replaces the panel's small search icon with a full-width **Search** button directly under **New session**. The button is a visual twin of the "New session" row (same height, padding, hover background and font), with a search icon and label.
+
+Searching itself is unchanged: clicking the button delegates entirely to the panel's own search toggle and lets the host render and focus its real input. No search state is kept by this extension, so nothing can drift out of sync; the button stays in place and the panel owns the whole search interaction from there.
+
+### Group / Timeline segmented control
+
+Adds a two-button segmented control above the session list:
+
+- **Group** — keeps the panel's own session groups; the extra new-group button is available in this mode.
+- **Timeline** — merges every session into one global, newest-first date timeline.
+
+The panel's existing filter and "active only" buttons sit beside it in a single toolbar row (and new-group is mirrored as an icon in Group mode). Each is a mirror that forwards its click to the panel's real, never-moved button, so the host behaves exactly as before; the status-filter popup is anchored over the visible mirror so it opens in the right place.
+
+In **Timeline** mode, sessions are grouped by calendar date with these buckets, newest first:
+
+- Today
+- Yesterday
+- 3 days ago
+- Last week
+- This month
+- Last month
+- Older
+
+Grouping is based on a calendar-day comparison (not a 24-hour division), so a session labelled "10h" at 09:00 is correctly placed in Yesterday. Within a bucket, sessions are ordered strictly newest-first. The panel's own group headers are hidden in Timeline, and any section the user had collapsed is expanded automatically so its sessions are not lost; those sections are re-collapsed when switching back to Group.
+
+The layout changes are done with attributes, CSS `order` and pseudo-elements only — no session row is inserted, removed or physically moved, which keeps React's reconciliation for the panel intact.
+
+### Aligned session rows (placeholder dots)
+
+Session titles in the panel are indented only on rows that have a real status light, so rows without one start at a different left edge. This extension draws a small hollow, dashed placeholder dot (8 px, same box as a real status light) in rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. It is deliberately subdued and unambiguous: dashed and semi-transparent, not a state.
+
+The placeholder appears in both modes; Group mode uses the row's name span, Timeline mode uses a pseudo-element in the row gutter.
+
+### Commands
+
+- **Session Tweaks: Re-apply After an Official Extension Update** (`claudeSessionTweaks.reapply`) — re-syncs every installed Claude Code webview with all tweaks forced on for this pass, and reports what was patched in the output channel.
+- **Session Tweaks: Disable and Restore Everything** (`claudeSessionTweaks.restore`) — turns `claudeSessionTweaks.enabled` off and splices this extension's segment out of every patched webview.
+
+### Settings
+
+All settings live under `claudeSessionTweaks`. Changing any of them re-applies or removes the patch and prompts for a window reload where needed.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `claudeSessionTweaks.enabled` | `true` | Master switch. Turning it off restores the original bundles. A reload is required. |
+| `claudeSessionTweaks.searchButton` | `true` | Replace the search icon with a full-width **Search** button under **New session**. Searching itself is unchanged. A reload is required after changing this. |
+| `claudeSessionTweaks.modeSwitcher` | `true` | Add the Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date. A reload is required after changing this. |
+| `claudeSessionTweaks.defaultMode` | `"timeline"` | Which grouping mode the session manager starts in: `"timeline"` (group sessions by date) or `"group"` (use the panel's own session groups). Can be switched in the panel at any time. A reload is required after changing this. |
+| `claudeSessionTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
+
+## Install and requirements
+
+1. Install the official **Claude Code** extension (`anthropic.claude-code`). This extension declares it as an extension dependency and will not activate without it.
+2. Install **Claude Session Tweaks** from the Marketplace, or from a `.vsix` via **Extensions: Install from VSIX…**.
+3. The first activation patches every installed Claude Code webview it can find. If it changed a bundle it offers **Reload Window** — accept it so the open panel loads the patched bundle.
+4. Open the Claude Code session manager panel (the session list) to see the tweaks.
+
+Requirements:
+
+- VS Code `^1.94.0` (the `engines.vscode` floor), or a compatible Cursor build. The extension host must be a desktop application: it needs filesystem access to the home directory and cannot run in `vscode.dev`.
+- The Claude Code native UI. The terminal CLI, the standalone desktop app, and the JetBrains plugin do not use this webview and are unaffected.
+- A normal installation of the Claude Code extension under `~/.vscode/extensions`, `~/.vscode-insiders/extensions`, or `~/.cursor/extensions`. All three are scanned on every activation.
+
+The extension follows the panel, not the workspace: it is installed globally and applies to every window.
+
+## Privacy
+
+Everything runs locally. Nothing is uploaded, there is no telemetry, no analytics, and no network request of any kind.
+
+Files read:
+
+- The extension's own `media/session-tweaks.js` (the payload it injects) from its installed folder.
+- The directory listings of `~/.vscode/extensions`, `~/.vscode-insiders/extensions`, and `~/.cursor/extensions`, to find `anthropic.claude-code-*` folders.
+- For each match, `webview/index.js`.
+- VS Code configuration values for `claudeSessionTweaks.*`.
+
+Files written:
+
+- The same `webview/index.js` files. The extension appends `window.__ccStweaksOpts={…};` plus one IIFE delimited by `/*cc-session-tweaks-start*/` and `/*cc-session-tweaks-end*/` at the very end of the file. When the feature is disabled or a setting changes, it removes only that trailing segment. These are the only files it ever modifies.
+- Your user (`global`) settings, and only when you run **Session Tweaks: Disable and Restore Everything**, which writes `claudeSessionTweaks.enabled: false`.
+
+It never touches the official extension's host bundle (`extension.js`), never creates or reads a `.ccbak` backup file, and never writes to your workspace, your Claude Code transcripts, or any other location. Diagnostics go to the **Claude Session Tweaks** output channel in VS Code, not to a log file on disk.
+
+## Compatibility
+
+This extension depends on details of the official Claude Code extension that are not a public API, and it is version-fragile by design. It is built for the VS Code native UI's webview bundle only.
+
+What it relies on:
+
+- The official extension id `anthropic.claude-code` and its versioned install folders (`anthropic.claude-code-<version>`) containing `webview/index.js`.
+- The webview bundle exposing `window.IS_SESSION_LIST_ONLY === true` on the session-list page; the payload does nothing on any other page.
+- The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`.
+- The host's `[data-status-dot]` marker for real status lights.
+- Group headers labelled `title="Expand …"` / `title="Collapse …"`, which are clicked programmatically to reveal collapsed sections in Timeline mode.
+- The host's relative time labels (`Now`, `5m`, `2h`, `3d`, `2mo`, `1y`) for date bucketing.
+- The host's own filter, active-only, search and new-group buttons, which the toolbar mirrors click rather than replace.
+
+What you see when those change:
+
+- The patch is append-only and marker-based, so an official update that reshapes the session panel does not break it: the selectors simply stop matching, the adjustments stop applying, and the panel keeps working exactly as shipped. The same applies if an element is renamed or the bundle is restructured.
+- Patch progress is logged to the **Claude Session Tweaks** output channel, including per-install entries that were skipped and why.
+- After a Claude Code update, run **Session Tweaks: Re-apply After an Official Extension Update** (or reload the window; activation re-runs automatically). A new version installs into a new folder, which is picked up on the next activation.
+- Removal is a single tail splice of the marker-delimited segment, so co-installed patchers — notably **Claude Changed Files Card** — are unaffected: their segments and the `.ccbak` they own are never read, written, or disturbed.
+
+If an official build ever stops being patched, the safe outcome is an unmodified panel, not a broken one.
+
+## Development
+
+The extension is plain TypeScript with two esbuild bundles (`esbuild.js`): the extension host in `src/extension.ts` → `dist/extension.js`, and the injected IIFE in `media-src/session-tweaks.ts` → `media/session-tweaks.js` with the marker comments added as an esbuild banner/footer.
+
+```sh
+npm ci
+npm run compile   # production build of both bundles
+npm run watch     # rebuild on change
+npm run package   # vsce package --no-dependencies
+```
+
+Run it in an Extension Development Host (for example `code --extensionDevelopmentPath=extensions/claude-session-tweaks` from the repo root, or an F5 launch configuration) and open the session manager panel. Note that development builds rewrite the real webview bundles of your installed Claude Code extension — use **Session Tweaks: Disable and Restore Everything** when you are done.
+
+The monorepo root has its own README and build notes.
+
+## License
+
+MIT. See [LICENSE](../../LICENSE) at the repository root.

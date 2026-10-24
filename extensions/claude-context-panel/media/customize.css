@@ -1,0 +1,100 @@
+/* Claude Customize — the activity-bar launcher view.
+ *
+ * VS Code always shows a view under an activity-bar icon, so this is the
+ * smallest useful one: it opens the configuration editor (which is a real
+ * editor tab, not a sidebar view) and stays behind as a launcher for the three
+ * tabs. Theme variables keep it correct in light and dark themes.
+ */
+
+:root {
+  --border: var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  --muted: var(--vscode-descriptionForeground, #8a8a8a);
+  --fg: var(--vscode-foreground, #cccccc);
+  --accent: var(--vscode-focusBorder, #4daafc);
+  --card-bg: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+  --hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  color: var(--fg);
+  background: var(--vscode-sideBar-background, transparent);
+  line-height: 1.5;
+}
+
+.launcher {
+  padding: 14px 14px 18px;
+}
+
+.launcher h1 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.launcher > p {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Buttons rather than links: a button carries the whole card as its target and
+   needs no command-URI permissions. */
+.item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.item:hover {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+.item:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.item-title {
+  display: block;
+  font-weight: 600;
+}
+
+.item-desc {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.hint {
+  margin-top: 14px !important;
+  margin-bottom: 0 !important;
+  color: var(--muted);
+  font-size: 10.5px;
+}

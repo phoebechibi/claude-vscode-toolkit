@@ -1,0 +1,132 @@
+# Claude Context Panel
+
+**[English](README.md)** | 简体中文
+
+Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、每一轮对话实际消耗了多少成本、当前会话加载了哪些内容——并可直接编辑其背后的子代理、技能、MCP 服务器和插件。
+
+> 这是一个非官方扩展，与 Anthropic 或 Microsoft 不存在隶属关系，也未获得其认可或赞助。
+
+## 功能概览
+
+活动栏中有三个入口：
+
+| 视图 | 说明 |
+|---|---|
+| **Claude Ctx** | 当前会话的实时上下文窗口用量、轮次统计、上下文来源、子代理、工作流运行和后台任务 |
+| **Claude Knowledge** | 会话的任务列表、计划文件、已加载的记忆文件，以及它调用过的技能 |
+| **Claude Customize** | 配置编辑器（Agents / Skills / MCP）与插件编辑器（Plugins / Marketplace）的启动器。两个编辑器都在各自的编辑器标签页中打开，而不是在侧边栏里，且不会自动打开任何内容 |
+
+两个数据视图都跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。它们是彼此独立的视图，各自拥有独立的数据提供器和定时器：打开或关闭其中一个不会影响另一个。
+
+### Context 视图
+
+| 区块 | 显示内容 |
+|---|---|
+| **Context** | 当前上下文大小占模型窗口的比例，进度条超过 60% 变琥珀色、超过 85% 变红色 |
+| **Context windows** | 六路拆分——消息部分直接来自 transcript，是精确值；系统提示词、系统工具、MCP 工具、技能和元上下文为估算值——外加每次请求的平均缓存命中率 |
+| **Turn stats** | 响应与整轮的 token 速率、耗时、模型时间、工具时间、*你的*时间、TTFT 中位数、输入/输出 token、缓存命中率、成本和请求数 |
+| **Context sources** | 模型实际看到的技能（包括已启用插件贡献的技能）、来自用户/项目配置和已启用插件的 MCP 服务器，以及已安装插件中有多少个已启用 |
+| **Subagents** | 每个 Task 代理一行，从其自身的 transcript 增量读取：层级、实时计时器、请求数、token、成本和上下文。上下文和实际耗时按代理分别统计；token、成本、请求数和缓存则是真实总计 |
+| **Workflow** | 一次 `Workflow(...)` 运行以三级树呈现（运行 → 阶段 → 代理），状态取自 artifact journal；点击某个代理会在编辑器中打开其完整 transcript |
+| **Background** | 通过 `run_in_background` 启动的 shell 进程（包括因工具超时被自动转到后台的进程），从 transcript 重建，在 macOS/Linux 上提供尽力而为的停止按钮。Workflow 和 Background 在为空时都会隐藏 |
+
+轮次统计的拆分刻意保持互斥：模型时间是生成，工具时间是执行，其余都算你的时间；这样长会话的耗时总能找到明确的归属，而不会被笼统归到工具上。TTFT 只统计由工具触发的轮次，因为你手动发起的轮次衡量的是你写提示词花了多久。Token 是会话的消耗量，不是上下文大小。完整方法（包括哪些数字是精确的、哪些是重建的）见 [measurement.md](docs/measurement.md)。
+
+只有本身具有明确好→坏方向的指标才会着色（上下文用量、缓存命中率、TTFT 中位数），配色使用 VS Code 主题的图表色板，因此能适配浅色/深色以及任何已安装主题。耗时、token 总量、成本和请求数保持中性色；缺省的值会显示为破折号，而不是一个笃定的 `0`。
+
+### 显示哪个会话
+
+优先级依次为：当前激活的标签页、官方侧边栏的选中项，然后是当前工作区中活动最频繁的实时会话。用标题栏的列表按钮（*Select Session Manually*）可固定某个会话；固定期间切换标签页不会改变面板内容，选择器中提供“Follow active tab again”选项。两个都叫“Claude Code”的标签页靠各自持久化的 `state.sessionID` 区分，而不是只看标题。如果多个标签页仍然无法判定，面板会提示并请你手动选择一个。详情见 [session-detection.md](docs/session-detection.md)。
+
+### 性能
+
+transcript 采用增量解析：每次刷新只读取自上次以来追加的字节，并将其折叠进运行中的状态，因此没有新字节的刷新耗时在亚毫秒级。子代理 transcript 每个文件使用一个增量游标。webview 在没有任何可见变化时跳过重绘，鼠标悬停在面板上时会延后一次重绘。刷新同时是事件驱动的——标签页切换和 transcript 写入都会立即触发更新——因此轮询间隔只是兜底手段。
+
+### Knowledge 视图
+
+四个区块，每个都标注了来源，让推测永远不会看起来像事实：
+
+- **Tasks** — 来自 `TodoWrite` 和 `TaskCreate`/`TaskUpdate` 的会话任务列表；磁盘上的任务目录存在时优先使用，否则回退到 transcript。已完成项会加删除线，进行中的项显示其 `activeForm`，依赖关系渲染为“after #3 / blocks #7”。
+- **Plan** — 由工具调用明确指定的计划文件（已确认，`◆`）；只有当 `~/.claude/plans` 中最新文件的写入时间在 `claudeContextPanel.planStaleMinutes` 之内时才会采用它（推测，`◇`，并附警告）。
+- **Memory** — transcript 记录中本会话加载过的指令文件，记忆目录中的其余文件会单独列为未加载。
+- **Skills** — 会话实际调用过的技能，附带调用次数和最近一次的参数。
+
+Knowledge 面板的标题栏有会话选择器（用于固定某个会话）和刷新按钮。
+
+### 编辑器
+
+Agents、skills 和 MCP 服务器是**一个编辑器带三个标签页**，共用一个作用域选择器；插件则是**另一个独立的编辑器，带两个标签页**，因为它们来自已安装记录加市场目录，而不是手写的配置文件。两个编辑器读写的文件与 Claude Code 完全一致，沿用 Claude Code 的 User / Project / Local 层级模型，因此这里做的任何修改都会在下一个会话中被 CLI 读取。启用/停用代理会重命名文件（`foo.md` ⇄ `foo.md.disabled`）；技能使用 `skillOverrides`；MCP 服务器覆盖 stdio、http、sse 和 ws，并遵循 `.mcp.json` 的批准列表。插件编辑器通过在终端中运行 `claude plugin` CLI 来安装插件和添加市场，而不是重新实现拉取逻辑。
+
+| 入口 | 命令 |
+|---|---|
+| Claude Customize（活动栏） | 启动器：Agents / Skills / MCP 打开配置编辑器；Plugins 打开插件编辑器 |
+| 仅命令面板 | `Claude Context Panel: Edit Subagents` |
+| 仅命令面板 | `Claude Context Panel: Edit Skills` |
+| 仅命令面板 | `Claude Context Panel: Edit MCP Servers` |
+| 仅命令面板 | `Claude Context Panel: Edit Plugins` |
+
+编辑器细节——作用域、frontmatter、工具选择器、插件状态和 webview 握手流程——见 [configuration.md](docs/configuration.md)。定价及模型费率的来源见 [pricing.md](docs/pricing.md)；会话解析见 [session-detection.md](docs/session-detection.md)；已知限制见 [limitations.md](docs/limitations.md)。
+
+## 安装与要求
+
+在 Marketplace 中搜索 **Claude Context Panel**，或：
+
+```bash
+code --install-extension phoebechibi.claude-context-panel
+```
+
+从源码安装：
+
+```bash
+git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
+cd claude-vscode-toolkit/extensions/claude-context-panel
+npm install
+npm run compile        # or: npm run watch
+npm run package        # produces claude-context-panel-0.17.0.vsix
+```
+
+然后用 `code --install-extension <file>.vsix` 安装生成的 `.vsix`，或者在 VS Code 中打开扩展目录并按 `F5` 启动 Extension Development Host。面板会以 **Claude Ctx** 出现在活动栏中。
+
+要求：
+
+- VS Code 1.94 或更高版本（`engines.vscode` 为 `^1.94.0`）。
+- 同一台机器上使用过 Claude Code。面板读取 CLI 在 `~/.claude` 下写入的 transcript 和配置；它不会启动会话，也不会调用 API。部分功能还会读取 `~/.claude.json`。
+- 不需要账号、token 或凭证。扩展永远不会碰你的凭证。
+- 官方 `anthropic.claude-code` 扩展是**可选的**，仅在“跟随当前激活标签页”功能中需要（见兼容性）。
+
+transcript 必须已存在：至少要启动过一个 Claude Code 会话，才可能看到数据。如果面板看起来卡住了，请查看 视图 → 输出 → **Claude Context Panel**，然后依次执行 *Select Session Manually* → *Follow active tab again*。
+
+## 隐私
+
+所有内容都从本地文件读取。扩展会读取：
+
+- `~/.claude/projects` 下完整的 Claude Code transcript（主会话、子代理 transcript 和工作流日志），以及 `~/.claude/sessions/*.json`、`~/.claude/tasks`、`~/.claude/plans` 和项目记忆目录；
+- `~/.claude.json`，以及代理、技能、MCP 和插件配置文件——包括 `~/.claude/settings.json`、`.claude/settings.json`、`.claude/settings.local.json`、`.mcp.json`、`~/.claude/agents`、`~/.claude/skills`、`~/.claude/plugins/installed_plugins.json` 和 `~/.claude/plugins/known_marketplaces.json`；
+- 每个 VS Code `workspaceStorage` 的 `state.vscdb`——每个数据库都会复制到临时文件并以只读方式打开，因此绝不会干扰正在运行的编辑器的锁——用于建立标签页到会话的映射。
+
+只有在你使用编辑器时才会写入配置：即上面列出的代理、技能、MCP 和插件设置文件，包括删除某个代理或技能文件。除此之外，唯一会写入的是它自己缓存的模型价格列表，存放在扩展的全局存储中。用量视图和知识视图是只读的。
+
+它唯一的网络请求是在 `claudeContextPanel.pricingFetch` 开启时，向 `openrouter.ai` 发起一次 HTTPS GET 以获取公开的模型价格；该请求不发送任何会话数据，且可以关闭。除此之外没有任何数据离开本机。
+
+## 兼容性
+
+“跟随当前激活标签页”需要官方 `anthropic.claude-code` 扩展，并且 VS Code 的 Node 构建需暴露 `node:sqlite`。缺少这些条件时，面板会回退到实时会话和手动选择会话，其他视图不受影响。
+
+面板依赖于私有且未公开的磁盘格式，这些格式可能随 Claude Code 和 VS Code 版本变化：`~/.claude/projects` 下的 transcript JSONL schema、`sessions`、`tasks` 和 `plans` 的目录结构、上面提到的配置文件与插件注册表，以及 VS Code 的 `workspaceStorage` `state.vscdb` 和持久化的 webview 标签页状态（`state.sessionID`、官方扩展的 `panelTabSessions`，以及 `memento/webviewView.claudeVSCodeSidebarSecondary` 的选中项）。格式发生变化时，面板会报告解析错误或直接略去受影响的数字，而不是编造一个数值；无法识别的模型窗口会回退到 200K 并说明窗口是假设的，没有定价的模型会显示为 `?` 而不是估算。
+
+`node:sqlite` 仅用于标签页到会话的映射，并有文档化的回退方案，这也是 `engines.vscode` 仍为 `^1.94.0` 的原因。如果运行中的 VS Code 没有暴露它，标签页跟随功能不可用，但其他视图仍可正常工作。
+
+## 开发
+
+```bash
+npm install
+npm run watch      # rebuild on change
+npm run compile    # production build
+npm run package    # vsce package --no-dependencies
+```
+
+按 `F5` 启动 Extension Development Host。源码结构、webview 脚本加载顺序和 `node:sqlite` 相关说明见 [development.md](docs/development.md)。
+
+## 许可证
+
+MIT。见 [../../LICENSE](../../LICENSE)。

@@ -1,0 +1,157 @@
+# Claude Changed Files Card
+
+**[English](README.md)** | 简体中文
+
+一个 VS Code 扩展，为 Claude Code 对话界面增加可折叠的变更文件卡片，并提供可选的语法高亮与针对侧边面板调优的排版。
+
+本扩展为非官方扩展，与 Anthropic 或 Microsoft 无隶属、背书或赞助关系。
+
+## 功能说明
+
+这是一个 VS Code 扩展，为 Claude Code 原生界面提供两项互相独立的聊天 Webview 增强：
+
+1. **变更文件卡片** —— 每轮对话末尾显示一张可折叠的 **本轮修改文件（N）** 卡片。卡片列出 Claude 自上一张卡片以来编辑过的文件，每个文件带一个彩色状态徽标，点击任意一行即可在编辑器中打开该文件。列表默认折叠，因此即便一轮改动涉及数百个文件，也只占一行高度。
+2. **Chat Polish**（0.5.0 起，默认开启）—— 面向助手消息的两层增强：
+   - **真正的语法高亮**：highlight.js v11（BSD-3-Clause；打包了核心及约 25 种常用语法 —— TS/JS、Python、JSON、Bash、XML/HTML、CSS、Markdown、SQL、YAML、Go、Rust、Java、C/C++/C#、Ruby、PHP、Dockerfile、INI/TOML、diff、Kotlin、Swift、PowerShell、plaintext；压缩后约 125 KB）。Token 颜色优先解析 VS Code 注入的主题变量（`--vscode-symbolIcon-*`、终端 ANSI），并以 Light/Dark+ 调色板和高对比度安全模式作为回退。流式输出的代码块会随文本到达重新分词；超过 50 KB 的代码块保持纯文本；未知语言的围栏保留其标签，但不会被自动识别。
+   - **针对面板调优的排版**：为窄侧边面板采用克制的字号体系（正文 14px / 行高 1.6，标题层级步进较小，段落间距适度），每个代码块带一个小号语言标签，代码块有细微边框（官方复制按钮保持不变），表格极简且可滚动，有序列表使用基于 `ch` 的标尺间距，思考块使用 13px 的次级样式。不支持 Mermaid，不更改字体；用户气泡和工具调用行保持纯文本，绝不被重新样式化。可通过 `claudeChangedFilesCard.chatPolish` 或 **Toggle Chat Polish** 命令切换。第三方许可证文本见：`media/third-party-licenses.txt`。
+
+本扩展完全自包含：没有配套服务、没有账号，也不发起任何网络请求。它的一切行为都在[隐私与副作用](#隐私与副作用)一节中说明。
+
+## 安装与要求
+
+- **VS Code 1.94.0 或更高版本**（`engines.vscode`）。
+- 已安装并启用官方 **Claude Code** 扩展 `anthropic.claude-code`。它被声明为 `extensionDependency`：本扩展会修补该扩展的 Webview bundle，缺少它便无法工作。
+- 该功能仅存在于 Claude Code 的 **VS Code 原生界面**中。终端、桌面端和 SDK 会话不受影响。
+- 从扩展视图安装打包好的 VSIX（**... → 从 VSIX 安装...**），或在命令行中执行：
+
+  ```sh
+  code --install-extension claude-changed-files-card-0.5.0.vsix
+  ```
+
+- 安装、启用或禁用扩展后需重载窗口（**Developer: Reload Window**）。Webview 补丁只在聊天 Webview 加载时才会被读取。
+- Hooks 在会话启动时加载，因此新卡片会出现在新会话中。
+
+## 隐私与副作用
+
+一切均在本地运行。本扩展只读写以下本地文件（当设置了 `CLAUDE_CONFIG_DIR` 环境变量时，以其替代 `~/.claude`）：
+
+- **读取并修补官方 Webview bundle。** 它会扫描 `~/.vscode/extensions`、`~/.vscode-insiders/extensions` 和 `~/.cursor/extensions` 中的 `anthropic.claude-code-*`，读取 `webview/index.js` 并把修补后的 bundle 写回。原始未修改的文件保留在旁边，名为 `webview/index.js.ccbak`。找不到预期锚点的 bundle 不会被改动。
+- **发布 Claude 插件。** 它把 `assets/plugin` 复制到本地目录市场 `~/.agents/claude-plugins/personal-marketplace/plugins/changed-files-card`（或 `known_marketplaces.json` 中记录的 `installLocation`），并更新该市场的 `.claude-plugin/marketplace.json`。
+- **安装缓存副本。** 它把插件复制到 `~/.claude/plugins/cache/personal/changed-files-card/<version>/`。
+- **写入插件记录。** 它会写入 `~/.claude/plugins/installed_plugins.json`、`~/.claude/plugins/known_marketplaces.json`，以及 `~/.claude/settings.json` 中的 `enabledPlugins` / `extraKnownMarketplaces`。如果 `settings.json` 含有注释，首次规范化重写前会在 `~/.claude/settings.json.ccf-bak` 保留一份一次性副本。每次 JSON 写入都是原子的（临时文件 + 重命名），已有的共享文件若解析失败绝不会被默认值覆盖。同步前它会读取这些相同的文件（包括 `settings.json`），以探测在 Claude 自己的插件 UI 中被禁用或卸载的插件。
+- **安装清理辅助脚本**至 `~/.claude/hooks/changed-files-card-cleanup.cjs`。
+- **维护存活主机标记**于 `~/.claude/hooks/.changed-files-state/hosts.json`，其中包含运行本扩展的 VS Code 扩展宿主进程 PID（窗口打开期间每 30 秒刷新一次）。Hook 借助它在扩展被禁用时保持静默。
+- **运行本地 Hooks。** 插件注册了 `Stop` 和 `PostToolUse` 两个 Hook，在 `Write`、`Edit`、`MultiEdit` 和 `NotebookEdit`（以及 `Stop`）时运行本地 Node 脚本。Hook 输入从 stdin 传入（会话 id、cwd、工具名、文件路径）。脚本把每个会话的编辑条目存到 `~/.claude/hooks/.changed-files-state/<session>.json`（`.lock` 文件、原子写入、7 天 TTL 清理），检查记录的文件是否仍然存在，并运行只读的 `git -C <cwd> rev-parse` 和 `git status --porcelain` 用于给状态徽标着色。它还会读取扩展根目录下的 `.obsolete` 文件以确认本扩展仍处于安装状态。它不读取文件内容或对话记录。
+- **卸载路径。** 独立的清理程序在手动运行时移除上述所有产物。
+
+不上传任何内容。没有网络请求，没有遥测，也没有统计分析。
+
+## 兼容性
+
+本扩展依赖 Claude Code 与 VS Code 中私有的、非公开的实现细节：
+
+- `anthropic.claude-code` Webview bundle 在 `webview/index.js` 中三个锚点处的确切结构（分别围绕 `sendInput`、`openFile` 和 `sendRequest`）；
+- Claude Code 本地目录市场的布局及其 `installed_plugins.json`、`known_marketplaces.json`、`settings.json` 和插件 Hook 格式；
+- 对 Chat Polish 而言，是 markdown DOM 结构（一个 `span.root_<hash>`，其子节点为块级 hast 元素），刻意不依赖构建产物中带哈希的 CSS-module 类名。
+
+每次 `anthropic.claude-code` 更新都会写入一份全新的 `webview/index.js`。激活时本扩展会向新 bundle 重新附加其仅追加的片段。如果锚点消失，该构建会被跳过并记录日志（并给出一次性警告），卡片停止渲染，围栏降级为纯 JSON 代码块，而官方 Claude 面板仍可正常工作。更新后可执行 **Changed Files Card: Re-apply After an Official Extension Update**，或重载窗口。
+
+如果 Claude Code 更改了设置或插件记录的结构，同步会跳过该轮，而不会覆盖它无法解析的文件。如果 Chat Polish 的 DOM 标记不再匹配，样式层只是不生效而已，不会抛出异常。
+
+## 架构：同步的两半
+
+**Claude 侧 —— 一个原生 Claude Code 插件。** 激活时会把 `changed-files-card@personal` 发布并安装到用户的本地目录市场（与 `claude-notify@personal` 使用相同的机制）：
+
+- 市场源：`~/.agents/claude-plugins/personal-marketplace/plugins/changed-files-card`
+- 已安装副本：`~/.claude/plugins/cache/personal/changed-files-card/<version>/`
+- 记录于 `installed_plugins.json` 和 `enabledPlugins`
+
+该插件提供 Stop/PostToolUse Hooks，因此可以在 Claude 自己的插件 UI 中独立启用/禁用/卸载。其脚本在运行时仍会自行把关：`CLAUDE_CODE_ENTRYPOINT=claude-vscode`（终端/桌面/SDK 会话会静默退出）、VS Code 扩展已安装（不在 `.obsolete` 中），以及扩展至少有一个宿主进程存活（`hooks/.changed-files-state/hosts.json`，30 秒心跳）。因此禁用 VS Code 扩展并重载，即便插件状态尚未同步，Hook 也会立即静默。
+
+**VS Code 侧 —— Webview 补丁**（Claude 插件无法做到的部分）：对每个 `anthropic.claude-code-*` bundle 做受锚点约束的补丁，安装 `window.__ccFileOpen` RPC 桥、追加卡片渲染器，并在启用时追加 Chat Polish 片段：
+
+- `/*cc-cf-open-a|b|c*/` —— 在三个锚点处注入 RPC 桥。
+- `/*cc-changed-files-card-start*/ … end*/` —— 卡片渲染器 IIFE。
+- `/*cc-chat-polish-start*/ … end*/` —— Chat Polish IIFE（样式注入，外加一个 MutationObserver，按结构为 markdown 根 span 打上 `.cc-md` 标记，绝不依赖构建产物中带哈希的 CSS-module 类名）。
+
+原始 bundle 保留为 `webview/index.js.ccbak`；如果未来的构建改变了 bundle 结构，该版本会被跳过并记录日志，绝不会盲目修补。
+
+主开关 `claudeChangedFilesCard.enabled` 会同时切换卡片相关的两半：开启 → 安装/启用插件 + 打补丁；关闭 → 禁用插件 + 还原 bundle（插件文件保留，与原生"已禁用"语义一致）。独立的 `chatPolish` 设置只增删 polish 片段，绝不触碰 Hooks、插件或卡片。切换任一设置都会重新打补丁并提示重载窗口。0.2 之前直接在 settings.json 中注册的 Hook 会被自动迁移移除。
+
+## 适用范围
+
+该功能仅存在于 Claude Code 的 **VS Code 原生界面**中。
+
+## 命令
+
+- `Changed Files Card: Toggle Enabled`
+- `Changed Files Card: Toggle Chat Polish` —— 独立于卡片切换助手消息的排版层。
+- `Changed Files Card: Re-apply After an Official Extension Update` —— 扩展在每次启动时也会自动重新检查。
+- `Changed Files Card: Disable and Restore Everything`
+
+Webview 补丁在安装/启用/禁用后需要 **Developer: Reload Window**。Hooks 在会话启动时加载，因此新卡片会出现在新会话中。
+
+## 设置、命令及其各自的清理范围
+
+| 操作 | Hooks/卡片 | 插件文件 | Webview bundle |
+|---|---|---|---|
+| 在 Claude 插件 UI 中禁用插件 | 停止 | 保留 | 保留（不生效） |
+| 设置 `enabled` 关闭 / Toggle 命令 | 停止 | 保留 | 从 `.ccbak` 还原 |
+| **Disable and Restore Everything** 命令 | 停止 | **删除**（插件、缓存、市场条目、状态） | 还原 |
+| VS Code 扩展"Disable"开关 + 重载 | 停止（无存活宿主） | 保留 | 保留（不生效） |
+| 卸载 VSIX 而未执行还原 | 停止（扩展目录已消失） | 保留但休眠 | 保留但休眠 |
+
+**彻底卸载（零残留）：** 执行 **Disable and Restore Everything**，重载窗口，然后卸载 VSIX。如果你先卸载了，休眠的残留是无害的（Hook 会自行静默），可以用独立清理脚本移除：
+
+```bash
+node ~/.claude/hooks/changed-files-card-cleanup.cjs
+```
+
+它会还原 Webview bundle（仅当其中确实带有本扩展的标记时）、移除插件记录/缓存/市场条目、遗留的直接 Hook 注册、状态缓存以及其自身。共享文件（其他插件、notify hooks、市场本身）绝不会被触碰；已有但解析失败的 JSON 文件会被原样保留，而不会被覆盖。
+
+### 启用/禁用语义
+
+- 从 Claude 自己的插件 UI 对插件执行原生禁用/卸载会被**尊重**：后续的自动激活不会重新启用或重新安装它。只有显式的 VS Code 开关或 Re-apply 命令才会。
+- VS Code "Disable" + 重载：没有扩展宿主会在 `hooks/.changed-files-state/hosts.json` 中登记存活 PID，因此 Hook 会在下一次被调用时自行静默（PID 通过信号 0 探测；已失效的条目会被清除）。
+- 设置文件以原子方式写入（tmp + rename）；`settings.json` 中的注释会在首次规范化重写前一次性备份到 `settings.json.ccf-bak`。
+
+## 卡片数据载荷
+
+Stop Hook 要求模型逐字回显一个围栏代码块：
+
+```changed-files
+{"version":2,"cwd":"/abs/cwd","files":[{"p":"rel/path","s":"modified","e":true}]}
+```
+
+位于会话 cwd 之外的文件会额外带一个 `"a"` 字段，值为绝对路径。v1 结构（`version:1`、`files:[{abs,rel,status,exists}]`，每张卡片最多 200 个文件）仍会被渲染。在未打补丁的客户端上，该围栏会降级为纯 JSON 代码块；渲染器会把每个格式正确的代码块替换为卡片（MutationObserver + 定时器，因此流式重渲染也能正确对账）。
+
+## 统计口径
+
+卡片显示 Claude 自**同一会话中的上一张卡片以来**通过 `Write | Edit | MultiEdit | NotebookEdit` 修改的文件（会话状态存于 `~/.claude/hooks/.changed-files-state`，TTL 7 天）。它不统计 Bash 命令修改的文件或手动编辑的文件 —— 这与官方 Rewind 功能使用的边界一致。
+
+## 已知限制
+
+- **整机级而非窗口级把关**：只要机器上任意一个 VS Code 窗口运行着已启用的本扩展，存活宿主检查就会通过，而 Webview 补丁是 `~/.vscode/extensions` 下的共享文件。因此在同一台机器上混用"已启用"和"工作区已禁用"的窗口时，两者无法相互隔离。
+- **路径信任**：卡片行渲染自工具记录的编辑事件，但 JSON 围栏由模型生成，未经密码学认证。点击只会于编辑器中打开文件（绝不执行任何内容）；会话 cwd 之外的路径会以绝对路径显示。
+- **统计边界**：只有 `Write | Edit | MultiEdit | NotebookEdit` 工具调用会被计入，与官方 Rewind 语义一致。Bash 编辑和手动编辑不会列出；git status 仅用于给状态徽标着色。
+- 如果未来的官方构建重塑了全部三个 bundle 锚点，该版本将保持未打补丁状态（会显示一次性警告），围栏会以纯 JSON 代码块的形式出现，直到本扩展更新其锚点。
+- **Chat Polish 的范围**：它只样式化助手的 markdown —— 用户气泡和工具调用行保持原样 —— 且不渲染 Mermaid 图表。超过 50 KB 的代码块保持纯文本，未知语言的围栏保留标签但不会被自动识别。polish 标记器按 DOM 结构（`span.root_<hash>`，其子节点为块级 hast 元素）识别 markdown 根，而不依赖每次构建的哈希值本身。如果未来的构建改变了该组件的形态，样式层只是不生效（绝不报错）；该片段仍可干净移除。关闭主开关会还原原始 bundle，包括 polish 在内一并还原。
+
+## 开发
+
+本扩展位于 `claude-vscode-toolkit` monorepo 中。在此目录下执行：
+
+```sh
+npm ci
+npm run compile    # bundles dist/extension.js and media/chat-polish.js
+npm run watch      # rebuild on change
+npm run package    # vsce package --no-dependencies
+```
+
+`vscode:prepublish` 会在打包前自动运行 `node esbuild.js --production`。打包必须在编译之后执行，以保证 `media/chat-polish.js` 和 `dist/extension.js` 是最新的。
+
+## 许可证
+
+MIT。见 [LICENSE](../../LICENSE)。
+
+随附的 Chat Polish 片段包含 highlight.js v11，Copyright (c) 2006 Ivan Sagalaev and contributors，以 BSD-3-Clause 许可发布。完整的第三方许可证文本随扩展发布于 [`media/third-party-licenses.txt`](media/third-party-licenses.txt)。

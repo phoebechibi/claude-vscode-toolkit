@@ -1,0 +1,846 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import type {
+  CostBreakdown,
+  IngestedMessage,
+  LastUsage,
+  ParseState,
+  SessionInfo,
+  SubagentUsage,
+  TimingStats,
+  TokenBreakdown,
+  UsageTotals,
+} from "./types";
+import { billingModel, estimateModelCost, normalizeModelId } from "./pricing";
+
+/** Claude Code stores transcripts under ~/.claude/projects/<escaped cwd>. */
+export function claudeHome(): string {
+  return process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), ".claude");
+}
+
+/**
+ * `/Users/x/y` -> `-Users-x-y`.
+ *
+ * The rule is every non-alphanumeric character becoming a dash (`[^a-zA-Z0-9]`),
+ * which is what the CLI spells. Replacing only `/` and `_` leaves a space in a
+ * cwd like `/Users/x/ai trading`, so the lookup misses a directory that exists
+ * and the transcript is never found. Long paths get a `-<base36 hash>` suffix.
+ */
+export function escapeCwd(cwd: string): string {
+  const slug = cwd.replace(/[^a-zA-Z0-9]/g, "-");
+  if (slug.length <= 200) {
+    return slug;
+  }
+  let h = 0;
+  for (let i = 0; i < cwd.length; i++) {
+    h = (h * 31 + cwd.charCodeAt(i)) | 0;
+  }
+  return `${slug.slice(0, 200)}-${Math.abs(h).toString(36)}`;
+}
+
+/** Locate the transcript for a session, searching every project dir. */
+export function findTranscript(sessionId: string, cwd?: string): string | null {
+  const root = path.join(claudeHome(), "projects");
+  const direct = cwd ? path.join(root, escapeCwd(cwd), `${sessionId}.jsonl`) : null;
+  if (direct && fileExists(direct)) {
+    return direct;
+  }
+  // Fall back to scanning: a session may be recorded under a different cwd.
+  let dirs: string[] = [];
+  try {
+    dirs = fs.readdirSync(root);
+  } catch {
+    return null;
+  }
+  for (const d of dirs) {
+    const p = path.join(root, d, `${sessionId}.jsonl`);
+    if (fileExists(p)) {
+      return p;
+    }
+  }
+  return null;
+}
+
+export interface SessionRecord {
+  sessionId: string;
+  cwd: string;
+  status: string;
+  name?: string;
+  updatedAt: number;
+  /** OS pid of the running CLI, when the record names one. */
+  pid?: number;
+  /** The entrypoint kind, e.g. "interactive". */
+  kind?: string;
+}
+
+/**
+ * Read `~/.claude/sessions/*.json`, which lists live sessions with their
+ * status. Used as the fallback when no Claude tab can be identified.
+ */
+export function readSessionRecords(): SessionRecord[] {
+  const dir = path.join(claudeHome(), "sessions");
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const out: SessionRecord[] = [];
+  for (const f of files) {
+    if (!f.endsWith(".json")) {
+      continue;
+    }
+    try {
+      const d = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+      if (typeof d?.sessionId === "string" && typeof d?.cwd === "string") {
+        out.push({
+          sessionId: d.sessionId,
+          cwd: d.cwd,
+          status: typeof d.status === "string" ? d.status : "unknown",
+          name: typeof d.name === "string" ? d.name : undefined,
+          updatedAt: typeof d.updatedAt === "number" ? d.updatedAt : 0,
+          pid: typeof d.pid === "number" ? d.pid : undefined,
+          kind: typeof d.kind === "string" ? d.kind : undefined,
+        });
+      }
+    } catch {
+      /* skip malformed */
+    }
+  }
+  return out;
+}
+
+/** Sessions for one project, most recently updated first. */
+export function sessionsForCwd(cwd: string): SessionRecord[] {
+  return readSessionRecords()
+    .filter((s) => normalizePath(s.cwd) === normalizePath(cwd))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/**
+ * True when `pid` names a live process. A crashed CLI can leave a
+ * `~/.claude/sessions/*.json` behind still claiming busy/idle; without this
+ * check a dead session is treated as live and stale task files are shown as
+ * an open list. Signal 0 probes without delivering anything.
+ */
+export function pidAlive(pid: number | undefined): boolean {
+  if (!pid || !Number.isFinite(pid) || pid <= 0) {
+    return false;
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizePath(p: string): string {
+  return path.resolve(p).replace(/\/+$/, "");
+}
+
+function emptyTotals(): UsageTotals {
+  return {
+    requests: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheRead: 0,
+    cacheCreation: 0,
+    modelTimeMs: 0,
+    modelTimeSamples: 0,
+    cacheHitRate: 0,
+    cacheHitSamples: 0,
+    costByModel: {},
+    requestsByModel: {},
+    unpricedModels: [],
+  };
+}
+
+function emptyTiming(): TimingStats {
+  return {
+    elapsedSec: 0,
+    modelTimeSec: 0,
+    toolTimeSec: 0,
+    humanTimeSec: 0,
+    ttftMedianSec: 0,
+    ttftSamples: 0,
+    tokensPerSec: 0,
+    turnTokensPerSec: 0,
+    speedSamples: 0,
+  };
+}
+
+export function newParseState(transcriptPath: string): ParseState {
+  return {
+    transcriptPath,
+    byteOffset: 0,
+    messages: new Map(),
+    totals: emptyTotals(),
+    last: null,
+    timing: emptyTiming(),
+    firstTs: null,
+    lastTs: null,
+    events: [],
+    badLines: 0,
+    totalLines: 0,
+    speedSamples: [],
+    messageTokens: 0,
+  };
+}
+
+/**
+ * Infer the context window for a model id.
+ *
+ * An explicit `[1m]` suffix (or `1m-context` / `1000000`) marks the 1M beta and
+ * always wins. Otherwise we look the family up: the current generation
+ * (Opus 5/5.5, Sonnet 5/5.5, Haiku 5.5, Fable) has 1M as its native default
+ * with no suffix, so assuming 200K for those would overstate usage by 5x and
+ * trip the warning colours on a healthy session.
+ *
+ * Only a genuinely unknown model falls back to 200K, and that is flagged so the
+ * footnote can say the window was assumed.
+ */
+const WINDOW_BY_FAMILY: Array<{ match: RegExp; size: number }> = [
+  { match: /fable|mythos/i, size: 1_000_000 },
+  { match: /opus-?5|opus-?4[.-][678]/i, size: 1_000_000 },
+  { match: /sonnet-?5|sonnet-?4[.-]6/i, size: 1_000_000 },
+  { match: /haiku-?5/i, size: 1_000_000 },
+  { match: /haiku-?4[.-]5/i, size: 200_000 },
+  { match: /sonnet/i, size: 200_000 },
+  { match: /opus/i, size: 200_000 },
+];
+
+export function windowForModel(model: string): { size: number; assumed: boolean } {
+  const m = (model || "").toLowerCase();
+  if (m.includes("[1m]") || m.includes("1m-context") || m.includes("1000000")) {
+    return { size: 1_000_000, assumed: false };
+  }
+  for (const f of WINDOW_BY_FAMILY) {
+    if (f.match.test(m)) {
+      return { size: f.size, assumed: false };
+    }
+  }
+  return { size: 200_000, assumed: true };
+}
+
+/**
+ * Incrementally parse a transcript, updating `state` in place.
+ *
+ * Critical detail: Claude writes one assistant message multiple times as the
+ * stream is redrawn. Those duplicates share `message.id` and carry identical
+ * usage, but have different `uuid`. Counting them would inflate every total
+ * (measured 2.8x on a real session), so we dedupe on `message.id`.
+ */
+export function parseIncremental(state: ParseState): void {
+  let fd: number;
+  try {
+    fd = fs.openSync(state.transcriptPath, "r");
+  } catch {
+    return; // not created yet
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    if (size < state.byteOffset) {
+      // File was truncated/rotated (e.g. after compaction). Start over.
+      state.byteOffset = 0;
+      state.messages.clear();
+      state.totals = emptyTotals();
+      state.timing = emptyTiming();
+      state.events = [];
+      state.speedSamples = [];
+      state.messageTokens = 0;
+      state.firstTs = null;
+      state.lastTs = null;
+      state.last = null;
+      state.totals.costByModel = {};
+      state.totals.requestsByModel = {};
+      state.totals.unpricedModels = [];
+      // Parse-integrity counters must reset too, or an inflated totalLines
+      // after compaction stops the "unreadable lines" warning from ever firing.
+      state.badLines = 0;
+      state.totalLines = 0;
+    }
+    if (size === state.byteOffset) {
+      return;
+    }
+
+    const chunk = Buffer.alloc(size - state.byteOffset);
+    fs.readSync(fd, chunk, 0, chunk.length, state.byteOffset);
+    state.byteOffset = size;
+
+    // A final line may be partially written; hold it back until next pass.
+    const text = chunk.toString("utf8");
+    const lastNewline = text.lastIndexOf("\n");
+    const complete = lastNewline >= 0 ? text.slice(0, lastNewline + 1) : "";
+    const heldBack = complete.length;
+    state.byteOffset -= Buffer.byteLength(text.slice(heldBack), "utf8");
+
+    for (const line of complete.split("\n")) {
+      if (!line.trim()) {
+        continue;
+      }
+      state.totalLines++;
+      let d: any;
+      try {
+        d = JSON.parse(line);
+      } catch {
+        state.badLines++;
+        continue;
+      }
+      ingestRecord(state, d);
+    }
+    recomputeTiming(state);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function ingestRecord(state: ParseState, d: any): void {
+  const ts = parseTs(d?.timestamp);
+  if (ts !== null) {
+    if (state.firstTs === null) {
+      state.firstTs = ts;
+    }
+    state.lastTs = ts;
+  }
+
+  if (d?.type !== "assistant") {
+    if (d?.type === "user") {
+      // A `user` record is one of two very different things, and telling them
+      // apart is what makes the tool/human split work:
+      //   - a tool_result the harness wrote back (machine, fast, tool time)
+      //   - the human's next prompt (not tool time at all)
+      // Counting both as "user" made every human pause look like a slow tool.
+      // Task/background notifications are machine-written too: an async agent
+      // returns its launch result immediately and the completion arrives as a
+      // later notification, so treating that notice as "human" reported the
+      // subagent's whole runtime as the user typing.
+      const kind = isToolResult(d) || isMachineNotice(d) ? "tool" : "human";
+      state.events.push({ ts: ts ?? 0, kind });
+      state.messageTokens += contentTokens(d);
+    }
+    return;
+  }
+
+  const msg = d.message;
+  const usage = msg?.usage;
+  const mid = msg?.id;
+  if (!usage || typeof mid !== "string") {
+    return; // a message with no usage
+  }
+
+  const input = num(usage.input_tokens);
+  const output = num(usage.output_tokens);
+  const cacheRead = num(usage.cache_read_input_tokens);
+  const cacheCreation = num(usage.cache_creation_input_tokens);
+
+  // A streaming message is first written as a thinking/text fragment whose
+  // usage object is all zeros; the final record for the same id carries the
+  // real (cumulative) usage. Counting the fragment and then deduping on the id
+  // discarded the real numbers — measured 16 of 57 requests in one session —
+  // and left `state.last` pointing at zeros, which read as "context 0".
+  if (input === 0 && output === 0 && cacheRead === 0 && cacheCreation === 0) {
+    return;
+  }
+
+  const requestedModel = String(d.requestedModel ?? msg?.model ?? "unknown");
+  const servedModel = typeof msg?.model === "string" ? msg.model : undefined;
+  // A router reports the alias it was asked for and the model that actually
+  // ran. Bill the served model: pricing a DeepSeek turn at Claude rates is a
+  // wrong number, not a conservative one.
+  // Canonicalise so `x` and `x[1m]` cannot split one model across two cost
+  // buckets; the bracket suffix is an alias marker, not a distinct model.
+  const billedAs = normalizeModelId(billingModel(requestedModel, servedModel));
+  const denom = cacheRead + input + cacheCreation;
+  const next = {
+    inputTokens: input,
+    outputTokens: output,
+    cacheRead,
+    cacheCreation,
+    cacheRatio: denom > 0 ? cacheRead / denom : null,
+    durationMs: num(d.thinkingDurationMs),
+    model: billedAs,
+    cost: estimateModelCost(billedAs, { input, output, cacheRead, cacheCreation }),
+  };
+
+  const prev = state.messages.get(mid);
+  if (!prev) {
+    const entry: IngestedMessage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheRead: 0,
+      cacheCreation: 0,
+      cacheRatio: null,
+      durationMs: 0,
+      model: null,
+      cost: null,
+      eventIndex: state.events.length,
+    };
+    state.messages.set(mid, entry);
+    state.totals.requests++;
+    state.messageTokens += contentTokens(d);
+    state.events.push({ ts: ts ?? 0, kind: "assistant", out: output });
+    applyUsage(state, entry, next);
+  } else {
+    // The same request redrawn with more complete usage: replace this message's
+    // contribution instead of adding a second one.
+    applyUsage(state, prev, next);
+    state.events[prev.eventIndex].out = output;
+  }
+
+  // The context window belongs to the model the client asked for, not to the
+  // router's backend id (which would fall back to an assumed 200K).
+  const win = windowForModel(requestedModel);
+  state.last = {
+    inputTokens: next.inputTokens,
+    cacheRead: next.cacheRead,
+    cacheCreation: next.cacheCreation,
+    outputTokens: next.outputTokens,
+    model: requestedModel,
+    windowSize: win.size,
+    windowAssumed: win.assumed,
+  };
+}
+
+type UsageUpdate = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheRead: number;
+  cacheCreation: number;
+  cacheRatio: number | null;
+  durationMs: number;
+  model: string;
+  cost: number | null;
+};
+
+/** Move a message's contribution to the totals from its old usage to `next`. */
+function applyUsage(state: ParseState, entry: IngestedMessage, next: UsageUpdate): void {
+  const t = state.totals;
+  t.inputTokens += next.inputTokens - entry.inputTokens;
+  t.outputTokens += next.outputTokens - entry.outputTokens;
+  t.cacheRead += next.cacheRead - entry.cacheRead;
+  t.cacheCreation += next.cacheCreation - entry.cacheCreation;
+
+  // Per-request cache hit ratio, then averaged. Summing cache_read across
+  // requests is meaningless: every request re-reads the whole growing cache.
+  if (entry.cacheRatio !== null) {
+    t.cacheHitRate -= entry.cacheRatio;
+  }
+  if (next.cacheRatio !== null) {
+    t.cacheHitRate += next.cacheRatio;
+  }
+  if (entry.cacheRatio === null && next.cacheRatio !== null) {
+    t.cacheHitSamples++;
+  } else if (entry.cacheRatio !== null && next.cacheRatio === null) {
+    t.cacheHitSamples = Math.max(0, t.cacheHitSamples - 1);
+  }
+
+  // Model time is measured from record timestamps in recomputeTiming, not from
+  // this field: only 22% of requests carry `thinkingDurationMs`, so summing it
+  // reported a fifth of the real generation time. The field is still counted
+  // here so the UI can say how many requests it would have covered.
+  if (entry.durationMs > 0) {
+    t.modelTimeMs -= entry.durationMs;
+  }
+  if (next.durationMs > 0) {
+    t.modelTimeMs += next.durationMs;
+  }
+  if (entry.durationMs === 0 && next.durationMs > 0) {
+    t.modelTimeSamples++;
+  } else if (entry.durationMs > 0 && next.durationMs === 0) {
+    t.modelTimeSamples = Math.max(0, t.modelTimeSamples - 1);
+  }
+
+  // Price this request at its own model's rate. A session that switches models
+  // must not have its earlier requests repriced at the new rate, which is what
+  // happened when the whole session was costed at `state.last.model`.
+  if (entry.model !== null) {
+    t.costByModel[entry.model] = (t.costByModel[entry.model] ?? 0) - (entry.cost ?? 0);
+    const remaining = (t.requestsByModel[entry.model] ?? 0) - 1;
+    if (remaining > 0) {
+      t.requestsByModel[entry.model] = remaining;
+    } else {
+      delete t.requestsByModel[entry.model];
+    }
+  }
+  t.requestsByModel[next.model] = (t.requestsByModel[next.model] ?? 0) + 1;
+  if (next.cost === null) {
+    if (!t.unpricedModels.includes(next.model)) {
+      t.unpricedModels.push(next.model);
+    }
+  } else {
+    t.costByModel[next.model] = (t.costByModel[next.model] ?? 0) + next.cost;
+    // Priceability is a property of the model, so a priced redraw clears a
+    // stale "unpriced" mark left by an earlier redraw of the same message.
+    t.unpricedModels = t.unpricedModels.filter((m) => m !== next.model);
+  }
+
+  entry.inputTokens = next.inputTokens;
+  entry.outputTokens = next.outputTokens;
+  entry.cacheRead = next.cacheRead;
+  entry.cacheCreation = next.cacheCreation;
+  entry.cacheRatio = next.cacheRatio;
+  entry.durationMs = next.durationMs;
+  entry.model = next.model;
+  entry.cost = next.cost;
+}
+
+/**
+ * True when a `user` record is a tool result rather than a human prompt.
+ *
+ * The harness writes tool results back into the conversation as `user` messages,
+ * so the record type alone cannot distinguish them. Two reliable signals:
+ *   - `content` is an array containing a `tool_result` block (the normal case)
+ *   - a sibling `toolUseResult` field is present (the string-content case)
+ *
+ * A human prompt has a plain string `content` and no `toolUseResult`.
+ */
+/** A machine-written notice with no tool_result block (task/agent completion). */
+function isMachineNotice(d: any): boolean {
+  const content = d?.message?.content;
+  return (
+    typeof content === "string" &&
+    (content.includes("<task-notification>") || content.includes("<background-notification>"))
+  );
+}
+
+function isToolResult(d: any): boolean {
+  if (d?.toolUseResult !== undefined && d.toolUseResult !== null) {
+    return true;
+  }
+  const content = d?.message?.content;
+  if (!Array.isArray(content)) {
+    return false;
+  }
+  return content.some(
+    (b: any) => b && typeof b === "object" && b.type === "tool_result",
+  );
+}
+
+/**
+ * Recompute every timing figure from the event list.
+ *
+ * The three intervals below are disjoint and together account for the whole
+ * session, because an assistant record's timestamp marks the END of the stream:
+ *
+ *   trigger (tool_result / human prompt)  --generation-->  assistant record
+ *   assistant record  --tool execution-->  tool_result
+ *   assistant record  --human thinking-->  human prompt
+ *
+ * This was verified against a real 947-request session: 13,329s generation +
+ * 2,952s tool + 5,189s human, with no interval counted twice.
+ *
+ * The old code collapsed the last two into "tool time", which reported 2.8x the
+ * real figure (64% of it was the user's own typing time), and measured
+ * generation only for the 22% of requests carrying `thinkingDurationMs`.
+ */
+function recomputeTiming(state: ParseState): void {
+  const ev = state.events;
+  if (state.firstTs !== null && state.lastTs !== null) {
+    state.timing.elapsedSec = Math.max(0, (state.lastTs - state.firstTs) / 1000);
+  }
+
+  let toolSec = 0;
+  let humanSec = 0;
+  let genSec = 0;
+  let genOut = 0;
+  let genSamples = 0;
+  const ttfts: number[] = [];
+
+  for (let i = 0; i < ev.length; i++) {
+    const cur = ev[i];
+    const nxt = i + 1 < ev.length ? ev[i + 1] : null;
+    if (!cur.ts) {
+      continue;
+    }
+
+    if (cur.kind === "assistant") {
+      // Generation time is the gap that ENDS at this assistant record, i.e. from
+      // whatever triggered it. The next record bounds the turn's tail instead.
+      const prev = i > 0 ? ev[i - 1] : null;
+      if (prev && prev.ts && prev.kind !== "assistant") {
+        const gen = (cur.ts - prev.ts) / 1000;
+        if (gen > 0 && gen <= 600) {
+          genSec += gen;
+          genOut += cur.out ?? 0;
+          genSamples++;
+        }
+      }
+      if (!nxt || !nxt.ts) {
+        continue;
+      }
+      const tail = (nxt.ts - cur.ts) / 1000;
+      // A tool wait can be a subagent running for many minutes; a human gap
+      // beyond ten minutes is still treated as a clock jump / closed laptop.
+      const limit = nxt.kind === "tool" ? 3600 : 600;
+      if (tail <= 0 || tail > limit) {
+        continue; // clock jump
+      }
+      if (nxt.kind === "tool") {
+        toolSec += tail;
+      } else if (nxt.kind === "human") {
+        humanSec += tail;
+      }
+      continue;
+    }
+
+    // Two machine events in a row (the immediate "Async agent launched"
+    // tool_result, then the agent's completion notice) bound a wait that is
+    // tool time. Without this the subagent's runtime fell into no bucket.
+    if (cur.kind === "tool" && nxt && nxt.ts && nxt.kind === "tool") {
+      const wait = (nxt.ts - cur.ts) / 1000;
+      if (wait > 0 && wait <= 3600) {
+        toolSec += wait;
+      }
+      continue;
+    }
+
+    // TTFT: only a tool result triggering the model measures latency. A human
+    // prompt in between measures how long the human took to type.
+    if ((cur.kind === "tool" || cur.kind === "human") && nxt && nxt.ts) {
+      if (nxt.kind !== "assistant") {
+        continue;
+      }
+      const dt = (nxt.ts - cur.ts) / 1000;
+      if (dt > 0 && dt <= 600 && cur.kind === "tool") {
+        ttfts.push(dt);
+      }
+    }
+  }
+
+  state.timing.modelTimeSec = genSec;
+  state.timing.toolTimeSec = toolSec;
+  state.timing.humanTimeSec = humanSec;
+  state.timing.ttftSamples = ttfts.length;
+  if (ttfts.length) {
+    ttfts.sort((x, y) => x - y);
+    state.timing.ttftMedianSec = ttfts[Math.floor(ttfts.length / 2)];
+  }
+
+  state.timing.speedSamples = genSamples;
+  // Response rate: output tokens over the time the model spent generating them.
+  state.timing.tokensPerSec = genSec > 0 ? genOut / genSec : 0;
+  // Whole-turn rate: the same tokens over generation + tool execution, which is
+  // what the user actually waited for.
+  state.timing.turnTokensPerSec =
+    genSec + toolSec > 0 ? genOut / (genSec + toolSec) : 0;
+}
+
+/**
+ * Approximate the tokens occupied by a record's visible content.
+ *
+ * Sums the text of every content block plus tool-use inputs and tool results.
+ * This is the conversation's own footprint, as distinct from the system prompt,
+ * tool schemas and skills, so it can be reported as the one exact row of the
+ * category breakdown.
+ */
+function contentTokens(d: any): number {
+  const content = d?.message?.content;
+  if (typeof content === "string") {
+    return approxTokens(content);
+  }
+  if (!Array.isArray(content)) {
+    return 0;
+  }
+  let total = 0;
+  for (const block of content) {
+    if (!block || typeof block !== "object") {
+      continue;
+    }
+    switch (block.type) {
+      case "text":
+        if (typeof block.text === "string") {
+          total += approxTokens(block.text);
+        }
+        break;
+      case "thinking":
+        if (typeof block.thinking === "string") {
+          total += approxTokens(block.thinking);
+        }
+        break;
+      case "tool_use":
+        total += approxTokens(safeStringify(block.input));
+        break;
+      case "tool_result":
+        total += approxTokens(toolResultText(block.content));
+        break;
+      default:
+        break;
+    }
+  }
+  return total;
+}
+
+function toolResultText(content: unknown): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return content
+      .map((c) => (c && typeof c === "object" && typeof c.text === "string" ? c.text : ""))
+      .join("\n");
+  }
+  return "";
+}
+
+function safeStringify(v: unknown): string {
+  try {
+    return JSON.stringify(v) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function approxTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+function parseTs(ts: unknown): number | null {  if (typeof ts !== "string") {
+    return null;
+  }
+  const ms = Date.parse(ts);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+function num(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+function fileExists(p: string): boolean {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Total cost in USD across every model used in the session, or null when no
+ * request could be priced.
+ *
+ * Each request was already priced at its own model's rate during ingest, so
+ * this is a plain sum. Using `state.last.model` for the whole session (the
+ * previous behaviour) silently repriced every earlier request at the final
+ * model's rate, which is wrong whenever a session changes models.
+ */
+export function costForState(state: ParseState): number | null {
+  const values = Object.values(state.totals.costByModel);
+  if (!values.length) {
+    return null;
+  }
+  return values.reduce((a, b) => a + b, 0);
+}
+
+/** Model ids seen in the session that we could not price. */
+export function unpricedModels(state: ParseState): string[] {
+  return state.totals.unpricedModels;
+}
+
+export function emptySubagentUsage(): SubagentUsage {
+  return {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheRead: 0,
+    cacheCreation: 0,
+    total: 0,
+    requests: 0,
+    files: 0,
+    cacheHitRate: 0,
+    cacheHitSamples: 0,
+    costUsd: null,
+    costByModel: {},
+    unpricedModels: [],
+  };
+}
+
+/** Sum the main transcript's cost with the subagents' into one row. */
+export function buildCostBreakdown(
+  totals: UsageTotals,
+  subagents: SubagentUsage,
+): CostBreakdown {
+  const mainValues = Object.values(totals.costByModel);
+  const mainUsd = mainValues.length ? mainValues.reduce((a, b) => a + b, 0) : null;
+  const byModel: Record<string, number> = { ...totals.costByModel };
+  for (const [model, cost] of Object.entries(subagents.costByModel)) {
+    byModel[model] = (byModel[model] ?? 0) + cost;
+  }
+  const totalUsd =
+    mainUsd === null && subagents.costUsd === null
+      ? null
+      : (mainUsd ?? 0) + (subagents.costUsd ?? 0);
+  return {
+    totalUsd,
+    mainUsd,
+    subagentsUsd: subagents.costUsd,
+    byModel,
+    unpricedModels: Array.from(
+      new Set([...totals.unpricedModels, ...subagents.unpricedModels]),
+    ),
+  };
+}
+
+export function emptyCostBreakdown(): CostBreakdown {
+  return {
+    totalUsd: null,
+    mainUsd: null,
+    subagentsUsd: null,
+    byModel: {},
+    unpricedModels: [],
+  };
+}
+
+/**
+ * Whole-session token consumption.
+ *
+ * The row used to show only uncached input and output, which in a cached
+ * session is a few percent of the real figure. Cache reads and writes are part
+ * of what the API consumed, and subagents make their own requests, so both are
+ * included here. The breakdown keeps them separable for the tooltip.
+ */
+export function buildTokenBreakdown(
+  totals: UsageTotals,
+  subagents: SubagentUsage,
+): TokenBreakdown {
+  const total =
+    totals.inputTokens + totals.outputTokens + totals.cacheRead + totals.cacheCreation;
+  return {
+    inputTokens: totals.inputTokens,
+    outputTokens: totals.outputTokens,
+    cacheRead: totals.cacheRead,
+    cacheCreation: totals.cacheCreation,
+    total,
+    requests: totals.requests,
+    subagents,
+    grandTotal: total + subagents.total,
+  };
+}
+
+/** Zeroed breakdown for the no-session state. */
+export function emptyTokenBreakdown(): TokenBreakdown {
+  return buildTokenBreakdown(emptyTotals(), emptySubagentUsage());
+}
+
+/** Build the panel's view of one session. */
+export function describeSession(
+  sessionId: string,
+  cwd: string,
+  transcriptPath: string | null,
+  title: string,
+  status: SessionInfo["status"],
+  source: SessionInfo["source"],
+): SessionInfo {
+  return {
+    sessionId,
+    cwd,
+    transcriptPath,
+    title,
+    status,
+    source,
+    lastUpdated: Date.now(),
+  };
+}
+
+export function lastUsageOf(state: ParseState): LastUsage | null {
+  return state.last;
+}

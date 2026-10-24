@@ -1,0 +1,325 @@
+# Configuration
+
+The editor that writes Claude Code's own agent, skill and MCP configuration, the separate plugin editor, and the extension's settings.
+
+## Configuration editor: subagents, skills and MCP servers
+
+One panel, three tabs — **Agents**, **Skills** and **MCP** (plugins have their
+own editor; see below). It opens as a separate editor and read/writes the same
+files Claude Code does, so anything you change here is what Claude Code picks
+up.
+
+Agents, skills and MCP servers are **one panel with three tabs**. They configure
+adjacent parts of the same thing (what Claude can delegate to, what it knows how
+to do, and what tools it can call), they share one scope selector, and moving
+between them is much more common than wanting several open at once. Plugins are
+a **separate panel with two tabs** because they come from a different model
+(installed records plus marketplace catalogues) rather than authored config
+files. Each panel keeps one instance; its entries reveal the existing editor and
+switch tabs rather than stacking duplicates. Search text and scope survive a tab
+switch, since neither belongs to a tab.
+
+> The activity-bar entry is a launcher rather than a third data panel because
+> VS Code always requires a view under a container icon; there is no stable API
+> for an icon that opens an editor directly. Clicking the icon does not spawn
+> an editor on its own — an activity-bar click that unexpectedly opens a
+> window feels disconnected from the sidebar it came from.
+
+Explanatory text lives in a single collapsed **Notes** row at the bottom of
+each tab; only real errors (an unreadable config file) are shown expanded. The
+old per-tab warning banners covered a large part of the list for text that is
+read once.
+
+### Scopes
+
+Every tab uses Claude Code's own tier model, lowest precedence first:
+
+| Tier | Settings file | Applies to |
+|---|---|---|
+| User | `~/.claude/settings.json` | Every project |
+| Project | `.claude/settings.json` (checked in) | Everyone who clones the repo |
+| Local | `.claude/settings.local.json` (gitignored) | This checkout; wins over the other two |
+
+Not every surface has all three. **Agents are files, not settings**, and Claude
+Code documents no local agents directory, so the Agents tab offers User and
+Project only. (2.1.308 does read an undocumented `.claude/agents.local/`, but
+agents placed there are not reliably registered as callable and
+`.claude/agents/` wins on a name clash, so writing there would be a trap.)
+Skills and MCP have a real Local tier; MCP's Local store is the private project
+record in `~/.claude.json`, **not** `.claude/settings.local.json` — the same
+word names two different files.
+
+### Subagents
+
+- **Scopes** — `User (all projects)` writes `~/.claude/agents/`, `Project`
+  writes `<cwd>/.claude/agents/`. Project overrides user on a name clash,
+  matching Claude Code's precedence. There is deliberately no Local option:
+  there is no documented local agents tier, and the undocumented
+  `.claude/agents.local/` directory 2.1.308 reads does not reliably register
+  its agents as callable.
+- **Enabled plugins** are shown too, one group per plugin. Their agents are
+  **read-only** (the files live in the plugin cache, which an update replaces),
+  and their skills are governed by the plugin's own state: in 2.1.308 a
+  `skillOverrides` entry for `plugin:skill` is ignored, so enable or disable
+  the plugin in the Claude Plugins editor instead. A `user-only` chip marks
+  `disable-model-invocation: true`. Nothing here writes into the plugin.
+- **Built-in agents** (`general-purpose`, `Explore`, `Plan`,
+  `statusline-setup`, `claude-code-guide`) are defined inside the CLI, not on
+  disk, and are **fully read-only** here. Neither their prompt nor their model
+  can be changed, and this is a Claude Code limitation rather than a missing
+  feature:
+  - there is no per-agent model setting. `CLAUDE_CODE_SUBAGENT_MODEL` and
+    `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` are global single values; the settings
+    schema has no `agents.<name>.model`; `--model` is session-wide.
+  - writing a same-named file **replaces** the whole agent — the loader is
+    last-write-wins over the entire object, it does not merge — and it
+    requires `description` plus a prompt, so "model only" is rejected outright.
+  - the built-in prompt cannot be recovered: it is compiled into the binary as
+    a multi-part template with embedded NUL bytes and runtime-filled tool
+    names, so it cannot be copied into a replacement file verbatim.
+
+  **To change which model a built-in actually runs on, edit the model aliases
+  in your Claude settings** (VS Code → *Claude Code: Open Settings* → `env`):
+
+  | Built-in | Declared model | Controlled by |
+  |---|---|---|
+  | `Explore`, `Plan` | `inherit` (follows the session) | `ANTHROPIC_MODEL` |
+  | `general-purpose` | default | `ANTHROPIC_MODEL` |
+  | `statusline-setup` | `sonnet` | `ANTHROPIC_DEFAULT_SONNET_MODEL` |
+  | `claude-code-guide` | `haiku` | `ANTHROPIC_DEFAULT_HAIKU_MODEL` |
+
+  Changes apply to new sessions.
+- **Frontmatter** written by the editor: `name`, `description`, `model`,
+  `tools`, `color`, `omitClaudeMd`. The form's tool picker covers the common
+  built-ins (Read, Edit, Write, Bash, Glob, Grep, WebFetch, WebSearch,
+  TodoWrite, Task, NotebookEdit); any other name (MCP tools, less common
+  built-ins) goes in the free-text field and is passed through verbatim.
+  Unknown frontmatter keys in an existing file (e.g. `permissionMode`,
+  `maxTurns`) are preserved on edit. `color` is one of Claude Code's eight
+  (`red blue green yellow purple orange pink cyan`); the "Inject CLAUDE.md"
+  switch is the inverse of `omitClaudeMd: true`.
+  Allowed model values: `inherit`, `opus`, `sonnet`, `haiku`, `fable`, `best`,
+  `opusplan`, and the `[1m]` variants (`opus[1m]`, `sonnet[1m]`, `fable[1m]`).
+- **The markdown body is the agent's system prompt.**
+- The editor opens as a normal editor tab. Whether it appears as a **floating
+  modal** ("浮窗") is decided entirely by VS Code's global policy:
+  - `workbench.editor.useModal` = `off` | `some` | `all` (a window/user setting,
+    not per extension or per command). `off` never uses the overlay; `some`
+    (the default) sends **Settings and Keyboard Shortcuts** to the overlay and
+    leaves ordinary editors as tabs; `all` sends every editor — including this
+    panel — to the overlay.
+  - `extensions.allowOpenInModalEditor` (experimental, default `false`) is a
+    separate switch for VS Code's own **Extensions and MCP server pages**. It
+    does not affect this panel, and it is not the reason Settings opens
+    modally.
+  There is **no per-command, per-panel or per-view override**: `createWebviewPanel`
+  has no modal option, and VS Code's Settings page has no per-page switch — it
+  goes to the overlay whenever `useModal` is `some` or `all`, and only becomes
+  a tab when `useModal` is `off`. The extension deliberately does NOT run
+  `moveEditorToNewWindow` (that spawns a separate OS window, not a modal, and
+  caused a double-window/occlusion bug).
+- **Enable/disable** — each agent you added has a toggle, which **renames its
+  file**: `code-reviewer.md` ⇄ `code-reviewer.md.disabled`. Claude Code
+  discovers agents by scanning `agents/` for `*.md`, so a file that no longer
+  ends in `.md` is simply not loaded. That is the whole mechanism — there is no
+  `enabled` field and no `enabledAgents` settings key to write instead (the
+  pre-2.1.198 `/agents` Library UI was removed).
+  The suffix goes **after** `.md`, not before: `foo.disabled.md` would still
+  end in `.md` and would still be loaded.
+  Disabling is reversible and lossless — the file, its contents and its
+  frontmatter are all preserved, and it stays listed here (dimmed, name struck
+  through) so you can switch it back on. Disabling twice, or enabling
+  something already enabled, is a no-op. If both names somehow exist, the
+  rename is **refused** rather than overwriting one with the other.
+  Built-ins get no toggle: they have no file on disk to rename.
+- **Click a row to edit it.** There is no Edit button: one per row made every
+  card carry a chunky control competing with its own name. Built-in rows are
+  inert (no pointer, no hover lift) because they cannot be edited.
+- **New and Reload are icon buttons on the first group heading** (the
+  "User agents 2" row), matching the reference's `Installed 8` row. They appear
+  once, not on every group: both act on the whole list, so three copies of the
+  same button would just be noise. Skills get Reload only — a skill is a
+  scaffolded directory and this panel has never created one.
+- **Editing hides the rest of the header.** Only `← Back` remains: while a form
+  is open the scope selector writes to a file that is not the one being edited,
+  search filters a list that is not showing, and the tabs would abandon
+  half-typed work. Leaving them visible offered controls that either did
+  nothing or destroyed the form.
+
+### Skills
+
+- The editor does **not** create skills — a skill is a scaffolded directory
+  with `SKILL.md`, scripts and resources, so there is no "+ New"; configure and
+  delete existing ones here.
+- **The selector is Claude Code's own tier model**, lowest precedence first:
+
+  | Tier | Skill overrides written to | Scope of the change |
+  |---|---|---|
+  | User | `~/.claude/settings.json` | Every project |
+  | Project | `.claude/settings.json` (checked in) | Everyone who clones the repo |
+  | Local | `.claude/settings.local.json` (gitignored) | This checkout only; wins over project and user |
+
+  User lists global skills (`~/.claude/skills/`, `~/.agents/skills/`). Project
+  and Local list every skill available here — global skills grouped separately
+  from project-installed ones — and show the value after merging the tiers up
+  to the selected one. A value not set in the selected tier shows an
+  `inherited` chip naming where it comes from (`from project: off`), and the
+  select offers `inherit`, which removes that tier's override.
+- Skills are deduped by the `name:` in frontmatter —
+  `~/.claude/skills/<name>` is usually a symlink to `~/.agents/skills/<name>`,
+  and counting both roots double-counts.
+- The toggle writes `skillOverrides` in settings. Three modes exist:
+  `on` (listed with description), `name-only` (listed without description, so
+  almost no context cost), and `off` (hidden from the model entirely). The
+  select switches between them; the toggle just flips on/off.
+- All three settings files are read by Claude Code for this key. There is no
+  local **skills directory**: Local is a settings tier, not a place to put
+  skill files.
+- Deleting a skill removes its directory, and only from the tier that owns
+  the files. Symlinked entries are refused, because deleting the link would
+  orphan the real directory.
+- Edits take effect when a **new** session starts; a running session keeps the
+  list it loaded.
+
+### MCP servers
+
+The MCP tab lists the servers Claude Code would load and writes the same
+configuration files the CLI does. The toolbar's three views are exactly Claude
+Code's three MCP storage scopes, and each row also carries its own scope chip:
+
+| Row scope | File | Meaning |
+|---|---|---|
+| `user` | `~/.claude.json` → top-level `mcpServers` | Available in every project |
+| `local` | `~/.claude.json` → `projects["<cwd>"].mcpServers` | Private to this project |
+| `project` | `<cwd>/.mcp.json` → `mcpServers` | Shared with the repository; needs approval |
+| `plugin` | the plugin's `plugin.json` / `mcp.json` | Read-only; shipped by an enabled plugin |
+
+- **What the form models** is exactly Claude Code's schema: `stdio` servers
+  have a `command`, `args` and `env`; `http`/`sse`/`ws` servers have a `url`
+  and `headers`. Both kinds also expose `timeout` (milliseconds per tool call;
+  Claude Code ignores values below 1000, so the form rejects them) and
+  `alwaysLoad` (skip tool-search deferral). Unknown keys already on a server
+  (`oauth`, `headersHelper`, …) are preserved on edit, the way agent
+  frontmatter is. Arguments are entered **one per line**, not space-separated,
+  because paths may contain spaces.
+- **Broken entries are called out, not hidden.** A `url` without a `type` is
+  skipped by Claude Code, so the row shows a **missing type** chip; a type the
+  panel cannot write (`sdk`) gets its own warning chip. `streamable-http` is
+  read as `http`.
+- **The toolbar scope filters by storage tier and sets where a new server
+  goes.** User shows `~/.claude.json` servers, Project shows `.mcp.json`
+  servers, Local shows this project's private record. Plugin servers appear in
+  every view because they belong to a plugin rather than to a store. The
+  new-server form also has its own Scope field, so a server can be written to
+  the file you mean regardless of the current view.
+- **Enable / disable is per project**, which is what Claude Code itself does:
+  - User, local and plugin servers are toggled by writing
+    `disabledMcpServers` into this project's record in `~/.claude.json` — the
+    same key `/mcp disable <server>` writes. There is no global disable key.
+  - `.mcp.json` servers use the approval lists in
+    `.claude/settings.local.json` (`enabledMcpjsonServers` /
+    `disabledMcpjsonServers`). An unapproved server shows a **needs approval**
+    chip and is not loaded; the toggle approves or rejects it.
+  - `enableAllProjectMcpServers` is honoured: with it on, every `.mcp.json`
+    server is approved unless it is listed as disabled.
+- **Plugin servers** are read-only cards. Their per-project toggle still works
+  (it writes the project record, never the plugin cache); deleting or editing
+  one is refused.
+- **Secrets stay out of the list.** The rows show only how many environment
+  variables and headers a server has, and their names in the tooltip. Values
+  are loaded only into the edit form, which has to show them.
+- Deleting a server removes its key from the owning file; deleting a
+  `.mcp.json` server also drops its name from the approval lists.
+- Writes re-read the target JSON immediately before an atomic rename, so keys
+  other tools added are preserved; a malformed file is reported instead of
+  being overwritten.
+- Edits take effect when a **new** session starts; a running session keeps the
+  MCP servers it connected to.
+
+### Webview handshake
+
+The refresh timer is started by the webview's first message
+(`{type:"ready"}`), not by the host. That message is the only thing standing
+between the panel and a permanently blank state, so:
+
+- The webview acquires `acquireVsCodeApi` exactly once, at load. **Never
+  declare a local function named `acquireVsCodeApi`** — function declarations
+  hoist, so it would shadow VS Code's injected global for the whole IIFE and
+  every `postMessage` would silently hit a no-op stub. The real global is
+  `globalThis.acquireVsCodeApi`; there is no `acquireVsCodeApi_`.
+- The host runs a 3-second watchdog. If `ready` never arrives it starts
+  refreshing anyway and logs `no ready handshake from webview` to the
+  *Claude Context Panel* output channel. A blank panel should always leave a
+  trace in that log — if it does not, the bug is elsewhere.
+
+If the panel appears stuck, check that log first (View → Output →
+"Claude Context Panel"), then run *Select Session Manually* → *Follow active
+tab again*.
+
+## Plugins editor
+
+Plugins have their own editor, separate from the Agents/Skills/MCP panel (which
+is why choosing **Plugins** in the launcher opens a different editor tab). It
+has two tabs, **Plugins** and **Marketplace**, plus the same scope selector,
+search box and collapsed Notes footer.
+
+- **Plugins** — every plugin in `~/.claude/plugins/installed_plugins.json`
+  visible in the selected tier, with its marketplace (`name@marketplace`),
+  version, install scope and component inventory (agents, skills, commands,
+  MCP servers, hooks, counted from the plugin's own files). The toggle writes
+  `enabledPlugins[<spec>]` to the settings file the tier owns:
+
+  | Tier | File | Install scope shown |
+  |---|---|---|
+  | User | `~/.claude/settings.json` | user installs |
+  | Project | `.claude/settings.json` (checked in) | user + project installs |
+  | Local | `.claude/settings.local.json` (private) | user + project + local installs |
+
+  An `inherited` chip names where the effective value comes from —
+  `default on/off`, or `from user settings` when this tier has no entry; a
+  project-scoped install needs an explicit `true` in a settings file before it
+  loads.
+- **Marketplace** — every plugin offered by the marketplaces in
+  `~/.claude/plugins/known_marketplaces.json`, read from each marketplace's
+  `.claude-plugin/marketplace.json` and merged with Anthropic's catalogue cache
+  where it reports install counts and component sizes. Filter by marketplace
+  with the pills above the list; installed entries are marked instead of
+  offering Install.
+- **Add marketplace** opens a modal with one source field (GitHub repo, git
+  URL, file, or directory), a drag-and-drop target, and **Choose directory**.
+  Submitting runs
+  `claude plugin marketplace add <source> --scope <user|project|local>` in a
+  terminal; the CLI performs the clone/fetch, validation and registration.
+  Refresh re-reads the new catalogue when it finishes.
+- **Install** does not reimplement the fetcher. It asks for confirmation, then
+  opens a terminal and runs
+  `claude plugin install <name>@<marketplace> --scope <user|project|local>`, so
+  the CLI performs the download, trust checks and cache writes in full view.
+- The toolbar **tier** decides both where `enabledPlugins` is written and
+  which `--scope` the install/add commands use.
+- Plugin **files** are never edited here: they live in the plugin cache and are
+  replaced on update. The panel manages the installed/on/off layer and the
+  marketplace catalogue only.
+- Changes apply when a **new** session starts.
+
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `claudeContextPanel.refreshIntervalBusy` | `1` | Seconds between refreshes while a session is busy |
+| `claudeContextPanel.refreshIntervalIdle` | `5` | Seconds between refreshes while idle |
+| `claudeContextPanel.claudeHome` | `~/.claude` | Claude config directory |
+| `claudeContextPanel.showEstimates` | `true` | Show the estimated category breakdown |
+| `claudeContextPanel.planStaleMinutes` | `30` | Knowledge view: how recently a plan file must have been written for its path to be inferred by recency |
+| `claudeContextPanel.pricingFile` | `~/.claude/context-panel-pricing.json` | Third-party prices, USD per MTok, keyed by model id |
+| `claudeContextPanel.pricingFetch` | `true` | Fetch a public model price list and cache it on disk (one HTTPS request per refresh period) |
+| `claudeContextPanel.pricingUrl` | OpenRouter models API | Endpoint used by `pricingFetch` |
+| `claudeContextPanel.pricingRefreshHours` | `24` | How long a fetched price list stays fresh |
+
+Refreshes are also event-driven: tab changes and transcript writes trigger an
+immediate update, so the interval is only a fallback.
+
+Transcripts are read incrementally by byte offset — only new bytes are parsed,
+which matters because a long session's transcript can exceed 2 MB.
+

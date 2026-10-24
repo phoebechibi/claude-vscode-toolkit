@@ -1,0 +1,57 @@
+.monaco-workbench.floating-panels .part.auxiliarybar{
+  --modern-ui-floating-card-edge-color:transparent!important;
+  --modern-ui-floating-card-border-color:transparent!important;
+  --modern-ui-floating-card-seam-left-color:transparent!important;
+  --modern-ui-floating-card-seam-right-color:transparent!important;
+  --modern-ui-floating-card-top-border-color:transparent!important;
+  --modern-ui-floating-card-left-border-color:transparent!important;
+  --modern-ui-floating-card-right-border-color:transparent!important;
+  --modern-ui-floating-card-stroke-color:transparent!important
+}
+.monaco-workbench.modern-ui .chat-view-position-left .agent-sessions-container{
+  border-right-color:transparent!important
+}
+.monaco-workbench.floating-panels .part.auxiliarybar,
+.monaco-workbench .part.auxiliarybar>.title{
+  background-color:var(--vscode-panel-background)!important
+}
+.monaco-workbench.floating-panels.modern-ui-compact.panel-position-bottom:not(.nopanel) .part.panel{
+  --modern-ui-floating-card-top-border-color:var(--vscode-modernPanel-border)!important
+}
+/* The editor island and the sidebars share the floating-card stroke variable,
+   so a theme token cannot dim only the middle pane. Scope an explicit dark
+   stroke to the editor island so it reads as an inset seam (not a lit outline)
+   while the primary/secondary islands keep their normal border. */
+.vs-dark.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
+  border-color:#0F0F0E!important
+}
+.vs.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
+  border-color:#F0EDE8!important
+}
+/* Detach the primary content panel from the Explorer icon rail (non-compact
+   floating layout). The panel becomes its own fully-rounded bordered card;
+   the rail becomes a borderless rounded icon block. Right side only. */
+.monaco-workbench.floating-panels:not(.modern-ui-compact) .part.sidebar.right{
+  position:relative!important;
+  margin-right:var(--modern-ui-floating-card-outer-margin)!important;
+  border-top-right-radius:var(--vscode-cornerRadius-large)!important;
+  border-bottom-right-radius:var(--vscode-cornerRadius-large)!important;
+  --modern-ui-floating-card-seam-right-color:var(--modern-ui-floating-card-edge-color)!important;
+  border-right-color:var(--modern-ui-floating-card-edge-color)!important;
+  overflow:hidden!important
+}
+/* The extension webview is an overlay anchored to .pane-body and paints over
+   the card's right edge once loaded (it extends ~2px past its anchor). Inset
+   pane-body 3px on the right so the overlay follows and the border stays
+   visible. */
+.monaco-workbench.floating-panels:not(.modern-ui-compact) .part.sidebar.right .pane-body{
+  margin-right:3px!important
+}
+.monaco-workbench.floating-panels:not(.modern-ui-compact) .part.activitybar.right{
+  border-radius:var(--vscode-cornerRadius-large)!important;
+  border-color:transparent!important;
+  --modern-ui-floating-card-border-color:transparent!important
+}
+.monaco-workbench.floating-panels:not(.modern-ui-compact) .part.activitybar.right.bordered:before{
+  border-left-color:transparent!important
+}

@@ -1,0 +1,138 @@
+# Claude Session Tweaks
+
+**[English](README.md)** | 简体中文
+
+这是一个 VS Code 扩展，用于调整 Claude Code 的会话管理面板：全宽搜索按钮、带日期分组的 Group/Timeline 切换，以及让会话行保持对齐的占位圆点。
+
+这是一个非官方扩展。它与 Anthropic 或 Microsoft 没有隶属关系，也未获得其认可或赞助。
+
+## 功能
+
+这里的所有调整都作用于 VS Code 原生 UI 中的 Claude Code **会话管理面板**。每项调整都可以在设置中单独关闭（见[设置](#设置)）。
+
+### 全宽搜索按钮
+
+把面板中那个小小的搜索图标替换为一个全宽的 **Search** 按钮，直接位于 **New session** 下方。该按钮在视觉上与“New session”行完全一致（相同的高度、内边距、悬停背景和字体），只是带有一个搜索图标和文字标签。
+
+搜索行为本身没有改变：点击按钮完全交给面板自己的搜索开关处理，由宿主渲染并聚焦它真正的输入框。本扩展不保存任何搜索状态，因此不会出现状态不同步；按钮保持原位，之后的整个搜索交互都由面板负责。
+
+### Group / Timeline 分段控件
+
+在会话列表上方添加一个两按钮的分段控件：
+
+- **Group** — 保留面板自己的会话分组；在这个模式下可以使用额外的“新建分组”按钮。
+- **Timeline** — 把所有会话合并成一条全局的、最新优先的日期时间线。
+
+面板原有的筛选按钮和“仅显示活跃”按钮与它并排在同一行工具栏中（在 Group 模式下，新建分组也会镜像为一个图标）。每个按钮都是一个镜像，点击时会把事件转发给面板中真实且从未移动过的按钮，因此宿主的行为与之前完全一致；状态筛选弹窗锚定在可见的镜像按钮上，从而在正确的位置打开。
+
+在 **Timeline** 模式下，会话按日历日期分组，分为以下时间桶，最新的在前：
+
+- 今天
+- 昨天
+- 3 天前
+- 上周
+- 本月
+- 上个月
+- 更早
+
+分组依据是日历日比较（而不是按 24 小时切分），因此在 09:00 显示为“10h”的会话会被正确地归入“昨天”。在同一分组内，会话严格按最新优先排序。Timeline 模式下会隐藏面板自带的分组标题，用户之前折叠过的任何区块都会自动展开，以免其中的会话丢失；切回 Group 模式时会重新折叠这些区块。
+
+布局变更仅通过属性、CSS `order` 和伪元素完成——不会插入、删除或实际移动任何会话行，从而保持面板的 React 协调过程完好。
+
+### 对齐的会话行（占位圆点）
+
+面板中的会话标题只在存在真实状态灯的行上有缩进，因此没有状态灯的行会从不同的左边缘开始。本扩展会为没有状态灯的行绘制一个小的空心虚线占位圆点（8 px，与真实状态灯相同的盒子尺寸），使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。它刻意做得低调且含义明确：虚线且半透明，不代表任何状态。
+
+占位圆点在两种模式下都会出现；Group 模式使用行的名称 span，Timeline 模式在行侧槽中使用伪元素。
+
+### 命令
+
+- **Session Tweaks: Re-apply After an Official Extension Update**（`claudeSessionTweaks.reapply`）——重新同步每个已安装的 Claude Code webview，并在本次处理中强制启用所有调整，同时在输出通道中报告修补了哪些内容。
+- **Session Tweaks: Disable and Restore Everything**（`claudeSessionTweaks.restore`）——关闭 `claudeSessionTweaks.enabled`，并从每个已修补的 webview 中剪除本扩展的片段。
+
+### 设置
+
+所有设置都位于 `claudeSessionTweaks` 下。更改任意设置都会重新应用或移除补丁，并在需要时提示重载窗口。
+
+| 设置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `claudeSessionTweaks.enabled` | `true` | 总开关。关闭后会恢复原始 bundle。需要重载。 |
+| `claudeSessionTweaks.searchButton` | `true` | 把搜索图标替换为 **New session** 下方的全宽 **Search** 按钮。搜索行为本身不变。更改后需要重载。 |
+| `claudeSessionTweaks.modeSwitcher` | `true` | 在会话列表上方添加 Group/Timeline 分段控件，并把原有的筛选和活跃按钮放在旁边（Group 模式下还有新建分组）。在 Timeline 模式下，会话按日期分组。更改后需要重载。 |
+| `claudeSessionTweaks.defaultMode` | `"timeline"` | 会话管理器启动时使用的分组模式：`"timeline"`（按日期分组会话）或 `"group"`（使用面板自己的会话分组）。可以随时在面板中切换。更改后需要重载。 |
+| `claudeSessionTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
+
+## 安装与要求
+
+1. 安装官方 **Claude Code** 扩展（`anthropic.claude-code`）。本扩展将其声明为扩展依赖，没有它就不会激活。
+2. 从 Marketplace 安装 **Claude Session Tweaks**，或者通过 **Extensions: Install from VSIX…** 从 `.vsix` 文件安装。
+3. 首次激活时会修补它能找到的每个已安装的 Claude Code webview。如果改动了某个 bundle，它会提示 **Reload Window**——接受该提示，以便打开的面板加载修补后的 bundle。
+4. 打开 Claude Code 会话管理面板（会话列表）即可看到这些调整。
+
+要求：
+
+- VS Code `^1.94.0`（`engines.vscode` 的下限），或兼容的 Cursor 构建。扩展宿主必须是一个桌面应用：它需要访问主目录的文件系统，无法在 `vscode.dev` 中运行。
+- Claude Code 原生 UI。终端 CLI、独立桌面应用和 JetBrains 插件不使用此 webview，因此不受影响。
+- 在 `~/.vscode/extensions`、`~/.vscode-insiders/extensions` 或 `~/.cursor/extensions` 下存在一份常规安装的 Claude Code 扩展。每次激活都会扫描这三处。
+
+本扩展跟随面板，而不是工作区：它以全局方式安装，并作用于每个窗口。
+
+## 隐私
+
+一切都在本地运行。不会上传任何内容，没有遥测，没有分析，也没有任何形式的网络请求。
+
+读取的文件：
+
+- 扩展自身安装目录中的 `media/session-tweaks.js`（它注入的载荷）。
+- `~/.vscode/extensions`、`~/.vscode-insiders/extensions` 和 `~/.cursor/extensions` 的目录列表，用于查找 `anthropic.claude-code-*` 文件夹。
+- 对每个匹配项，读取 `webview/index.js`。
+- `claudeSessionTweaks.*` 的 VS Code 配置值。
+
+写入的文件：
+
+- 同样的那些 `webview/index.js` 文件。扩展会在文件最末尾追加 `window.__ccStweaksOpts={…};` 以及一个由 `/*cc-session-tweaks-start*/` 和 `/*cc-session-tweaks-end*/` 界定的 IIFE。当功能被禁用或设置发生变化时，它只移除末尾的这一段。这些是它唯一会修改的文件。
+- 你的用户（`global`）设置，且仅当你在运行 **Session Tweaks: Disable and Restore Everything** 时，会写入 `claudeSessionTweaks.enabled: false`。
+
+它永远不会触碰官方扩展的宿主 bundle（`extension.js`），不会创建或读取 `.ccbak` 备份文件，也不会写入你的工作区、Claude Code 会话记录或任何其他位置。诊断信息会进入 VS Code 中的 **Claude Session Tweaks** 输出通道，而不会写到磁盘上的日志文件。
+
+## 兼容性
+
+本扩展依赖于官方 Claude Code 扩展中并非公开 API 的细节，因此在设计上对版本很敏感。它只为 VS Code 原生 UI 的 webview bundle 构建。
+
+它依赖以下内容：
+
+- 官方扩展 id `anthropic.claude-code` 及其带版本号的安装文件夹（`anthropic.claude-code-<version>`），其中包含 `webview/index.js`。
+- webview bundle 在会话列表页面上暴露 `window.IS_SESSION_LIST_ONLY === true`；载荷在任何其他页面上都不做任何事。
+- 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`。
+- 宿主用于真实状态灯的 `[data-status-dot]` 标记。
+- 标记为 `title="Expand …"` / `title="Collapse …"` 的分组标题，在 Timeline 模式下会以程序方式点击它们来展开折叠的区块。
+- 宿主使用的相对时间标签（`Now`、`5m`、`2h`、`3d`、`2mo`、`1y`），用于日期分桶。
+- 宿主自带的筛选、仅活跃、搜索和新建分组按钮；工具栏只是镜像点击，而不是替换它们。
+
+当这些发生变化时你会看到：
+
+- 补丁是仅追加且基于标记的，因此即使官方更新重构了会话面板也不会破坏它：选择器只是不再匹配，调整不再生效，面板仍按发布时的样子正常工作。元素被重命名或 bundle 被重构时也是如此。
+- 补丁进度会记录到 **Claude Session Tweaks** 输出通道，包括被跳过的每个安装项及原因。
+- 在 Claude Code 更新后，请运行 **Session Tweaks: Re-apply After an Official Extension Update**（或重载窗口；激活会自动重新运行）。新版本会安装到新文件夹，下次激活时会被发现。
+- 移除操作只是剪除由标记界定的一段尾部内容，因此共同安装的其他补丁工具——尤其是 **Claude Changed Files Card**——不受影响：它们的片段及其拥有的 `.ccbak` 从不会被读取、写入或干扰。
+
+如果某个官方构建不再被修补，安全的结局是面板保持原样，而不是损坏。
+
+## 开发
+
+本扩展是纯 TypeScript，包含两个 esbuild bundle（`esbuild.js`）：扩展宿主位于 `src/extension.ts` → `dist/extension.js`，注入的 IIFE 位于 `media-src/session-tweaks.ts` → `media/session-tweaks.js`，标记注释作为 esbuild 的 banner/footer 添加。
+
+```sh
+npm ci
+npm run compile   # production build of both bundles
+npm run watch     # rebuild on change
+npm run package   # vsce package --no-dependencies
+```
+
+在 Extension Development Host 中运行它（例如从仓库根目录执行 `code --extensionDevelopmentPath=extensions/claude-session-tweaks`，或使用 F5 启动配置），然后打开会话管理面板。请注意，开发构建会重写你已安装的 Claude Code 扩展的真实 webview bundle——完成后请使用 **Session Tweaks: Disable and Restore Everything**。
+
+monorepo 根目录有自己的 README 和构建说明。
+
+## 许可证
+
+MIT。参见仓库根目录的 [LICENSE](../../LICENSE)。

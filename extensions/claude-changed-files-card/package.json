@@ -1,0 +1,93 @@
+{
+  "name": "claude-changed-files-card",
+  "displayName": "Claude Changed Files Card",
+  "description": "Collapsible, clickable changed-files card at the end of each Claude Code chat turn (VS Code native UI only).",
+  "version": "0.5.0",
+  "publisher": "phoebechibi",
+  "license": "MIT",
+  "author": {
+    "name": "Phoebe Chibi"
+  },
+  "icon": "assets/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit.git",
+    "directory": "extensions/claude-changed-files-card"
+  },
+  "bugs": {
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit/issues"
+  },
+  "homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-changed-files-card#readme",
+  "keywords": [
+    "claude",
+    "claude code",
+    "chat",
+    "syntax highlighting",
+    "changed files",
+    "diff",
+    "anthropic",
+    "ai coding"
+  ],
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionDependencies": [
+    "anthropic.claude-code"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "Claude Changed Files Card",
+      "properties": {
+        "claudeChangedFilesCard.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Render a collapsible changed-files card in the Claude Code chat webview. Turning this off fully reverts: restores the original webview bundle and drops the polish layer too, restoring the original rendering. A reload is required."
+        },
+        "claudeChangedFilesCard.chatPolish": {
+          "type": "boolean",
+          "default": true,
+          "description": "Polish assistant messages in the Claude Code chat: real syntax highlighting (highlight.js, ~25 common languages, theme-aware colors), a language label on each code block, restrained typography tuned for the narrow panel, and denser scrollable tables. Assistant messages only; user bubbles are untouched. A reload is required after changing this."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "claudeChangedFilesCard.toggle",
+        "title": "Changed Files Card: Toggle Enabled"
+      },
+      {
+        "command": "claudeChangedFilesCard.togglePolish",
+        "title": "Changed Files Card: Toggle Chat Polish"
+      },
+      {
+        "command": "claudeChangedFilesCard.reapply",
+        "title": "Changed Files Card: Re-apply After an Official Extension Update"
+      },
+      {
+        "command": "claudeChangedFilesCard.restore",
+        "title": "Changed Files Card: Disable and Restore Everything"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "node esbuild.js --production",
+    "compile": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.94.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.0",
+    "highlight.js": "^11.12.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,65 @@
+{
+    "name": "claude-code-theme-flat",
+    "displayName": "Claude Code Theme - Flat",
+    "description": "Flat dark and light Claude Code color themes for VS Code, with an optional workbench CSS auto-repair.",
+    "version": "0.4.0",
+    "publisher": "phoebechibi",
+    "license": "MIT",
+    "author": {
+        "name": "Phoebe Chibi"
+    },
+    "icon": "assets/icon.png",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/phoebechibi/claude-vscode-toolkit.git",
+        "directory": "extensions/claude-code-theme-flat"
+    },
+    "bugs": {
+        "url": "https://github.com/phoebechibi/claude-vscode-toolkit/issues"
+    },
+    "homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-code-theme-flat#readme",
+    "keywords": [
+        "theme",
+        "color theme",
+        "dark theme",
+        "light theme",
+        "claude",
+        "anthropic",
+        "flat",
+        "minimal"
+    ],
+    "engines": {
+        "vscode": "^1.94.0"
+    },
+    "categories": [
+        "Themes"
+    ],
+    "main": "./extension.js",
+    "activationEvents": [
+        "onStartupFinished"
+    ],
+    "contributes": {
+        "themes": [
+            {
+                "label": "Claude Code Midnight Flat",
+                "uiTheme": "vs-dark",
+                "path": "./themes/claude-code-midnight-flat-color-theme.json"
+            },
+            {
+                "label": "Claude Code Mono Light Flat",
+                "uiTheme": "vs",
+                "path": "./themes/claude-code-mono-light-flat-color-theme.json"
+            }
+        ],
+        "commands": [
+            {
+                "command": "claudeCodeThemeFlat.repair",
+                "title": "Claude Code Flat: 检查并修复工作台样式"
+            },
+            {
+                "command": "claudeCodeThemeFlat.showLog",
+                "title": "Claude Code Flat: 显示日志"
+            }
+        ]
+    }
+}

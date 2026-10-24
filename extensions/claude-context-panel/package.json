@@ -1,0 +1,222 @@
+{
+	"name": "claude-context-panel",
+	"displayName": "Claude Context Panel",
+	"description": "Sidebar panel showing Claude Code context window usage, turn stats, context sources, workflow runs and background tasks. Follows the active Claude Code tab. A second view shows the session's tasks, plan file and loaded memory files. Editors manage subagents, skills, MCP servers, and installed plugins plus marketplace catalogues.",
+	"version": "0.17.0",
+	"publisher": "phoebechibi",
+	"license": "MIT",
+	"author": {
+		"name": "Phoebe Chibi"
+	},
+	"icon": "assets/icon.png",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/phoebechibi/claude-vscode-toolkit.git",
+		"directory": "extensions/claude-context-panel"
+	},
+	"bugs": {
+		"url": "https://github.com/phoebechibi/claude-vscode-toolkit/issues"
+	},
+	"homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-context-panel#readme",
+	"keywords": [
+		"claude",
+		"claude code",
+		"anthropic",
+		"context window",
+		"token usage",
+		"cost tracking",
+		"ai coding",
+		"mcp",
+		"subagents",
+		"skills"
+	],
+	"engines": {
+		"vscode": "^1.94.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"main": "./dist/extension.js",
+	"contributes": {
+		"viewsContainers": {
+			"activitybar": [
+				{
+					"id": "claudeContextPanel",
+					"title": "Claude Ctx",
+					"icon": "media/icon.svg"
+				},
+				{
+					"id": "claudeKnowledgePanel",
+					"title": "Claude Knowledge",
+					"icon": "media/knowledge-icon.svg"
+				},
+				{
+					"id": "claudeCustomizePanel",
+					"title": "Claude Customize",
+					"icon": "media/customize-icon.svg"
+				}
+			]
+		},
+		"views": {
+			"claudeContextPanel": [
+				{
+					"type": "webview",
+					"id": "claudeContextPanelView",
+					"name": "Context",
+					"contextualTitle": "Claude Context"
+				}
+			],
+			"claudeKnowledgePanel": [
+				{
+					"type": "webview",
+					"id": "claudeKnowledgePanelView",
+					"name": "Knowledge",
+					"contextualTitle": "Claude Knowledge"
+				}
+			],
+			"claudeCustomizePanel": [
+				{
+					"type": "webview",
+					"id": "claudeCustomizePanelView",
+					"name": "Customize",
+					"contextualTitle": "Claude Customize"
+				}
+			]
+		},
+		"commands": [
+			{
+				"command": "claudeContextPanel.refresh",
+				"title": "Refresh",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "claudeContextPanel.pickSession",
+				"title": "Select Session Manually",
+				"icon": "$(list-selection)"
+			},
+			{
+				"command": "claudeContextPanel.editAgents",
+				"title": "Edit Subagents",
+				"icon": "$(robot)"
+			},
+			{
+				"command": "claudeContextPanel.editSkills",
+				"title": "Edit Skills",
+				"icon": "$(sparkle)"
+			},
+			{
+				"command": "claudeContextPanel.editMcp",
+				"title": "Edit MCP Servers",
+				"icon": "$(plug)"
+			},
+			{
+				"command": "claudeContextPanel.editPlugins",
+				"title": "Edit Plugins",
+				"icon": "$(package)"
+			},
+			{
+				"command": "claudeContextPanel.refreshKnowledge",
+				"title": "Refresh Knowledge",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "claudeContextPanel.pickKnowledgeSession",
+				"title": "Select Session Manually",
+				"icon": "$(list-selection)"
+			}
+		],
+		"menus": {
+			"view/title": [
+				{
+					"command": "claudeContextPanel.pickSession",
+					"when": "view == claudeContextPanelView",
+					"group": "navigation"
+				},
+				{
+					"command": "claudeContextPanel.pickKnowledgeSession",
+					"when": "view == claudeKnowledgePanelView",
+					"group": "navigation"
+				},
+				{
+					"command": "claudeContextPanel.refreshKnowledge",
+					"when": "view == claudeKnowledgePanelView",
+					"group": "navigation@2"
+				}
+			]
+		},
+		"configuration": {
+			"title": "Claude Context Panel",
+			"properties": {
+				"claudeContextPanel.refreshIntervalBusy": {
+					"type": "number",
+					"default": 1,
+					"minimum": 1,
+					"maximum": 60,
+					"description": "Refresh interval (seconds) while a session is busy"
+				},
+				"claudeContextPanel.refreshIntervalIdle": {
+					"type": "number",
+					"default": 5,
+					"minimum": 1,
+					"maximum": 300,
+					"description": "Refresh interval (seconds) while all sessions are idle"
+				},
+				"claudeContextPanel.claudeHome": {
+					"type": "string",
+					"default": "~/.claude",
+					"description": "Path to the Claude Code config directory"
+				},
+				"claudeContextPanel.showEstimates": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the estimated 6-way context category breakdown"
+				},
+				"claudeContextPanel.planStaleMinutes": {
+					"type": "number",
+					"default": 30,
+					"minimum": 1,
+					"maximum": 1440,
+					"description": "Knowledge view: how recently a plan file must have been written for its path to be inferred by recency when the transcript does not name it"
+				},
+				"claudeContextPanel.pricingFile": {
+					"type": "string",
+					"default": "~/.claude/context-panel-pricing.json",
+					"description": "JSON file with third-party model prices in USD per million tokens: {\"model-id\": {\"input\": 0.3, \"output\": 1.2, \"cacheRead\": 0.006, \"cacheWrite\": 0.3}}. Overrides the built-in table and any fetched prices."
+				},
+				"claudeContextPanel.pricingFetch": {
+					"type": "boolean",
+					"default": true,
+					"description": "Fetch third-party model prices from a public model list and cache them on disk. One HTTPS request per refresh period; no session data is sent. Disable to keep the extension entirely offline."
+				},
+				"claudeContextPanel.pricingUrl": {
+					"type": "string",
+					"default": "https://openrouter.ai/api/v1/models",
+					"description": "Endpoint used when pricingFetch is on. OpenRouter's public model list is the default; its prices are per token and converted to per-million automatically."
+				},
+				"claudeContextPanel.pricingRefreshHours": {
+					"type": "number",
+					"default": 24,
+					"minimum": 1,
+					"maximum": 720,
+					"description": "How long a fetched price list is considered fresh"
+				}
+			}
+		}
+	},
+	"scripts": {
+		"vscode:prepublish": "node esbuild.js --production",
+		"compile": "node esbuild.js --production",
+		"watch": "node esbuild.js --watch",
+		"package": "vsce package --no-dependencies"
+	},
+	"devDependencies": {
+		"@types/node": "^22.10.0",
+		"@types/vscode": "^1.94.0",
+		"@vscode/vsce": "^3.2.1",
+		"esbuild": "^0.24.0",
+		"typescript": "^5.7.0"
+	}
+}

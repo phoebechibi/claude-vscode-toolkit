@@ -1,0 +1,377 @@
+/* Shared shell for both Claude panels (Context and Knowledge).
+ *
+ * The two views sit side by side in the same activity bar, so anything they
+ * both draw must be defined exactly once. Before this file the two stylesheets
+ * each carried their own copy of the section/header rules and their own `:root`,
+ * and the copies had already drifted: --muted #888 vs #8a8a8a, --accent #0af vs
+ * #4daafc, --border alpha 0.25 vs 0.22, badge flex 1 vs 0. A single definition
+ * is what keeps them from drifting again.
+ *
+ * Only what is genuinely common lives here. Panel-specific widgets (context
+ * bar, category rows) stay in panel.css; knowledge widgets (tasks, workflow
+ * tree, plan card) stay in knowledge.css.
+ */
+
+:root {
+  /* Every colour is a VS Code theme variable with a literal fallback, so both
+     panels adapt to light/dark/high-contrast themes. The fallbacks are shared
+     too — differing fallbacks are exactly how the drift started. */
+  --border: var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  --muted: var(--vscode-descriptionForeground, #8a8a8a);
+  --fg: var(--vscode-foreground, #cccccc);
+  --accent: var(--vscode-focusBorder, #4daafc);
+  --ok: var(--vscode-testing-iconPassed, #3fb950);
+  --run: var(--vscode-progressBar-background, #4daafc);
+  --err: var(--vscode-editorError-foreground, #f14c4c);
+  --warn: var(--vscode-editorWarning-foreground, #d7a844);
+  --hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
+  --active: var(--vscode-list-activeSelectionBackground, rgba(128, 128, 128, 0.16));
+  --chip-bg: var(--vscode-badge-background, rgba(128, 128, 128, 0.16));
+  --chip-fg: var(--vscode-badge-foreground, var(--fg));
+  --section-bg: var(--vscode-sideBarSectionHeader-background, transparent);
+
+  /* One gutter for headers, section bodies and warnings. */
+  --pad: 8px 10px;
+  --gutter: 10px;
+  --row-h: 22px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: var(--vscode-font-size, 12px);
+  color: var(--fg);
+  background: var(--vscode-sideBar-background, transparent);
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+/* ---------- header ---------- */
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  background: var(--vscode-sideBar-background, transparent);
+  z-index: 3;
+}
+
+.session-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.status-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.status-dot.busy {
+  background: var(--run);
+  animation: pulse 1.3s ease-in-out infinite;
+}
+
+.status-dot.idle {
+  background: var(--muted);
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.82);
+  }
+}
+
+/* ---------- sections ---------- */
+
+.section {
+  border-bottom: 1px solid var(--border);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  cursor: pointer;
+  user-select: none;
+  background: var(--section-bg);
+}
+
+.section-head:hover {
+  background: var(--hover);
+}
+
+/* The ▼ glyph, not an SVG: the two panels must read as one extension, and a
+   mixed glyph/icon chevron was the most visible divergence. */
+.section-head .chev {
+  flex: 0 0 auto;
+  font-size: 9px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.section.collapsed .chev {
+  transform: rotate(-90deg);
+}
+
+.section-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Plain muted badge at the section's right edge. A tone tints the text only —
+   it must not become a pill, or the two panels' headers stop matching. */
+.section-badge {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: default;
+}
+
+.section-body {
+  padding: 2px 10px 8px;
+}
+
+.section.collapsed .section-body {
+  display: none;
+}
+
+/* ---------- shared bits ---------- */
+
+.loading,
+.empty {
+  padding: 16px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.warn-box {
+  margin: 6px 10px 8px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--warn);
+  border-radius: 0 4px 4px 0;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--fg);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.warn-box + .warn-box {
+  margin-top: 6px;
+}
+
+/* color-mix fallback for older engines: the tint is lost, not the box. */
+@supports not (background: color-mix(in srgb, red 10%, transparent)) {
+  .warn-box {
+    background: rgba(215, 168, 68, 0.12);
+  }
+}
+
+/* ---------- widget primitives ----------
+ *
+ * These were defined in knowledge.css until the Workflow and Background
+ * sections moved to the Context panel: both views now draw status pills,
+ * `.ic-*` state marks, meta chips and empty states, so a definition that only
+ * the Knowledge stylesheet loaded would leave the moved sections unstyled.
+ * Anything genuinely common belongs here, where both panels' shells pick it up.
+ */
+
+/* Badge tones: a tone tints the badge text only, never making it a pill, so
+   the section headers keep matching across both panels. */
+.section-badge.tone-ok {
+  color: var(--ok);
+}
+.section-badge.tone-run {
+  color: var(--run);
+}
+.section-badge.tone-err {
+  color: var(--err);
+}
+.section-badge.tone-count {
+  color: var(--muted);
+}
+
+.ic-ok {
+  color: var(--ok);
+}
+.ic-run {
+  color: var(--run);
+}
+.ic-idle {
+  color: var(--muted);
+  opacity: 0.7;
+}
+.ic-fail {
+  color: var(--err);
+}
+.ic-killed,
+.ic-stale {
+  color: var(--muted);
+}
+/* An attempt a retry replaced: dimmer than a real failure. */
+.ic-superseded {
+  color: var(--muted);
+  opacity: 0.6;
+}
+/* Started but the run ended without a result: aborted, not pending. */
+.ic-aborted {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+.spin {
+  animation: pulse 1.3s ease-in-out infinite;
+}
+
+/* meta line */
+
+.row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--chip-bg);
+  text-transform: capitalize;
+}
+
+.pill-dot {
+  width: 5px;
+  height: 5px;
+}
+
+.pill-st-running {
+  color: var(--run);
+  background: color-mix(in srgb, var(--run) 15%, transparent);
+}
+.pill-st-running .pill-dot {
+  fill: var(--run);
+  animation: pulse 1.3s ease-in-out infinite;
+}
+.pill-st-completed {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+.pill-st-completed .pill-dot {
+  fill: var(--ok);
+}
+.pill-st-failed {
+  color: var(--err);
+  background: color-mix(in srgb, var(--err) 14%, transparent);
+}
+.pill-st-failed .pill-dot {
+  fill: var(--err);
+}
+.pill-st-killed,
+.pill-st-no-result {
+  color: var(--muted);
+}
+.pill-st-killed .pill-dot,
+.pill-st-no-result .pill-dot {
+  fill: var(--muted);
+}
+
+.meta-when {
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.meta-detail,
+.meta-chip {
+  font-size: 10px;
+  color: var(--muted);
+  background: var(--chip-bg);
+  padding: 1px 6px;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- empty states ---------- */
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 16px 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.empty-icon {
+  display: flex;
+  opacity: 0.4;
+}
+
+/* color-mix fallback for older engines: the row still works, tint is lost. */
+@supports not (background: color-mix(in srgb, red 10%, transparent)) {
+  .pill-st-running,
+  .badge-run {
+    background: rgba(77, 170, 252, 0.15);
+  }
+  .pill-st-completed,
+  .badge-ok {
+    background: rgba(63, 185, 80, 0.14);
+  }
+  .pill-st-failed {
+    background: rgba(241, 76, 76, 0.14);
+  }
+}

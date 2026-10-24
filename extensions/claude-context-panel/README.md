@@ -1,0 +1,220 @@
+# Claude Context Panel
+
+**English** | [简体中文](README.zh-CN.md)
+
+A VS Code sidebar for Claude Code: see where the context window goes, what each
+turn actually cost, and what the session has loaded — and edit the subagents,
+skills, MCP servers and plugins behind it.
+
+> This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
+
+## What it does
+
+Three activity-bar entries:
+
+| View | What it is |
+|---|---|
+| **Claude Ctx** | Live context-window usage, turn statistics, context sources, subagents, workflow runs and background tasks for the session you are talking to |
+| **Claude Knowledge** | The session's task list, plan file, loaded memory files and the skills it invoked |
+| **Claude Customize** | A launcher for the configuration editor (Agents / Skills / MCP) and the plugin editor (Plugins / Marketplace). Both editors open in their own editor tabs, not in the sidebar, and nothing opens by itself |
+
+The two data views follow the active Claude Code tab, so switching tabs switches
+the data. They are separate views with separate providers and timers: either can
+be open or closed without affecting the other.
+
+### The Context view
+
+| Section | What it shows |
+|---|---|
+| **Context** | Current context size as a share of the model's window, with a progress bar that turns amber past 60% and red past 85% |
+| **Context windows** | The six-way split — messages are exact from the transcript; system prompt, system tools, MCP tools, skills and meta context are estimated — plus the average per-request cache hit rate |
+| **Turn stats** | Response and whole-turn token rate, elapsed, model time, tool time, *your* time, median TTFT, tokens in/out, cache hit rate, cost and request count |
+| **Context sources** | The skills the model is actually shown (including ones enabled plugins contribute), MCP servers from user/project config and enabled plugins, and how many plugins are enabled out of installed |
+| **Subagents** | One row per Task agent, read incrementally from its own transcript: tier, live timer, requests, tokens, cost and context. Context and wall-clock time stay per agent; tokens, cost, requests and cache are true totals |
+| **Workflow** | A `Workflow(...)` run as a three-level tree (run → phases → agents), with status derived from the artifact journal; clicking an agent opens its full transcript in an editor |
+| **Background** | Shell processes launched with `run_in_background` (including ones auto-backgrounded by a tool timeout), reconstructed from the transcript, with a best-effort stop button on macOS/Linux. Both Workflow and Background stay hidden when empty |
+
+The turn-stats split is deliberately disjoint: model time is generation, tool
+time is execution, and your time is the rest, so a long session's elapsed time
+has a visible owner instead of being attributed to tools. TTFT counts only
+tool-triggered turns, because a turn you started measures how long you took to
+write the prompt. Tokens are session consumption, not a context size. The full
+method, including which figures are exact and which are reconstructed, is in
+[measurement.md](docs/measurement.md).
+
+Only metrics with an intrinsic good→bad direction are coloured (context used,
+cache hit rate, median TTFT), using VS Code's theme chart palette so they adapt
+to light/dark and any installed theme. Durations, token totals, cost and request
+counts stay neutral, and a value that is not present renders as an em dash
+rather than a confident `0`.
+
+### Which session it shows
+
+In priority order: the active tab, the official sidebar's selection, then the
+busiest live session for the current workspace. Use the list button in the title
+bar (*Select Session Manually*) to pin a session; while pinned, switching tabs
+does not change the panel, and the picker offers "Follow active tab again". Two
+tabs both titled "Claude Code" are distinguished by each tab's persisted
+`state.sessionID`, not by title alone. If several tabs remain ambiguous the
+panel says so and asks you to pick one. Details:
+[session-detection.md](docs/session-detection.md).
+
+### Performance
+
+The transcript is parsed incrementally: each refresh reads only the bytes
+appended since the last one and folds them into running state, so a refresh with
+no new bytes is sub-millisecond. Subagent transcripts use one incremental cursor
+per file. The webview skips a repaint when nothing visible changed and defers
+one while the pointer is over the panel. Refreshes are also event-driven — tab
+changes and transcript writes trigger an immediate update — so the polling
+interval is only a fallback.
+
+### The Knowledge view
+
+Four sections, each labelled with its provenance so a guess never looks like a
+fact:
+
+- **Tasks** — the session's task list from `TodoWrite` and
+  `TaskCreate`/`TaskUpdate`; the on-disk task directory is preferred when it
+  exists, and the transcript is the fallback. Completed items are struck
+  through, the in-progress item shows its `activeForm`, and dependencies render
+  as "after #3 / blocks #7".
+- **Plan** — the plan file named by a tool call (confirmed, `◆`), or the newest
+  file in `~/.claude/plans` only when it was written within
+  `claudeContextPanel.planStaleMinutes` (inferred, `◇`, with a warning).
+- **Memory** — the instruction files the transcript says this session loaded,
+  with the rest of the memory directory listed separately as not-loaded.
+- **Skills** — the skills the session actually invoked, with invocation counts
+  and the most recent args.
+
+The Knowledge panel's title bar has a session picker (to pin one session) and a
+refresh button.
+
+### The editors
+
+Agents, skills and MCP servers are **one editor with three tabs**, sharing one
+scope selector; plugins are a **separate editor with two tabs** because they
+come from installed records plus marketplace catalogues rather than authored
+config files. Both editors read and write the same files Claude Code does, using
+Claude Code's User / Project / Local tier model, so anything changed here is what
+the CLI picks up on the next session. Agent enable/disable renames the file
+(`foo.md` ⇄ `foo.md.disabled`); skills use `skillOverrides`; MCP servers cover
+stdio, http, sse and ws and honour the `.mcp.json` approval lists. The plugin
+editor installs and adds marketplaces by running the `claude plugin` CLI in a
+terminal rather than reimplementing the fetcher.
+
+| Entry | Command |
+|---|---|
+| Claude Customize (activity bar) | Launcher: Agents / Skills / MCP open the configuration editor; Plugins opens the plugin editor |
+| Palette only | `Claude Context Panel: Edit Subagents` |
+| Palette only | `Claude Context Panel: Edit Skills` |
+| Palette only | `Claude Context Panel: Edit MCP Servers` |
+| Palette only | `Claude Context Panel: Edit Plugins` |
+
+The editor details — scopes, frontmatter, tool pickers, plugin state and the
+webview handshake — are in [configuration.md](docs/configuration.md). Pricing
+and where model rates come from are in [pricing.md](docs/pricing.md); session
+resolution is in [session-detection.md](docs/session-detection.md); known limits
+are in [limitations.md](docs/limitations.md).
+
+## Install and requirements
+
+From the Marketplace, search for **Claude Context Panel**, or:
+
+```bash
+code --install-extension phoebechibi.claude-context-panel
+```
+
+From source:
+
+```bash
+git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
+cd claude-vscode-toolkit/extensions/claude-context-panel
+npm install
+npm run compile        # or: npm run watch
+npm run package        # produces claude-context-panel-0.17.0.vsix
+```
+
+Then install the produced `.vsix` with `code --install-extension <file>.vsix`,
+or open the extension folder in VS Code and press `F5` to launch an Extension
+Development Host. The panel appears in the activity bar as **Claude Ctx**.
+
+Requirements:
+
+- VS Code 1.94 or newer (`engines.vscode` is `^1.94.0`).
+- Claude Code used on the same machine. The panel reads the transcripts and
+  configuration the CLI writes under `~/.claude`; it does not start sessions or
+  call the API. Some features also read `~/.claude.json`.
+- No account, token or credential is needed. The extension never touches your
+  credentials.
+- The official `anthropic.claude-code` extension is **optional** and only
+  needed for "follow the active tab" (see Compatibility).
+
+The transcript must exist: start at least one Claude Code session before
+expecting numbers. If the panel looks stuck, check View → Output → **Claude
+Context Panel**, then run *Select Session Manually* → *Follow active tab again*.
+
+## Privacy
+
+Everything is read from local files. The extension reads:
+
+- the full Claude Code transcripts under `~/.claude/projects` (main sessions,
+  subagent transcripts and workflow journals), plus `~/.claude/sessions/*.json`,
+  `~/.claude/tasks`, `~/.claude/plans` and the project memory directory;
+- `~/.claude.json`, and the agent, skill, MCP and plugin configuration files —
+  including `~/.claude/settings.json`, `.claude/settings.json`,
+  `.claude/settings.local.json`, `.mcp.json`, `~/.claude/agents`,
+  `~/.claude/skills`, `~/.claude/plugins/installed_plugins.json` and
+  `~/.claude/plugins/known_marketplaces.json`;
+- every VS Code `workspaceStorage` `state.vscdb` — each database is copied to a
+  temp file and opened read-only, so the running editor's locks are never
+  disturbed — to map tabs to sessions.
+
+Configuration is written only when you use the editors: the agent, skill, MCP
+and plugin settings files listed above, including deletion of an agent or skill
+file. Besides that, the only thing written is its own cached model-price list in
+the extension's global storage. The usage and knowledge views are read-only.
+
+Its only network call is one HTTPS GET to `openrouter.ai` for public model
+prices when `claudeContextPanel.pricingFetch` is on; it sends no session data
+and can be disabled. Nothing else leaves the machine.
+
+## Compatibility
+
+"Follow the active tab" needs the official `anthropic.claude-code` extension
+plus a VS Code whose Node build exposes `node:sqlite`. Without them the panel
+falls back to live sessions and manual session picking, and the rest of the
+views are unaffected.
+
+The panel depends on private, undocumented on-disk formats that can change
+between Claude Code and VS Code releases: the transcript JSONL schema under
+`~/.claude/projects`, the `sessions`, `tasks` and `plans` layouts, the config
+files and plugin registries above, and VS Code's `workspaceStorage`
+`state.vscdb` plus persisted webview tab state (`state.sessionID`, the official
+extension's `panelTabSessions`, and the
+`memento/webviewView.claudeVSCodeSidebarSecondary` selection). When a format
+changes, the panel reports a parse error or leaves the affected figure out
+rather than showing an invented number; an unrecognised model window falls back
+to 200K and says the window was assumed, and an unpriced model is shown as `?`
+rather than estimated.
+
+`node:sqlite` is only used for the tab-to-session mapping and has a documented
+fallback, which is why `engines.vscode` stays at `^1.94.0`. If the running VS
+Code does not expose it, tab following is unavailable but the other views work.
+
+## Development
+
+```bash
+npm install
+npm run watch      # rebuild on change
+npm run compile    # production build
+npm run package    # vsce package --no-dependencies
+```
+
+Press `F5` for an Extension Development Host. Source layout, the webview script
+load order and the `node:sqlite` note are in
+[development.md](docs/development.md).
+
+## License
+
+MIT. See [../../LICENSE](../../LICENSE).
