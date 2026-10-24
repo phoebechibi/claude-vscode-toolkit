@@ -422,6 +422,7 @@ export function activate(context: vscode.ExtensionContext): void {
         {
           applied: "workbench styles applied. Reload, or quit and reopen VS Code if they do not appear.",
           present: "workbench styles are already applied.",
+          updated: "workbench styles refreshed to this build's version. Quit and reopen VS Code to apply.",
           repaired: "checksum corrected. Reload to apply.",
           unavailable: "not supported on this VS Code build; see the output channel.",
           error: "could not write to the VS Code installation; see the output channel.",

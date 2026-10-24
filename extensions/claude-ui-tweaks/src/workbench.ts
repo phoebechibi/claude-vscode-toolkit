@@ -44,6 +44,7 @@ const BLOCK_RE = new RegExp(
 
 export type WorkbenchResult =
   | "applied"
+  | "updated"
   | "present"
   | "repaired"
   | "removed"
@@ -161,6 +162,26 @@ export function ensureWorkbench(
   }
 
   if (css.includes(MARK_START) && css.includes(MARK_END)) {
+    // Markers only prove that something was injected once. The payload changes
+    // between releases and the stylesheet is read at process start, so an old
+    // block would otherwise survive every update invisibly.
+    const desired = `${MARK_START}\n${readInject(extensionPath)}\n${MARK_END}`;
+    const block = css.match(
+      new RegExp(
+        MARK_START.replace(/\*/g, "\\*") + "[\\s\\S]*?" + MARK_END.replace(/\*/g, "\\*"),
+      ),
+    );
+    if (block && block[0].trim() !== desired.trim()) {
+      try {
+        backupOnce(p.css);
+        writeFileAtomic(p.css, css.replace(block[0], desired));
+        writeChecksum(p.product, p.css);
+        return "updated";
+      } catch (e) {
+        note(`cannot refresh the workbench styles: ${(e as Error).message}`);
+        return "error";
+      }
+    }
     if (checksumMatches(p.product, p.css)) return "present";
     try {
       return writeChecksum(p.product, p.css) ? "repaired" : "error";

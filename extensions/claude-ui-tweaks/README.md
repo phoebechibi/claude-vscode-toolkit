@@ -58,9 +58,11 @@ editor island and hides the panel seams, then rewrites the checksum entry for
 that stylesheet in `product.json` so the editor does not report a corrupted
 installation.
 
-The seam colour is not a fixed hex: it is computed from the active colour
-theme's own `editor.background`, so it follows whatever theme you use (a
-stronger mix on dark backgrounds, a subtle one on light backgrounds).
+The seam colour is not a fixed hex. It is the active theme's
+`editor.background` lowered by a fixed 4% in OKLCH lightness, so it keeps the
+same visual weight on light and dark themes, follows theme switches live, and
+cannot collapse towards black the way a percentage-of-black mix does on an
+already-dark theme.
 
 **This needs a restart.** The stylesheet is read when VS Code starts, so a
 window reload is not always enough: quit and reopen VS Code to see the change.

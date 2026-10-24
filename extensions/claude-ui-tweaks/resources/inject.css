@@ -22,20 +22,17 @@
    so a theme token cannot dim only the middle pane. Scope an explicit dark
    stroke to the editor island so it reads as an inset seam (not a lit outline)
    while the primary/secondary islands keep their normal border. */
-/* The seam colour is derived from the theme's own editor background instead
-   of a fixed hex, so it follows any colour theme. The ratio differs by theme
-   kind: a near-black background needs a much stronger mix before the seam is
-   visible, while a near-white one is already close to the target. The plain
-   var() declaration above the color-mix() is the fallback for builds whose
-   Chromium predates color-mix() (111); there the border simply matches the
-   background and the seam disappears rather than turning the wrong colour. */
-.vs-dark.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
+/* The seam is a fixed perceptual step below the editor background, in OKLCH
+   lightness, rather than a fixed percentage of black mixed in. A ratio makes
+   the seam collapse towards black on already-dark themes; subtracting from L
+   keeps the same visual weight on every theme and can never go darker than
+   black. One rule covers light and dark, so nothing depends on the theme-kind
+   class names. The earlier declarations are fallbacks: without color-mix()
+   there is no seam, without relative colour syntax the mix approximates it. */
+.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
   border-color:var(--vscode-editor-background,#151515)!important;
-  border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 72%,#000)!important
-}
-.vs.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .monaco-grid-view .part.editor:not(.modal-editor-part){
-  border-color:var(--vscode-editor-background,#FEFCFA)!important;
-  border-color:color-mix(in srgb,var(--vscode-editor-background,#FEFCFA) 94%,#000)!important
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 90%,#000)!important;
+  border-color:oklch(from var(--vscode-editor-background,#151515) calc(l - 0.04) c h)!important
 }
 /* Detach the primary content panel from the Explorer icon rail (non-compact
    floating layout). The panel becomes its own fully-rounded bordered card;
