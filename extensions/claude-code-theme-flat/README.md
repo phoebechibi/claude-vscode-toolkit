@@ -8,6 +8,9 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 
 Claude is a product of Anthropic. This extension is an independent project; the name is used only to describe what the themes are modelled after.
 
+![Claude Code Midnight Flat applied to the editor](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-code-theme-flat/docs/images/theme-dark.png)
+![Claude Code Mono Light Flat applied to the editor](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-code-theme-flat/docs/images/theme-light.png)
+
 ## What it does
 
 The extension contributes two color themes, both derived from the MIT-licensed

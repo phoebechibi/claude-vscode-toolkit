@@ -8,6 +8,10 @@ skills, MCP servers and plugins behind it.
 
 > This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
+![Context view: context window usage, six-way split and tab tools](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-view.png)
+![Turn stats: model time, tool time, your time and cost](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/turn-stats.png)
+![Knowledge view: tasks, plan file and loaded memory files](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/knowledge.png)
+
 ## What it does
 
 Three activity-bar entries:

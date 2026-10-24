@@ -8,6 +8,9 @@
 
 Claude 是 Anthropic 的产品。本扩展是独立项目；名称仅用于说明主题所模仿的对象。
 
+![Claude Code Midnight Flat 深色主题效果](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-code-theme-flat/docs/images/theme-dark.png)
+![Claude Code Mono Light Flat 浅色主题效果](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-code-theme-flat/docs/images/theme-light.png)
+
 ## 功能
 
 两个复刻主题（母版均来自 `ashwingopalsamy.claude-code-theme`）：

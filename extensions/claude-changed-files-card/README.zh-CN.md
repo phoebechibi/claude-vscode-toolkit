@@ -6,6 +6,9 @@
 
 本扩展为非官方扩展，与 Anthropic 或 Microsoft 无隶属、背书或赞助关系。
 
+![每轮结束时折叠状态的修改文件卡片](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-changed-files-card/docs/images/card-collapsed.png)
+![展开的修改文件卡片，含每个文件的状态徽标](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-changed-files-card/docs/images/card-expanded.png)
+
 ## 功能说明
 
 这是一个 VS Code 扩展，为 Claude Code 原生界面提供两项互相独立的聊天 Webview 增强：

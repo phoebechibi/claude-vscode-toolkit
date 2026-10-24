@@ -6,6 +6,10 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 
 > 这是一个非官方扩展，与 Anthropic 或 Microsoft 不存在隶属关系，也未获得其认可或赞助。
 
+![Context 视图：上下文占用、六路拆分与标签页工具](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-view.png)
+![轮次统计：模型时间、工具时间、你的时间与成本](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/turn-stats.png)
+![Knowledge 视图：任务、plan 文件与已加载的记忆文件](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/knowledge.png)
+
 ## 功能概览
 
 活动栏中有三个入口：

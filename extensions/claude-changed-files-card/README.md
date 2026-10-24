@@ -8,6 +8,9 @@ highlighting, language labels, panel-tuned typography, and scrollable tables.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
+![Changed-files card collapsed at the end of a turn](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-changed-files-card/docs/images/card-collapsed.png)
+![Changed-files card expanded, with per-file status badges](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-changed-files-card/docs/images/card-expanded.png)
+
 ## What it does
 
 A VS Code extension with two independent chat-webview enhancements for the
