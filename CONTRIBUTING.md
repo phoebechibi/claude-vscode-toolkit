@@ -9,7 +9,7 @@ work inside one directory at a time.
 ```
 extensions/claude-context-panel      TypeScript, esbuild
 extensions/claude-changed-files-card TypeScript, esbuild, bundles a Claude Code plugin
-extensions/claude-session-tweaks     TypeScript, esbuild, patches a webview bundle
+extensions/claude-ui-tweaks     TypeScript, esbuild, patches a webview bundle
 ```
 
 ## Build and run
@@ -53,7 +53,7 @@ If `code` is not on your PATH, use the binary inside the app bundle:
 ```
 
 **Never leave two copies active.** `claude-changed-files-card` and
-`claude-session-tweaks` both own a marker block in the same webview bundle and
+`claude-ui-tweaks` both own a marker block in the same webview bundle and
 each removes the other's block and appends its own. When you change the
 publisher or the version, uninstall the old id first:
 
@@ -68,7 +68,7 @@ missing line usually means the reload was skipped.
 
 ## Testing a patch-based extension
 
-`claude-changed-files-card` and `claude-session-tweaks` rewrite the installed
+`claude-changed-files-card` and `claude-ui-tweaks` rewrite the installed
 `anthropic.claude-code` webview bundle. To test that path:
 
 1. Install the official Claude Code extension in the Extension Development Host.

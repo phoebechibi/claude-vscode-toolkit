@@ -1,5 +1,5 @@
 /**
- * Claude Session Tweaks — VS Code extension.
+ * Claude UI Tweaks — VS Code extension.
  *
  * Injects a self-contained IIFE into the active Claude Code webview bundle.
  * The IIFE adjusts the session manager panel's DOM at
@@ -28,7 +28,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import * as workbench from "./workbench";
 
-const CFG = "claudeSessionTweaks";
+const CFG = "claudeUiTweaks";
 const OFFICIAL_EXTENSION = "anthropic.claude-code";
 const ENABLED = "enabled";
 const SEARCH_BUTTON = "searchButton";
@@ -189,7 +189,7 @@ function checkCompatibility(context: vscode.ExtensionContext): void {
     log(`verdict: ${verdict}`);
     log(workbench.describeWorkbench());
 
-    void vscode.window.showInformationMessage(`Session Tweaks: ${verdict}.`);
+    void vscode.window.showInformationMessage(`UI Tweaks: ${verdict}.`);
   } catch (e) {
     log(`compatibility check failed: ${(e as Error).message}`);
     void vscode.window.showWarningMessage(
@@ -286,7 +286,7 @@ function restoreBundles(): string[] {
 
 function offerReload(reason: string): void {
   void vscode.window
-    .showInformationMessage(`Session Tweaks: ${reason}`, "Reload Window")
+    .showInformationMessage(`UI Tweaks: ${reason}`, "Reload Window")
     .then((choice) => {
       if (choice === "Reload Window") {
         void vscode.commands.executeCommand("workbench.action.reloadWindow");
@@ -351,7 +351,7 @@ function applyWorkbench(extensionPath: string, enabled: boolean): void {
       offerReload("workbench styles re-synced with this VS Code build.");
     } else if (result === "error") {
       void vscode.window.showWarningMessage(
-        "Session Tweaks: cannot write to the VS Code installation, so the workbench styles were not applied. See the output channel.",
+        "UI Tweaks: cannot write to the VS Code installation, so the workbench styles were not applied. See the output channel.",
       );
     } else if (result === "unavailable") {
       log("workbench styles are not supported on this build; continuing without them");
@@ -363,7 +363,7 @@ function applyWorkbench(extensionPath: string, enabled: boolean): void {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  output = vscode.window.createOutputChannel("Claude Session Tweaks");
+  output = vscode.window.createOutputChannel("Claude UI Tweaks");
   context.subscriptions.push(output);
 
   const cfg = vscode.workspace.getConfiguration(CFG);
@@ -374,7 +374,7 @@ export function activate(context: vscode.ExtensionContext): void {
     log("disabled in settings; ensuring feature is off");
     disableFeature();
   }
-  applyWorkbench(context.extensionPath, enabled && cfg.get<boolean>(WORKBENCH, true));
+  applyWorkbench(context.extensionPath, enabled && cfg.get<boolean>(WORKBENCH, false));
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -389,7 +389,7 @@ export function activate(context: vscode.ExtensionContext): void {
         const on = vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true);
         applyWorkbench(
           context.extensionPath,
-          on && vscode.workspace.getConfiguration(CFG).get<boolean>(WORKBENCH, true),
+          on && vscode.workspace.getConfiguration(CFG).get<boolean>(WORKBENCH, false),
         );
         if (on) {
           // Not `force`: a sub-setting change must preserve the others, and
@@ -403,7 +403,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand(`${CFG}.reapply`, () => {
       installAll(context, true);
-      void vscode.window.showInformationMessage("Session Tweaks: re-synced.");
+      void vscode.window.showInformationMessage("UI Tweaks: re-synced.");
     }),
     vscode.commands.registerCommand(`${CFG}.checkCompatibility`, () =>
       checkCompatibility(context),
@@ -421,7 +421,7 @@ export function activate(context: vscode.ExtensionContext): void {
           absent: "",
         }[result] || String(result);
       if (!text) return;
-      void vscode.window.showInformationMessage(`Session Tweaks: ${text}`);
+      void vscode.window.showInformationMessage(`UI Tweaks: ${text}`);
     }),
     vscode.commands.registerCommand(`${CFG}.restore`, async () => {
       restoring = true;

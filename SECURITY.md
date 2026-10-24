@@ -16,7 +16,7 @@ Understanding the intended surface makes an unexpected one easier to spot.
 | --- | --- | --- |
 | claude-context-panel | `~/.claude/projects/**`, `~/.claude.json`, agent/skill/MCP/plugin config, every VS Code `workspaceStorage/*/state.vscdb` (read-only) | agent, skill, MCP and plugin config files when you use its editors |
 | claude-changed-files-card | the official `anthropic.claude-code` webview bundle, git status of the workspace | that bundle (append-only, between markers), its own state under `hooks/.changed-files-state`, and a Claude Code plugin in `~/.agents/...` and `~/.claude/plugins/...` |
-| claude-session-tweaks | the official webview bundle, `<appRoot>/product.json`, the workbench stylesheet | that bundle (append-only, between markers); the workbench stylesheet and `product.json` when `workbenchBorders` is on |
+| claude-ui-tweaks | the official webview bundle, `<appRoot>/product.json`, the workbench stylesheet | that bundle (append-only, between markers); the workbench stylesheet and `product.json` when `workbenchBorders` is on |
 
 No extension sends session content anywhere. The only outbound request in the
 whole repository is the context panel's optional model-price lookup, which

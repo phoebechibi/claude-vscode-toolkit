@@ -1,4 +1,4 @@
-# Claude Session Tweaks
+# Claude UI Tweaks
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -6,8 +6,8 @@ A VS Code extension that adjusts the Claude Code session manager panel: a full-w
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
-![Session manager before: small search icon, flat list](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-session-tweaks/docs/images/session-before.png)
-![Session manager after: full-width Search, Timeline grouping, aligned rows](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-session-tweaks/docs/images/session-after.png)
+![Session manager before: small search icon, flat list](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-before.png)
+![Session manager after: full-width Search, Timeline grouping, aligned rows](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-after.png)
 
 ## What it does
 
@@ -48,17 +48,27 @@ Session titles in the panel are indented only on rows that have a real status li
 
 The placeholder appears in both modes; Group mode uses the row's name span, Timeline mode uses a pseudo-element in the row gutter.
 
-### Flat workbench borders
+### Flat workbench borders (off by default)
 
 VS Code draws the editor island and the sidebars with a shared floating-card
-border variable, so a colour theme cannot dim only the middle pane. This
-option appends a marked block to VS Code's workbench stylesheet that overrides
-those variables for the editor island and hides the panel seams, then rewrites
-the checksum entry for that stylesheet in `product.json` so the editor does not
-report a corrupted installation.
+border variable, so a colour theme cannot dim only the middle pane. When
+`claudeUiTweaks.workbenchBorders` is enabled, the extension appends a marked
+block to VS Code's workbench stylesheet that overrides those variables for the
+editor island and hides the panel seams, then rewrites the checksum entry for
+that stylesheet in `product.json` so the editor does not report a corrupted
+installation.
+
+The seam colour is not a fixed hex: it is computed from the active colour
+theme's own `editor.background`, so it follows whatever theme you use (a
+stronger mix on dark backgrounds, a subtle one on light backgrounds).
+
+**This needs a restart.** The stylesheet is read when VS Code starts, so a
+window reload is not always enough: quit and reopen VS Code to see the change.
 
 It is the only part of this extension that writes outside Claude Code:
 
+- It is off until you enable it. Nothing is written to the installation
+  before that.
 - It needs a writable application directory. On a read-only install the
   extension logs a line and leaves everything else working.
 - Every VS Code update replaces both files. The block is re-applied on the next
@@ -70,28 +80,28 @@ Works with any colour theme: it changes borders and seams, not colours.
 
 ### Commands
 
-- **Session Tweaks: Check and Repair Workbench Styles** (`claudeSessionTweaks.repairWorkbench`) — re-applies the workbench block or corrects a stale checksum, and reports what it found.
-- **Session Tweaks: Re-apply After an Official Extension Update** (`claudeSessionTweaks.reapply`) — re-syncs the installed Claude Code webview with all tweaks forced on for this pass, and reports what was patched in the output channel.
-- **Session Tweaks: Disable and Restore Everything** (`claudeSessionTweaks.restore`) — turns `claudeSessionTweaks.enabled` off and splices this extension's segment out of the patched webview.
-- **Session Tweaks: Check Compatibility** (`claudeSessionTweaks.checkCompatibility`) — reports the installed official extension's version, whether its `webview/index.js` exists, whether the patch marker is present, and whether the DOM anchors the renderer needs are still there. The result is a one-line verdict (fully applied, not applied yet, or incompatible with this Claude Code build); details go to the output channel.
+- **UI Tweaks: Check and Repair Workbench Styles** (`claudeUiTweaks.repairWorkbench`) — re-applies the workbench block or corrects a stale checksum, and reports what it found.
+- **UI Tweaks: Re-apply After an Official Extension Update** (`claudeUiTweaks.reapply`) — re-syncs the installed Claude Code webview with all tweaks forced on for this pass, and reports what was patched in the output channel.
+- **UI Tweaks: Disable and Restore Everything** (`claudeUiTweaks.restore`) — turns `claudeUiTweaks.enabled` off and splices this extension's segment out of the patched webview.
+- **UI Tweaks: Check Compatibility** (`claudeUiTweaks.checkCompatibility`) — reports the installed official extension's version, whether its `webview/index.js` exists, whether the patch marker is present, and whether the DOM anchors the renderer needs are still there. The result is a one-line verdict (fully applied, not applied yet, or incompatible with this Claude Code build); details go to the output channel.
 
 ### Settings
 
-All settings live under `claudeSessionTweaks`. Changing any of them re-applies or removes the patch and prompts for a window reload where needed.
+All settings live under `claudeUiTweaks`. Changing any of them re-applies or removes the patch and prompts for a window reload where needed.
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `claudeSessionTweaks.enabled` | `true` | Master switch. Turning it off restores the original bundles. A reload is required. |
-| `claudeSessionTweaks.searchButton` | `true` | Replace the search icon with a full-width **Search** button under **New session**. Searching itself is unchanged. A reload is required after changing this. |
-| `claudeSessionTweaks.modeSwitcher` | `true` | Add the Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date. A reload is required after changing this. |
-| `claudeSessionTweaks.defaultMode` | `"timeline"` | Which grouping mode the session manager starts in: `"timeline"` (group sessions by date) or `"group"` (use the panel's own session groups). Can be switched in the panel at any time. A reload is required after changing this. |
-| `claudeSessionTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
-| `claudeSessionTweaks.workbenchBorders` | `true` | Append the flat-border block to VS Code's workbench stylesheet and update `product.json`'s checksum. Needs a writable install; undone by every VS Code update until repaired. Turn it off to leave the installation untouched. A reload is required. |
+| `claudeUiTweaks.enabled` | `true` | Master switch. Turning it off restores the original bundles. A reload is required. |
+| `claudeUiTweaks.searchButton` | `true` | Replace the search icon with a full-width **Search** button under **New session**. Searching itself is unchanged. A reload is required after changing this. |
+| `claudeUiTweaks.modeSwitcher` | `true` | Add the Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date. A reload is required after changing this. |
+| `claudeUiTweaks.defaultMode` | `"timeline"` | Which grouping mode the session manager starts in: `"timeline"` (group sessions by date) or `"group"` (use the panel's own session groups). Can be switched in the panel at any time. A reload is required after changing this. |
+| `claudeUiTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
+| `claudeUiTweaks.workbenchBorders` | `false` | Append the flat-border block to VS Code's workbench stylesheet and update `product.json`'s checksum. Needs a writable install; undone by every VS Code update until repaired. Turn it off to leave the installation untouched. A reload is required. |
 
 ## Install and requirements
 
 1. Install the official **Claude Code** extension (`anthropic.claude-code`). This extension declares it as an extension dependency and will not activate without it.
-2. Install **Claude Session Tweaks** from the Marketplace, or from a `.vsix` via **Extensions: Install from VSIX…**.
+2. Install **Claude UI Tweaks** from the Marketplace, or from a `.vsix` via **Extensions: Install from VSIX…**.
 3. The first activation patches the installed Claude Code webview. If it changed the bundle it offers **Reload Window** — accept it so the open panel loads the patched bundle.
 4. Open the Claude Code session manager panel (the session list) to see the tweaks.
 
@@ -111,14 +121,14 @@ Files read:
 
 - The extension's own `media/session-tweaks.js` (the payload it injects) from its installed folder.
 - The installed official extension's `webview/index.js`, located through the VS Code Extension API (no folder scan).
-- VS Code configuration values for `claudeSessionTweaks.*`.
+- VS Code configuration values for `claudeUiTweaks.*`.
 
 Files written:
 
 - The same `webview/index.js` file. The extension appends `window.__ccStweaksOpts={…};` plus one IIFE delimited by `/*cc-session-tweaks-start*/` and `/*cc-session-tweaks-end*/` at the very end of the file. When the feature is disabled or a setting changes, it removes only that trailing segment. These are the only files it ever modifies.
-- Your user (`global`) settings, and only when you run **Session Tweaks: Disable and Restore Everything**, which writes `claudeSessionTweaks.enabled: false`.
+- Your user (`global`) settings, and only when you run **UI Tweaks: Disable and Restore Everything**, which writes `claudeUiTweaks.enabled: false`.
 
-It never touches the official extension's host bundle (`extension.js`), never creates or reads a `.ccbak` backup file, and never writes to your workspace, your Claude Code transcripts, or any other location. Diagnostics go to the **Claude Session Tweaks** output channel in VS Code, not to a log file on disk.
+It never touches the official extension's host bundle (`extension.js`), never creates or reads a `.ccbak` backup file, and never writes to your workspace, your Claude Code transcripts, or any other location. Diagnostics go to the **Claude UI Tweaks** output channel in VS Code, not to a log file on disk.
 
 ## Compatibility
 
@@ -137,8 +147,8 @@ What it relies on:
 What you see when those change:
 
 - The patch is append-only and marker-based, so an official update that reshapes the session panel does not break it: the selectors simply stop matching, the adjustments stop applying, and the panel keeps working exactly as shipped. The same applies if an element is renamed or the bundle is restructured.
-- Patch progress is logged to the **Claude Session Tweaks** output channel, including per-install entries that were skipped and why.
-- After a Claude Code update, run **Session Tweaks: Re-apply After an Official Extension Update** (or reload the window; activation re-runs automatically). A new version installs into a new folder, which is picked up on the next activation.
+- Patch progress is logged to the **Claude UI Tweaks** output channel, including per-install entries that were skipped and why.
+- After a Claude Code update, run **UI Tweaks: Re-apply After an Official Extension Update** (or reload the window; activation re-runs automatically). A new version installs into a new folder, which is picked up on the next activation.
 - Removal is a single tail splice of the marker-delimited segment, so co-installed patchers — notably **Claude Changed Files Card** — are unaffected: their segments and the `.ccbak` they own are never read, written, or disturbed.
 
 If an official build ever stops being patched, the safe outcome is an unmodified panel, not a broken one.
@@ -154,7 +164,7 @@ npm run watch     # rebuild on change
 npm run package   # vsce package --no-dependencies
 ```
 
-Run it in an Extension Development Host (for example `code --extensionDevelopmentPath=extensions/claude-session-tweaks` from the repo root, or an F5 launch configuration) and open the session manager panel. Note that development builds rewrite the real webview bundles of your installed Claude Code extension — use **Session Tweaks: Disable and Restore Everything** when you are done.
+Run it in an Extension Development Host (for example `code --extensionDevelopmentPath=extensions/claude-ui-tweaks` from the repo root, or an F5 launch configuration) and open the session manager panel. Note that development builds rewrite the real webview bundles of your installed Claude Code extension — use **UI Tweaks: Disable and Restore Everything** when you are done.
 
 The monorepo root has its own README and build notes.
 

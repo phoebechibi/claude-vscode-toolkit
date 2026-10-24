@@ -15,8 +15,8 @@ Initial public release.
 - **Group / Timeline** segmented control above the session list, with the panel's filter and active-only buttons beside it (and new-group in Group mode).
 - Timeline mode that merges all sessions into one newest-first timeline grouped by calendar date: Today, Yesterday, 3 days ago, Last week, This month, Last month, Older. Collapsed host sections are expanded in Timeline and re-collapsed when returning to Group.
 - Hollow dashed placeholder dot in session rows without a status light, so every session title starts at the same left edge. Real status lights are untouched.
-- Settings `claudeSessionTweaks.enabled`, `searchButton`, `modeSwitcher`, `defaultMode`, and `inactiveIndicator`, all applied on change with a reload prompt.
-- Commands **Session Tweaks: Re-apply After an Official Extension Update** and **Session Tweaks: Disable and Restore Everything**.
+- Settings `claudeUiTweaks.enabled`, `searchButton`, `modeSwitcher`, `defaultMode`, and `inactiveIndicator`, all applied on change with a reload prompt.
+- Commands **UI Tweaks: Re-apply After an Official Extension Update** and **UI Tweaks: Disable and Restore Everything**.
 - Append-only, marker-based patch (`/*cc-session-tweaks-start*/` … `/*cc-session-tweaks-end*/`) of each installed `anthropic.claude-code` webview bundle. Removal is a single tail splice, so other patchers such as Claude Changed Files Card are unaffected.
 - **Session Tweaks** output channel with per-bundle patch and skip diagnostics.
 
@@ -24,4 +24,4 @@ Initial public release.
 
 - Requires the official `anthropic.claude-code` extension; it is declared as an extension dependency.
 - Local only: no network access, no telemetry, and no data leaves the machine.
-- The `claudeSessionTweaks.customizeButton` and `customizeCommand` settings are declared in the schema but are not wired to any behavior in this release.
+- The `claudeUiTweaks.customizeButton` and `customizeCommand` settings are declared in the schema but are not wired to any behavior in this release.

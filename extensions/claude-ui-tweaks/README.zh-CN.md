@@ -1,4 +1,4 @@
-# Claude Session Tweaks
+# Claude UI Tweaks
 
 **[English](README.md)** | 简体中文
 
@@ -6,8 +6,8 @@
 
 这是一个非官方扩展。它与 Anthropic 或 Microsoft 没有隶属关系，也未获得其认可或赞助。
 
-![改造前的会话管理面板：小搜索图标、平铺列表](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-session-tweaks/docs/images/session-before.png)
-![改造后的会话管理面板：全宽搜索、时间线分组、对齐的会话行](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-session-tweaks/docs/images/session-after.png)
+![改造前的会话管理面板：小搜索图标、平铺列表](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-before.png)
+![改造后的会话管理面板：全宽搜索、时间线分组、对齐的会话行](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-after.png)
 
 ## 功能
 
@@ -48,12 +48,17 @@
 
 占位圆点在两种模式下都会出现；Group 模式使用行的名称 span，Timeline 模式在行侧槽中使用伪元素。
 
-### 扁平化工作台边框
+### 扁平化工作台边框（默认关闭）
 
-VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以配色主题无法只压暗中间那一块。这个选项会向 VS Code 的 workbench 样式表追加一段带标记的样式，为编辑区覆盖这些变量并隐藏面板接缝，然后同步更新 `product.json` 中该样式表的校验和，使编辑器不会提示「安装已损坏」。
+VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以配色主题无法只压暗中间那一块。开启 `claudeUiTweaks.workbenchBorders` 后，扩展会向 VS Code 的 workbench 样式表追加一段带标记的样式，为编辑区覆盖这些变量并隐藏面板接缝，然后同步更新 `product.json` 中该样式表的校验和，使编辑器不会提示「安装已损坏」。
+
+接缝颜色不是写死的十六进制值，而是根据当前配色主题的 `editor.background` 计算得出，因此可以跟随任意主题（深色底混合比例更大，浅色底更轻微）。
+
+**需要重启生效。** 样式表在 VS Code 启动时读取，重载窗口不一定够；请完全退出并重新打开 VS Code。
 
 这是本扩展唯一会写到 Claude Code 之外的部分：
 
+- 默认关闭，未开启前不会写入安装目录的任何内容。
 - 需要可写的应用安装目录。安装目录只读时，扩展只记一行日志，其余功能照常。
 - 每次 VS Code 更新都会覆盖这两个文件；下次启动时会重新应用。关闭该设置会移除样式并恢复校验和。
 - 只在仍暴露浮岛布局锚点的版本上生效；布局变化时直接跳过，不做猜测。
@@ -62,28 +67,28 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 
 ### 命令
 
-- **Session Tweaks: Check and Repair Workbench Styles**（`claudeSessionTweaks.repairWorkbench`）—— 重新应用工作台样式，或修正过期的校验和，并报告检查结果。
-- **Session Tweaks: Re-apply After an Official Extension Update**（`claudeSessionTweaks.reapply`）——重新同步已安装的 Claude Code webview，并在本次处理中强制启用所有调整，同时在输出通道中报告修补了哪些内容。
-- **Session Tweaks: Disable and Restore Everything**（`claudeSessionTweaks.restore`）——关闭 `claudeSessionTweaks.enabled`，并从已修补的 webview 中剪除本扩展的片段。
-- **Session Tweaks: Check Compatibility**（`claudeSessionTweaks.checkCompatibility`）——报告已安装的官方扩展版本、其 `webview/index.js` 是否存在、补丁标记是否存在，以及渲染器所需的 DOM 锚点是否仍然存在。结果是一行结论（fully applied、not applied yet 或 incompatible with this Claude Code build），详细信息写入输出通道。
+- **UI Tweaks: Check and Repair Workbench Styles**（`claudeUiTweaks.repairWorkbench`）—— 重新应用工作台样式，或修正过期的校验和，并报告检查结果。
+- **UI Tweaks: Re-apply After an Official Extension Update**（`claudeUiTweaks.reapply`）——重新同步已安装的 Claude Code webview，并在本次处理中强制启用所有调整，同时在输出通道中报告修补了哪些内容。
+- **UI Tweaks: Disable and Restore Everything**（`claudeUiTweaks.restore`）——关闭 `claudeUiTweaks.enabled`，并从已修补的 webview 中剪除本扩展的片段。
+- **UI Tweaks: Check Compatibility**（`claudeUiTweaks.checkCompatibility`）——报告已安装的官方扩展版本、其 `webview/index.js` 是否存在、补丁标记是否存在，以及渲染器所需的 DOM 锚点是否仍然存在。结果是一行结论（fully applied、not applied yet 或 incompatible with this Claude Code build），详细信息写入输出通道。
 
 ### 设置
 
-所有设置都位于 `claudeSessionTweaks` 下。更改任意设置都会重新应用或移除补丁，并在需要时提示重载窗口。
+所有设置都位于 `claudeUiTweaks` 下。更改任意设置都会重新应用或移除补丁，并在需要时提示重载窗口。
 
 | 设置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `claudeSessionTweaks.enabled` | `true` | 总开关。关闭后会恢复原始 bundle。需要重载。 |
-| `claudeSessionTweaks.searchButton` | `true` | 把搜索图标替换为 **New session** 下方的全宽 **Search** 按钮。搜索行为本身不变。更改后需要重载。 |
-| `claudeSessionTweaks.modeSwitcher` | `true` | 在会话列表上方添加 Group/Timeline 分段控件，并把原有的筛选和活跃按钮放在旁边（Group 模式下还有新建分组）。在 Timeline 模式下，会话按日期分组。更改后需要重载。 |
-| `claudeSessionTweaks.defaultMode` | `"timeline"` | 会话管理器启动时使用的分组模式：`"timeline"`（按日期分组会话）或 `"group"`（使用面板自己的会话分组）。可以随时在面板中切换。更改后需要重载。 |
-| `claudeSessionTweaks.workbenchBorders` | `true` | 向 VS Code 的 workbench 样式表追加扁平边框样式并更新 `product.json` 的校验和。需要可写的安装目录；每次 VS Code 更新后需重新应用。关闭后不改动安装目录。需要重载窗口。 |
-| `claudeSessionTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
+| `claudeUiTweaks.enabled` | `true` | 总开关。关闭后会恢复原始 bundle。需要重载。 |
+| `claudeUiTweaks.searchButton` | `true` | 把搜索图标替换为 **New session** 下方的全宽 **Search** 按钮。搜索行为本身不变。更改后需要重载。 |
+| `claudeUiTweaks.modeSwitcher` | `true` | 在会话列表上方添加 Group/Timeline 分段控件，并把原有的筛选和活跃按钮放在旁边（Group 模式下还有新建分组）。在 Timeline 模式下，会话按日期分组。更改后需要重载。 |
+| `claudeUiTweaks.defaultMode` | `"timeline"` | 会话管理器启动时使用的分组模式：`"timeline"`（按日期分组会话）或 `"group"`（使用面板自己的会话分组）。可以随时在面板中切换。更改后需要重载。 |
+| `claudeUiTweaks.workbenchBorders` | `false` | 向 VS Code 的 workbench 样式表追加扁平边框样式并更新 `product.json` 的校验和。需要可写的安装目录；每次 VS Code 更新后需重新应用。关闭后不改动安装目录。需要重载窗口。 |
+| `claudeUiTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
 
 ## 安装与要求
 
 1. 安装官方 **Claude Code** 扩展（`anthropic.claude-code`）。本扩展将其声明为扩展依赖，没有它就不会激活。
-2. 从 Marketplace 安装 **Claude Session Tweaks**，或者通过 **Extensions: Install from VSIX…** 从 `.vsix` 文件安装。
+2. 从 Marketplace 安装 **Claude UI Tweaks**，或者通过 **Extensions: Install from VSIX…** 从 `.vsix` 文件安装。
 3. 首次激活时会修补已安装的 Claude Code webview。如果改动了该 bundle，它会提示 **Reload Window**——接受该提示，以便打开的面板加载修补后的 bundle。
 4. 打开 Claude Code 会话管理面板（会话列表）即可看到这些调整。
 
@@ -103,14 +108,14 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 
 - 扩展自身安装目录中的 `media/session-tweaks.js`（它注入的载荷）。
 - 已安装官方扩展的 `webview/index.js`，通过 VS Code Extension API 定位（不再扫描目录）。
-- `claudeSessionTweaks.*` 的 VS Code 配置值。
+- `claudeUiTweaks.*` 的 VS Code 配置值。
 
 写入的文件：
 
 - 同一个 `webview/index.js` 文件。扩展会在文件最末尾追加 `window.__ccStweaksOpts={…};` 以及一个由 `/*cc-session-tweaks-start*/` 和 `/*cc-session-tweaks-end*/` 界定的 IIFE。当功能被禁用或设置发生变化时，它只移除末尾的这一段。这些是它唯一会修改的文件。
-- 你的用户（`global`）设置，且仅当你在运行 **Session Tweaks: Disable and Restore Everything** 时，会写入 `claudeSessionTweaks.enabled: false`。
+- 你的用户（`global`）设置，且仅当你在运行 **UI Tweaks: Disable and Restore Everything** 时，会写入 `claudeUiTweaks.enabled: false`。
 
-它永远不会触碰官方扩展的宿主 bundle（`extension.js`），不会创建或读取 `.ccbak` 备份文件，也不会写入你的工作区、Claude Code 会话记录或任何其他位置。诊断信息会进入 VS Code 中的 **Claude Session Tweaks** 输出通道，而不会写到磁盘上的日志文件。
+它永远不会触碰官方扩展的宿主 bundle（`extension.js`），不会创建或读取 `.ccbak` 备份文件，也不会写入你的工作区、Claude Code 会话记录或任何其他位置。诊断信息会进入 VS Code 中的 **Claude UI Tweaks** 输出通道，而不会写到磁盘上的日志文件。
 
 ## 兼容性
 
@@ -129,8 +134,8 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 当这些发生变化时你会看到：
 
 - 补丁是仅追加且基于标记的，因此即使官方更新重构了会话面板也不会破坏它：选择器只是不再匹配，调整不再生效，面板仍按发布时的样子正常工作。元素被重命名或 bundle 被重构时也是如此。
-- 补丁进度会记录到 **Claude Session Tweaks** 输出通道，包括被跳过的每个安装项及原因。
-- 在 Claude Code 更新后，请运行 **Session Tweaks: Re-apply After an Official Extension Update**（或重载窗口；激活会自动重新运行）。新版本会安装到新文件夹，下次激活时会被发现。
+- 补丁进度会记录到 **Claude UI Tweaks** 输出通道，包括被跳过的每个安装项及原因。
+- 在 Claude Code 更新后，请运行 **UI Tweaks: Re-apply After an Official Extension Update**（或重载窗口；激活会自动重新运行）。新版本会安装到新文件夹，下次激活时会被发现。
 - 移除操作只是剪除由标记界定的一段尾部内容，因此共同安装的其他补丁工具——尤其是 **Claude Changed Files Card**——不受影响：它们的片段及其拥有的 `.ccbak` 从不会被读取、写入或干扰。
 
 如果某个官方构建不再被修补，安全的结局是面板保持原样，而不是损坏。
@@ -146,7 +151,7 @@ npm run watch     # rebuild on change
 npm run package   # vsce package --no-dependencies
 ```
 
-在 Extension Development Host 中运行它（例如从仓库根目录执行 `code --extensionDevelopmentPath=extensions/claude-session-tweaks`，或使用 F5 启动配置），然后打开会话管理面板。请注意，开发构建会重写你已安装的 Claude Code 扩展的真实 webview bundle——完成后请使用 **Session Tweaks: Disable and Restore Everything**。
+在 Extension Development Host 中运行它（例如从仓库根目录执行 `code --extensionDevelopmentPath=extensions/claude-ui-tweaks`，或使用 F5 启动配置），然后打开会话管理面板。请注意，开发构建会重写你已安装的 Claude Code 扩展的真实 webview bundle——完成后请使用 **UI Tweaks: Disable and Restore Everything**。
 
 monorepo 根目录有自己的 README 和构建说明。
 

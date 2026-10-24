@@ -12,15 +12,15 @@
 | --- | --- | --- |
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | 上下文窗口用量明细、轮次耗时、成本，以及 subagents/skills/MCP/plugins 的编辑器。 | 计划首次公开发布。 |
 | [`extensions/claude-changed-files-card`](extensions/claude-changed-files-card) | 在每个 Claude Code 轮次结束时显示可折叠的变更文件卡片，并提供聊天语法高亮与排版优化。 | 预发布。 |
-| [`extensions/claude-session-tweaks`](extensions/claude-session-tweaks) | 会话管理器调整：全宽搜索按钮、按日期分组、会话行对齐。 | 预发布。 |
+| [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、按日期分组、会话行对齐。 | 预发布。 |
 
 ## 工作原理
 
 这些扩展通过对接 VS Code 和 Claude Code 中并非公开扩展 API 的部分来工作：
 
-- 其中两个（`claude-changed-files-card` 和 `claude-session-tweaks`）以追加方式修改官方 `anthropic.claude-code` webview bundle，修改位于标记注释之间，因此原始 bundle 内容得以保留，新增代码也有清晰边界。
+- 其中两个（`claude-changed-files-card` 和 `claude-ui-tweaks`）以追加方式修改官方 `anthropic.claude-code` webview bundle，修改位于标记注释之间，因此原始 bundle 内容得以保留，新增代码也有清晰边界。
 - 其中一个（`claude-context-panel`）读取 Claude Code 的本地 transcript 文件，以计算其上下文、耗时和成本数据。
-- `claude-session-tweaks` 还可以向 VS Code 自身的 workbench 样式表追加一段带标记的样式（扁平化浮岛边框、隐藏接缝），并同步更新 `product.json` 中对应的校验和，使修改后的 workbench 仍能正常加载。这部分会写入 VS Code 安装目录，默认开启，可单独关闭。
+- `claude-ui-tweaks` 还可以向 VS Code 自身的 workbench 样式表追加一段带标记的样式（扁平化浮岛边框、隐藏接缝），并同步更新 `product.json` 中对应的校验和，使修改后的 workbench 仍能正常加载。这部分会写入 VS Code 安装目录，默认开启，可单独关闭。
 
 由于这些方案依赖于其他项目所发布文件的确切内容和布局，这些扩展对版本较为敏感：一次 Claude Code 或 VS Code 更新就可能改变它们所针对的文件，导致扩展失效或功能降级，直至扩展随之更新。
 

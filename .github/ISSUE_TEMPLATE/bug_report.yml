@@ -15,7 +15,7 @@ body:
       options:
         - Claude Context Panel
         - Claude Changed Files Card
-        - Claude Session Tweaks
+        - Claude UI Tweaks
         - Claude Code Theme - Flat
     validations:
       required: true

@@ -1,6 +1,6 @@
 {
-  "name": "claude-session-tweaks",
-  "displayName": "Claude Session Tweaks",
+  "name": "claude-ui-tweaks",
+  "displayName": "Claude UI Tweaks",
   "description": "Claude Code UI tweaks: a full-width Search button, a Group/Timeline session switch, aligned session rows, and optional flat workbench borders (VS Code native UI only).",
   "version": "0.1.0",
   "publisher": "phoebechibi",
@@ -12,12 +12,12 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/phoebechibi/claude-vscode-toolkit.git",
-    "directory": "extensions/claude-session-tweaks"
+    "directory": "extensions/claude-ui-tweaks"
   },
   "bugs": {
     "url": "https://github.com/phoebechibi/claude-vscode-toolkit/issues"
   },
-  "homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-session-tweaks#readme",
+  "homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-ui-tweaks#readme",
   "engines": {
     "vscode": "^1.94.0"
   },
@@ -45,29 +45,29 @@
   ],
   "contributes": {
     "configuration": {
-      "title": "Claude Session Tweaks",
+      "title": "Claude UI Tweaks",
       "properties": {
-        "claudeSessionTweaks.enabled": {
+        "claudeUiTweaks.enabled": {
           "type": "boolean",
           "default": true,
           "description": "Master switch for all tweaks: the Search button, the Group/Timeline switch, the placeholder dots that keep session rows aligned, and the flat workbench borders. Turning this off restores the original bundles and removes the workbench block. A reload is required."
         },
-        "claudeSessionTweaks.inactiveIndicator": {
+        "claudeUiTweaks.inactiveIndicator": {
           "type": "boolean",
           "default": true,
           "description": "Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. The real status lights are never touched. A reload is required after changing this."
         },
-        "claudeSessionTweaks.searchButton": {
+        "claudeUiTweaks.searchButton": {
           "type": "boolean",
           "default": true,
           "description": "Replace the search icon in the session manager with a full-width \"Search\" button under \"New session\". Searching itself is unchanged. A reload is required after changing this."
         },
-        "claudeSessionTweaks.modeSwitcher": {
+        "claudeUiTweaks.modeSwitcher": {
           "type": "boolean",
           "default": true,
           "description": "Add a Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date (Today, Yesterday, 3 days ago, Last week, This month, Last month, Older). A reload is required after changing this."
         },
-        "claudeSessionTweaks.defaultMode": {
+        "claudeUiTweaks.defaultMode": {
           "type": "string",
           "default": "timeline",
           "enum": [
@@ -80,29 +80,29 @@
           ],
           "description": "Which grouping mode the session manager starts in. Can be switched in the panel at any time. A reload is required after changing this."
         },
-        "claudeSessionTweaks.workbenchBorders": {
+        "claudeUiTweaks.workbenchBorders": {
           "type": "boolean",
-          "default": true,
-          "description": "Append a marked block to VS Code's own workbench stylesheet so the floating islands read as flat panels, and rewrite the matching checksum in product.json so VS Code does not report a corrupt installation. Writes to the VS Code application directory (a writable install is required) and is undone by every VS Code update until the extension repairs it on the next start. Turn this off to leave the installation untouched; a reload is required."
+          "default": false,
+          "description": "Off by default. When enabled, appends a marked block to VS Code's own workbench stylesheet that flattens the floating-island borders and hides the panel seams, then rewrites the matching checksum in product.json so VS Code does not report a corrupt installation. The seam colour is computed from the active colour theme's editor background, so it works with any theme. Needs a writable VS Code installation; takes full effect after restarting VS Code, and is undone by every VS Code update until the extension repairs it on the next start."
         }
       }
     },
     "commands": [
       {
-        "command": "claudeSessionTweaks.reapply",
-        "title": "Session Tweaks: Re-apply After an Official Extension Update"
+        "command": "claudeUiTweaks.reapply",
+        "title": "UI Tweaks: Re-apply After an Official Extension Update"
       },
       {
-        "command": "claudeSessionTweaks.restore",
-        "title": "Session Tweaks: Disable and Restore Everything"
+        "command": "claudeUiTweaks.restore",
+        "title": "UI Tweaks: Disable and Restore Everything"
       },
       {
-        "command": "claudeSessionTweaks.checkCompatibility",
-        "title": "Session Tweaks: Check Compatibility"
+        "command": "claudeUiTweaks.checkCompatibility",
+        "title": "UI Tweaks: Check Compatibility"
       },
       {
-        "command": "claudeSessionTweaks.repairWorkbench",
-        "title": "Session Tweaks: Check and Repair Workbench Styles"
+        "command": "claudeUiTweaks.repairWorkbench",
+        "title": "UI Tweaks: Check and Repair Workbench Styles"
       }
     ]
   },
@@ -110,7 +110,7 @@
     "vscode:prepublish": "node esbuild.js --production",
     "compile": "node esbuild.js --production",
     "watch": "node esbuild.js --watch",
-    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-session-tweaks",
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-ui-tweaks",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

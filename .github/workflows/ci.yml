@@ -29,7 +29,7 @@ jobs:
         extension:
           - claude-context-panel
           - claude-changed-files-card
-          - claude-session-tweaks
+          - claude-ui-tweaks
     defaults:
       run:
         working-directory: extensions/${{ matrix.extension }}
