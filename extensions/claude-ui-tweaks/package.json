@@ -80,10 +80,10 @@
           ],
           "description": "Which grouping mode the session manager starts in. Can be switched in the panel at any time. A reload is required after changing this."
         },
-        "claudeUiTweaks.workbenchBorders": {
+        "claudeUiTweaks.workbenchLayout": {
           "type": "boolean",
           "default": false,
-          "description": "Off by default. When enabled, appends a marked block to VS Code's own workbench stylesheet that flattens the floating-island borders and hides the panel seams, then rewrites the matching checksum in product.json so VS Code does not report a corrupt installation. The seam colour is computed from the active colour theme's editor background, so it works with any theme. Needs a writable VS Code installation; takes full effect after restarting VS Code, and is undone by every VS Code update until the extension repairs it on the next start."
+          "description": "Off by default. Enabling this changes the window layout — the primary side bar is pinned right and the secondary side bar left — and writes into your VS Code installation: a marked block is appended to VS Code's workbench stylesheet (flattening the floating-island borders and hiding the panel seams) and the matching checksum in product.json is updated so VS Code accepts it. This is the only setting in this extension that writes outside Claude Code. It needs a writable installation and takes full effect only after quitting and reopening VS Code. Every VS Code update removes the block until the extension re-applies it on the next start. Turning it off restores the stylesheet and checksum but does not move the side bars back."
         }
       }
     },

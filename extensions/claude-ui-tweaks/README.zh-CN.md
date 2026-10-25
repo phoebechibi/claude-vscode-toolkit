@@ -48,9 +48,11 @@
 
 占位圆点在两种模式下都会出现；Group 模式使用行的名称 span，Timeline 模式在行侧槽中使用伪元素。
 
-### 扁平化工作台边框（默认关闭）
+### 工作台布局改造（默认关闭）
 
-VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以配色主题无法只压暗中间那一块。开启 `claudeUiTweaks.workbenchBorders` 后，扩展会向 VS Code 的 workbench 样式表追加一段带标记的样式，为编辑区覆盖这些变量并隐藏面板接缝，然后同步更新 `product.json` 中该样式表的校验和，使编辑器不会提示「安装已损坏」。
+VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以配色主题无法只压暗中间那一块。开启 `claudeUiTweaks.workbenchLayout` 后，扩展会先把窗口布局固定成这段样式所假设的样子：primary 侧边栏移到右侧，secondary 侧边栏移到左侧。关闭该设置不会把它们移回去。
+
+随后扩展会向 VS Code 的 workbench 样式表追加一段带标记的样式，为编辑区覆盖这些变量并隐藏面板接缝。同时同步更新 `product.json` 中该样式表的校验和，使编辑器不会提示「安装已损坏」。
 
 接缝颜色不是写死的十六进制值，而是把当前主题的 `editor.background` 混入黑色 —— 永远比主题自身的表面暗一点，并随主题切换实时更新。混合比例按主题类型区分：深色 7%、浅色 22%。因为 sRGB 是伽马编码的，同一个百分比在接近黑的底色上只挪动两三个色阶，在接近白的底色上却会挪动几十个。只改编辑区边框的颜色，不动布局。
 
@@ -58,7 +60,8 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 
 这是本扩展唯一会写到 Claude Code 之外的部分：
 
-- 默认关闭，未开启前不会写入安装目录的任何内容。
+- 默认关闭，未开启前不会写入安装目录或你的设置中的任何内容。
+- 开启时会把两个布局设置写入用户设置：`workbench.sideBar.location`，以及当前构建中 secondary 侧边栏的位置键。关闭时不会把它们移回去。
 - 需要可写的应用安装目录。安装目录只读时，扩展只记一行日志，其余功能照常。
 - 每次 VS Code 更新都会覆盖这两个文件；下次启动时会重新应用。关闭该设置会移除样式并恢复校验和。
 - 只在仍暴露浮岛布局锚点的版本上生效；布局变化时直接跳过，不做猜测。
@@ -82,7 +85,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 | `claudeUiTweaks.searchButton` | `true` | 把搜索图标替换为 **New session** 下方的全宽 **Search** 按钮。搜索行为本身不变。更改后需要重载。 |
 | `claudeUiTweaks.modeSwitcher` | `true` | 在会话列表上方添加 Group/Timeline 分段控件，并把原有的筛选和活跃按钮放在旁边（Group 模式下还有新建分组）。在 Timeline 模式下，会话按日期分组。更改后需要重载。 |
 | `claudeUiTweaks.defaultMode` | `"timeline"` | 会话管理器启动时使用的分组模式：`"timeline"`（按日期分组会话）或 `"group"`（使用面板自己的会话分组）。可以随时在面板中切换。更改后需要重载。 |
-| `claudeUiTweaks.workbenchBorders` | `false` | 向 VS Code 的 workbench 样式表追加扁平边框样式并更新 `product.json` 的校验和。需要可写的安装目录；每次 VS Code 更新后需重新应用。关闭后不改动安装目录。需要重载窗口。 |
+| `claudeUiTweaks.workbenchLayout` | `false` | 默认关闭。开启后会改变窗口布局（primary 侧边栏固定右侧、secondary 固定左侧），并写入你的 VS Code 安装目录：向 workbench 样式表追加一段带标记的扁平边框样式，同时修改 `product.json` 的校验和。需要可写的安装目录，且必须完全退出并重新打开 VS Code 才生效；每次 VS Code 更新都会覆盖，直到扩展下次启动重新应用。关闭后会恢复样式和校验和，但不会把侧边栏移回原位。 |
 | `claudeUiTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
 
 ## 安装与要求
@@ -113,7 +116,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 写入的文件：
 
 - 同一个 `webview/index.js` 文件。扩展会在文件最末尾追加 `window.__ccStweaksOpts={…};` 以及一个由 `/*cc-session-tweaks-start*/` 和 `/*cc-session-tweaks-end*/` 界定的 IIFE。当功能被禁用或设置发生变化时，它只移除末尾的这一段。这些是它唯一会修改的文件。
-- 你的用户（`global`）设置，且仅当你在运行 **UI Tweaks: Disable and Restore Everything** 时，会写入 `claudeUiTweaks.enabled: false`。
+- 你的用户（`global`）设置：当 `claudeUiTweaks.workbenchLayout` 开启时写入 `workbench.sideBar.location` 和当前构建中 secondary 侧边栏的位置键；当你运行 **UI Tweaks: Disable and Restore Everything** 时写入 `claudeUiTweaks.enabled: false`。
 
 它永远不会触碰官方扩展的宿主 bundle（`extension.js`），不会创建或读取 `.ccbak` 备份文件，也不会写入你的工作区、Claude Code 会话记录或任何其他位置。诊断信息会进入 VS Code 中的 **Claude UI Tweaks** 输出通道，而不会写到磁盘上的日志文件。
 

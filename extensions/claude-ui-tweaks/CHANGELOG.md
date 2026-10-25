@@ -5,6 +5,13 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Renamed `claudeUiTweaks.workbenchBorders` to `claudeUiTweaks.workbenchLayout`. An existing value is carried over once on activation and the old key removed; it now covers the whole workbench layout, not only borders.
+- Enabling `claudeUiTweaks.workbenchLayout` pins the primary side bar to the right and the secondary side bar to the left. Disabling leaves both positions untouched.
+
 ## [0.1.0] - 2026-10-24
 
 Initial public release.

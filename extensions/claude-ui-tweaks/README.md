@@ -48,15 +48,19 @@ Session titles in the panel are indented only on rows that have a real status li
 
 The placeholder appears in both modes; Group mode uses the row's name span, Timeline mode uses a pseudo-element in the row gutter.
 
-### Flat workbench borders (off by default)
+### Modern workbench layout (off by default)
 
 VS Code draws the editor island and the sidebars with a shared floating-card
 border variable, so a colour theme cannot dim only the middle pane. When
-`claudeUiTweaks.workbenchBorders` is enabled, the extension appends a marked
-block to VS Code's workbench stylesheet that overrides those variables for the
-editor island and hides the panel seams, then rewrites the checksum entry for
-that stylesheet in `product.json` so the editor does not report a corrupted
-installation.
+`claudeUiTweaks.workbenchLayout` is enabled, the extension first pins the
+layout it was written for: the primary side bar moves to the right and the
+secondary side bar to the left. Turning the setting off leaves both side bars
+where they are.
+
+It then appends a marked block to VS Code's workbench stylesheet that overrides
+those variables for the editor island and hides the panel seams. The checksum
+entry for that stylesheet in `product.json` is rewritten so the editor does not
+report a corrupted installation.
 
 The seam colour is not a fixed hex. It is the active theme's
 `editor.background` mixed with black, so it is always a little darker than the
@@ -70,8 +74,11 @@ window reload is not always enough: quit and reopen VS Code to see the change.
 
 It is the only part of this extension that writes outside Claude Code:
 
-- It is off until you enable it. Nothing is written to the installation
-  before that.
+- It is off until you enable it. Nothing is written to the installation or to
+  your settings before that.
+- Enabling it writes two layout settings — `workbench.sideBar.location` and the
+  build's secondary-side-bar position key — to your user settings. It never
+  writes them back on disable.
 - It needs a writable application directory. On a read-only install the
   extension logs a line and leaves everything else working.
 - Every VS Code update replaces both files. The block is re-applied on the next
@@ -99,7 +106,7 @@ All settings live under `claudeUiTweaks`. Changing any of them re-applies or rem
 | `claudeUiTweaks.modeSwitcher` | `true` | Add the Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date. A reload is required after changing this. |
 | `claudeUiTweaks.defaultMode` | `"timeline"` | Which grouping mode the session manager starts in: `"timeline"` (group sessions by date) or `"group"` (use the panel's own session groups). Can be switched in the panel at any time. A reload is required after changing this. |
 | `claudeUiTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
-| `claudeUiTweaks.workbenchBorders` | `false` | Append the flat-border block to VS Code's workbench stylesheet and update `product.json`'s checksum. Needs a writable install; undone by every VS Code update until repaired. Turn it off to leave the installation untouched. A reload is required. |
+| `claudeUiTweaks.workbenchLayout` | `false` | Pin the primary side bar right and the secondary side bar left, then write a marked flat-border block into VS Code's workbench stylesheet and update `product.json`'s checksum. Changes the window layout, needs a writable installation, and only takes full effect after quitting and reopening VS Code. Turning it off does not move the side bars back. |
 
 ## Install and requirements
 
@@ -129,7 +136,7 @@ Files read:
 Files written:
 
 - The same `webview/index.js` file. The extension appends `window.__ccStweaksOpts={…};` plus one IIFE delimited by `/*cc-session-tweaks-start*/` and `/*cc-session-tweaks-end*/` at the very end of the file. When the feature is disabled or a setting changes, it removes only that trailing segment. These are the only files it ever modifies.
-- Your user (`global`) settings, and only when you run **UI Tweaks: Disable and Restore Everything**, which writes `claudeUiTweaks.enabled: false`.
+- Your user (`global`) settings: `workbench.sideBar.location` and the build's secondary-side-bar position key when `claudeUiTweaks.workbenchLayout` is on, and `claudeUiTweaks.enabled: false` when you run **UI Tweaks: Disable and Restore Everything**.
 
 It never touches the official extension's host bundle (`extension.js`), never creates or reads a `.ccbak` backup file, and never writes to your workspace, your Claude Code transcripts, or any other location. Diagnostics go to the **Claude UI Tweaks** output channel in VS Code, not to a log file on disk.
 
