@@ -1,8 +1,8 @@
 {
   "name": "claude-changed-files-card",
   "displayName": "Claude Changed Files Card",
-  "description": "Collapsible, clickable changed-files card at the end of each Claude Code chat turn, plus an on-by-default chat polish layer with highlight.js syntax highlighting, language labels, panel-tuned typography, and scrollable tables (VS Code native UI only).",
-  "version": "0.5.0",
+  "description": "Collapsible changed-files card with one-click multi-diff review at the end of each Claude Code chat turn, plus an on-by-default chat polish layer with highlight.js syntax highlighting, language labels, panel-tuned typography, and scrollable tables (VS Code native UI only).",
+  "version": "0.7.0",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -54,6 +54,11 @@
           "type": "boolean",
           "default": true,
           "description": "Polish assistant messages in the Claude Code chat: real syntax highlighting (highlight.js, ~25 common languages, theme-aware colors), a language label on each code block, restrained typography tuned for the narrow panel, and denser scrollable tables. Assistant messages only; user bubbles are untouched. A reload is required after changing this."
+        },
+        "claudeChangedFilesCard.reviewFileList": {
+          "type": "boolean",
+          "default": true,
+          "description": "Turn on VS Code's built-in multi-diff file list (multiDiffEditor.experimental.fileList) so the Review panel gets a clickable list/tree of the changed files instead of one long scroll. Only set when you have not configured that VS Code setting yourself; turning this off, or disabling the feature, removes it again."
         }
       }
     },

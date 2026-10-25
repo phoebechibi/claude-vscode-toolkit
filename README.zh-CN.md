@@ -11,7 +11,7 @@
 | 扩展 | 功能 | 状态 |
 | --- | --- | --- |
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | 上下文窗口用量明细、轮次耗时、成本，以及 subagents/skills/MCP/plugins 的编辑器。 | 计划首次公开发布。 |
-| [`extensions/claude-changed-files-card`](extensions/claude-changed-files-card) | 在每个 Claude Code 轮次结束时显示可折叠的变更文件卡片，并提供聊天语法高亮与排版优化。 | 预发布。 |
+| [`extensions/claude-changed-files-card`](extensions/claude-changed-files-card) | 在每个 Claude Code 轮次结束时显示可折叠的变更文件卡片，支持一键多文件差异审阅，并提供聊天语法高亮与排版优化。 | 预发布。 |
 | [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、按日期分组、会话行对齐。 | 预发布。 |
 
 ## 工作原理

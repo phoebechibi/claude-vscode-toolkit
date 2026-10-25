@@ -13,7 +13,7 @@
 
 这是一个 VS Code 扩展，为 Claude Code 原生界面提供两项互相独立的聊天 Webview 增强：
 
-1. **变更文件卡片** —— 每轮对话末尾显示一张可折叠的 **本轮修改文件（N）** 卡片。卡片列出 Claude 自上一张卡片以来编辑过的文件，每个文件带一个彩色状态徽标，点击任意一行即可在编辑器中打开该文件。列表默认折叠，因此即便一轮改动涉及数百个文件，也只占一行高度。
+1. **变更文件卡片** —— 每轮对话末尾显示一张可折叠的 **本轮修改文件（N）** 卡片。卡片列出 Claude 自上一张卡片以来编辑过的文件，每个文件带一个彩色状态圆点、行数增减（`+12 -3`，来自对照 `HEAD` 的 `git diff --numstat`），标题栏显示同一组合计；已删除的文件名带删除线。点击行会打开该文件，行内的 **Review** 按钮则打开该文件对照 `HEAD` 的差异（单文件使用普通双向 diff，不带文件导航栏）。列表默认折叠，因此即便一轮改动涉及数百个文件，也只占一行高度。改动文件多于一个时，标题栏的 **Review** 会把它们一起送进 VS Code 原生多差异编辑器，卡片列出的每个文件都会覆盖，包括通过 `Bash` 做的修改；面板使用 VS Code 自带的文件列表作为导航，不必一路下拉（见 `claudeChangedFilesCard.reviewFileList`）。这是以仓库的 HEAD 为基线，而不是逐轮快照：同一文件里更早轮次留下的未提交改动也会包含在内；不在 Git 仓库中的文件按新增处理。二进制文件和超过 2 MB 的文件会改为直接打开原文件。
 2. **Chat Polish**（0.5.0 起，默认开启）—— 面向助手消息的两层增强：
    - **真正的语法高亮**：highlight.js v11（BSD-3-Clause；打包了核心及约 25 种常用语法 —— TS/JS、Python、JSON、Bash、XML/HTML、CSS、Markdown、SQL、YAML、Go、Rust、Java、C/C++/C#、Ruby、PHP、Dockerfile、INI/TOML、diff、Kotlin、Swift、PowerShell、plaintext；压缩后约 125 KB）。Token 颜色优先解析 VS Code 注入的主题变量（`--vscode-symbolIcon-*`、终端 ANSI），并以 Light/Dark+ 调色板和高对比度安全模式作为回退。流式输出的代码块会随文本到达重新分词；超过 50 KB 的代码块保持纯文本；未知语言的围栏保留其标签，但不会被自动识别。
    - **针对面板调优的排版**：为窄侧边面板采用克制的字号体系（正文 14px / 行高 1.6，标题层级步进较小，段落间距适度），每个代码块带一个小号语言标签，代码块有细微边框（官方复制按钮保持不变），表格极简且可滚动，有序列表使用基于 `ch` 的标尺间距，思考块使用 13px 的次级样式。不支持 Mermaid，不更改字体；用户气泡和工具调用行保持纯文本，绝不被重新样式化。可通过 `claudeChangedFilesCard.chatPolish` 或 **Toggle Chat Polish** 命令切换。第三方许可证文本见：`media/third-party-licenses.txt`。
@@ -28,7 +28,7 @@
 - 从扩展视图安装打包好的 VSIX（**... → 从 VSIX 安装...**），或在命令行中执行：
 
   ```sh
-  code --install-extension claude-changed-files-card-0.5.0.vsix
+  code --install-extension claude-changed-files-card-0.7.0.vsix
   ```
 
 - 安装、启用或禁用扩展后需重载窗口（**Developer: Reload Window**）。Webview 补丁只在聊天 Webview 加载时才会被读取。
@@ -38,12 +38,13 @@
 
 一切均在本地运行。本扩展只读写以下本地文件（当设置了 `CLAUDE_CONFIG_DIR` 环境变量时，以其替代 `~/.claude`）：
 
-- **读取并修补官方 Webview bundle。** 它向 VS Code 询问当前启用的 Claude Code 扩展（`vscode.extensions.getExtension`），读取其 `webview/index.js` 并把修补后的 bundle 写回。使用自定义 `--extensions-dir` 或 Remote-SSH 时同样有效。原始未修改的文件保留在旁边，名为 `webview/index.js.ccbak`。找不到预期锚点的 bundle 不会被改动。
+- **读取并修补官方 bundle。** 它向 VS Code 询问当前启用的 Claude Code 扩展（`vscode.extensions.getExtension`），读取并写回 `webview/index.js`（卡片、润色、RPC 桥）和 `extension.js`（小型的 `cc_review` git 辅助）。使用自定义 `--extensions-dir` 或 Remote-SSH 时同样有效。原始未修改的文件保留在旁边，名为 `webview/index.js.ccbak` 和 `extension.js.ccbak`。找不到预期锚点的文件不会被改动。
 - **发布 Claude 插件。** 它把 `assets/plugin` 复制到本地目录市场 `~/.agents/claude-plugins/personal-marketplace/plugins/changed-files-card`（或 `known_marketplaces.json` 中记录的 `installLocation`），并更新该市场的 `.claude-plugin/marketplace.json`。
 - **安装缓存副本。** 它把插件复制到 `~/.claude/plugins/cache/personal/changed-files-card/<version>/`。
 - **写入插件记录。** 它会写入 `~/.claude/plugins/installed_plugins.json`、`~/.claude/plugins/known_marketplaces.json`，以及 `~/.claude/settings.json` 中的 `enabledPlugins` / `extraKnownMarketplaces`。如果 `settings.json` 含有注释，首次规范化重写前会在 `~/.claude/settings.json.ccf-bak` 保留一份一次性副本。每次 JSON 写入都是原子的（临时文件 + 重命名），已有的共享文件若解析失败绝不会被默认值覆盖。同步前它会读取这些相同的文件（包括 `settings.json`），以探测在 Claude 自己的插件 UI 中被禁用或卸载的插件。
 - **安装清理辅助脚本**至 `~/.claude/hooks/changed-files-card-cleanup.cjs`。
 - **维护存活主机标记**于 `~/.claude/hooks/.changed-files-state/hosts.json`，其中包含运行本扩展的 VS Code 扩展宿主进程 PID（窗口打开期间每 30 秒刷新一次）。Hook 借助它在扩展被禁用时保持静默。
+- **开启 VS Code 的 multi-diff 文件列表。** 当 `reviewFileList` 打开、且你尚未自行配置 `multiDiffEditor.experimental.fileList` 时，会写入一次该设置（全局用户设置），让 Review 面板带文件导航器。扩展会记录这一改动，并在功能被禁用或卸载时移除该设置。其他设置不会被触碰。
 - **运行本地 Hooks。** 插件注册了 `Stop` 和 `PostToolUse` 两个 Hook，在 `Write`、`Edit`、`MultiEdit` 和 `NotebookEdit`（以及 `Stop`）时运行本地 Node 脚本。Hook 输入从 stdin 传入（会话 id、cwd、工具名、文件路径）。脚本把每个会话的编辑条目存到 `~/.claude/hooks/.changed-files-state/<session>.json`（`.lock` 文件、原子写入、7 天 TTL 清理），检查记录的文件是否仍然存在，并运行只读的 `git -C <cwd> rev-parse` 和 `git status --porcelain` 用于给状态徽标着色。它不读取文件内容或对话记录。
 - **卸载路径。** 独立的清理程序在手动运行时移除上述所有产物。
 
@@ -53,11 +54,11 @@
 
 本扩展依赖 Claude Code 与 VS Code 中私有的、非公开的实现细节：
 
-- `anthropic.claude-code` Webview bundle 在 `webview/index.js` 中三个锚点处的确切结构（分别围绕 `sendInput`、`openFile` 和 `sendRequest`）；
+- `anthropic.claude-code` bundle 在 `webview/index.js` 中锚点处的确切结构（分别围绕 `sendInput`、`openFile`、`sendRequest` 和 `requestInit`），以及 `extension.js` 中的 `open_file_diffs` case、`fr1`，和用于打开单文件 diff 的 `D1`（`require("vscode")`）别名；
 - Claude Code 本地目录市场的布局及其 `installed_plugins.json`、`known_marketplaces.json`、`settings.json` 和插件 Hook 格式；
 - 对 Chat Polish 而言，是 markdown DOM 结构（一个 `span.root_<hash>`，其子节点为块级 hast 元素），刻意不依赖构建产物中带哈希的 CSS-module 类名。
 
-每次 `anthropic.claude-code` 更新都会写入一份全新的 `webview/index.js`。激活时本扩展会向新 bundle 重新附加其仅追加的片段。如果锚点消失，该构建会被跳过并记录日志（并给出一次性警告），卡片停止渲染，围栏降级为纯 JSON 代码块，而官方 Claude 面板仍可正常工作。更新后可执行 **Changed Files Card: Re-apply After an Official Extension Update**，或重载窗口。
+每次 `anthropic.claude-code` 更新都会写入全新的 bundle 文件。激活时本扩展会向新文件重新附加其仅追加的片段。如果锚点消失，该部分会被跳过并记录日志（并给出一次性警告），卡片停止渲染，围栏降级为纯 JSON 代码块，而官方 Claude 面板仍可正常工作。更新后可执行 **Changed Files Card: Re-apply After an Official Extension Update**，或重载窗口。
 
 如果 Claude Code 更改了设置或插件记录的结构，同步会跳过该轮，而不会覆盖它无法解析的文件。如果 Chat Polish 的 DOM 标记不再匹配，样式层只是不生效而已，不会抛出异常。
 
@@ -71,15 +72,18 @@
 
 该插件提供 Stop/PostToolUse Hooks，因此可以在 Claude 自己的插件 UI 中独立启用/禁用/卸载。其脚本在运行时仍会自行把关：`CLAUDE_CODE_ENTRYPOINT=claude-vscode`（终端/桌面/SDK 会话会静默退出）、扩展至少有一个宿主进程存活（`hooks/.changed-files-state/hosts.json`，30 秒心跳）。因此禁用 VS Code 扩展并重载，即便插件状态尚未同步，Hook 也会立即静默。
 
-**VS Code 侧 —— Webview 补丁**（Claude 插件无法做到的部分）：对每个 `anthropic.claude-code-*` bundle 做受锚点约束的补丁，安装 `window.__ccFileOpen` RPC 桥、追加卡片渲染器，并在启用时追加 Chat Polish 片段：
+**VS Code 侧 —— bundle 补丁**（Claude 插件无法做到的部分）：对每个 `anthropic.claude-code-*` bundle 做受锚点约束的补丁，安装 `window.__ccFileOpen` / `window.__ccReviewFiles` RPC 桥、追加卡片渲染器，并在启用时追加 Chat Polish 片段：
 
-- `/*cc-cf-open-a|b|c*/` —— 在三个锚点处注入 RPC 桥。
+- `/*cc-cf-open-a|b|c|d*/` —— 在 Webview 锚点处注入 RPC 桥。
 - `/*cc-changed-files-card-start*/ … end*/` —— 卡片渲染器 IIFE。
 - `/*cc-chat-polish-start*/ … end*/` —— Chat Polish IIFE（样式注入，外加一个 MutationObserver，按结构为 markdown 根 span 打上 `.cc-md` 标记，绝不依赖构建产物中带哈希的 CSS-module 类名）。
+- `/*cc-cf-host-case*/` 和 `/*cc-cf-host-fn*/` —— 宿主 bundle 中的 `cc_review` 请求 case 及其 `git show HEAD:<path>` 辅助函数。
 
-原始 bundle 保留为 `webview/index.js.ccbak`；如果未来的构建改变了 bundle 结构，该版本会被跳过并记录日志，绝不会盲目修补。
+原始 bundle 保留为 `webview/index.js.ccbak` 和 `extension.js.ccbak`；如果未来的构建改变了某个 bundle 的结构，该部分会被跳过并记录日志，绝不会盲目修补。
 
 主开关 `claudeChangedFilesCard.enabled` 会同时切换卡片相关的两半：开启 → 安装/启用插件 + 打补丁；关闭 → 禁用插件 + 还原 bundle（插件文件保留，与原生"已禁用"语义一致）。独立的 `chatPolish` 设置只增删 polish 片段，绝不触碰 Hooks、插件或卡片。切换任一设置都会重新打补丁并提示重载窗口。0.2 之前直接在 settings.json 中注册的 Hook 会被自动迁移移除。
+
+`reviewFileList`（默认开启）只控制 VS Code 的 multi-diff 文件导航器：开启且你未配置 `multiDiffEditor.experimental.fileList` 时，会写入一次该设置，让 Review 带上文件列表/树；关闭 `reviewFileList`（或禁用功能）会将其移除。它不会改动卡片、Hooks 或补丁。如果你不想要多差异编辑器里的侧栏，可以用 VS Code 自带的 **Toggle Files** 动作关掉；扩展不会覆盖你显式设置过的值。
 
 ## 适用范围
 
@@ -90,7 +94,7 @@
 - `Changed Files Card: Toggle Enabled`
 - `Changed Files Card: Toggle Chat Polish` —— 独立于卡片切换助手消息的排版层。
 - `Changed Files Card: Re-apply After an Official Extension Update` —— 扩展在每次启动时也会自动重新检查。
-- `Changed Files Card: Check Compatibility` —— 报告已安装的官方 Claude Code 版本、`webview/index.js` 是否存在、卡片渲染标记与 RPC 桥接锚点是否就位，以及 Claude 插件是否已安装并启用；结论（`applied`、`not applied` 或 `incompatible`）写入输出通道。
+- `Changed Files Card: Check Compatibility` —— 报告已安装的官方 Claude Code 版本、`webview/index.js` 与 `extension.js` 是否存在、卡片渲染标记、Webview RPC 桥与宿主 review 标记是否就位，以及 Claude 插件是否已安装并启用；结论（`applied`、`not applied` 或 `incompatible`）写入输出通道。
 - `Changed Files Card: Disable and Restore Everything`
 
 Webview 补丁在安装/启用/禁用后需要 **Developer: Reload Window**。Hooks 在会话启动时加载，因此新卡片会出现在新会话中。
@@ -111,7 +115,7 @@ Webview 补丁在安装/启用/禁用后需要 **Developer: Reload Window**。Ho
 node ~/.claude/hooks/changed-files-card-cleanup.cjs
 ```
 
-它会还原 Webview bundle（仅当其中确实带有本扩展的标记时）、移除插件记录/缓存/市场条目、遗留的直接 Hook 注册、状态缓存以及其自身。共享文件（其他插件、notify hooks、市场本身）绝不会被触碰；已有但解析失败的 JSON 文件会被原样保留，而不会被覆盖。
+它会剥离 Webview 补丁与宿主 review 辅助函数（仅当其中确实带有本扩展的标记时），随后移除插件记录/缓存/市场条目、遗留的直接 Hook 注册、状态缓存以及其自身。共享文件（其他插件、notify hooks、市场本身）绝不会被触碰；已有但解析失败的 JSON 文件会被原样保留，而不会被覆盖。其他扩展的追加快照段（例如 claude-ui-tweaks）会被保留，这正是优先做外科式剥离而不是复制 `.ccbak` 的原因。
 
 ### 启用/禁用语义
 

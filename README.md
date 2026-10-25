@@ -11,7 +11,7 @@ A monorepo of three independent, unofficial VS Code extensions that extend the C
 | Extension | What it does | Status |
 | --- | --- | --- |
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | Context window breakdown, turn timing, cost, and editors for subagents/skills/MCP/plugins. | Intended first public release. |
-| [`extensions/claude-changed-files-card`](extensions/claude-changed-files-card) | Collapsible changed-files card at the end of each Claude Code turn, plus chat syntax highlighting and typography. | Pre-release. |
+| [`extensions/claude-changed-files-card`](extensions/claude-changed-files-card) | Collapsible changed-files card with one-click multi-diff review at the end of each Claude Code turn, plus chat syntax highlighting and typography. | Pre-release. |
 | [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | Session manager tweaks: full-width Search button, date grouping, aligned session rows. | Pre-release. |
 
 ## How these work

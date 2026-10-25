@@ -41,39 +41,151 @@ const CLEANUP_FILE = "changed-files-card-cleanup.cjs";
 const MARKER_A = "/*cc-cf-open-a*/";
 const MARKER_B = "/*cc-cf-open-b*/";
 const MARKER_C = "/*cc-cf-open-c*/";
+const MARKER_D = "/*cc-cf-open-d*/";
+/** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
+const PATCH_GEN = "/*cc-changed-files-card-gen4*/";
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
 const CARD_CLOSE = "/*cc-changed-files-card-end*/";
 const POLISH_OPEN = "/*cc-chat-polish-start*/";
 const POLISH_CLOSE = "/*cc-chat-polish-end*/";
 
+// The host bundle gets its own, much smaller patch: an RPC case that turns the
+// card's absolute paths into old/new text with `git show HEAD:<path>`. The
+// official webview diff plumbing (openSessionDiffs / file_updated) is dead in
+// 2.1.310 — the CLI does not emit that notification and getSessionDiffs is a
+// stub — so the review data has to come from the repository itself.
+const HOST_MARKER_CASE = "/*cc-cf-host-case*/";
+const HOST_MARKER_FN = "/*cc-cf-host-fn*/";
+/** claude-ui-tweaks splices its segment from end-of-file, so ours must sit before it. */
+const FOREIGN_TAIL = "/*cc-session-tweaks-start*/";
+
 const CHAT_POLISH = "chatPolish";
+const REVIEW_FILE_LIST = "reviewFileList";
+const VSCODE_MULTI_DIFF = "multiDiffEditor";
+const MULTI_DIFF_FILE_LIST = "experimental.fileList";
+const FILE_LIST_OWNED = "setMultiDiffFileList";
+
+// Unconditional assignment: requestInit runs again for every new connection,
+// so the bridge must follow the current one rather than stay pinned to the
+// first (a CLI restart otherwise leaves it pointing at a closed transport).
+const OPEN_SNIPPET =
+  'window.__ccFileOpen=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
+const REVIEW_V1_SNIPPET =
+  'window.__ccReviewFiles=(f,t)=>this.sendRequest({type:"cc_review",files:f,title:t});';
+const STATS_SNIPPET =
+  'window.__ccFileStats=(f)=>this.sendRequest({type:"cc_stats",files:f});';
+const REVIEW_SNIPPET = REVIEW_V1_SNIPPET + STATS_SNIPPET;
+// Forms written by 0.5.0 / the earlier 0.6.x builds, kept so an upgrade can
+// strip them without leaving a stale bridge behind.
+const OLD_OPEN_SNIPPET =
+  'window.__ccFileOpen??=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
+const OLD_REVIEW_SNIPPET =
+  'window.__ccReviewDiffs??=(d,t)=>this.sendRequest({type:"open_file_diffs",fileDiffs:t===void 0?{diffs:d}:{diffs:d,title:t}});';
+const OLD_DIFFS_SNIPPET = "window.__ccSessionDiffs=this.sessionDiffs;";
 
 const ANCHOR_A = 'sendInput($,J,Z,X){this.send({type:"io_message"';
 const REPLACE_A =
   'sendInput($,J,Z,X){' +
   MARKER_A +
-  'window.__ccFileOpen??=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});' +
+  OPEN_SNIPPET +
+  REVIEW_SNIPPET +
   'this.send({type:"io_message"';
 const ANCHOR_B =
   'openFile($,J){return this.sendRequest({type:"open_file",filePath:$,location:J})}';
 const REPLACE_B =
   "openFile($,J){" +
   MARKER_B +
-  "window.__ccFileOpen??=(p,l)=>this.sendRequest({type:\"open_file\",filePath:p,location:l});" +
+  OPEN_SNIPPET +
+  REVIEW_SNIPPET +
   "return this.sendRequest({type:\"open_file\",filePath:$,location:J})}";
 // Early-binding anchor: sendRequest is the RPC funnel; requestInit() calls it
 // with {type:"init"} during view startup, so the bridge exists before any
 // transcript card (including resumed-session history cards) can be clicked.
 const ANCHOR_C = "sendRequest($,J,Z,X=d$1()){";
-const REPLACE_C =
-  ANCHOR_C +
-  MARKER_C +
-  'window.__ccFileOpen??=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
+const REPLACE_C = ANCHOR_C + MARKER_C + OPEN_SNIPPET;
 
-const LEGACY_SNIPPET =
-  "/*cc-cf-open*/" +
-  'window.__ccFileOpen??=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
+// requestInit runs once per connection during view startup, before history
+// cards can be clicked, so both bridges exist even in a resumed session that
+// has not sent a prompt yet.
+const ANCHOR_D = "async requestInit(){";
+const REPLACE_D = ANCHOR_D + MARKER_D + OPEN_SNIPPET + REVIEW_SNIPPET;
+
+
+const LEGACY_SNIPPET = "/*cc-cf-open*/" + OLD_OPEN_SNIPPET;
 const V1_ANCHOR = 'sendInput($,J,Z,X){/*cc-cf-open*/';
+
+const HOST_CASE_ANCHOR =
+  'case"open_file_diffs":return await this.openFileDiffs($.request.fileDiffs),{type:"open_file_diffs_response"};';
+// Returns how many diffs were actually opened: `openFileDiffs` silently does
+// nothing when every entry is unchanged, and the card turns that into
+// "open the file instead" rather than a click that appears to do nothing.
+const HOST_CASE_SNIPPET =
+  'case"cc_review":{const d=await ccReviewDiffs($.request.files,$.request.title),ks=Object.keys(d.diffs),n=ks.length;' +
+  // One file gets a plain two-way diff: the multi-diff editor would add its
+  // file navigator for a single entry, which is only noise there.
+  'if(n===1){const k=ks[0],c=d.diffs[k],u=D1.Uri.file(k),' +
+  'l=this.leftTempFileProvider.createFile(k,c.oldContent===null?"":c.oldContent).uri,' +
+  'r=c.newContent===null?this.readOnlyTempFileProvider.createFile(k,"").uri:u;' +
+  'await D1.commands.executeCommand("vscode.diff",l,r,d.title||k,{preview:!0});}' +
+  'else if(n>1){await this.openFileDiffs(d);}' +
+  'return {type:"cc_review_response",opened:n};}' +
+  'case"cc_stats":return {type:"cc_stats_response",stats:await ccFileStats($.request.files)};';
+const HOST_REPLACE_CASE =
+  HOST_MARKER_CASE + HOST_CASE_SNIPPET + HOST_CASE_ANCHOR;
+const HOST_FN_ANCHOR = "function fr1($,J,Q){";
+const HOST_FN = [
+  "async function ccReviewDiffs(files,title){",
+  'var fs=require("fs"),cp=require("child_process"),path=require("path");',
+  "var list=Array.isArray(files)?files.slice(0,120):[],diffs=Object.create(null);",
+  "for(var i=0;i<list.length;i++){",
+  "var p=list[i];if(typeof p!==\"string\"||!p)continue;",
+  "var n=null,o=null,skip=false;",
+  "try{var b=fs.readFileSync(p);if(b.length>2097152||b.includes(0))skip=true;else n=b.toString(\"utf8\");}catch(e){}",
+  "if(!skip){try{",
+  // Resolve symlinks (/tmp -> /private/tmp on macOS) before asking git for a
+  // root, or the relative path points outside the repository.
+  "var real=p;try{real=fs.realpathSync(p);}catch(e){try{real=path.join(fs.realpathSync(path.dirname(p)),path.basename(p));}catch(e2){}}",
+  'var root=cp.execFileSync("git",["-C",path.dirname(real),"rev-parse","--show-toplevel"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();',
+  'var rel=path.relative(root,real).split(path.sep).join("/");',
+  'o=cp.execFileSync("git",["-C",root,"show","HEAD:"+rel],{encoding:"utf8",maxBuffer:2097152,stdio:["ignore","pipe","ignore"]});',
+  "}catch(e){if(e&&e.code===\"ERR_CHILD_PROCESS_STDIO_MAXBUFFER\")skip=true;else o=null;}}",
+  "if(skip||o===n||(o===null&&n===null))continue;",
+  "diffs[p]={oldContent:o,newContent:n};",
+  "}",
+  'return {diffs:diffs,title:typeof title==="string"&&title?title:"Review changes"};',
+  "}",
+  // Additions/deletions per file against HEAD, for the "+12 -3" the card shows.
+  // One `git diff --numstat` per repository; untracked files (absent from that
+  // output) are counted from disk, everything else is 0/0.
+  "async function ccFileStats(files){",
+  'var fs=require("fs"),cp=require("child_process"),path=require("path");',
+  "var stats=Object.create(null),list=Array.isArray(files)?files.slice(0,200):[],groups=Object.create(null);",
+  "function count(p){try{var st=fs.statSync(p);if(st.size>2097152)return null;var s=fs.readFileSync(p,\"utf8\");",
+  "if(s.indexOf(String.fromCharCode(0))>=0)return null;if(s===\"\")return 0;",
+  "var n=s.split(\"\\n\").length;return s.charAt(s.length-1)===\"\\n\"?n-1:n;}catch(e){return null;}}",
+  "for(var i=0;i<list.length;i++){var p=list[i];if(typeof p!==\"string\"||!p)continue;",
+  "var real=p;try{real=fs.realpathSync(p);}catch(e){try{real=path.join(fs.realpathSync(path.dirname(p)),path.basename(p));}catch(e2){}}",
+  'var root=null;try{root=cp.execFileSync("git",["-C",path.dirname(real),"rev-parse","--show-toplevel"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();}catch(e){}',
+  "if(!root){var lnp=count(p);if(lnp!==null)stats[p]=[lnp,0];continue;}",
+  'var rel=path.relative(root,real).split(path.sep).join("/");',
+  "var g=groups[root]||(groups[root]={root:root,rel:[],orig:Object.create(null)});g.rel.push(rel);g.orig[rel]=p;",
+  "}",
+  "for(var r in groups){var grp=groups[r],seen=Object.create(null);",
+  'try{var txt=cp.execFileSync("git",["-C",grp.root,"diff","--numstat","--no-renames","HEAD","--"].concat(grp.rel),{encoding:"utf8",maxBuffer:8388608,stdio:["ignore","pipe","ignore"]});',
+  "var rows=txt.split(\"\\n\");",
+  "for(var j=0;j<rows.length;j++){var m=rows[j].split(\"\\t\");if(m.length<3)continue;var rp=m[2];if(!(rp in grp.orig))continue;seen[rp]=1;",
+  "if(m[0]===\"-\"||m[1]===\"-\")continue;stats[grp.orig[rp]]=[parseInt(m[0],10)||0,parseInt(m[1],10)||0];}}catch(e){}",
+  "var rest=[];for(var q=0;q<grp.rel.length;q++){if(!seen[grp.rel[q]])rest.push(grp.rel[q]);}",
+  "if(rest.length){var untracked=Object.create(null);",
+  'try{var out=cp.execFileSync("git",["-C",grp.root,"ls-files","-z","--others","--exclude-standard","--"].concat(rest),{encoding:"utf8",maxBuffer:8388608,stdio:["ignore","pipe","ignore"]});',
+  "var parts=out.split(String.fromCharCode(0));for(var z=0;z<parts.length;z++){if(parts[z])untracked[parts[z]]=1;}}catch(e){}",
+  "for(var q2=0;q2<rest.length;q2++){var rr=rest[q2],orig=grp.orig[rr];",
+  "if(untracked[rr]){var ln2=count(orig);if(ln2!==null)stats[orig]=[ln2,0];}else{stats[orig]=[0,0];}}",
+  "}}",
+  "return stats;",
+  "}",
+].join("");
+const HOST_REPLACE_FN = HOST_MARKER_FN + HOST_FN + HOST_FN_ANCHOR;
 
 let output: vscode.OutputChannel;
 
@@ -216,13 +328,32 @@ function countOccurrences(s: string, sub: string): number {
 
 function unpatchSurgical(src: string): string {
   let out = src;
-  const openSnippet =
-    'window.__ccFileOpen??=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
+  // Longest first: a generation without the review bridge must not leave the
+  // review snippet behind when only its shorter prefix is stripped.
   for (const snip of [
-    MARKER_A + openSnippet,
-    MARKER_B + openSnippet,
-    MARKER_C + openSnippet,
+    MARKER_A + OPEN_SNIPPET + REVIEW_SNIPPET,
+    MARKER_A + OPEN_SNIPPET + REVIEW_V1_SNIPPET,
+    MARKER_A + OPEN_SNIPPET,
+    MARKER_B + OPEN_SNIPPET + REVIEW_SNIPPET,
+    MARKER_B + OPEN_SNIPPET + REVIEW_V1_SNIPPET,
+    MARKER_B + OPEN_SNIPPET,
+    MARKER_C + OPEN_SNIPPET,
+    MARKER_D + OPEN_SNIPPET + REVIEW_SNIPPET,
+    MARKER_D + OPEN_SNIPPET + REVIEW_V1_SNIPPET,
+    MARKER_D + OPEN_SNIPPET,
+    MARKER_A + OLD_OPEN_SNIPPET + OLD_REVIEW_SNIPPET,
+    MARKER_A + OLD_OPEN_SNIPPET,
+    MARKER_B + OLD_OPEN_SNIPPET + OLD_REVIEW_SNIPPET,
+    MARKER_B + OLD_OPEN_SNIPPET,
+    MARKER_C + OLD_OPEN_SNIPPET,
+    MARKER_D + OLD_OPEN_SNIPPET + OLD_REVIEW_SNIPPET,
+    MARKER_D + OLD_OPEN_SNIPPET,
+    "/*cc-cf-diffs*/" + OLD_DIFFS_SNIPPET,
+    "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
+    "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen3*/",
+    "\n;/*cc-changed-files-card-gen2*/",
   ]) {
     out = out.split(snip).join("");
   }
@@ -232,12 +363,41 @@ function unpatchSurgical(src: string): string {
     [POLISH_OPEN, POLISH_CLOSE],
   ]) {
     const closeEscaped = close.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Stop at the closing marker. Consuming the following newline would eat
+    // the separator before the next segment (card → generation → polish) and
+    // leave that segment's opener without a leading newline, so its own
+    // splice would miss it.
     out = out.replace(
-      new RegExp("\\n;?" + open.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\\s\\S]*?" + closeEscaped + "\\s*\\n?", "g"),
-      "\n",
+      new RegExp("\\n;?" + open.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\\s\\S]*?" + closeEscaped, "g"),
+      "",
     );
   }
   return out;
+}
+
+function unpatchHost(src: string): string {
+  let out = src;
+  // Cut marker → the anchor it was inserted before, so the removal survives a
+  // snippet change (the exact snippet written by an older build is not known
+  // here) and cannot eat the anchor itself.
+  const cut = (marker: string, end: string): void => {
+    let from = 0;
+    for (;;) {
+      const at = out.indexOf(marker, from);
+      if (at < 0) return;
+      const to = out.indexOf(end, at + marker.length);
+      if (to < 0) return;
+      out = out.slice(0, at) + out.slice(to);
+      from = at;
+    }
+  };
+  cut(HOST_MARKER_CASE, HOST_CASE_ANCHOR);
+  cut(HOST_MARKER_FN, HOST_FN_ANCHOR);
+  return out;
+}
+
+function isHostPatched(src: string): boolean {
+  return src.includes(HOST_MARKER_CASE) || src.includes(HOST_MARKER_FN);
 }
 
 function isPatched(src: string): boolean {
@@ -245,13 +405,17 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_A) ||
     src.includes(MARKER_B) ||
     src.includes(MARKER_C) ||
+    src.includes(MARKER_D) ||
+    src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen3*/") ||
+    src.includes("/*cc-changed-files-card-gen2*/") ||
     src.includes(CARD_OPEN) ||
     src.includes(POLISH_OPEN) ||
     src.includes("/*cc-cf-open*/")
   );
 }
 
-function patchBundles(renderer: string, polish: string | null): {
+function patchBundles(renderer: string, polish: string | null, force = false): {
   patched: string[];
   skipped: string[];
 } {
@@ -268,20 +432,32 @@ function patchBundles(renderer: string, polish: string | null): {
     const onDisk = fs.readFileSync(file, "utf8");
 
     // Pure skip when already at target — rewriting here would re-prompt on
-    // every window reload forever. Any generation of opener marker counts;
-    // the polish segment must match the setting (present when on, absent off).
-    const hasOpener =
-      onDisk.includes(MARKER_A) || onDisk.includes(MARKER_B) || onDisk.includes(MARKER_C);
+    // every window reload forever. The generation marker is written even when
+    // an anchor is missing in a future build, so a dead anchor cannot cause an
+    // install loop; bumping it is how an older patch is upgraded exactly once.
     const polishOk = polishWanted
       ? onDisk.includes(polishWanted)
       : !onDisk.includes(POLISH_OPEN);
-    if (hasOpener && onDisk.includes(wanted) && polishOk) {
+    if (!force && onDisk.includes(PATCH_GEN) && onDisk.includes(wanted) && polishOk) {
       continue;
     }
 
     let src = onDisk;
     if (isPatched(src)) {
-      src = fs.existsSync(backup) ? fs.readFileSync(backup, "utf8") : unpatchSurgical(src);
+      // Prefer a marker-splice: another extension may have patched on top of
+      // us, and restoring the pristine `.ccbak` would silently delete its
+      // segment. The backup is only the fallback when a splice cannot get a
+      // clean baseline — and never when a foreign segment is still present,
+      // because that backup predates it.
+      const surgical = unpatchSurgical(src);
+      if (!isPatched(surgical)) {
+        src = surgical;
+      } else if (surgical.includes(FOREIGN_TAIL)) {
+        skipped.push(`${name} (could not clean our segment without dropping ${FOREIGN_TAIL})`);
+        continue;
+      } else {
+        src = fs.existsSync(backup) ? fs.readFileSync(backup, "utf8") : surgical;
+      }
     }
     if (isPatched(src)) {
       skipped.push(`${name} (could not establish pristine baseline)`);
@@ -290,15 +466,18 @@ function patchBundles(renderer: string, polish: string | null): {
 
     let out = src;
     let anchorHit = false;
+    const missing: string[] = [];
     for (const [anchor, replacement, marker] of [
       [ANCHOR_A, REPLACE_A, MARKER_A],
       [ANCHOR_B, REPLACE_B, MARKER_B],
       [ANCHOR_C, REPLACE_C, MARKER_C],
+      [ANCHOR_D, REPLACE_D, MARKER_D],
     ] as const) {
       if (countOccurrences(out, anchor) === 1) {
         out = out.replace(anchor, replacement);
         anchorHit = true;
       } else {
+        missing.push(marker);
         log(`webview anchor ${marker} ${countOccurrences(out, anchor)}× in ${name}`);
       }
     }
@@ -307,11 +486,25 @@ function patchBundles(renderer: string, polish: string | null): {
       log(`webview: no usable anchor in ${name}; left untouched`);
       continue;
     }
+    if (missing.length > 0) {
+      skipped.push(`${name} (anchor missing: ${missing.join(", ")})`);
+    }
     let tail = "";
     if (!out.includes(CARD_OPEN)) tail += "\n;" + wanted;
+    if (!out.includes(PATCH_GEN)) tail += "\n;" + PATCH_GEN;
     if (polishWanted && !out.includes(POLISH_OPEN)) tail += "\n;" + polishWanted;
     if (tail) {
-      out = out.replace(/\s*$/, "") + tail + "\n";
+      // claude-ui-tweaks removes its segment with an end-anchored regex, so
+      // appending after it silently breaks its toggle and future updates.
+      // Insert our tail before that segment; everything else stays at EOF.
+      const foreign = out.indexOf(FOREIGN_TAIL);
+      if (foreign >= 0) {
+        const cut = out.lastIndexOf("\n;", foreign);
+        const at = cut >= 0 ? cut : foreign;
+        out = out.slice(0, at) + tail + out.slice(at);
+      } else {
+        out = out.replace(/\s*$/, "") + tail + "\n";
+      }
     }
     if (!fs.existsSync(backup)) {
       fs.writeFileSync(backup, src);
@@ -321,6 +514,105 @@ function patchBundles(renderer: string, polish: string | null): {
     log(`webview patched: ${name}`);
   }
   return { patched, skipped };
+}
+
+/**
+ * The host half of the review bridge: one switch case plus the helper that
+ * turns paths into `git show HEAD:<path>` / working-tree contents. Kept
+ * separate from the webview patch because the two files have different
+ * survival and reload rules.
+ */
+function patchHost(force = false): { patched: string[]; skipped: string[] } {
+  const patched: string[] = [];
+  const skipped: string[] = [];
+  for (const dir of extensionDirs()) {
+    const file = path.join(dir, "extension.js");
+    const backup = file + ".ccbak";
+    const name = path.basename(dir).replace("anthropic.claude-code-", "");
+    if (!fs.existsSync(file)) {
+      skipped.push(`${name} (extension.js missing)`);
+      continue;
+    }
+    const onDisk = fs.readFileSync(file, "utf8");
+    const current =
+      onDisk.includes(HOST_MARKER_CASE + HOST_CASE_SNIPPET) &&
+      onDisk.includes(HOST_MARKER_FN);
+    if (current && !force) {
+      continue;
+    }
+
+    let src = isHostPatched(onDisk) ? unpatchHost(onDisk) : onDisk;
+    if (isHostPatched(src)) {
+      if (!fs.existsSync(backup)) {
+        skipped.push(`${name} (could not clean host patch)`);
+        continue;
+      }
+      src = fs.readFileSync(backup, "utf8");
+    }
+
+    let out = src;
+    let anchorHit = false;
+    const missing: string[] = [];
+    for (const [anchor, replacement, marker] of [
+      [HOST_CASE_ANCHOR, HOST_REPLACE_CASE, HOST_MARKER_CASE],
+      [HOST_FN_ANCHOR, HOST_REPLACE_FN, HOST_MARKER_FN],
+    ] as const) {
+      if (countOccurrences(out, anchor) === 1) {
+        out = out.replace(anchor, replacement);
+        anchorHit = true;
+      } else {
+        missing.push(marker);
+        log(`host anchor ${marker} ${countOccurrences(out, anchor)}× in ${name}`);
+      }
+    }
+    if (!anchorHit) {
+      skipped.push(`${name} (host anchor missing — update the extension)`);
+      continue;
+    }
+    if (missing.length > 0) {
+      skipped.push(`${name} (host anchor missing: ${missing.join(", ")})`);
+    }
+    if (!fs.existsSync(backup)) {
+      fs.writeFileSync(backup, src);
+    }
+    fs.writeFileSync(file, out);
+    patched.push(name);
+    log(`host patched: ${name}`);
+  }
+  return { patched, skipped };
+}
+
+function restoreHost(): string[] {
+  const restored: string[] = [];
+  for (const dir of extensionDirs()) {
+    const file = path.join(dir, "extension.js");
+    const backup = file + ".ccbak";
+    const name = path.basename(dir).replace("anthropic.claude-code-", "");
+    if (!fs.existsSync(file)) {
+      continue;
+    }
+    try {
+      const cur = fs.readFileSync(file, "utf8");
+      if (!isHostPatched(cur)) {
+        continue;
+      }
+      const surgical = unpatchHost(cur);
+      if (!isHostPatched(surgical)) {
+        fs.writeFileSync(file, surgical);
+        fs.rmSync(backup, { force: true });
+        restored.push(name);
+        log(`host restored: ${name}`);
+      } else if (fs.existsSync(backup)) {
+        fs.copyFileSync(backup, file);
+        fs.unlinkSync(backup);
+        restored.push(name);
+        log(`host restored from backup: ${name}`);
+      }
+    } catch (e) {
+      log(`host restore failed for ${name}: ${(e as Error).message}`);
+    }
+  }
+  return restored;
 }
 
 function restoreBundles(): string[] {
@@ -335,14 +627,20 @@ function restoreBundles(): string[] {
         // Not ours: never overwrite a live bundle with a stale backup.
         continue;
       }
-      if (fs.existsSync(backup)) {
+      // Splice our segment out first: the bundle may also carry another
+      // extension's append-only patch, which copying the pristine backup
+      // would delete along with ours.
+      const surgical = unpatchSurgical(cur);
+      if (!isPatched(surgical)) {
+        fs.writeFileSync(file, surgical);
+        fs.rmSync(backup, { force: true });
+        restored.push(name);
+        log(`webview restored: ${name}`);
+      } else if (fs.existsSync(backup)) {
         fs.copyFileSync(backup, file);
         fs.unlinkSync(backup);
         restored.push(name);
-        log(`webview restored: ${name}`);
-      } else {
-        fs.writeFileSync(file, unpatchSurgical(cur));
-        restored.push(name);
+        log(`webview restored from backup: ${name}`);
       }
     } catch (e) {
       log(`restore failed for ${name}: ${(e as Error).message}`);
@@ -403,8 +701,9 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
       const bridgeMarkers =
         onDisk.includes(MARKER_A) ||
         onDisk.includes(MARKER_B) ||
-        onDisk.includes(MARKER_C);
-      const anchorCounts = [ANCHOR_A, ANCHOR_B, ANCHOR_C].map((a) =>
+        onDisk.includes(MARKER_C) ||
+        onDisk.includes(MARKER_D);
+      const anchorCounts = [ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D].map((a) =>
         countOccurrences(baseline, a),
       );
       const patchable = anchorCounts.some((n) => n === 1);
@@ -414,15 +713,38 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
       );
       lines.push(`RPC bridge markers: ${bridgeMarkers ? "present" : "missing"}`);
       lines.push(
-        `RPC bridge anchors: A ${anchorCounts[0]}×, B ${anchorCounts[1]}×, ` +
-          `C ${anchorCounts[2]}×${patchable ? "" : " (no usable anchor)"}`,
+        `anchors: A ${anchorCounts[0]}×, B ${anchorCounts[1]}×, ` +
+          `C ${anchorCounts[2]}×, D ${anchorCounts[3]}×` +
+          `${patchable ? "" : " (no usable anchor)"}`,
       );
+
+      const hostFile = path.join(ext.extensionPath, "extension.js");
+      let hostMarkers = false;
+      if (!fs.existsSync(hostFile)) {
+        lines.push("host extension.js: missing");
+      } else {
+        const hostSrc = fs.readFileSync(hostFile, "utf8");
+        const hostBase = isHostPatched(hostSrc) ? unpatchHost(hostSrc) : hostSrc;
+        hostMarkers = hostSrc.includes(HOST_MARKER_CASE) && hostSrc.includes(HOST_MARKER_FN);
+        const hostAnchors = [HOST_CASE_ANCHOR, HOST_FN_ANCHOR].map((a) =>
+          countOccurrences(hostBase, a),
+        );
+        lines.push("host extension.js: present");
+        lines.push(`host review markers: ${hostMarkers ? "present" : "missing"}`);
+        lines.push(
+          `host anchors: dispatch ${hostAnchors[0]}×, helper ${hostAnchors[1]}×` +
+            `${hostAnchors.some((n) => n === 1) ? "" : " (no usable anchor)"}`,
+        );
+      }
+
+      const genCurrent = onDisk.includes(PATCH_GEN);
+      const allCurrent = cardMarkers && bridgeMarkers && hostMarkers && genCurrent;
       verdict = !patchable
         ? "incompatible"
-        : cardMarkers && bridgeMarkers
+        : allCurrent
           ? "applied"
           : "not applied";
-      if (patchable && isPatched(onDisk) && !(cardMarkers && bridgeMarkers)) {
+      if (patchable && isPatched(onDisk) && !allCurrent) {
         lines.push("partial patch detected; run Re-apply");
       }
     }
@@ -489,6 +811,7 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
   try {
     startHeartbeat();
     installCleanupHelper(context);
+    void ensureMultiDiffFileList(context);
     migrateLegacyHooks(log);
     syncPluginInstall(context, log, force);
     const renderer = fs.readFileSync(
@@ -502,9 +825,15 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
         "utf8",
       );
     }
-    const { patched, skipped } = patchBundles(renderer, polish);
+    const webviewPatch = patchBundles(renderer, polish, force);
+    const hostPatch = patchHost(force);
+    const patched = [
+      ...webviewPatch.patched.map((n) => `webview ${n}`),
+      ...hostPatch.patched.map((n) => `host ${n}`),
+    ];
+    const skipped = [...webviewPatch.skipped, ...hostPatch.skipped];
     if (patched.length > 0) {
-      offerReload(`webview patch applied (${patched.join(", ")}).`);
+      offerReload(`patches applied (${patched.join(", ")}).`);
     }
     // Anchor drift after an official update otherwise fails silently and the
     // card quietly turns back into a JSON block — say so, once per version.
@@ -528,18 +857,62 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
   }
 }
 
+/**
+ * VS Code's multi-diff editor has a file navigator (a list/tree beside the
+ * diffs), but it is behind `multiDiffEditor.experimental.fileList`, which is
+ * off by default. Without it a 20-file review is a long scroll. Enable it only
+ * when the user has expressed no preference, and record that we did so the
+ * feature can put the setting back when it is turned off or uninstalled.
+ */
+async function ensureMultiDiffFileList(context: vscode.ExtensionContext): Promise<void> {
+  if (!vscode.workspace.getConfiguration(CFG).get<boolean>(REVIEW_FILE_LIST, true)) return;
+  if (context.globalState.get(FILE_LIST_OWNED)) return;
+  const cfg = vscode.workspace.getConfiguration(VSCODE_MULTI_DIFF);
+  const info = cfg.inspect<boolean>(MULTI_DIFF_FILE_LIST);
+  if (
+    !info ||
+    info.globalValue !== undefined ||
+    info.workspaceValue !== undefined ||
+    info.workspaceFolderValue !== undefined
+  ) {
+    return;
+  }
+  try {
+    await cfg.update(MULTI_DIFF_FILE_LIST, true, vscode.ConfigurationTarget.Global);
+    await context.globalState.update(FILE_LIST_OWNED, true);
+    log(`enabled ${VSCODE_MULTI_DIFF}.${MULTI_DIFF_FILE_LIST}: review gets its file navigator`);
+  } catch (e) {
+    log(`could not enable the multi-diff file list: ${(e as Error).message}`);
+  }
+}
+
+async function restoreMultiDiffFileList(context: vscode.ExtensionContext): Promise<void> {
+  if (!context.globalState.get(FILE_LIST_OWNED)) return;
+  try {
+    const cfg = vscode.workspace.getConfiguration(VSCODE_MULTI_DIFF);
+    if (cfg.inspect<boolean>(MULTI_DIFF_FILE_LIST)?.globalValue === true) {
+      await cfg.update(MULTI_DIFF_FILE_LIST, undefined, vscode.ConfigurationTarget.Global);
+      log(`restored ${VSCODE_MULTI_DIFF}.${MULTI_DIFF_FILE_LIST}`);
+    }
+  } catch (e) {
+    log(`could not restore the multi-diff file list: ${(e as Error).message}`);
+  }
+  await context.globalState.update(FILE_LIST_OWNED, false);
+}
+
 /** Set while the restore command performs its physical uninstall, so the
  *  setting-change handler does not re-write the disabled plugin flag. */
 let restoring = false;
 
 /** Setting off: functional disable — plugin flagged off, bundles restored. */
-function disableFeature(): void {
+function disableFeature(context: vscode.ExtensionContext): void {
   try {
     stopHeartbeat();
-    const restored = restoreBundles();
+    const restored = [...restoreBundles(), ...restoreHost()];
+    void restoreMultiDiffFileList(context);
     setPluginDisabled();
     if (restored.length > 0) {
-      offerReload("feature disabled, original webview restored.");
+      offerReload("feature disabled, original bundles restored.");
     }
     log("feature disabled");
   } catch (e) {
@@ -548,10 +921,12 @@ function disableFeature(): void {
 }
 
 /** Restore command: physical uninstall of both halves (keeps the VSIX). */
-function fullUninstall(): void {
+function fullUninstall(context: vscode.ExtensionContext): void {
   try {
     stopHeartbeat();
     restoreBundles();
+    restoreHost();
+    void restoreMultiDiffFileList(context);
     uninstallPluginArtifacts(log);
     migrateLegacyHooks(log);
     removeCleanupHelper();
@@ -578,7 +953,7 @@ export function activate(context: vscode.ExtensionContext): void {
     installAll(context);
   } else {
     log("disabled in settings; ensuring feature is off");
-    disableFeature();
+    disableFeature(context);
   }
 
   context.subscriptions.push(
@@ -588,13 +963,19 @@ export function activate(context: vscode.ExtensionContext): void {
         if (on) {
           installAll(context, true); // explicit user toggle: force enable
         } else if (!restoring) {
-          disableFeature();
+          disableFeature(context);
         }
       } else if (e.affectsConfiguration(`${CFG}.${CHAT_POLISH}`)) {
         // Polish is bundle-only; the plugin/hook half is untouched, and a
         // native plugin opt-out must not be overridden (force = false).
         if (vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true)) {
           installAll(context, false);
+        }
+      } else if (e.affectsConfiguration(`${CFG}.${REVIEW_FILE_LIST}`)) {
+        if (vscode.workspace.getConfiguration(CFG).get<boolean>(REVIEW_FILE_LIST, true)) {
+          void ensureMultiDiffFileList(context);
+        } else {
+          void restoreMultiDiffFileList(context);
         }
       }
     }),
@@ -624,7 +1005,7 @@ export function activate(context: vscode.ExtensionContext): void {
         await vscode.workspace
           .getConfiguration(CFG)
           .update(ENABLED, false, vscode.ConfigurationTarget.Global);
-        fullUninstall();
+        fullUninstall(context);
       } finally {
         setTimeout(() => {
           restoring = false;

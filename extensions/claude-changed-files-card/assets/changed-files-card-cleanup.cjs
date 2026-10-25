@@ -9,8 +9,9 @@
 //     record, cache copy, personal-marketplace source entry;
 //   - legacy pre-plugin design: direct settings.json hook registrations and
 //     ~/.claude/hooks/changed-files.js;
-//   - webview patches in every anthropic.claude-code-* bundle (restored from
-//     index.js.ccbak or stripped surgically);
+//   - bundle patches in every anthropic.claude-code-* install (webview/index.js
+//     and the small extension.js review helper), stripped surgically or
+//     restored from the matching .ccbak;
 //   - state cache, live-host markers and this script.
 // Idempotent; touches nothing it cannot identify as ours.
 'use strict';
@@ -32,16 +33,113 @@ function readJson(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } ca
 function writeJson(f, d) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(d, null, 2) + '\n'); }
 function rmrf(p) { try { fs.rmSync(p, { recursive: true, force: true }); } catch { /* */ } }
 
+// Snippets must match src/extension.ts exactly: the cleanup has to work on
+// bundles patched by any released version (0.2 bridges, 0.5 sessionDiffs,
+// 0.6 review bridge), after which the extension itself may be gone.
+const OPEN =
+  'window.__ccFileOpen=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
+const REVIEW =
+  'window.__ccReviewFiles=(f,t)=>this.sendRequest({type:"cc_review",files:f,title:t});' +
+  'window.__ccFileStats=(f)=>this.sendRequest({type:"cc_stats",files:f});';
+// 0.6.x wrote the review bridge without the stats bridge.
+const REVIEW_V1 =
+  'window.__ccReviewFiles=(f,t)=>this.sendRequest({type:"cc_review",files:f,title:t});';
+const OLD_OPEN =
+  'window.__ccFileOpen??=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
+const OLD_REVIEW =
+  'window.__ccReviewDiffs??=(d,t)=>this.sendRequest({type:"open_file_diffs",fileDiffs:t===void 0?{diffs:d}:{diffs:d,title:t}});';
+const OLD_DIFFS = 'window.__ccSessionDiffs=this.sessionDiffs;';
+// Host markers were introduced in 0.6.0 and the case snippet has changed
+// since, so removal cuts from the marker to the anchor the patch was inserted
+// before rather than matching one particular version's text.
+const HOST_CASE_MARKER = '/*cc-cf-host-case*/';
+const HOST_CASE_END =
+  'case"open_file_diffs":return await this.openFileDiffs($.request.fileDiffs),{type:"open_file_diffs_response"};';
+const HOST_FN_MARKER = '/*cc-cf-host-fn*/';
+const HOST_FN_END = 'function fr1($,J,Q){';
+
 function stripBundle(src) {
   let out = src;
-  const snip =
-    'window.__ccFileOpen??=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
-  for (const m of ['/*cc-cf-open-a*/', '/*cc-cf-open-b*/', '/*cc-cf-open-c*/', '/*cc-cf-open*/']) {
-    out = out.split(m + snip).join('');
+  // Longest first, so a generation without the review bridge does not leave
+  // the review snippet behind when only its shorter prefix would match.
+  const anchored = [];
+  for (const marker of ['/*cc-cf-open-a*/', '/*cc-cf-open-b*/', '/*cc-cf-open-d*/']) {
+    anchored.push(
+      marker + OPEN + REVIEW,
+      marker + OPEN + REVIEW_V1,
+      marker + OPEN,
+      marker + OLD_OPEN + OLD_REVIEW,
+      marker + OLD_OPEN,
+    );
   }
+  anchored.push(
+    '/*cc-cf-open-c*/' + OPEN,
+    '/*cc-cf-open-c*/' + OLD_OPEN,
+    '/*cc-cf-diffs*/' + OLD_DIFFS,
+    '/*cc-cf-diffs-live*/' + OLD_DIFFS,
+    '/*cc-cf-open*/' + OLD_OPEN,
+    '\n;/*cc-changed-files-card-gen4*/',
+    '\n;/*cc-changed-files-card-gen3*/',
+    '\n;/*cc-changed-files-card-gen2*/',
+  );
+  for (const snip of anchored) out = out.split(snip).join('');
   out = out.split('sendInput($,J,Z,X){/*cc-cf-open*/').join('sendInput($,J,Z,X){');
-  out = out.replace(/\n?;?\/\*cc-changed-files-card-start\*\/[\s\S]*?\/\*cc-changed-files-card-end\*\/\s*\n?/g, '\n');
+  for (const [open, close] of [
+    ['/*cc-changed-files-card-start*/', '/*cc-changed-files-card-end*/'],
+    ['/*cc-chat-polish-start*/', '/*cc-chat-polish-end*/'],
+  ]) {
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // Stop at the closing marker: consuming its trailing newline would join
+    // the next appended segment to the previous line.
+    out = out.replace(new RegExp('\\n;?' + esc(open) + '[\\s\\S]*?' + esc(close), 'g'), '');
+  }
   return out;
+}
+
+function stripHost(src) {
+  let out = src;
+  const cut = (marker, end) => {
+    let from = 0;
+    for (;;) {
+      const at = out.indexOf(marker, from);
+      if (at < 0) return;
+      const to = out.indexOf(end, at + marker.length);
+      if (to < 0) return;
+      out = out.slice(0, at) + out.slice(to);
+      from = at;
+    }
+  };
+  cut(HOST_CASE_MARKER, HOST_CASE_END);
+  cut(HOST_FN_MARKER, HOST_FN_END);
+  return out;
+}
+
+function restoreOne(file, strip, markerTest, label, foreignTail) {
+  if (!fs.existsSync(file)) return;
+  const cur = fs.readFileSync(file, 'utf8');
+  if (!markerTest.test(cur)) return; // not our patch: never touch it
+  const backup = file + '.ccbak';
+  const surgical = strip(cur);
+  if (!markerTest.test(surgical)) {
+    // Surgical removal is preferred: another extension may have patched on
+    // top of us after our backup was taken, and restoring the backup would
+    // silently delete its segment.
+    if (surgical !== cur) fs.writeFileSync(file, surgical);
+    try { fs.unlinkSync(backup); } catch { /* absent */ }
+    log('stripped patch from ' + label);
+    return;
+  }
+  if (foreignTail && surgical.includes(foreignTail)) {
+    log('left ' + label + ' alone: our segment could not be removed without dropping ' + foreignTail);
+    return;
+  }
+  if (fs.existsSync(backup)) {
+    fs.copyFileSync(backup, file);
+    fs.unlinkSync(backup);
+    log('restored ' + label + ' from backup');
+  } else {
+    log('could not clean ' + label + '; left untouched');
+  }
 }
 
 function restoreBundles() {
@@ -52,20 +150,21 @@ function restoreBundles() {
     try { names = fs.readdirSync(root); } catch { continue; }
     for (const name of names) {
       if (!name.startsWith('anthropic.claude-code-')) continue;
-      const file = path.join(root, name, 'webview', 'index.js');
-      const backup = file + '.ccbak';
-      if (!fs.existsSync(file)) continue;
-      const cur = fs.readFileSync(file, 'utf8');
-      const ours = /cc-cf-open|cc-changed-files-card/.test(cur);
-      if (!ours) continue; // not our patch: never overwrite with a stale backup
-      if (fs.existsSync(backup)) {
-        fs.copyFileSync(backup, file);
-        fs.unlinkSync(backup);
-        log('restored ' + name + ' from backup');
-      } else {
-        fs.writeFileSync(file, stripBundle(cur));
-        log('stripped patch from ' + name);
-      }
+      const dir = path.join(root, name);
+      const short = name.replace('anthropic.claude-code-', '');
+      restoreOne(
+        path.join(dir, 'webview', 'index.js'),
+        stripBundle,
+        /cc-cf-open|cc-cf-diffs|cc-changed-files-card|cc-chat-polish/,
+        short + ' webview',
+        '/*cc-session-tweaks-start*/',
+      );
+      restoreOne(
+        path.join(dir, 'extension.js'),
+        stripHost,
+        /cc-cf-host-/,
+        short + ' host',
+      );
     }
   }
 }
@@ -136,4 +235,4 @@ try {
 } catch { /* absent/unmanaged */ }
 rmrf(stateDir);
 try { fs.unlinkSync(selfPath); log('removed this cleanup script'); } catch { /* */ }
-log('done. Reload the VS Code window to release the old webview bundle.');
+log('done. Reload the VS Code window to release the old webview and host bundles.');

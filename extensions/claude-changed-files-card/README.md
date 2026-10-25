@@ -17,10 +17,22 @@ A VS Code extension with two independent chat-webview enhancements for the
 Claude Code native UI:
 
 1. **Changed-files card** — a collapsible **本轮修改文件（N）** card at the end
-   of each turn. It lists the files Claude edited since the previous card, with
-   a colored status badge per file, and every row opens the file in the editor.
-   The list is collapsed by default, so a turn that touched hundreds of files
-   stays one line tall.
+   of each turn. It lists the files Claude edited since the previous card,
+   with a colored status dot, the line counts (`+12 -3`, from
+   `git diff --numstat` against `HEAD`), and the same totals in the header.
+   Deleted files keep a struck-through name. Clicking a row opens the file;
+   the row's own **Review** button opens that file's diff against `HEAD` as a
+   plain two-way diff (no file navigator for a single file). The list is
+   collapsed by default, so a turn that touched hundreds of files stays one
+   line tall. When more than one file changed, the header's **Review** opens
+   them together in VS Code's native multi-diff editor, so every listed file
+   is covered, including changes made through `Bash`. The multi-diff uses VS
+   Code's own file list as a navigator, so a large review is not one long
+   scroll (see `claudeChangedFilesCard.reviewFileList`). This is a repository
+   baseline rather than a per-turn snapshot: uncommitted changes from earlier
+   turns in the same file are included, and files outside a repository appear
+   as additions. Binary files and files over 2 MB open as plain files instead
+   of diffs.
 2. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
    messages:
    - **Real syntax highlighting**: highlight.js v11 (BSD-3-Clause; bundled
@@ -58,7 +70,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-changed-files-card-0.5.0.vsix
+  code --install-extension claude-changed-files-card-0.7.0.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -73,12 +85,13 @@ Everything runs locally. The extension reads and writes only these local
 files (with `CLAUDE_CONFIG_DIR` replacing `~/.claude` when that environment
 variable is set):
 
-- **Reads and patches the official webview bundle.** It asks VS Code which
-  Claude Code extension is active (`vscode.extensions.getExtension`), reads
-  `webview/index.js`, and writes the patched bundle back. The pristine
-  original is kept beside it as `webview/index.js.ccbak`. Bundles without the
-  expected anchors are left untouched. This also works with a custom
-  `--extensions-dir` and over Remote-SSH.
+- **Reads and patches the official bundles.** It asks VS Code which Claude
+  Code extension is active (`vscode.extensions.getExtension`), reads
+  `webview/index.js` (card, polish, RPC bridges) and `extension.js` (the small
+  `cc_review` git helper), and writes them back. Pristine originals are kept
+  beside them as `webview/index.js.ccbak` and `extension.js.ccbak`. Files
+  without the expected anchors are left untouched. This also works with a
+  custom `--extensions-dir` and over Remote-SSH.
 - **Publishes the Claude plugin.** It copies `assets/plugin` into the local
   directory marketplace under
   `~/.agents/claude-plugins/personal-marketplace/plugins/changed-files-card`
@@ -103,6 +116,12 @@ variable is set):
   VS Code extension hosts running this extension (refreshed every 30
   seconds while a window is open). The hook uses it to stay silent when the
   extension is disabled.
+- **Enables VS Code's multi-diff file list.** While `reviewFileList` is on and
+  you have not set `multiDiffEditor.experimental.fileList` yourself, it is
+  written once (global user settings) so the Review panel has a file
+  navigator. The extension records that it did this and removes the setting
+  again when the feature is disabled or uninstalled. Nothing else in your
+  settings is touched.
 - **Runs local hooks.** The plugin registers `Stop` and `PostToolUse` hooks
   that run a local Node script on `Write`, `Edit`, `MultiEdit` and
   `NotebookEdit` (and on `Stop`). Hook input arrives on stdin (session id,
@@ -123,9 +142,10 @@ analytics.
 This extension depends on private, non-public parts of Claude Code and VS
 Code:
 
-- the exact shape of the `anthropic.claude-code` webview bundle at three
-  anchors inside `webview/index.js` (around `sendInput`, `openFile`, and
-  `sendRequest`);
+- the exact shape of the `anthropic.claude-code` bundles at the anchors inside
+  `webview/index.js` (around `sendInput`, `openFile`, `sendRequest`, and
+  `requestInit`) and `extension.js` (the `open_file_diffs` case, `fr1`, and the
+  `D1` require("vscode") alias used to open a single-file diff);
 - the layout of Claude Code's local directory marketplace and its
   `installed_plugins.json`, `known_marketplaces.json`, `settings.json`, and
   plugin hook formats;
@@ -165,19 +185,22 @@ extension's host processes is alive (`hooks/.changed-files-state/hosts.json`,
 Disabling the VS Code extension and reloading therefore mutes the hooks even
 before plugin state catches up.
 
-**VS Code side — the webview patch** (the part Claude plugins cannot do): an
+**VS Code side — the bundle patches** (the part Claude plugins cannot do): an
 anchor-gated patch of each `anthropic.claude-code-*` bundle that installs the
-`window.__ccFileOpen` RPC bridge, appends the card renderer, and (when
-enabled) appends the Chat Polish segment:
+`window.__ccFileOpen` / `window.__ccReviewFiles` RPC bridges, appends the card
+renderer, and (when enabled) appends the Chat Polish segment:
 
-- `/*cc-cf-open-a|b|c*/` — RPC bridge injection at the three anchors.
+- `/*cc-cf-open-a|b|c|d*/` — RPC bridge injection at the webview anchors.
 - `/*cc-changed-files-card-start*/ … end*/` — card renderer IIFE.
 - `/*cc-chat-polish-start*/ … end*/` — Chat Polish IIFE (style injection plus
   a MutationObserver that tags the markdown root span `.cc-md` by structure,
   never by the build's hashed CSS-module class names).
+- `/*cc-cf-host-case*/` and `/*cc-cf-host-fn*/` — the `cc_review` request case
+  and its `git show HEAD:<path>` helper in the host bundle.
 
-Pristine bundle kept as `webview/index.js.ccbak`; if a future build changes
-the bundle shape, that version is skipped and logged, never patched blind.
+Pristine bundles are kept as `webview/index.js.ccbak` and `extension.js.ccbak`;
+if a future build changes a bundle shape, that half is skipped and logged,
+never patched blind.
 
 The master `claudeChangedFilesCard.enabled` setting toggles both card halves
 together: on → install/enable plugin + patch; off → disable plugin + restore
@@ -186,6 +209,15 @@ independent `chatPolish` setting only adds/removes the polish segment; it
 never touches hooks, plugins, or the card. Toggling either setting repatches
 the bundle and prompts for a window reload. Pre-0.2 direct settings.json hook
 registrations are migrated away automatically.
+
+`reviewFileList` (default on) controls only VS Code's multi-diff file
+navigator: when it is on and you have not configured
+`multiDiffEditor.experimental.fileList`, that setting is written once so
+Review gets a file list/tree; turning `reviewFileList` off (or disabling the
+feature) removes it again. It never changes the card, the hooks, or the
+patches. If you prefer no sidebar in the multi-diff editor, turn the file
+navigator off with VS Code's own **Toggle Files** action in the review title
+bar; the extension leaves an explicit setting of yours alone.
 
 ## Scope
 
@@ -199,9 +231,10 @@ The feature exists only in the Claude Code **VS Code native UI**.
 - `Changed Files Card: Re-apply After an Official Extension Update` — the
   extension also re-checks automatically at every startup.
 - `Changed Files Card: Check Compatibility` — report the installed official
-  Claude Code version, whether `webview/index.js` exists, whether the
-  card-renderer markers and RPC bridge anchors are present, and whether the
-  Claude plugin is installed and enabled. The verdict (`applied`, `not applied`,
+  Claude Code version, whether `webview/index.js` and `extension.js` exist,
+  whether the card-renderer, webview RPC-bridge, and host review markers are
+  present, and whether the Claude plugin is installed and enabled. The verdict
+  (`applied`, `not applied`,
   or `incompatible`) is printed to the output channel.
 - `Changed Files Card: Disable and Restore Everything`
 
@@ -228,11 +261,14 @@ standalone cleaner:
 node ~/.claude/hooks/changed-files-card-cleanup.cjs
 ```
 
-It restores webview bundles (only when they actually carry our markers),
-removes the plugin record/cache/marketplace entry, legacy direct hook
+It strips the webview patch and the host review helper (only from bundles that
+actually carry our markers), then removes the plugin
+record/cache/marketplace entry, legacy direct hook
 registrations, the state cache and itself. Shared files (other plugins,
 notify hooks, marketplace itself) are never touched; existing JSON files that
-fail to parse are left alone rather than overwritten.
+fail to parse are left alone rather than overwritten. Another extension's
+append-only segment (for example claude-ui-tweaks) is preserved, which is why
+the surgical strip is preferred over the `.ccbak` copy.
 
 ### Enable/disable semantics
 

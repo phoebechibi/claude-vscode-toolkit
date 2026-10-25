@@ -61,9 +61,61 @@
     return svg;
   }
 
-  var ICON_FILE =
-    "M3 1.5A1.5 1.5 0 0 1 4.5 0H9l4 4v10.5A1.5 1.5 0 0 1 11.5 16h-7A1.5 1.5 0 0 1 3 14.5v-13zM10 1.5V4h2.5L10 1.5zM5.5 7.5a.75.75 0 1 0 0 1.5h5a.75.75 0 0 0 0-1.5h-5zm0 3a.75.75 0 1 0 0 1.5h5a.75.75 0 0 0 0-1.5h-5z";
   var ICON_CHEVRON = "M6 4l4 4-4 4";
+  // Theme text colors, not the editor's diff backgrounds: gitDecoration is
+  // tuned per theme for legibility on any background.
+  var ADD_COLOR =
+    "var(--vscode-gitDecoration-addedResourceForeground,var(--app-diff-addition-foreground,#2ea043))";
+  var DEL_COLOR =
+    "var(--vscode-gitDecoration-deletedResourceForeground,var(--app-diff-deletion-foreground,#cf222e))";
+  var LINK_COLOR =
+    "var(--app-link-foreground,var(--vscode-textLink-foreground,#4daafc))";
+  var MONO =
+    "var(--app-monospace-font-family,var(--vscode-editor-font-family,monospace))";
+
+  // "./+12 -3" pair, right-aligned in a row or in the header.
+  function counts(size, marginLeft) {
+    var wrap = el("span", {
+      flex: "0 0 auto",
+      marginLeft: marginLeft || "10px",
+      fontFamily: MONO,
+      fontSize: size || "11px",
+      whiteSpace: "nowrap",
+    });
+    var add = el("span", { color: ADD_COLOR });
+    var del = el("span", { color: DEL_COLOR, marginLeft: "4px" });
+    wrap.appendChild(add);
+    wrap.appendChild(del);
+    return {
+      wrap: wrap,
+      show: function (a, d) {
+        // A zero side is noise; an unchanged-vs-HEAD file stays blank.
+        add.textContent = a > 0 ? "+" + a : "";
+        del.textContent = d > 0 ? "-" + d : "";
+      },
+    };
+  }
+
+  // Line counts come from the host (git numstat), so they cover edits made
+  // through Bash and manual edits too, and they arrive after the card paints.
+  function loadStats(paths, apply) {
+    if (typeof window.__ccFileStats !== "function") return;
+    var pending;
+    try {
+      pending = window.__ccFileStats(paths);
+    } catch (e) {
+      return;
+    }
+    if (!pending || typeof pending.then !== "function") return;
+    pending.then(
+      function (res) {
+        if (res && res.stats) apply(res.stats);
+      },
+      function () {
+        /* counts are decoration: silence is fine */
+      }
+    );
+  }
 
   function dot(color) {
     return el("span", {
@@ -104,6 +156,134 @@
         row.appendChild(h);
       }
     }
+  }
+
+  // A row opens its own diff, not the plain file: the row is the review
+  // entry point a reader actually reaches for. Plain open stays available on
+  // the per-row icon (and on modifier-click).
+  function openDiff(abs, title, row, openable) {
+    function fallback() {
+      // A deleted file has no editor to fall back to.
+      if (openable !== false) openFile(abs, row);
+    }
+    if (typeof window.__ccReviewFiles !== "function") {
+      fallback(); // bridge missing: keep the old behaviour
+      return;
+    }
+    var pending;
+    try {
+      pending = window.__ccReviewFiles([abs], title || abs);
+    } catch (e) {
+      fallback();
+      return;
+    }
+    if (pending && typeof pending.then === "function") {
+      pending.then(
+        function (res) {
+          // Nothing to diff (unchanged since HEAD, too large, binary): a
+          // no-op click would read as broken, so open the file instead.
+          if (!res || res.opened === 0) fallback();
+        },
+        fallback
+      );
+    }
+  }
+
+  // ---- aggregate review -------------------------------------------------
+  // The card already knows the absolute path of every file it lists. The host
+  // patch turns those paths into a native multi-diff: old side from
+  // `git show HEAD:<path>`, new side from the working tree. No webview
+  // snapshots are involved, so files changed through Bash are covered too.
+
+  function reviewAction(files, total) {
+    if (files.length < 2) return null;
+    var label = "Review " + files.length;
+    var hint =
+      "Review " + files.length + " of " + total + " changed files against HEAD";
+    var btn = el("span", {
+      flex: "0 0 auto",
+      fontSize: "11px",
+      fontWeight: "600",
+      padding: "2px 8px",
+      borderRadius: "999px",
+      border: "1px solid var(--app-input-border,rgba(128,128,128,.35))",
+      color: "var(--app-link-foreground,var(--vscode-textLink-foreground,#4daafc))",
+      cursor: "pointer",
+      userSelect: "none",
+    });
+    btn.setAttribute("role", "button");
+    btn.tabIndex = 0;
+    btn.textContent = label;
+    btn.title = hint;
+
+    var busy = false;
+    function idle() {
+      busy = false;
+      btn.textContent = label;
+      btn.title = hint;
+    }
+    function flash(text, title, ms) {
+      btn.textContent = text;
+      btn.title = title;
+      setTimeout(idle, ms);
+    }
+
+    function go(ev) {
+      if (ev) {
+        if (ev.repeat) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+      if (busy) return;
+      if (typeof window.__ccReviewFiles !== "function") {
+        flash("Reload required", "Run Developer: Reload Window first", 1800);
+        return;
+      }
+      var paths = [];
+      for (var i = 0; i < files.length; i++) {
+        if (files[i] && typeof files[i].abs === "string" && files[i].abs) {
+          paths.push(files[i].abs);
+        }
+      }
+      if (!paths.length) {
+        flash("No files", "This card has no absolute paths to review.", 1800);
+        return;
+      }
+      busy = true;
+      try {
+        var pending = window.__ccReviewFiles(
+          paths,
+          "Review changes (" + paths.length + " files)"
+        );
+        if (pending && typeof pending.then === "function") {
+          pending.then(
+            function (res) {
+              if (res && res.opened === 0) {
+                busy = false;
+                flash("Nothing to diff", "None of these files differ from HEAD.", 2600);
+              } else {
+                idle();
+              }
+            },
+            function (e) {
+              busy = false;
+              flash("Review failed", String((e && e.message) || e || "unknown error"), 4000);
+            }
+          );
+        } else {
+          idle();
+        }
+      } catch (e) {
+        busy = false;
+        flash("Review failed", String((e && e.message) || e || "unknown error"), 4000);
+      }
+    }
+
+    btn.addEventListener("click", go);
+    btn.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") go(ev);
+    });
+    return btn;
   }
 
   // Normalise v1 ({abs,rel,status,exists}) and v2 compact
@@ -163,10 +343,13 @@
     chev.style.flex = "0 0 auto";
     chev.style.opacity = ".7";
     header.appendChild(chev);
-    header.appendChild(icon(ICON_FILE, 14));
-    var title = el("span", { flex: "1 1 auto" });
+    var title = el("span", { flex: "1 1 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" });
     title.textContent = "Changed files (" + total + ")";
     header.appendChild(title);
+    var headCounts = counts("11.5px", "2px");
+    header.appendChild(headCounts.wrap);
+    var review = reviewAction(files, total);
+    if (review) header.appendChild(review);
 
     var list = el("div", {
       display: "none",
@@ -199,12 +382,14 @@
     card.appendChild(header);
 
     // ---- rows (hidden until expanded) ----
+    var rowStats = [];
     files.forEach(function (f) {
       if (!f || typeof f.abs !== "string") return;
       var status = typeof f.status === "string" ? f.status : "modified";
       var label = STATUS_LABELS[status] || status;
       var color = STATUS_COLORS[status] || "var(--app-secondary-foreground,#8b949e)";
       var gone = f.exists === false || status === "deleted";
+      var rel = typeof f.rel === "string" && f.rel ? f.rel : f.abs;
 
       var row = el("div", {
         display: "flex",
@@ -215,10 +400,14 @@
         color: "var(--app-primary-foreground,var(--vscode-foreground))",
         boxSizing: "border-box",
         cursor: gone ? "default" : "pointer",
-        opacity: gone ? ".65" : "1",
+        opacity: gone ? ".7" : "1",
       });
-      row.setAttribute("role", gone ? "status" : "button");
-      row.setAttribute("title", gone ? f.abs + " (file deleted)" : f.abs);
+      row.setAttribute("role", gone ? "group" : "button");
+      if (!gone) row.tabIndex = 0;
+      row.setAttribute(
+        "title",
+        label + ": " + f.abs + (gone ? "" : "\nClick opens the file; Review shows its diff")
+      );
 
       row.appendChild(dot(color));
 
@@ -227,33 +416,62 @@
         overflow: "hidden",
         textOverflow: "ellipsis",
         whiteSpace: "nowrap",
-        fontFamily:
-          "var(--app-monospace-font-family,var(--vscode-editor-font-family,monospace))",
+        fontFamily: MONO,
         fontSize: "12px",
+        textDecoration: gone ? "line-through" : "",
       });
-      name.textContent = typeof f.rel === "string" && f.rel ? f.rel : f.abs;
+      name.textContent = rel;
       row.appendChild(name);
 
-      var badge = el("span", {
+      var rowCounts = counts("11px", "10px");
+      row.appendChild(rowCounts.wrap);
+      rowStats.push({ abs: f.abs, counts: rowCounts });
+
+      var rowReview = el("span", {
         flex: "0 0 auto",
-        marginLeft: "10px",
-        fontSize: "11px",
+        marginLeft: "6px",
+        fontSize: "10.5px",
+        fontWeight: "600",
         padding: "1px 7px",
-        borderRadius: "10px",
-        color: color,
-        border: "1px solid " + color,
+        borderRadius: "999px",
+        color: LINK_COLOR,
+        cursor: "pointer",
+        userSelect: "none",
         opacity: ".85",
       });
-      badge.textContent = label;
-      row.appendChild(badge);
+      rowReview.setAttribute("role", "button");
+      rowReview.tabIndex = 0;
+      rowReview.textContent = "Review";
+      rowReview.title = "Open " + rel + " as a diff against HEAD";
+      rowReview.addEventListener("mouseenter", function () {
+        rowReview.style.opacity = "1";
+        rowReview.style.background = "var(--app-list-hover-background,rgba(128,128,128,.14))";
+      });
+      rowReview.addEventListener("mouseleave", function () {
+        rowReview.style.opacity = ".85";
+        rowReview.style.background = "";
+      });
+      rowReview.addEventListener("click", function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openDiff(f.abs, rel, row, !gone);
+      });
+      rowReview.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openDiff(f.abs, rel, row, !gone);
+        }
+      });
+      row.appendChild(rowReview);
 
+      row.addEventListener("mouseenter", function () {
+        row.style.background = "var(--app-list-hover-background,rgba(128,128,128,.12))";
+      });
+      row.addEventListener("mouseleave", function () {
+        row.style.background = "";
+      });
       if (!gone) {
-        row.addEventListener("mouseenter", function () {
-          row.style.background = "var(--app-list-hover-background,rgba(128,128,128,.12))";
-        });
-        row.addEventListener("mouseleave", function () {
-          row.style.background = "";
-        });
         row.addEventListener("click", function () {
           openFile(f.abs, row);
         });
@@ -263,9 +481,26 @@
             openFile(f.abs, row);
           }
         });
-        row.tabIndex = 0;
       }
       list.appendChild(row);
+    });
+
+    // Counts paint in after the card so a slow git call never delays it.
+    var absList = [];
+    rowStats.forEach(function (r) {
+      absList.push(r.abs);
+    });
+    loadStats(absList, function (stats) {
+      var add = 0;
+      var del = 0;
+      for (var i = 0; i < rowStats.length; i++) {
+        var st = stats[rowStats[i].abs];
+        if (!st) continue;
+        rowStats[i].counts.show(st[0] || 0, st[1] || 0);
+        add += st[0] || 0;
+        del += st[1] || 0;
+      }
+      headCounts.show(add, del);
     });
 
     if (total > files.length) {
