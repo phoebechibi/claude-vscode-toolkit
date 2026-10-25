@@ -4,6 +4,23 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-10-26
+
+### Added
+
+- **Plugin detail page** in the Plugins editor: clicking a plugin (installed or
+  marketplace) opens a read-only page listing the agents, skills, MCP servers,
+  commands and hooks it ships, with descriptions, model/tool counts, MCP
+  transports, hook matchers and file paths. Back or Escape returns to the list.
+- **Remote component metadata** for marketplace plugins that are not installed:
+  catalogue names appear immediately, then the plugin's own frontmatter and
+  MCP/hooks configuration are fetched from its GitHub repository to fill in
+  descriptions and paths. Requests honor VS Code's `http.proxy` setting, then
+  `HTTPS_PROXY` / `HTTP_PROXY`, then the macOS system proxy; results are cached
+  in memory. Nothing is cloned or written to disk, and the page falls back to
+  catalogue-only names when the repository cannot be reached.
+- `https-proxy-agent` as a bundled runtime dependency for proxied requests.
+
 ## [0.17.0] - 2026-10-24
 
 Initial public release.

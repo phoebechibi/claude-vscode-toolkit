@@ -1,9 +1,114 @@
-/* Claude Plugins — the marketplace modal.
+/* Claude Plugins — plugin detail page and marketplace modal.
  *
  * The panel's chrome, cards, chips, toggles, buttons and Notes footer come from
- * agents.css (loaded alongside this file); only the modal is specific to the
- * plugin editor.
+ * agents.css (loaded alongside this file); only the detail page and the modal
+ * are specific to the plugin editor.
  */
+
+/* ---------- plugin detail ---------- */
+
+.detail-bar-title {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.detail-hero {
+  margin: 6px 0 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card-bg);
+}
+
+.detail-hero-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.detail-hero .desc {
+  margin-top: 6px;
+}
+
+.detail-meta {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 12px 0 0;
+  font-size: 11.5px;
+}
+
+.detail-meta dt {
+  color: var(--muted);
+}
+
+.detail-meta dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.detail-meta .mono {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+}
+
+.detail-controls {
+  margin-top: 12px;
+  justify-content: flex-end;
+}
+
+/* Catalogue-only inventory: names are known, descriptions and paths are not. */
+.detail-note {
+  margin: 4px 2px 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--card-bg);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.detail-group .group-head svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+
+.component-row {
+  padding: 9px 11px;
+  margin-bottom: 6px;
+}
+
+.component-line {
+  margin-top: 3px;
+  color: var(--muted);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.component-file {
+  margin-top: 3px;
+  color: var(--muted);
+  opacity: 0.8;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- marketplace modal ---------- */
 
 .modal-backdrop {
   position: fixed;

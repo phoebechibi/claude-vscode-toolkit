@@ -59,7 +59,7 @@ Knowledge 面板的标题栏有会话选择器（用于固定某个会话）和�
 
 ### 编辑器
 
-Agents、skills 和 MCP 服务器是**一个编辑器带三个标签页**，共用一个作用域选择器；插件则是**另一个独立的编辑器，带两个标签页**，因为它们来自已安装记录加市场目录，而不是手写的配置文件。两个编辑器读写的文件与 Claude Code 完全一致，沿用 Claude Code 的 User / Project / Local 层级模型，因此这里做的任何修改都会在下一个会话中被 CLI 读取。启用/停用代理会重命名文件（`foo.md` ⇄ `foo.md.disabled`）；技能使用 `skillOverrides`；MCP 服务器覆盖 stdio、http、sse 和 ws，并遵循 `.mcp.json` 的批准列表。插件编辑器通过在终端中运行 `claude plugin` CLI 来安装插件和添加市场，而不是重新实现拉取逻辑。
+Agents、skills 和 MCP 服务器是**一个编辑器带三个标签页**，共用一个作用域选择器；插件则是**另一个独立的编辑器，带两个标签页**，因为它们来自已安装记录加市场目录，而不是手写的配置文件。两个编辑器读写的文件与 Claude Code 完全一致，沿用 Claude Code 的 User / Project / Local 层级模型，因此这里做的任何修改都会在下一个会话中被 CLI 读取。启用/停用代理会重命名文件（`foo.md` ⇄ `foo.md.disabled`）；技能使用 `skillOverrides`；MCP 服务器覆盖 stdio、http、sse 和 ws，并遵循 `.mcp.json` 的批准列表。插件编辑器通过在终端中运行 `claude plugin` CLI 来安装插件和添加市场，而不是重新实现拉取逻辑；点击任意插件会打开只读明细页，按 Agents、Skills、MCP servers、Commands、Hooks 分组展示它包含的组件。
 
 | 入口 | 命令 |
 |---|---|
@@ -86,7 +86,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.17.0.vsix
+npm run package        # produces claude-context-panel-0.18.0.vsix
 ```
 
 然后用 `code --install-extension <file>.vsix` 安装生成的 `.vsix`，或者在 VS Code 中打开扩展目录并按 `F5` 启动 Extension Development Host。面板会以 **Claude Ctx** 出现在活动栏中。

@@ -53,12 +53,21 @@ import {
   type McpTransport,
 } from "./mcp-config";
 import {
+  installedPluginPath,
   listInstalledPlugins,
   listMarketplacePlugins,
   listPlugins,
+  readCatalogPluginDetails,
+  readPluginDetails,
   setPluginEnabled,
   type PluginSettingsScope,
 } from "./plugin-config";
+import {
+  configurePluginRemote,
+  hasPluginComponents,
+  mergePluginDetails,
+  readRemotePluginDetails,
+} from "./plugin-remote";
 import type {
   BackgroundTask,
   ContextSources,
@@ -1168,6 +1177,79 @@ class PluginEditor {
             this.pushState();
           }
           break;
+
+        case "openPlugin": {
+          const spec = String(msg.spec || "");
+          // VS Code's own proxy setting is the one a user configures for the
+          // editor; the helper falls back to HTTPS_PROXY/HTTP_PROXY.
+          configurePluginRemote({
+            proxyUrl:
+              vscode.workspace.getConfiguration("http").get<string>("proxy") ??
+              "",
+          });
+          const installed = listInstalledPlugins(cwd, this.scope).find(
+            (p) => p.spec === spec,
+          );
+          const market = listMarketplacePlugins().plugins.find(
+            (p) => p.spec === spec,
+          );
+          // An installed copy is authoritative: the marketplace checkout can
+          // lag behind the version the CLI actually installed. The unscoped
+          // lookup finds installs that the selected tier does not list.
+          const root =
+            installed?.installPath ??
+            installedPluginPath(spec) ??
+            market?.sourcePath ??
+            "";
+          if (root && fs.existsSync(root)) {
+            void webview.postMessage({
+              type: "pluginDetails",
+              spec,
+              details: readPluginDetails(root),
+            });
+            break;
+          }
+
+          // Remote marketplace entries have no local files. The catalogue
+          // knows the component names, so paint those first; then fetch the
+          // plugin's own files from its repository for descriptions.
+          const catalog = readCatalogPluginDetails(spec);
+          if (catalog) {
+            void webview.postMessage({
+              type: "pluginDetails",
+              spec,
+              details: { ...catalog, fetchingRemote: !!market },
+            });
+          }
+          const remote = market ? await readRemotePluginDetails(spec) : null;
+          if (remote && hasPluginComponents(remote)) {
+            void webview.postMessage({
+              type: "pluginDetails",
+              spec,
+              details: mergePluginDetails(remote, catalog),
+            });
+            break;
+          }
+          if (catalog) {
+            // The fetch failed or found nothing: clear the "fetching" hint so
+            // the catalogue-only note replaces it.
+            void webview.postMessage({
+              type: "pluginDetails",
+              spec,
+              details: { ...catalog, fetchingRemote: false },
+            });
+          } else {
+            void webview.postMessage({
+              type: "pluginDetails",
+              spec,
+              details: null,
+              error: market
+                ? "Could not fetch this plugin's components from its repository, and the marketplace catalogue has no metadata for it. Install it to see what it ships."
+                : "This plugin's install directory is missing.",
+            });
+          }
+          break;
+        }
 
         case "setPluginEnabled": {
           const spec = String(msg.spec || "");

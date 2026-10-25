@@ -279,6 +279,21 @@ search box and collapsed Notes footer.
   `default on/off`, or `from user settings` when this tier has no entry; a
   project-scoped install needs an explicit `true` in a settings file before it
   loads.
+- **Clicking a plugin** (in either tab) opens a read-only detail page: the full
+  description and install facts, then one group per component kind — Agents,
+  Skills, MCP servers, Commands, Hooks. Each item shows its name, description
+  and file path, plus what identifies it: model and tool count for agents, the
+  transport and command/URL for MCP servers, the event and matcher for hooks.
+  Details are read on demand from the installed copy, falling back to the
+  marketplace checkout when the plugin is not installed here. A remote
+  marketplace plugin with no local checkout first shows the component names
+  recorded in Anthropic's catalogue cache, then fetches the component
+  frontmatter and configuration from the plugin's GitHub repository to fill in
+  descriptions and paths. Nothing is cloned or written to disk; requests honor
+  VS Code's `http.proxy` setting, then `HTTPS_PROXY` / `HTTP_PROXY`, then the
+  macOS system proxy, are cached in memory for the session, and fall back to
+  catalogue-only names when the repository cannot be reached. Back or Escape
+  returns to the list.
 - **Marketplace** — every plugin offered by the marketplaces in
   `~/.claude/plugins/known_marketplaces.json`, read from each marketplace's
   `.claude-plugin/marketplace.json` and merged with Anthropic's catalogue cache

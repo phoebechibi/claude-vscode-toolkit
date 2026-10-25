@@ -4,18 +4,22 @@
  *   Plugins      installed plugins, their enabledPlugins state and inventory
  *   Marketplace  the catalogues configured in known_marketplaces.json
  *
+ * Clicking a plugin opens a detail page that lists what the plugin ships —
+ * agents, skills, MCP servers, commands and hooks — grouped and read-only.
+ *
  * The panel manages the installed/on-off layer only. Install and Add
  * marketplace hand the CLI command to a terminal, so downloads, trust prompts
  * and cache writes stay in Claude Code itself.
  *
  * host -> webview : { type: "state", view, scope, scopes, installed,
  *                     marketplace, marketplaces, errors }
+ *                   { type: "pluginDetails", spec, details, error? }
  *                   { type: "marketplaceDir", path }
  *                   { type: "marketplaceAdding", source }
  *                   { type: "pluginInstalling", spec }
  *                   { type: "error", message }
  * webview -> host : { type: "ready" | "reload" | "setView" | "setScope" |
- *                     "setPluginEnabled" | "installPlugin" |
+ *                     "setPluginEnabled" | "installPlugin" | "openPlugin" |
  *                     "chooseMarketplaceDir" | "addMarketplace" }
  */
 (function () {
@@ -25,6 +29,11 @@
   var SEARCH_ICON = "search";
   var PLUGIN_ICON = "plugin";
   var STORE_ICON = "store";
+  var AGENT_ICON = "agent";
+  var SKILL_ICON = "skill";
+  var MCP_ICON = "mcp";
+  var COMMAND_ICON = "command";
+  var HOOK_ICON = "hook";
 
   var app = document.getElementById("app");
   var state = {
@@ -39,6 +48,11 @@
     marketFilter: "all",
     notesOpen: false,
     listScroll: 0,
+    // Detail page: { spec, loading, details, error }, or null for the list.
+    detail: null,
+    detailScroll: 0,
+    // Which surface the last render drew, so each one keeps its own scroll.
+    renderedDetail: false,
     modal: null, // { source: string }
     modalError: "",
     adding: false,
@@ -73,6 +87,13 @@
       state.errors = msg.errors || [];
       render();
       flashClear();
+    } else if (msg.type === "pluginDetails") {
+      if (state.detail && state.detail.spec === msg.spec) {
+        state.detail.loading = false;
+        state.detail.details = msg.details || null;
+        state.detail.error = msg.error || "";
+        render();
+      }
     } else if (msg.type === "marketplaceDir") {
       if (state.modal) {
         state.modal.source = msg.path || "";
@@ -138,6 +159,16 @@
       '<rect width="16" height="11" x="4" y="4" rx="2"/><path d="M8 19h8"/><path d="M12 15v4"/>',
     plugin:
       '<path d="M10 2.6 16.8 6v8L10 17.4 3.2 14V6Z"/><path d="M3.2 6 10 9.4 16.8 6"/><path d="M10 9.4v8"/>',
+    agent:
+      '<rect width="14" height="10" x="4" y="8" rx="3"/><circle cx="9" cy="13" r="0.8" fill="currentColor" stroke="none"/><circle cx="13" cy="13" r="0.8" fill="currentColor" stroke="none"/><path d="M11 8V4"/><circle cx="11" cy="3" r="1"/>',
+    skill:
+      '<path d="M11 3.5 12.2 8l4.5 1.2-4.5 1.2L11 15l-1.2-4.6L5.3 9.2 9.8 8z"/><path d="M17.5 15.5 18 17l1.5.5L18 18l-.5 1.5L17 18l-1.5-.5L17 17z"/>',
+    mcp:
+      '<path d="M8 6.5V2.5"/><path d="M12 6.5V2.5"/><path d="M6 6.5h8v4a4 4 0 0 1-4 4 4 4 0 0 1-4-4Z"/><path d="M10 14.5v3"/>',
+    command:
+      '<rect x="3" y="4" width="14" height="12" rx="2"/><path d="m6.5 8 2.5 2-2.5 2"/><path d="M11 12h3"/>',
+    hook:
+      '<path d="M11 2.5 4.5 11.5H9L8 17.5l7-9h-4.5z"/>',
     store:
       '<path d="M3.5 7.5 5 3.5h10l1.5 4"/><path d="M3.5 7.5h13V16a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1Z"/><path d="M8 17v-4h4v4"/>',
     reload:
@@ -289,6 +320,22 @@
 
   function renderHeader() {
     var header = el("header", "header");
+
+    // The detail page has no scope/search/tab controls: they belong to the
+    // list, and leaving them active would offer edits to a surface that is not
+    // showing. Only a back affordance and the page label remain.
+    if (state.detail) {
+      var detailBar = el("div", "edit-bar");
+      var back = el("button", "ghost", "← Back");
+      back.type = "button";
+      back.title = "Return to the plugin list";
+      back.addEventListener("click", closePluginDetail);
+      detailBar.appendChild(back);
+      detailBar.appendChild(el("span", "detail-bar-title", "Plugin details"));
+      header.appendChild(detailBar);
+      return header;
+    }
+
     var titleRow = el("div", "title-row");
     titleRow.appendChild(el("h1", "title", "Claude Plugins"));
     header.appendChild(titleRow);
@@ -359,6 +406,61 @@
       : ".claude/settings.local.json";
   }
 
+  /** Open the detail page for a plugin and ask the host for its inventory. */
+  function openPluginDetail(p) {
+    var oldList = app.querySelector(".list");
+    state.listScroll = oldList ? oldList.scrollTop : 0;
+    state.detail = { spec: p.spec, loading: true, details: null, error: "" };
+    state.detailScroll = 0;
+    post({ type: "openPlugin", spec: p.spec });
+    render();
+  }
+
+  function closePluginDetail() {
+    state.detail = null;
+    render();
+  }
+
+  /** The plugin behind the open detail page, from the latest host state. */
+  function detailPlugin() {
+    if (!state.detail) {
+      return null;
+    }
+    var spec = state.detail.spec;
+    return (
+      state.installed.filter(function (p) {
+        return p.spec === spec;
+      })[0] ||
+      state.marketplace.filter(function (p) {
+        return p.spec === spec;
+      })[0] ||
+      null
+    );
+  }
+
+  function makeCardOpenable(card, p) {
+    card.classList.add("clickable");
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.title = "Show what " + p.name + " ships";
+    var open = function () {
+      openPluginDetail(p);
+    };
+    card.addEventListener("click", function (ev) {
+      // The toggle and Install button live inside the card; let them win.
+      if (ev.target.closest(".controls")) {
+        return;
+      }
+      open();
+    });
+    card.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        open();
+      }
+    });
+  }
+
   function pluginToggle(p) {
     var toggle = el("button", "toggle" + (p.enabled ? " on" : ""));
     toggle.title =
@@ -385,6 +487,7 @@
 
   function renderInstalledPlugin(p) {
     var card = el("div", "card" + (p.enabled ? "" : " off"));
+    makeCardOpenable(card, p);
     card.appendChild(avatar(PLUGIN_ICON, false));
 
     var body = el("div", "body");
@@ -438,8 +541,25 @@
     return card;
   }
 
+  function installButton(p) {
+    return groupButton(
+      null,
+      "Install",
+      function () {
+        post({ type: "installPlugin", spec: p.spec, scope: state.scope });
+      },
+      "Runs claude plugin install " +
+        p.spec +
+        " --scope " +
+        state.scope +
+        " in a terminal",
+      true,
+    );
+  }
+
   function renderMarketplacePlugin(p) {
     var card = el("div", "card");
+    makeCardOpenable(card, p);
     card.appendChild(avatar(PLUGIN_ICON, !p.installed));
 
     var body = el("div", "body");
@@ -473,21 +593,7 @@
 
     var controls = el("div", "controls");
     if (!p.installed) {
-      controls.appendChild(
-        groupButton(
-          null,
-          "Install",
-          function () {
-            post({ type: "installPlugin", spec: p.spec, scope: state.scope });
-          },
-          "Runs claude plugin install " +
-            p.spec +
-            " --scope " +
-            state.scope +
-            " in a terminal",
-          true,
-        ),
-      );
+      controls.appendChild(installButton(p));
     }
     card.appendChild(controls);
     return card;
@@ -511,6 +617,334 @@
       add(m.name, m.name, m.count);
     });
     return row;
+  }
+
+  // ---------- plugin detail ----------
+
+  function chip(text, extra) {
+    return el("span", "chip" + (extra ? " " + extra : ""), text);
+  }
+
+  function metaRow(dl, label, value, mono) {
+    dl.appendChild(el("dt", null, label));
+    var dd = el("dd");
+    var v = el("span", mono ? "mono" : null, value);
+    if (mono) {
+      v.title = value;
+    }
+    dd.appendChild(v);
+    dl.appendChild(dd);
+  }
+
+  function detailTitle(p) {
+    if (p) {
+      return p.name;
+    }
+    var spec = state.detail.spec;
+    var at = spec.lastIndexOf("@");
+    return at > 0 ? spec.slice(0, at) : spec;
+  }
+
+  function renderDetailHero(p, details) {
+    var hero = el("div", "detail-hero");
+    var head = el("div", "detail-hero-head");
+    head.appendChild(avatar(PLUGIN_ICON, false));
+
+    var body = el("div", "body");
+    var title = el("div", "title-row");
+    title.appendChild(el("span", "name", detailTitle(p)));
+
+    if (p) {
+      var market = chip(p.marketplace);
+      market.title = "Marketplace: " + p.marketplace;
+      title.appendChild(market);
+      if (p.version) {
+        title.appendChild(chip("v" + p.version));
+      }
+    }
+
+    var installed = !!(p && typeof p.enabled === "boolean");
+    if (installed) {
+      var scopeChip = chip(p.installScope);
+      scopeChip.title =
+        "Installed at " +
+        p.installScope +
+        " scope" +
+        (p.installPath ? " in " + p.installPath : "");
+      title.appendChild(scopeChip);
+      if (p.inherited) {
+        var from = p.effectiveFrom || "default";
+        var inh = chip(
+          from === "default"
+            ? p.enabled
+              ? "default on"
+              : "default off"
+            : "from " + from + " settings",
+          "inherited",
+        );
+        inh.title =
+          "No enabledPlugins entry in " +
+          pluginSettingsFile() +
+          "; the effective state comes from " +
+          (from === "default"
+            ? "Claude Code's default"
+            : "the " + from + " settings file") +
+          ".";
+        title.appendChild(inh);
+      }
+    } else if (p) {
+      title.appendChild(chip(p.installed ? "installed" : "not installed", p.installed ? "builtin" : ""));
+      if (p.category) {
+        title.appendChild(chip(p.category));
+      }
+      if (typeof p.installs === "number") {
+        var installs = chip(formatCount(p.installs) + " installs");
+        installs.title = "Unique installs reported by the marketplace catalogue.";
+        title.appendChild(installs);
+      }
+    }
+    body.appendChild(title);
+    body.appendChild(
+      el("div", "desc", (p && p.description) || "(no description)"),
+    );
+
+    var dl = el("dl", "detail-meta");
+    if (p) {
+      metaRow(dl, "Marketplace", p.marketplace);
+      if (p.version) {
+        metaRow(dl, "Version", p.version);
+      }
+      if (installed) {
+        metaRow(dl, "Install scope", p.installScope);
+        metaRow(
+          dl,
+          "State",
+          p.enabled ? "enabled" : "disabled",
+        );
+      } else {
+        metaRow(dl, "State", p.installed ? "installed" : "not installed");
+      }
+    } else {
+      metaRow(dl, "Spec", state.detail.spec);
+    }
+    var root = (details && details.root) || (installed ? p.installPath : "");
+    if (details && details.fromRemote && details.remote) {
+      metaRow(dl, "Source", details.remote, true);
+    } else if (root) {
+      metaRow(dl, "Path", root, true);
+    }
+    body.appendChild(dl);
+
+    if (installed) {
+      var controls = el("div", "controls detail-controls");
+      controls.appendChild(pluginToggle(p));
+      body.appendChild(controls);
+    } else if (p && !p.installed) {
+      var installControls = el("div", "controls detail-controls");
+      installControls.appendChild(installButton(p));
+      body.appendChild(installControls);
+    }
+
+    head.appendChild(body);
+    hero.appendChild(head);
+    return hero;
+  }
+
+  function componentRow(icon, titleNodes, description, lines, foot) {
+    var card = el("div", "card component-row");
+    card.appendChild(avatar(icon, true));
+    var body = el("div", "body");
+    var title = el("div", "title-row");
+    titleNodes.forEach(function (n) {
+      title.appendChild(n);
+    });
+    body.appendChild(title);
+    if (description) {
+      body.appendChild(el("div", "desc", description));
+    }
+    (lines || []).forEach(function (line) {
+      var row = el("div", "component-line", line);
+      row.title = line;
+      body.appendChild(row);
+    });
+    if (foot) {
+      var f = el("div", "component-file", foot);
+      f.title = foot;
+      body.appendChild(f);
+    }
+    card.appendChild(body);
+    return card;
+  }
+
+  function renderDetailAgent(a, catalog) {
+    var chips = [el("span", "name", a.name)];
+    // Catalogue entries carry only the agent's name, so the model/tools chips
+    // would otherwise claim "inherit" and "all tools" without knowing either.
+    if (a.model) {
+      var model = chip(a.model, "readonly-chip");
+      model.title = "Model from the agent's frontmatter.";
+      chips.push(model);
+    } else if (!catalog) {
+      chips.push(chip("inherit", "readonly-chip"));
+    }
+    if (a.tools) {
+      var tools = chip(a.tools.length + " tools");
+      tools.title = a.tools.join(", ");
+      chips.push(tools);
+    } else if (!catalog) {
+      chips.push(chip("all tools"));
+    }
+    return componentRow(AGENT_ICON, chips, a.description, [], a.file);
+  }
+
+  function renderDetailSkill(s) {
+    return componentRow(
+      SKILL_ICON,
+      [el("span", "name", s.name)],
+      s.description,
+      [],
+      s.dir,
+    );
+  }
+
+  function renderDetailCommand(c) {
+    var chips = [el("span", "name", "/" + c.name)];
+    if (c.argumentHint) {
+      chips.push(chip(c.argumentHint));
+    }
+    return componentRow(COMMAND_ICON, chips, c.description, [], c.file);
+  }
+
+  function renderDetailMcp(m) {
+    var chips = [el("span", "name", m.name)];
+    if (m.type) {
+      chips.push(chip(m.type));
+    }
+    return componentRow(
+      MCP_ICON,
+      chips,
+      "",
+      m.target ? [m.target] : [],
+      "",
+    );
+  }
+
+  function renderDetailHook(h) {
+    var chips = [el("span", "name", h.event)];
+    if (h.matcher) {
+      var matcher = chip("matcher: " + h.matcher);
+      matcher.title = "Tool/prompt matcher";
+      chips.push(matcher);
+    }
+    return componentRow(HOOK_ICON, chips, "", h.commands, "");
+  }
+
+  function renderDetailGroup(label, icon, items, renderItem) {
+    var group = el("div", "detail-group");
+    var head = el("div", "group-head");
+    head.appendChild(iconWrap(icon));
+    head.appendChild(el("span", "group-label", label + " " + items.length));
+    group.appendChild(head);
+    items.forEach(function (item) {
+      group.appendChild(renderItem(item));
+    });
+    return group;
+  }
+
+  function renderDetailContent() {
+    var p = detailPlugin();
+    var d = state.detail;
+    var wrap = el("div", "detail-wrap");
+    wrap.appendChild(renderDetailHero(p, d.details));
+
+    if (d.loading) {
+      wrap.appendChild(el("div", "empty", "Loading components…"));
+      return wrap;
+    }
+    if (d.error) {
+      wrap.appendChild(el("div", "notice", d.error));
+    }
+    if (!d.details) {
+      return wrap;
+    }
+
+    var catalog = !!d.details.fromCatalog;
+    if (catalog) {
+      wrap.appendChild(
+        el(
+          "div",
+          "detail-note",
+          d.details.fetchingRemote
+            ? "Fetching component descriptions from the plugin's repository…"
+            : "This plugin is not installed. Component names come from the marketplace catalogue; install it to see descriptions and file paths.",
+        ),
+      );
+    } else if (d.details.partial) {
+      wrap.appendChild(
+        el(
+          "div",
+          "detail-note",
+          "Some component files could not be fetched from the plugin's repository; entries without a description are catalogue names only.",
+        ),
+      );
+    }
+
+    // The user-facing order requested for this page: Agents, Skills, MCP,
+    // Commands, Hooks.
+    var groups = [
+      {
+        label: "Agents",
+        icon: AGENT_ICON,
+        items: d.details.agents || [],
+        render: renderDetailAgent,
+      },
+      {
+        label: "Skills",
+        icon: SKILL_ICON,
+        items: d.details.skills || [],
+        render: renderDetailSkill,
+      },
+      {
+        label: "MCP servers",
+        icon: MCP_ICON,
+        items: d.details.mcpServers || [],
+        render: renderDetailMcp,
+      },
+      {
+        label: "Commands",
+        icon: COMMAND_ICON,
+        items: d.details.commands || [],
+        render: renderDetailCommand,
+      },
+      {
+        label: "Hooks",
+        icon: HOOK_ICON,
+        items: d.details.hooks || [],
+        render: renderDetailHook,
+      },
+    ];
+    var total = 0;
+    groups.forEach(function (g) {
+      total += g.items.length;
+      if (!g.items.length) {
+        return;
+      }
+      wrap.appendChild(
+        renderDetailGroup(g.label, g.icon, g.items, function (item) {
+          return g.render(item, catalog);
+        }),
+      );
+    });
+    if (!total) {
+      wrap.appendChild(
+        el(
+          "div",
+          "empty",
+          "No agents, skills, MCP servers, commands or hooks found in this plugin.",
+        ),
+      );
+    }
+    return wrap;
   }
 
   // ---------- modal ----------
@@ -674,10 +1108,17 @@
   // ---------- render ----------
 
   function render() {
-    var prevScroll = state.listScroll || 0;
     var oldList = app.querySelector(".list");
-    if (oldList) {
-      prevScroll = oldList.scrollTop;
+    var prevScroll = oldList
+      ? oldList.scrollTop
+      : state.renderedDetail
+        ? state.detailScroll
+        : state.listScroll;
+    // Each surface keeps its own position: closing a detail page must return
+    // the list to where it was, not reuse the detail's scroll offset.
+    if (state.renderedDetail) {
+      state.detailScroll = prevScroll;
+    } else {
       state.listScroll = prevScroll;
     }
     var searchWasFocused =
@@ -707,6 +1148,23 @@
 
     if (state.flash) {
       list.appendChild(el("div", "save-ok", state.flash));
+    }
+
+    if (state.detail) {
+      list.appendChild(renderDetailContent());
+      app.appendChild(list);
+      app.appendChild(
+        renderNotes(
+          [
+            "Components are read from the plugin's own files and shown read-only here; edit or disable the plugin to change them.",
+            "Paths are relative to the plugin's root directory.",
+          ],
+          [],
+        ),
+      );
+      state.renderedDetail = true;
+      list.scrollTop = state.detailScroll;
+      return;
     }
 
     if (state.view === "installed") {
@@ -884,12 +1342,18 @@
       app.appendChild(modal);
     }
 
+    state.renderedDetail = false;
     list.scrollTop = prevScroll;
   }
 
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && state.modal) {
+    if (e.key !== "Escape") {
+      return;
+    }
+    if (state.modal) {
       closeModal();
+    } else if (state.detail) {
+      closePluginDetail();
     }
   });
 

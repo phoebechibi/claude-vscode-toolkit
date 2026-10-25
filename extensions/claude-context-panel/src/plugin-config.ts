@@ -31,6 +31,71 @@ export interface PluginComponents {
   hooks: number;
 }
 
+/**
+ * One component a plugin ships, as shown on the detail page. Only paths and
+ * frontmatter are read; prompts and tool definitions are not expanded here.
+ */
+export interface PluginAgentInfo {
+  name: string;
+  description: string;
+  model?: string;
+  tools?: string[];
+  /** Path relative to the plugin root. */
+  file: string;
+}
+
+export interface PluginSkillInfo {
+  name: string;
+  description: string;
+  /** Path relative to the plugin root. */
+  dir: string;
+}
+
+export interface PluginCommandInfo {
+  name: string;
+  description: string;
+  argumentHint?: string;
+  /** Path relative to the plugin root. */
+  file: string;
+}
+
+export interface PluginMcpInfo {
+  name: string;
+  /** stdio, http, sse, ws… as declared, or inferred from command/url. */
+  type: string;
+  /** Command line for stdio, URL for remote transports. Env/headers are not
+   *  included: they can contain secrets. */
+  target: string;
+}
+
+export interface PluginHookInfo {
+  event: string;
+  matcher?: string;
+  commands: string[];
+}
+
+/** Every component group a plugin ships, read from its installed directory. */
+export interface PluginDetails {
+  root: string;
+  /** True when this came from the marketplace catalogue rather than files:
+   *  only component names are known, with no descriptions or paths. */
+  fromCatalog?: boolean;
+  /** True when the inventory was fetched from the plugin's remote repository. */
+  fromRemote?: boolean;
+  /** `owner/repo@revision/subdir`, shown as the source for remote details. */
+  remote?: string;
+  /** True when some components kept catalogue names because their files could
+   *  not be fetched. */
+  partial?: boolean;
+  /** True while the host is still fetching remote details. */
+  fetchingRemote?: boolean;
+  agents: PluginAgentInfo[];
+  skills: PluginSkillInfo[];
+  commands: PluginCommandInfo[];
+  mcpServers: PluginMcpInfo[];
+  hooks: PluginHookInfo[];
+}
+
 export interface InstalledPlugin {
   /** `name@marketplace`, the key `enabledPlugins` and the CLI use. */
   spec: string;
@@ -65,6 +130,8 @@ export interface MarketplacePlugin {
   /** From Anthropic's catalogue cache when the marketplace publishes it. */
   installs?: number;
   components?: PluginComponents;
+  /** Local checkout the marketplace entry points at, when it exists. */
+  sourcePath?: string;
   installed: boolean;
 }
 
@@ -220,6 +287,434 @@ function componentsFromCatalog(c: any): PluginComponents | undefined {
   };
 }
 
+function isDir(p: string): boolean {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isFile(p: string): boolean {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Recursively list files, following links and skipping dot entries. */
+function walkFiles(dir: string): string[] {
+  const out: string[] = [];
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) {
+      continue;
+    }
+    const p = path.join(dir, entry.name);
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(p);
+    } catch {
+      continue;
+    }
+    if (stat.isDirectory()) {
+      out.push(...walkFiles(p));
+    } else if (stat.isFile()) {
+      out.push(p);
+    }
+  }
+  return out;
+}
+
+function relativeTo(root: string, p: string): string {
+  return path.relative(root, p).split(path.sep).join("/");
+}
+
+function unquoteScalar(v: string): string {
+  if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) {
+    try {
+      return JSON.parse(v) as string;
+    } catch {
+      return v.slice(1, -1);
+    }
+  }
+  return v.replace(/^'(.*)'$/, "$1").replace(/''/g, "'");
+}
+
+/**
+ * Flat frontmatter reader for display purposes. Unlike the editor's parser it
+ * tolerates block scalars, because descriptions in the wild use `|-` and `>`;
+ * it never writes anything back, so losing constructs is not a risk.
+ */
+export function readMarkdownMeta(raw: string): Record<string, string> {
+  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!m) {
+    return {};
+  }
+  const lines = m[1].split(/\r?\n/);
+  const fields: Record<string, string> = {};
+  for (let i = 0; i < lines.length; i++) {
+    const kv = lines[i].match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (!kv) {
+      continue;
+    }
+    let value = kv[2].trim();
+    if (/^[|>][+-]?$/.test(value)) {
+      const block: string[] = [];
+      while (i + 1 < lines.length && (/^\s+/.test(lines[i + 1]) || !lines[i + 1].trim())) {
+        block.push(lines[i + 1].replace(/^\s+/, ""));
+        i++;
+      }
+      value = block.join(value[0] === ">" ? " " : "\n").trim();
+    }
+    fields[kv[1]] = unquoteScalar(value);
+  }
+  return fields;
+}
+
+/** Paths a plugin manifest declares for a component group (string or array). */
+function declaredPaths(manifest: any, key: string): string[] {
+  const value = manifest?.[key];
+  const out: string[] = [];
+  const add = (v: unknown): void => {
+    if (typeof v === "string" && v.trim()) {
+      out.push(v.trim());
+    }
+  };
+  if (Array.isArray(value)) {
+    value.forEach(add);
+  } else {
+    add(value);
+  }
+  return out;
+}
+
+/**
+ * Directories holding a component group. Manifest-declared paths come first,
+ * then the conventional directory, so a plugin using either layout is listed.
+ */
+function componentDirs(
+  root: string,
+  manifest: any,
+  key: string,
+  fallback: string,
+): string[] {
+  const dirs = declaredPaths(manifest, key)
+    .map((p) => path.resolve(root, p))
+    .filter(isDir);
+  const conventional = path.join(root, fallback);
+  if (isDir(conventional) && !dirs.includes(conventional)) {
+    dirs.push(conventional);
+  }
+  return dirs;
+}
+
+function readTextFile(p: string): string {
+  try {
+    return fs.readFileSync(p, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+function readPluginAgents(root: string, manifest: any): PluginAgentInfo[] {
+  const out: PluginAgentInfo[] = [];
+  const seen = new Set<string>();
+  for (const dir of componentDirs(root, manifest, "agents", "agents")) {
+    for (const file of walkFiles(dir)) {
+      if (!file.toLowerCase().endsWith(".md") || seen.has(file)) {
+        continue;
+      }
+      seen.add(file);
+      const meta = readMarkdownMeta(readTextFile(file));
+      const stem = path.basename(file).replace(/\.md$/i, "");
+      out.push({
+        name: meta.name || stem,
+        description: meta.description || "",
+        model: meta.model || undefined,
+        tools: meta.tools
+          ? meta.tools.split(",").map((t) => t.trim()).filter(Boolean)
+          : undefined,
+        file: relativeTo(root, file),
+      });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function readPluginSkills(root: string, manifest: any): PluginSkillInfo[] {
+  const out: PluginSkillInfo[] = [];
+  const seen = new Set<string>();
+  for (const dir of componentDirs(root, manifest, "skills", "skills")) {
+    let entries: string[];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of entries) {
+      if (name.startsWith(".")) {
+        continue;
+      }
+      const skillDir = path.join(dir, name);
+      if (!isDir(skillDir)) {
+        continue;
+      }
+      let text = readTextFile(path.join(skillDir, "SKILL.md"));
+      if (!text) {
+        // Claude Code accepts a directory whose any .md file acts as the skill.
+        const alt = (() => {
+          try {
+            return fs
+              .readdirSync(skillDir)
+              .filter((f) => f.toLowerCase().endsWith(".md"))
+              .sort((a, b) => a.length - b.length)[0];
+          } catch {
+            return undefined;
+          }
+        })();
+        if (alt) {
+          text = readTextFile(path.join(skillDir, alt));
+        }
+      }
+      if (!text) {
+        continue;
+      }
+      const rel = relativeTo(root, skillDir);
+      if (seen.has(rel)) {
+        continue;
+      }
+      seen.add(rel);
+      const meta = readMarkdownMeta(text);
+      out.push({
+        name: meta.name || name,
+        description: meta.description || "",
+        dir: rel,
+      });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function readPluginCommands(root: string, manifest: any): PluginCommandInfo[] {
+  const out: PluginCommandInfo[] = [];
+  const seen = new Set<string>();
+  for (const dir of componentDirs(root, manifest, "commands", "commands")) {
+    for (const file of walkFiles(dir)) {
+      if (!file.toLowerCase().endsWith(".md") || seen.has(file)) {
+        continue;
+      }
+      seen.add(file);
+      const meta = readMarkdownMeta(readTextFile(file));
+      // A nested file is a namespaced command: commands/git/commit.md is /git:commit.
+      const name = path
+        .relative(dir, file)
+        .replace(/\.md$/i, "")
+        .split(path.sep)
+        .join(":");
+      out.push({
+        name,
+        description: meta.description || "",
+        argumentHint: meta["argument-hint"] || undefined,
+        file: relativeTo(root, file),
+      });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function readPluginMcp(root: string, manifest: any): PluginMcpInfo[] {
+  const byName = new Map<string, PluginMcpInfo>();
+  const absorb = (servers: unknown): void => {
+    if (!servers || typeof servers !== "object" || Array.isArray(servers)) {
+      return;
+    }
+    for (const [name, config] of Object.entries(servers as Record<string, any>)) {
+      if (!config || typeof config !== "object" || Array.isArray(config)) {
+        continue;
+      }
+      const url = typeof config.url === "string" ? config.url : "";
+      const command = typeof config.command === "string" ? config.command : "";
+      const args = Array.isArray(config.args) ? config.args.map(String) : [];
+      byName.set(name, {
+        name,
+        type:
+          typeof config.type === "string"
+            ? config.type
+            : url
+              ? "http"
+              : "stdio",
+        target: url || [command, ...args].filter(Boolean).join(" "),
+      });
+    }
+  };
+
+  absorb(manifest?.mcpServers);
+  const files = new Set<string>([
+    path.join(root, "mcp.json"),
+    path.join(root, ".mcp.json"),
+  ]);
+  for (const p of declaredPaths(manifest, "mcpServers")) {
+    const abs = path.resolve(root, p);
+    if (isFile(abs)) {
+      files.add(abs);
+    }
+  }
+  for (const file of files) {
+    absorb(readJsonFile(file)?.mcpServers);
+  }
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function readPluginHooks(root: string, manifest: any): PluginHookInfo[] {
+  const out: PluginHookInfo[] = [];
+  const seen = new Set<string>();
+  const add = (event: string, matcher: string | undefined, commands: string[]): void => {
+    const key = `${event}\u0000${matcher ?? ""}\u0000${commands.join("\u0000")}`;
+    if (seen.has(key)) {
+      return;
+    }
+    seen.add(key);
+    out.push({ event, matcher, commands });
+  };
+  const absorb = (hooks: unknown): void => {
+    if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) {
+      return;
+    }
+    // Newer plugins can declare hook modules instead of event handlers.
+    const modules = (hooks as any).modules;
+    if (Array.isArray(modules)) {
+      const paths = modules.map(String).filter(Boolean);
+      if (paths.length) {
+        add("modules", undefined, paths);
+      }
+    }
+    for (const [event, groups] of Object.entries(hooks as Record<string, any>)) {
+      if (!Array.isArray(groups)) {
+        continue;
+      }
+      for (const group of groups) {
+        if (!group || typeof group !== "object") {
+          continue;
+        }
+        const list = Array.isArray(group.hooks) ? group.hooks : [];
+        const commands = list
+          .map((h: any) =>
+            typeof h?.command === "string"
+              ? h.command
+              : typeof h?.type === "string"
+                ? `(${h.type})`
+                : "",
+          )
+          .filter(Boolean);
+        const matcher = typeof group.matcher === "string" ? group.matcher : undefined;
+        add(event, matcher, commands);
+      }
+    }
+  };
+
+  // The manifest may carry hooks inline or point at a file; both are merged
+  // with the conventional hooks/hooks.json.
+  if (manifest?.hooks && typeof manifest.hooks === "object" && !Array.isArray(manifest.hooks)) {
+    absorb((manifest.hooks as any).hooks ?? manifest.hooks);
+  }
+  const files = new Set<string>([path.join(root, "hooks", "hooks.json")]);
+  for (const p of declaredPaths(manifest, "hooks")) {
+    const abs = path.resolve(root, p);
+    if (isFile(abs)) {
+      files.add(abs);
+    }
+  }
+  for (const file of files) {
+    const data = readJsonFile(file);
+    absorb(data?.hooks ?? data);
+  }
+  return out.sort(
+    (a, b) =>
+      a.event.localeCompare(b.event) ||
+      (a.matcher ?? "").localeCompare(b.matcher ?? ""),
+  );
+}
+
+/** Component names in a catalogue entry: either bare strings or `{ name }`. */
+function catalogNames(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item === "string" && item) {
+      out.push(item);
+    } else if (
+      item &&
+      typeof item === "object" &&
+      typeof (item as any).name === "string" &&
+      (item as any).name
+    ) {
+      out.push((item as any).name);
+    }
+  }
+  return out;
+}
+
+/**
+ * Component inventory from Anthropic's marketplace catalogue cache.
+ *
+ * Remote marketplace entries (`git-subdir` and friends) are not checked out
+ * locally, so a plugin the user has not installed has no files to read. The
+ * catalogue still records the component names (and token sizes, not shown
+ * here), which is enough to answer "what is in this plugin?" without
+ * downloading it.
+ */
+export function readCatalogPluginDetails(spec: string): PluginDetails | null {
+  const cache = readJsonFile(
+    path.join(pluginRoot(), "plugin-catalog-cache.json"),
+  );
+  const components = cache?.catalog?.plugins?.[spec]?.components;
+  if (!components || typeof components !== "object" || Array.isArray(components)) {
+    return null;
+  }
+  const names = (key: string): string[] =>
+    catalogNames((components as Record<string, unknown>)[key]);
+  return {
+    root: "",
+    fromCatalog: true,
+    agents: names("agents").map((name) => ({ name, description: "", file: "" })),
+    skills: names("skills").map((name) => ({ name, description: "", dir: "" })),
+    commands: names("commands").map((name) => ({
+      name,
+      description: "",
+      file: "",
+    })),
+    mcpServers: names("mcpServers").map((name) => ({
+      name,
+      type: "",
+      target: "",
+    })),
+    hooks: names("hooks").map((event) => ({ event, commands: [] })),
+  };
+}
+
+/** Read every component group a plugin ships. Never throws; missing files mean
+ *  an empty group. */
+export function readPluginDetails(root: string): PluginDetails {
+  const manifest = readManifest(root);
+  return {
+    root,
+    agents: readPluginAgents(root, manifest),
+    skills: readPluginSkills(root, manifest),
+    commands: readPluginCommands(root, manifest),
+    mcpServers: readPluginMcp(root, manifest),
+    hooks: readPluginHooks(root, manifest),
+  };
+}
+
 function splitSpec(spec: string): { name: string; marketplace: string } {
   const at = spec.lastIndexOf("@");
   return at > 0
@@ -319,6 +814,31 @@ export function listInstalledPlugins(
 }
 
 /**
+ * Install path for a spec in ANY settings tier.
+ *
+ * `listInstalledPlugins` filters by the selected view, so a plugin installed
+ * for another project is absent from the list even though its files are on
+ * disk. Detail lookups use this so they never hit the network for a plugin
+ * that is already installed somewhere.
+ */
+export function installedPluginPath(spec: string): string | null {
+  const data = readJsonFile(path.join(pluginRoot(), "installed_plugins.json"));
+  const value = data?.plugins?.[spec];
+  const records = (Array.isArray(value) ? value : [value]).filter(
+    (r): r is any => !!r && typeof r === "object",
+  );
+  for (const record of records) {
+    if (
+      typeof record.installPath === "string" &&
+      fs.existsSync(record.installPath)
+    ) {
+      return record.installPath;
+    }
+  }
+  return null;
+}
+
+/**
  * The marketplace catalogue: every configured marketplace's manifest, merged
  * with Anthropic's catalogue cache where it has installs/token metadata.
  */
@@ -409,6 +929,7 @@ export function listMarketplacePlugins(): {
             ? cached.unique_installs
             : undefined,
         components,
+        sourcePath: source ?? undefined,
         installed: installed.has(spec),
       });
     }

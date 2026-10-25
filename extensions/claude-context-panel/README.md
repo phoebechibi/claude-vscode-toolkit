@@ -105,7 +105,9 @@ the CLI picks up on the next session. Agent enable/disable renames the file
 (`foo.md` ⇄ `foo.md.disabled`); skills use `skillOverrides`; MCP servers cover
 stdio, http, sse and ws and honour the `.mcp.json` approval lists. The plugin
 editor installs and adds marketplaces by running the `claude plugin` CLI in a
-terminal rather than reimplementing the fetcher.
+terminal rather than reimplementing the fetcher, and clicking a plugin opens a
+read-only detail page grouping the agents, skills, MCP servers, commands and
+hooks it ships.
 
 | Entry | Command |
 |---|---|
@@ -136,7 +138,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.17.0.vsix
+npm run package        # produces claude-context-panel-0.18.0.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,
