@@ -5,6 +5,7 @@ import type {
   KnowledgeSnapshot,
   MemoryFileSnapshot,
   PlanSnapshot,
+  SubagentInfo,
   TodoItem,
   TodoListSnapshot,
   WorkflowAgent,
@@ -485,6 +486,8 @@ export function readWorkflows(
   cwd: string,
   launches: WorkflowLaunch[],
   isLive: boolean,
+  /** Usage parsed from each agent's own transcript, keyed by agent id. */
+  usageByAgent?: Map<string, SubagentInfo>,
 ): WorkflowRun[] {
   if (!launches.length) {
     return [];
@@ -531,6 +534,18 @@ export function readWorkflows(
       cached: entry.cached,
       state: entry.done ? "done" : "start",
     }));
+    // The journal carries lifecycle only; the agent's transcript is where its
+    // tokens and timing were written, and by now the subagent scan has parsed
+    // it. Attaching it here means the webview can render the same detail
+    // tooltip the Subagents section uses.
+    if (usageByAgent) {
+      for (const a of attempts) {
+        const usage = a.agentId ? usageByAgent.get(a.agentId) : undefined;
+        if (usage) {
+          a.details = usage;
+        }
+      }
+    }
 
     // A retried call appears twice under the same label. Number the attempts so
     // the second `impl:ISS-216` is distinguishable from the first, and mark an

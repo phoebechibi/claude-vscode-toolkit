@@ -529,12 +529,117 @@ export function enumeratePlugins(cwd?: string): {
   return { enabled, installed, errors };
 }
 
+/** `~/.claude.json`, honouring CLAUDE_CONFIG_DIR like the CLI does. */
+export function claudeJsonPath(): string {
+  return process.env.CLAUDE_CONFIG_DIR
+    ? path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json")
+    : path.join(os.homedir(), ".claude.json");
+}
+
+/** The project's record inside ~/.claude.json, matching resolved paths. */
+function projectRecord(data: any, cwd: string): any | null {
+  const projects = data?.projects;
+  if (!projects || typeof projects !== "object") {
+    return null;
+  }
+  const target = path.resolve(cwd);
+  for (const [key, value] of Object.entries(projects)) {
+    try {
+      if (path.resolve(key) === target) {
+        return value;
+      }
+    } catch {
+      /* not a path */
+    }
+  }
+  return null;
+}
+
+function stringArray(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+
 /**
- * Count MCP servers the session can call: user config, approved project
- * servers, and enabled plugins' manifests.
+ * Project `.mcp.json` approval, as Claude Code cascades it.
  *
- * A plugin server is only counted when no user/project server already owns the
- * name (user config wins), which is also how Claude Code resolves duplicates.
+ * The lists can live in the legacy `~/.claude.json` project record and in the
+ * three settings files; later files win per key. The panel itself writes
+ * approvals to `.claude/settings.local.json`, so reading only the legacy record
+ * reported a server the user had just approved as inactive.
+ */
+export function readProjectMcpApproval(
+  cwd: string,
+  claudeJson?: any,
+): {
+  all: boolean;
+  enabled: Set<string>;
+  disabled: Set<string>;
+  errors: string[];
+} {
+  const errors: string[] = [];
+  let all: boolean | undefined;
+  let enabled: string[] | undefined;
+  let disabled: string[] | undefined;
+
+  const cj = claudeJson === undefined ? readJson(claudeJsonPath()) : claudeJson;
+  const legacy = projectRecord(cj, cwd);
+  if (legacy) {
+    if (typeof legacy.enableAllProjectMcpServers === "boolean") {
+      all = legacy.enableAllProjectMcpServers;
+    }
+    if (Array.isArray(legacy.enabledMcpjsonServers)) {
+      enabled = stringArray(legacy.enabledMcpjsonServers);
+    }
+    if (Array.isArray(legacy.disabledMcpjsonServers)) {
+      disabled = stringArray(legacy.disabledMcpjsonServers);
+    }
+  }
+
+  const files = [
+    path.join(claudeHome(), "settings.json"),
+    path.join(cwd, ".claude", "settings.json"),
+    path.join(cwd, ".claude", "settings.local.json"),
+  ];
+  for (const file of files) {
+    if (!fs.existsSync(file)) {
+      continue;
+    }
+    const d = readJson(file);
+    if (!d || typeof d !== "object") {
+      errors.push(`${file}: unreadable`);
+      continue;
+    }
+    if (typeof d.enableAllProjectMcpServers === "boolean") {
+      all = d.enableAllProjectMcpServers;
+    }
+    if (Array.isArray(d.enabledMcpjsonServers)) {
+      enabled = stringArray(d.enabledMcpjsonServers);
+    }
+    if (Array.isArray(d.disabledMcpjsonServers)) {
+      disabled = stringArray(d.disabledMcpjsonServers);
+    }
+  }
+
+  return {
+    all: all === true,
+    enabled: new Set(enabled ?? []),
+    disabled: new Set(disabled ?? []),
+    errors,
+  };
+}
+
+/**
+ * Count MCP servers the session can actually call.
+ *
+ * Every store is resolved the way Claude Code resolves it: local > project >
+ * user by name, with `disabledMcpServers` (in this project's ~/.claude.json
+ * record) switching a name off regardless of the scope that defined it, and
+ * `.mcp.json` servers needing approval. Counting the raw definitions
+ * overstated the number whenever a server was disabled for the project, and
+ * missed local-scope servers entirely.
+ *
+ * Plugin servers are namespaced (`plugin:<plugin>:<server>`), so they are
+ * counted separately rather than being shadowed by a same-named user server.
  */
 export function enumerateMcpServers(cwd?: string): {
   count: number;
@@ -543,95 +648,76 @@ export function enumerateMcpServers(cwd?: string): {
   errors: string[];
 } {
   const errors: string[] = [];
-  const names = new Set<string>();
+  const resolved = new Map<string, boolean>();
+  const pluginKeys = new Set<string>();
 
-  for (const p of [
-    path.join(claudeHome(), ".claude.json"),
-    path.join(os.homedir(), ".claude.json"),
-  ]) {
+  const cjPath = claudeJsonPath();
+  const cj = readJson(cjPath);
+  if (cj === null && fs.existsSync(cjPath)) {
+    errors.push(`${cjPath}: unreadable`);
+  }
+  const project = cwd ? projectRecord(cj, cwd) : null;
+  const disabled = new Set(stringArray(project?.disabledMcpServers));
+
+  const userServers = cj?.mcpServers;
+  if (userServers && typeof userServers === "object") {
+    for (const name of Object.keys(userServers)) {
+      resolved.set(name, !disabled.has(name));
+    }
+  }
+
+  // Project `.mcp.json` servers need approval. A pending or rejected entry is
+  // not loaded, so it must not override a lower-precedence server of the same
+  // name; an approved one does shadow it.
+  if (cwd) {
+    const p = path.join(cwd, ".mcp.json");
     const d = readJson(p);
-    const servers = d?.mcpServers;
-    if (servers && typeof servers === "object") {
-      for (const key of Object.keys(servers)) {
-        names.add(key);
-      }
-    } else if (fs.existsSync(p) && d === null) {
+    if (d === null && fs.existsSync(p)) {
       errors.push(`${p}: unreadable`);
     }
-  }
-
-  // Project `.mcp.json` servers need approval; an unapproved server is not
-  // active for the session and must not be counted.
-  if (cwd) {
-    const d = readJson(path.join(cwd, ".mcp.json"));
     const servers = d?.mcpServers;
     if (servers && typeof servers === "object") {
-      const approval = readProjectMcpApproval(cwd);
-      for (const key of Object.keys(servers)) {
-        if (approval.disabled.has(key)) {
+      const approval = readProjectMcpApproval(cwd, cj);
+      errors.push(...approval.errors);
+      for (const name of Object.keys(servers)) {
+        if (approval.disabled.has(name)) {
           continue;
         }
-        if (approval.all || approval.enabled.has(key)) {
-          names.add(key);
+        if (approval.all || approval.enabled.has(name)) {
+          resolved.set(name, true);
         }
       }
     }
   }
 
-  const pluginNames = new Set<string>();
+  const localServers = project?.mcpServers;
+  if (localServers && typeof localServers === "object") {
+    for (const name of Object.keys(localServers)) {
+      resolved.set(name, !disabled.has(name));
+    }
+  }
+
+  // Plugin servers carry their plugin in the name, so they never collide with
+  // the three stores and are disabled under that same scoped key.
   const plugins = enumeratePlugins(cwd);
   for (const plugin of plugins.enabled) {
     for (const server of plugin.mcpServers) {
-      if (!names.has(server)) {
-        pluginNames.add(server);
-      }
-      names.add(server);
+      const key = `plugin:${plugin.name}:${server}`;
+      resolved.set(key, !disabled.has(key));
+      pluginKeys.add(key);
     }
   }
   errors.push(...plugins.errors);
 
+  const names = [...resolved]
+    .filter(([, on]) => on)
+    .map(([name]) => name)
+    .sort();
   return {
-    count: names.size,
-    names: [...names].sort(),
-    pluginCount: pluginNames.size,
+    count: names.length,
+    names,
+    pluginCount: names.filter((name) => pluginKeys.has(name)).length,
     errors,
-  };
-}
-
-/** Approved project MCP servers, from `~/.claude.json`'s project record. */
-function readProjectMcpApproval(cwd: string): {
-  all: boolean;
-  enabled: Set<string>;
-  disabled: Set<string>;
-} {
-  const d = readJson(path.join(os.homedir(), ".claude.json"));
-  const projects = d?.projects;
-  let project: any = null;
-  if (projects && typeof projects === "object") {
-    const target = path.resolve(cwd);
-    for (const [key, value] of Object.entries(projects)) {
-      try {
-        if (path.resolve(key) === target) {
-          project = value;
-          break;
-        }
-      } catch {
-        /* not a path */
-      }
-    }
-  }
-  return {
-    all: project?.enableAllProjectMcpServers === true,
-    enabled: new Set(
-      Array.isArray(project?.enabledMcpjsonServers)
-        ? project.enabledMcpjsonServers.filter((x: unknown) => typeof x === "string")
-        : [],
-    ),
-    disabled: new Set(
-      Array.isArray(project?.disabledMcpjsonServers)
-        ? project.disabledMcpjsonServers.filter((x: unknown) => typeof x === "string")
-        : [],
-    ),
   };
 }
 

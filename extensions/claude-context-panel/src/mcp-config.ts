@@ -1,8 +1,6 @@
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
-import { enumeratePlugins } from "./estimate";
-import { claudeHome } from "./scanner";
+import { claudeJsonPath, enumeratePlugins, readProjectMcpApproval } from "./estimate";
 import { readJsonFile, readJsonForWrite, writeJsonAtomic } from "./json-file";
 
 /**
@@ -88,15 +86,6 @@ export interface McpListing {
   servers: McpEntry[];
   errors: string[];
 }
-
-/** `~/.claude.json`, honouring CLAUDE_CONFIG_DIR like the CLI does. */
-function claudeJsonPath(): string {
-  if (process.env.CLAUDE_CONFIG_DIR) {
-    return path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json");
-  }
-  return path.join(os.homedir(), ".claude.json");
-}
-
 
 function stringArray(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
@@ -216,70 +205,6 @@ function makeEntry(
   };
 }
 
-/**
- * Project `.mcp.json` approval, as Claude Code cascades it.
- *
- * The keys were historically stored in the project's ~/.claude.json record and
- * were migrated to settings; both are read so an older install still reports
- * the truth. Settings files load user -> project -> local, later wins per key.
- */
-function readProjectApproval(cwd: string, claudeJson: any): {
-  all: boolean;
-  enabled: Set<string>;
-  disabled: Set<string>;
-  errors: string[];
-} {
-  const errors: string[] = [];
-  let all: boolean | undefined;
-  let enabled: string[] | undefined;
-  let disabled: string[] | undefined;
-
-  const legacy = projectRecord(claudeJson, cwd);
-  if (legacy) {
-    if (typeof legacy.enableAllProjectMcpServers === "boolean") {
-      all = legacy.enableAllProjectMcpServers;
-    }
-    if (Array.isArray(legacy.enabledMcpjsonServers)) {
-      enabled = stringArray(legacy.enabledMcpjsonServers);
-    }
-    if (Array.isArray(legacy.disabledMcpjsonServers)) {
-      disabled = stringArray(legacy.disabledMcpjsonServers);
-    }
-  }
-
-  const files = [
-    path.join(claudeHome(), "settings.json"),
-    path.join(cwd, ".claude", "settings.json"),
-    path.join(cwd, ".claude", "settings.local.json"),
-  ];
-  for (const file of files) {
-    if (!fs.existsSync(file)) {
-      continue;
-    }
-    const d = readJsonFile(file);
-    if (!d || typeof d !== "object") {
-      errors.push(`${file}: unreadable`);
-      continue;
-    }
-    if (typeof d.enableAllProjectMcpServers === "boolean") {
-      all = d.enableAllProjectMcpServers;
-    }
-    if (Array.isArray(d.enabledMcpjsonServers)) {
-      enabled = stringArray(d.enabledMcpjsonServers);
-    }
-    if (Array.isArray(d.disabledMcpjsonServers)) {
-      disabled = stringArray(d.disabledMcpjsonServers);
-    }
-  }
-
-  return {
-    all: all === true,
-    enabled: new Set(enabled ?? []),
-    disabled: new Set(disabled ?? []),
-    errors,
-  };
-}
-
 /** Servers a plugin ships, from plugin.json or its mcp files. */
 function pluginServers(plugin: {
   installPath: string;
@@ -318,13 +243,17 @@ function pluginServers(plugin: {
 export type McpViewScope = "user" | "project" | "local" | "all";
 
 /**
- * Every server defined in the selected tier.
+ * Every server the selected tier can load.
  *
- * The tier names are Claude Code's own storage scopes, so the toolbar now maps
- * one-to-one instead of the old asymmetric union:
+ * The tier names are Claude Code's own storage scopes. As with skills, the
+ * User view shows the global store alone, while Project and Local show the
+ * whole cascade for this project — user servers included — because their
+ * toggles are already per-project (`disabledMcpServers`) and hiding the user
+ * ones made it impossible to see or switch them from the project view:
  *   user    `~/.claude.json` top-level `mcpServers` (all projects)
- *   project `<cwd>/.mcp.json` (shared with the repo, approved per project)
- *   local   `~/.claude.json` `projects["<cwd>"].mcpServers` (private here)
+ *   project `~/.claude.json` top-level + `<cwd>/.mcp.json` + local record
+ *   local   the same three stores (toggles and `.mcp.json` approval are
+ *           project-private either way)
  *
  * Plugin servers are not stored in any of the three tiers: they belong to an
  * installed plugin and are available wherever it is enabled, so they appear in
@@ -342,16 +271,20 @@ export function listMcpServers(cwd: string, scope: McpViewScope): McpListing {
   const record = projectRecord(cj, cwd);
   const disabled = new Set(stringArray(record?.disabledMcpServers));
   const all = scope === "all";
+  // The User store loads in every project, so every view lists it. Toggling a
+  // user server writes this project's disabledMcpServers, which is what makes
+  // per-project switching possible from the Project view.
+  const inherited = scope !== "user";
 
   const userServers = cj?.mcpServers;
-  if ((all || scope === "user") && userServers && typeof userServers === "object") {
+  if (userServers && typeof userServers === "object") {
     for (const [name, cfg] of Object.entries(userServers)) {
       servers.push(makeEntry(name, cfg, "user", !disabled.has(name), cjPath, undefined));
     }
   }
 
-  if (all || scope === "project") {
-    const approval = readProjectApproval(cwd, cj);
+  if (all || inherited) {
+    const approval = readProjectMcpApproval(cwd, cj);
     errors.push(...approval.errors);
 
     const mcpJsonPath = path.join(cwd, ".mcp.json");
@@ -381,7 +314,7 @@ export function listMcpServers(cwd: string, scope: McpViewScope): McpListing {
     }
   }
 
-  if (all || scope === "local") {
+  if (all || inherited) {
     const localServers = record?.mcpServers;
     if (localServers && typeof localServers === "object") {
       for (const [name, cfg] of Object.entries(localServers)) {

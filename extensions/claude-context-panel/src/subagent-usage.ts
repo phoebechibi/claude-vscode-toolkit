@@ -31,6 +31,14 @@ export interface SubagentScan {
   usage: SubagentUsage;
   /** Direct Task agents only, running first. */
   agents: SubagentInfo[];
+  /**
+   * Every parsed agent transcript, direct or workflow, keyed by agent id.
+   *
+   * Workflow agents are not in `agents` (their lifecycle belongs to the
+   * Workflow tree), but they are parsed for the totals anyway, so their usage
+   * is handed to the workflow rows instead of being thrown away.
+   */
+  byAgentId: Map<string, SubagentInfo>;
   /** Shell tasks launched from a subagent transcript. */
   background: BackgroundTask[];
   /** Workflow launches found in subagent transcripts. */
@@ -41,6 +49,7 @@ export function emptySubagentScan(): SubagentScan {
   return {
     usage: emptySubagentUsage(),
     agents: [],
+    byAgentId: new Map(),
     background: [],
     workflowLaunches: [],
   };
@@ -94,6 +103,7 @@ export class SubagentUsageReader {
     const done = new Map(completions.map((c) => [c.taskId, c]));
     const usage = emptySubagentUsage();
     const agents: SubagentInfo[] = [];
+    const byAgentId = new Map<string, SubagentInfo>();
     const background: BackgroundTask[] = [];
     const workflowLaunches: WorkflowLaunch[] = [];
     const now = Date.now();
@@ -137,10 +147,6 @@ export class SubagentUsageReader {
         }
       }
 
-      if (!file.direct) {
-        continue;
-      }
-
       // Signals only for direct Task agents: a workflow agent's lifecycle is
       // already represented by the Workflow section.
       if (entry.signals) {
@@ -171,7 +177,11 @@ export class SubagentUsageReader {
       // session must not resurrect it as a live timer.
       const abandoned =
         !completion && !!st.lastTs && now - st.lastTs > 30 * 60_000;
-      const running = !completion && busy && !abandoned;
+      // Only direct Task agents get completion notifications in the main
+      // transcript. A workflow agent's state lives in the workflow journal, so
+      // treating "session is busy" as "agent is running" would keep finished
+      // rows counting up; use its last record for the elapsed time instead.
+      const running = file.direct && !completion && busy && !abandoned;
       const startedAt = st.firstTs;
       const lastAt = st.lastTs;
       const elapsedSec = startedAt
@@ -200,7 +210,7 @@ export class SubagentUsageReader {
       // asked for this run, not the tier the agent is configured at.
       const declaredModel =
         declaredModelFor?.(agentType) || entry.meta.model || "inherit";
-      agents.push({
+      const info: SubagentInfo = {
         agentId,
         description:
           entry.meta.description || entry.meta.agentType || agentId.slice(0, 8),
@@ -219,7 +229,11 @@ export class SubagentUsageReader {
         tokens,
         costUsd: costValues.length ? costValues.reduce((a, b) => a + b, 0) : null,
         last: st.last,
-      });
+      };
+      byAgentId.set(agentId, info);
+      if (file.direct) {
+        agents.push(info);
+      }
     }
 
     usage.total =
@@ -234,7 +248,7 @@ export class SubagentUsageReader {
       return (b.lastAt ?? 0) - (a.lastAt ?? 0);
     });
 
-    return { usage, agents, background, workflowLaunches };
+    return { usage, agents, byAgentId, background, workflowLaunches };
   }
 
   /** Drop every cached cursor; the next scan re-reads from byte 0. */

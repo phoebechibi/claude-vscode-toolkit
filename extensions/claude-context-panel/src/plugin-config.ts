@@ -18,7 +18,7 @@ import { readJsonFile, readJsonForWrite, writeJsonAtomic } from "./json-file";
  * install button hands the command to a visible terminal.
  */
 
-/** The settings tiers the toolbar's scope selector edits, lowest first. */
+/** The settings tiers the toolbar's scope selector edits. */
 export type PluginSettingsScope = "user" | "project" | "local";
 /** Where a plugin's files were installed. */
 export type PluginInstallScope = "user" | "project" | "local";

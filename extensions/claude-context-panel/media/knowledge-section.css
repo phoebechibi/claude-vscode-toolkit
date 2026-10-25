@@ -473,3 +473,39 @@
   outline: 1px solid var(--accent);
   outline-offset: -1px;
 }
+
+/* Transcript detail on hover, using the same custom-tooltip mechanism as the
+   Subagents rows (panel.css): native title tooltips are unreliable inside a
+   sidebar webview, and these rows carry the same per-request figures. */
+.wf-agent.wf-hintable {
+  position: relative;
+}
+
+.wf-agent.wf-hintable:hover {
+  z-index: 2;
+}
+
+.wf-agent.wf-hintable::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, #ddd);
+  border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-line;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s ease;
+}
+
+.wf-agent.wf-hintable:hover::after {
+  opacity: 1;
+}

@@ -232,7 +232,7 @@
     var sel = document.createElement("select");
     sel.className = "scope-select";
     sel.title =
-      "Claude Code tier to edit — User (all projects) < Project (.claude/settings.json, shared) < Local (.claude/settings.local.json, private here).";
+      "Claude Code tier to edit — Local (.claude/settings.local.json, private here) > Project (.claude/settings.json, shared) > User (all projects).";
     var opts = state.scopes.length
       ? state.scopes
       : [{ v: "user", t: "User", path: "" }];
@@ -770,7 +770,7 @@
             "On/off writes enabledPlugins to " +
               pluginSettingsFile() +
               "; changes apply when a new session starts.",
-            "Tiers are Claude Code's own, lowest first: User (all projects) < Project (.claude/settings.json, shared) < Local (.claude/settings.local.json, private here).",
+            "Tiers are Claude Code's own, most specific first: Local (.claude/settings.local.json, private here) > Project (.claude/settings.json, shared) > User (all projects).",
             "Project and Local installs belong to this project; a project-scoped install needs an explicit true in a settings file.",
             "Components listed here come from the plugin's own files; edit them in the plugin, not in this panel.",
           ],

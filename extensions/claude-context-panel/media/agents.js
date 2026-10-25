@@ -363,10 +363,10 @@
   /**
    * Which configuration tier the edits apply to.
    *
-   * Claude Code's tiers, lowest first: User (~/.claude, every project),
-   * Project (checked into this repository), Local (private to this checkout,
-   * wins over the other two). The host decides which exist for the active tab:
-   * agents are files rather than settings, so the Agents tab has no Local.
+   * Claude Code's tiers, most specific first: Local (private to this project),
+   * Project (checked into this repository), User (every project). The host
+   * decides which exist for the active tab: agents are files rather than
+   * settings, so the Agents tab has no Local.
    */
   function renderScopeControl() {
     var wrap = el("div", "scope");
@@ -374,7 +374,7 @@
     var sel = document.createElement("select");
     sel.className = "scope-select";
     sel.title =
-      "Claude Code tier to edit — User (all projects) < Project (shared in the repo) < Local (private here).";
+      "Claude Code tier to edit — Local (this project, private) > Project (shared in the repo) > User (all projects).";
     // The host only offers scopes that actually exist: no folder open means
     // no project scope, and offering it would write into $HOME by accident.
     var opts = state.scopes.length
@@ -1136,10 +1136,12 @@
   // read-only. The chips say which store each row came from so a toggle is
   // never ambiguous.
 
+  // Claude Code's own order: Local is the `claude mcp add` default, then the
+  // repository-shared project file, then the global user store.
   var MCP_SCOPES = [
-    { v: "user", t: "User (all projects)" },
-    { v: "project", t: "Project (.mcp.json)" },
     { v: "local", t: "Local (this project, private)" },
+    { v: "project", t: "Project (.mcp.json, shared)" },
+    { v: "user", t: "User (all projects)" },
   ];
 
   var MCP_TRANSPORTS = [
@@ -1149,15 +1151,19 @@
     { v: "ws", t: "ws (websocket)" },
   ];
 
+  function mcpScopeLabel(scope) {
+    return scope === "user" ? "User" : scope === "project" ? "Project" : scope === "local" ? "Local" : scope;
+  }
+
   function mcpScopeTitle(scope) {
     if (scope === "user") {
-      return "Defined in ~/.claude.json (user scope), available in every project.";
+      return "User scope: defined in the top-level mcpServers of ~/.claude.json, available in all your projects and shared with no one.";
     }
     if (scope === "local") {
-      return "Defined in this project's private record inside ~/.claude.json (local scope). Not shared with other projects.";
+      return "Local scope (Claude Code's default): defined in this project's private record inside ~/.claude.json. Loads only here and is not shared.";
     }
     if (scope === "project") {
-      return "Defined in .mcp.json at the project root (project scope). Shared with the repository and approved per project.";
+      return "Project scope: defined in .mcp.json at the project root, shared with everyone who clones the repo and approved per project.";
     }
     return "";
   }
@@ -1202,9 +1208,13 @@
 
   function renderMcpCard(m) {
     // Plugin servers are read-only: their file lives in the plugin cache,
-    // which the next update replaces. Their per-project toggle still works
-    // because it writes the project record, not the plugin.
-    var readonly = m.scope === "plugin";
+    // which the next update replaces. A server from another tier is shown in
+    // Project/Local views because it loads here, but its definition is edited
+    // (and deleted) in the tier that owns it — otherwise a delete in the
+    // project view would silently remove a global server. Both kinds keep the
+    // per-project toggle, which writes this project's record.
+    var foreign = m.scope !== "plugin" && m.scope !== state.scope;
+    var readonly = m.scope === "plugin" || foreign;
     var card = el(
       "div",
       "card" + (readonly ? " readonly" : " clickable") + (m.enabled ? "" : " off"),
@@ -1238,7 +1248,7 @@
     var titleRow = el("div", "title-row");
     titleRow.appendChild(el("span", "name", m.name));
 
-    if (readonly) {
+    if (m.scope === "plugin") {
       var pc = el("span", "chip builtin", "plugin: " + (m.plugin || "?"));
       pc.title =
         "Shipped by the " +
@@ -1249,10 +1259,21 @@
       var sc = el(
         "span",
         "chip" + (m.scope === "project" ? " builtin" : ""),
-        m.scope === "local" ? "local" : m.scope,
+        mcpScopeLabel(m.scope),
       );
       sc.title = mcpScopeTitle(m.scope);
       titleRow.appendChild(sc);
+    }
+
+    if (foreign) {
+      var fc = el("span", "chip", "edit in " + mcpScopeLabel(m.scope) + " tier");
+      fc.title =
+        "This server loads in this project but is defined in the " +
+        mcpScopeLabel(m.scope) +
+        " tier. Switch the scope selector to " +
+        mcpScopeLabel(m.scope) +
+        " to edit or delete it; the toggle here still enables/disables it for this project.";
+      titleRow.appendChild(fc);
     }
 
     if (m.typeMissing) {
@@ -1322,7 +1343,7 @@
         (off ? "enable" : "disable") +
         " " +
         m.name +
-        (readonly
+        (m.scope === "plugin"
           ? " (the plugin's own files are not changed)"
           : " (writes disabledMcpServers to this project's ~/.claude.json entry, like /mcp disable)");
     }
@@ -1866,21 +1887,17 @@
         return !q || hay.indexOf(q) >= 0;
       });
 
-      // One tier group, then plugin groups last. The host already filtered the
-      // list to the selected tier, so the old "everything visible here" union
-      // is gone: each view is one store.
+      // Project and Local views list the whole cascade (user + .mcp.json +
+      // local + plugins), so build one group per scope actually present rather
+      // than assuming everything belongs to the selected tier.
+      // Claude Code's own order: Local, Project, User.
       var MCP_TIER_LABEL = {
-        user: "User MCP servers (all projects)",
-        project: "Project MCP servers (.mcp.json, shared)",
         local: "Local MCP servers (this project, private)",
+        project: "Project MCP servers (.mcp.json, shared)",
+        user: "User MCP servers (all projects)",
       };
-      var mcpGroups = [
-        {
-          key: state.scope,
-          label: MCP_TIER_LABEL[state.scope] || "MCP servers",
-          items: [],
-        },
-      ];
+      var MCP_TIER_ORDER = ["local", "project", "user"];
+      var mcpGroups = [];
       var mcpPlugins = [];
       shownM.forEach(function (m) {
         if (m.scope === "plugin") {
@@ -1901,9 +1918,18 @@
         var g = mcpGroups.filter(function (x) {
           return x.key === m.scope;
         })[0];
-        if (g) {
-          g.items.push(m);
+        if (!g) {
+          g = {
+            key: m.scope,
+            label: MCP_TIER_LABEL[m.scope] || "MCP servers",
+            items: [],
+          };
+          mcpGroups.push(g);
         }
+        g.items.push(m);
+      });
+      mcpGroups.sort(function (a, b) {
+        return MCP_TIER_ORDER.indexOf(a.key) - MCP_TIER_ORDER.indexOf(b.key);
       });
       mcpPlugins.sort(function (a, b) {
         return a.key.localeCompare(b.key);
@@ -1985,12 +2011,12 @@
         renderNotes(
           [
             state.scope === "project"
-              ? "Project tier shows .mcp.json servers, shared with the repository. Approving or rejecting one writes enabledMcpjsonServers / disabledMcpjsonServers to .claude/settings.local.json."
+              ? "Project tier shows every server this project can load: your user servers, the repository's .mcp.json, this project's private servers and plugins. Toggling a user server writes disabledMcpServers for this project only; approving a .mcp.json server writes enabledMcpjsonServers / disabledMcpjsonServers to .claude/settings.local.json."
               : state.scope === "local"
-                ? "Local tier shows servers stored in this project's private record inside ~/.claude.json. They are not shared with other projects; toggles write disabledMcpServers here, like /mcp disable."
+                ? "Local tier shows the same cascade. Servers defined here live in this project's private record inside ~/.claude.json and are not shared with other projects; toggles write disabledMcpServers, like /mcp disable."
                 : "User tier shows servers stored in ~/.claude.json and available in every project. Enable/disable is still per project: toggles write disabledMcpServers to this project's entry, like /mcp disable.",
             "MCP servers are read at session start; changes apply to new sessions. Environment and header values are never listed — only their names. Plugin servers are read-only here.",
-            "Same-named servers resolve local → project → user → plugin, and the whole entry is replaced, not merged: Claude loads only the highest-precedence one.",
+            "Same-named servers resolve local → project → user, and the whole entry is replaced, not merged: Claude loads only the highest-precedence one. Plugin servers are namespaced as plugin:<plugin>:<server>, so they never collide with those.",
           ],
           state.mcpErrors,
         ),

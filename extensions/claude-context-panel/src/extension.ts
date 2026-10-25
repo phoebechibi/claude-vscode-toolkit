@@ -20,6 +20,7 @@ import { emptySubagentScan, SubagentUsageReader } from "./subagent-usage";
 import { PricingSource } from "./pricing-source";
 import {
   buildContextSources,
+  claudeJsonPath,
   enumerateMcpServers,
   enumeratePluginSkills,
   enumeratePlugins,
@@ -351,12 +352,14 @@ class ConfigEditor {
   /**
    * The settings tier being edited.
    *
-   * These are Claude Code's three tiers, in its precedence order: user,
-   * project, local. Agents only have the first two (there is no local agents
-   * directory); the selector is rebuilt per tab so Local never appears where
-   * it would have nothing to address.
+   * These are Claude Code's three tiers, listed most specific first (Local,
+   * Project, User); `availableScopes` decides which ones a tab has. Agents only
+   * have Project and User (there is no local agents directory), so the selector
+   * is rebuilt per tab and Local never appears where it would address nothing.
+   * The initial value is Local, matching `claude mcp add`'s default scope;
+   * `normalizeScope` falls back to User wherever Local does not exist.
    */
-  private scope: "user" | "project" | "local" = "user";
+  private scope: "user" | "project" | "local" = "local";
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -389,18 +392,27 @@ class ConfigEditor {
     this.pushState();
   }
 
-  /** Scopes that actually exist for a tab, in Claude Code's precedence order. */
+  /**
+   * Scopes that actually exist for a tab, in Claude Code's own order.
+   *
+   * Claude documents its MCP scopes as Local, Project, User (most specific
+   * first, local being the `claude mcp add` default); the settings reference
+   * uses the same precedence, local > project > user. The selector follows
+   * that instead of the old user-first order, which read like a precedence
+   * list running the wrong way.
+   */
   private availableScopes(mode: ConfigMode): Array<"user" | "project" | "local"> {
     const folderOpen = !!vscode.workspace.workspaceFolders?.length;
-    const out: Array<"user" | "project" | "local"> = ["user"];
+    const out: Array<"user" | "project" | "local"> = [];
     if (folderOpen) {
-      out.push("project");
-      // Claude Code has no local agents directory: agent files are user or
-      // project only. Skills, MCP and plugins all have a local tier.
+      // Claude Code has no local agents directory: agent files are project or
+      // user only. Skills, MCP and plugins all have a local tier.
       if (mode !== "agents") {
         out.push("local");
       }
+      out.push("project");
     }
+    out.push("user");
     return out;
   }
 
@@ -409,7 +421,11 @@ class ConfigEditor {
     if (this.availableScopes(this.mode).includes(this.scope)) {
       return;
     }
-    this.scope = vscode.workspace.workspaceFolders?.length ? "project" : "user";
+    // User always exists, so it is the safe landing spot: Local has no agents
+    // tier and no folder means it has no project to be private to. Falling
+    // back to Project here would open the Agents tab ready to write into the
+    // repository without the user ever choosing that.
+    this.scope = "user";
   }
 
   /**
@@ -602,29 +618,33 @@ class ConfigEditor {
   private scopeOptions(
     cwd: string,
   ): Array<{ v: "user" | "project" | "local"; t: string; path: string }> {
-    const userDir = claudeHomeDir();
-    const opts: Array<{ v: "user" | "project" | "local"; t: string; path: string }> = [
-      { v: "user", t: `User (${userDir})`, path: userDir },
-    ];
-    if (!vscode.workspace.workspaceFolders?.length) {
-      return opts;
-    }
-    opts.push({
-      v: "project",
-      t: `Project (${path.basename(cwd)})`,
-      path: path.join(cwd, ".claude"),
-    });
-    if (this.mode !== "agents") {
-      opts.push({
-        v: "local",
-        t: "Local (this project)",
-        path:
-          this.mode === "mcp"
-            ? `~/.claude.json → projects["${cwd}"].mcpServers`
-            : path.join(cwd, ".claude", "settings.local.json"),
-      });
-    }
-    return opts;
+    const claudeTier: Record<"user" | "project" | "local", string> = {
+      local: "Local (this project, private)",
+      project: "Project (shared in the repo)",
+      user: "User (all projects)",
+    };
+    const pathFor = (tier: "user" | "project" | "local"): string => {
+      if (tier === "user") {
+        // User MCP servers live in ~/.claude.json, not in the ~/.claude
+        // settings directory the other tabs edit.
+        return this.mode === "mcp" ? claudeJsonPath() : claudeHomeDir();
+      }
+      if (this.mode === "mcp") {
+        return tier === "project"
+          ? path.join(cwd, ".mcp.json")
+          : `~/.claude.json → projects["${cwd}"].mcpServers`;
+      }
+      return tier === "project"
+        ? path.join(cwd, ".claude")
+        : path.join(cwd, ".claude", "settings.local.json");
+    };
+    // availableScopes() already decides which tiers this tab has and puts them
+    // in Claude's Local / Project / User order.
+    return this.availableScopes(this.mode).map((tier) => ({
+      v: tier,
+      t: claudeTier[tier],
+      path: pathFor(tier),
+    }));
   }
 
   private async handle(msg: any): Promise<void> {
@@ -990,7 +1010,7 @@ class PluginEditor {
   static open(
     context: vscode.ExtensionContext,
     view?: PluginView,
-    scope: PluginSettingsScope = "user",
+    scope: PluginSettingsScope = "local",
   ): void {
     const existing = PluginEditor.current;
     if (existing) {
@@ -1017,6 +1037,11 @@ class PluginEditor {
     private view: PluginView,
     private scope: PluginSettingsScope,
   ) {
+    // Local and Project need a folder; without one there is nothing to scope
+    // them to, so User is the only valid tier.
+    if (!vscode.workspace.workspaceFolders?.length) {
+      this.scope = "user";
+    }
     this.panel.webview.html = this.renderShell();
     this.panel.webview.onDidReceiveMessage((msg) => void this.handle(msg));
     this.panel.onDidDispose(() => {
@@ -1045,24 +1070,22 @@ class PluginEditor {
   private scopeOptions(
     cwd: string,
   ): Array<{ v: PluginSettingsScope; t: string; path: string }> {
-    const userDir = claudeHomeDir();
-    const opts: Array<{ v: PluginSettingsScope; t: string; path: string }> = [
-      { v: "user", t: `User (${userDir})`, path: userDir },
-    ];
+    const opts: Array<{ v: PluginSettingsScope; t: string; path: string }> = [];
     if (vscode.workspace.workspaceFolders?.length) {
       opts.push(
         {
-          v: "project",
-          t: `Project (${path.basename(cwd)})`,
-          path: path.join(cwd, ".claude", "settings.json"),
+          v: "local",
+          t: "Local (this project, private)",
+          path: path.join(cwd, ".claude", "settings.local.json"),
         },
         {
-          v: "local",
-          t: "Local (this project)",
-          path: path.join(cwd, ".claude", "settings.local.json"),
+          v: "project",
+          t: "Project (shared in the repo)",
+          path: path.join(cwd, ".claude", "settings.json"),
         },
       );
     }
+    opts.push({ v: "user", t: "User (all projects)", path: claudeHomeDir() });
     return opts;
   }
 
@@ -2325,6 +2348,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         cwd,
         [...mainSignals.workflowLaunches, ...subScan.workflowLaunches],
         isLive,
+        subScan.byAgentId,
       );
     }
 

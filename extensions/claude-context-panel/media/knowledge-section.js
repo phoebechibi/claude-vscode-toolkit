@@ -153,8 +153,10 @@
    * in the CLI; expanding reveals the phase groups and, under each, its agents.
    *
    * `openState` is the caller's per-run-id map, so expansion survives a refresh.
+   * `tipFor` supplies the hover text; the caller owns the number formatting, so
+   * these rows show exactly the figures the Subagents section shows.
    */
-  function renderWorkflows(body, runs, openState, onOpenAgent) {
+  function renderWorkflows(body, runs, openState, onOpenAgent, tipFor) {
     if (!runs || !runs.length) {
       return;
     }
@@ -234,7 +236,7 @@
         );
         phase.appendChild(phead);
         g.agents.forEach(function (a) {
-          phase.appendChild(agentRow(a, r, onOpenAgent));
+          phase.appendChild(agentRow(a, r, onOpenAgent, tipFor));
         });
         detail.appendChild(phase);
       });
@@ -275,7 +277,7 @@
    * phase it belongs to. The host resolves the transcript directory from its
    * own snapshot, so the row only sends the run and agent ids.
    */
-  function agentRow(a, run, onOpenAgent) {
+  function agentRow(a, run, onOpenAgent, tipFor) {
     var row = el(
       "div",
       "wf-agent" + (a.state === "done" ? " is-done" : "") + (a.superseded ? " is-superseded" : ""),
@@ -297,7 +299,17 @@
     if (a.superseded) {
       title = "Abandoned, a later attempt took over — " + title;
     }
-    row.title = title;
+    // The caller's tip carries the transcript figures. Native title tooltips
+    // are unreliable inside a webview and would stack on top of the custom
+    // one, so the label moves to aria-label while the tip is showing.
+    var tip = tipFor ? tipFor(a, run) : null;
+    if (tip) {
+      row.setAttribute("data-tip", tip);
+      row.classList.add("wf-hintable");
+      row.setAttribute("aria-label", title);
+    } else {
+      row.title = title;
+    }
     if (a.agentId && onOpenAgent) {
       row.setAttribute("role", "button");
       row.tabIndex = 0;

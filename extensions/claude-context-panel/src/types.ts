@@ -411,6 +411,14 @@ export interface WorkflowAgent {
   superseded?: boolean;
   state: WorkflowAgentState;
   error?: string;
+  /**
+   * Usage read from this agent's own transcript, when one was recorded.
+   *
+   * The journal only carries lifecycle, so without this the row's tooltip
+   * could say what happened but not what it cost. It is the same shape the
+   * Subagents section uses, which lets the panel share one formatter.
+   */
+  details?: SubagentInfo;
 }
 
 /**

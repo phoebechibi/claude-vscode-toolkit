@@ -424,10 +424,19 @@
     body.appendChild(el("div", "sub-meta", bits.join(" · ")));
     r.appendChild(body);
 
+    r.setAttribute("data-tip", subagentTip(a));
+    r.classList.add("sub-hintable");
+    return r;
+  }
+
+  /**
+   * Transcript-derived figures shared by Task subagents and workflow agents.
+   *
+   * Both write the same per-request records, so the numbers mean the same
+   * thing; only the lifecycle line differs, and that is added by the caller.
+   */
+  function agentDetailLines(a) {
     var tip = [
-      a.description || a.agentType,
-      "Agent: " + (a.agentType || "agent") +
-        (a.declaredModel ? " (" + a.declaredModel + ")" : ""),
       "Elapsed " + fmtSecs(a.elapsedSec),
       "Requests " + (a.requests || 0),
       "Tokens " + fmtTokens(a.tokens ? a.tokens.total : 0),
@@ -453,14 +462,72 @@
       var u = a.last.inputTokens + a.last.cacheRead + a.last.cacheCreation;
       tip.push("Context " + fmtTokens(u) + " / " + fmtTokens(a.last.windowSize));
     }
+    return tip;
+  }
+
+  /** Tooltip for a direct Task subagent row. */
+  function subagentTip(a) {
+    var tip = [
+      a.description || a.agentType,
+      "Agent: " + (a.agentType || "agent") +
+        (a.declaredModel ? " (" + a.declaredModel + ")" : ""),
+    ].concat(agentDetailLines(a));
     if (a.completion) {
       tip.push("Finished: " + a.completion);
     } else if (!a.running) {
       tip.push("No completion notification recorded.");
     }
-    r.setAttribute("data-tip", tip.join("\n"));
-    r.classList.add("sub-hintable");
-    return r;
+    return tip.join("\n");
+  }
+
+  /** Lifecycle word for a workflow agent, matching the row's leading mark. */
+  function workflowAgentState(a, run) {
+    if (a.superseded) {
+      return "abandoned (a later attempt took over)";
+    }
+    if (a.state === "done") {
+      return "completed";
+    }
+    if (a.state === "error") {
+      return "failed";
+    }
+    return run.status === "running" ? "running" : "aborted";
+  }
+
+  /**
+   * Tooltip for a workflow agent row.
+   *
+   * A workflow agent has no Task completion notification, so its lifecycle
+   * comes from the journal while its figures come from the transcript. Rows
+   * with neither are left to their plain label.
+   */
+  function workflowAgentTip(a, run) {
+    var d = a.details;
+    if (!d && !a.error && !a.cached && !a.superseded) {
+      return null;
+    }
+    var tip = [a.label + (a.attempt ? " (retry " + a.attempt + ")" : "")];
+    if (a.phase) {
+      tip.push("Phase: " + a.phase);
+    }
+    if (d) {
+      tip.push(
+        "Agent: " + (d.agentType || "agent") +
+          (d.declaredModel ? " (" + d.declaredModel + ")" : ""),
+      );
+      tip = tip.concat(agentDetailLines(d));
+    }
+    tip.push("State: " + workflowAgentState(a, run));
+    if (a.error) {
+      tip.push("Error: " + a.error);
+    }
+    if (a.cached) {
+      tip.push("Replayed from a cached prior run.");
+    }
+    if (a.agentId) {
+      tip.push("Click to open this agent's transcript.");
+    }
+    return tip.join("\n");
   }
 
   /** Hover/pin text for the Cost row: scopes, models, and what is missing. */
@@ -870,9 +937,15 @@
     if (K && p.workflows && p.workflows.length) {
       app.appendChild(
         section("workflow", "Workflow", K.workflowBadge(p.workflows), function (body) {
-          K.renderWorkflows(body, p.workflows, wfOpen, function (runId, agentId) {
-            api.postMessage({ type: "openAgent", runId: runId, agentId: agentId });
-          });
+          K.renderWorkflows(
+            body,
+            p.workflows,
+            wfOpen,
+            function (runId, agentId) {
+              api.postMessage({ type: "openAgent", runId: runId, agentId: agentId });
+            },
+            workflowAgentTip,
+          );
         }),
       );
     }
@@ -943,9 +1016,8 @@
               : undefined,
           }),
         );
-        if (hidden) {
-          body.appendChild(row("Disabled skills", String(hidden)));
-        }
+        // The Active row's "X of Y installed" already encodes the disabled
+        // count as the gap, so a separate "Disabled skills" row repeated it.
         body.appendChild(row("MCP servers", src.mcpServers ? String(src.mcpServers) : "—"));
 
         // Plugins are their own row rather than folded away: they explain why
