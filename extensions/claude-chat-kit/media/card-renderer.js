@@ -2477,6 +2477,10 @@
     styled: false,
     open: false,
     timer: 0,
+    history: null,
+    historyFor: null,
+    historyCache: null,
+    older: null,
   };
   var FIND_MAX = 400;
   var FIND_SKIP = {
@@ -2663,6 +2667,7 @@
     var total = FIND.matches.length;
     if (!total) {
       FIND.count.textContent = "0/0";
+      paintOlder(0);
       return;
     }
     // Two hits in one message look like the same place on screen; say so
@@ -2674,6 +2679,7 @@
     }
     FIND.count.textContent =
       FIND.index + 1 + "/" + total + (here > 1 ? " · " + here + " here" : "");
+    paintOlder(total);
   }
 
   // A hit can sit inside something the reader has collapsed — a tool row body,
@@ -2842,6 +2848,78 @@
   // The transcript grows while the bar is open, so the search re-runs behind
   // the reader's back. A re-run must not lose the match they stepped to: the
   // same text node and offset wins, otherwise the ordinal is kept.
+  function historyMatches() {
+    var h = FIND.history;
+    if (!h || h.q !== FIND.query) return [];
+    return h.matches || [];
+  }
+
+  function paintOlder(painted) {
+    var older = historyMatches().length;
+    var btn = FIND.older;
+    if (btn) btn.style.display = older ? "" : "none";
+    if (btn) btn.title = "Search " + older + " more match" + (older === 1 ? "" : "es") + " in unloaded history";
+    if (FIND.count && older) {
+      FIND.count.textContent = FIND.count.textContent + " · " + older + " in history";
+    }
+  }
+
+  // The find bar can only see what is painted. Ask the host what the rest of
+  // the transcript holds, and let one click load the page that has it.
+  function askHistory(query) {
+    var q = String(query || "").trim();
+    FIND.history = null;
+    if (q.length < 3 || typeof window.__ccHistFind !== "function") return;
+    if (!FIND.historyCache) FIND.historyCache = Object.create(null);
+    if (FIND.historyCache[q]) {
+      FIND.history = FIND.historyCache[q];
+      return;
+    }
+    if (FIND.historyBusy === q) return;
+    FIND.historyBusy = q;
+    var pending;
+    try {
+      pending = window.__ccHistFind(q);
+    } catch (e) {
+      FIND.historyBusy = null;
+      return;
+    }
+    if (!pending || typeof pending.then !== "function") {
+      FIND.historyBusy = null;
+      return;
+    }
+    pending.then(
+      function (res) {
+        FIND.historyBusy = null;
+        var hit = { q: q, matches: (res && res.matches) || [] };
+        FIND.historyCache[q] = hit;
+        if (FIND.query !== q) return;
+        FIND.history = hit;
+        updateFindCount();
+      },
+      function () {
+        FIND.historyBusy = null;
+      },
+    );
+  }
+
+  function gotoOlderMatch() {
+    var matches = historyMatches();
+    if (!matches.length) return;
+    var page = Number(matches[0].page) || 1;
+    var have = Number(window.__ccHistPage) || 1;
+    if (page <= have) return;
+    window.__ccHistPage = page;
+    window.__ccHistMore = true;
+    var pending = earlierLoad(window.__ccSession);
+    if (!pending || typeof pending.then !== "function") return;
+    pending.then(function () {
+      setTimeout(function () {
+        if (FIND.open && FIND.query) runFind(FIND.query, true);
+      }, 80);
+    });
+  }
+
   function runFind(query, reveal) {
     var box = messagesBox();
     var keep = FIND.matches[FIND.index];
@@ -2871,6 +2949,7 @@
     }
     paintFind();
     updateFindCount();
+    askHistory(text);
   }
 
   function scheduleFind() {
@@ -2915,6 +2994,11 @@
       var next = el("button");
       next.textContent = "↓";
       next.title = "Next match";
+      var older = el("button");
+      older.textContent = "⤒";
+      older.title = "Search unloaded history";
+      older.setAttribute("data-ccf-older", "1");
+      older.style.display = "none";
       var close = el("button");
       close.textContent = "×";
       close.title = "Close find";
@@ -2937,11 +3021,14 @@
       bar.appendChild(count);
       bar.appendChild(prev);
       bar.appendChild(next);
+      bar.appendChild(older);
       bar.appendChild(close);
+      older.addEventListener("click", gotoOlderMatch);
       document.body.appendChild(bar);
       FIND.bar = bar;
       FIND.input = input;
       FIND.count = count;
+      FIND.older = older;
     }
     FIND.open = true;
     FIND.bar.setAttribute("data-ccf-on", "1");

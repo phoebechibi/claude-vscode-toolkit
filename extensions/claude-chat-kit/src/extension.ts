@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen38*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen39*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -208,6 +208,7 @@ const SESSION_SNIPPET =
   // CLI to launch again: the tail is the half the view already had.
   'window.__ccHistTail=res.messages;window.__ccHistPage=window.__ccHistPage||1;' +
   'window.__ccHistFetch=function(p){return _ccSelf.sendRequest({type:"cc_history",sessionId:sid,page:p});};' +
+  'window.__ccHistFind=function(q){return _ccSelf.sendRequest({type:"cc_find",sessionId:sid,query:q});};' +
   'window.__ccRowExtra=add.length;window.__ccHistState="injected";' +
   '_ccRp({why:"injected",add:add.length,tail:res.messages.length,recs:recs.length,page:window.__ccHistPage||1});return out;' +
   '},function(e){window.__ccHistState="error";_ccRp({why:"rpc-error",err:String((e&&e.message)||e)});return res;});' +
@@ -292,6 +293,15 @@ const HOST_CASE_SNIPPET =
   'case"cc_hist_report":{' +
   'ccLog("view "+JSON.stringify($.request.data||null));' +
   'return {type:"cc_hist_report_response",ok:true};}' +
+  // Search the whole transcript, not just the painted window. Each hit names
+  // the page that would show it, so the view can load and land on it.
+  'case"cc_find":{' +
+  'const g3=$.channelId||$.request.channelId,' +
+  'ch3=g3&&typeof this.channels.get==="function"?this.channels.get(g3):void 0,' +
+  'sid3=ch3&&ch3.sessionId||$.request.sessionId;' +
+  'const fr=await ccFindHistory(sid3,$.request.query,$.request.limit);' +
+  'ccLog("find "+JSON.stringify({q:$.request.query,hits:fr.matches.length,scanned:fr.scanned}));' +
+  'return Object.assign({type:"cc_find_response"},fr);}' +
   // The view knows its channel id; the channel knows its session id; the
   // session id names the transcript on disk. ready:false means "no channel yet",
   // which the webview retries rather than treating as "nothing to show".
@@ -521,6 +531,69 @@ const HOST_FN = [
   "for(i=0;i<recs.length;i++){cs=(recs[i]&&recs[i].message&&recs[i].message.content)||[];",
   'for(j=0;j<cs.length;j++){ty=cs[j]&&cs[j].type;if(ty==="tool_use")u++;else if(ty==="thinking")h++;else if(ty==="text")t++;}}',
   'return "text "+t+" think "+h+" tool "+u;}',
+  // Whole-file search: the view can only search what it has painted, and the
+  // painted half is a window. The walk goes backwards from the end so hits come
+  // newest first and each one knows its distance from the last compaction —
+  // which is exactly the page that would paint it.
+  "async function ccFindHistory(id,query,limit){",
+  'var fs=require("fs"),fsp=fs.promises,os=require("os"),path=require("path"),',
+  "out={ready:false,total:0,matches:[],scanned:0};",
+  'if(typeof id!=="string"||!/^[A-Za-z0-9_-]{8,64}$/.test(id))return out;',
+  'var q=String(query==null?"":query).trim();if(q.length<2)return out;',
+  "limit=limit>0?Math.min(limit,200):60;",
+  'var cfg=process.env.CLAUDE_CONFIG_DIR,base=path.join(cfg&&cfg.trim()?cfg.trim():path.join(os.homedir(),".claude"),"projects"),names;',
+  "try{names=fs.readdirSync(base);}catch(e){return out;}",
+  "var file=null,i;",
+  'for(i=0;i<names.length;i++){var f=path.join(base,names[i],id+".jsonl");try{if(fs.statSync(f).isFile()){file=f;break;}}catch(e){}}',
+  "if(!file){out.ready=true;return out;}",
+  "var st;try{st=fs.statSync(file);}catch(e){return out;}",
+  "out.ready=true;if(st.size<=5242880)return out;",
+  "var needle=q.toLowerCase(),rows=0,atBd=0,pastBd=false,total=0,hits=[],cs,th2,hay;",
+  'var B_CB_STR=String.fromCharCode(34)+"compact_boundary"+String.fromCharCode(34),',
+  'B_USR_STR=String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"user"+String.fromCharCode(34),',
+  'B_AST_STR=String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"assistant"+String.fromCharCode(34);',
+  "function scanLine(line){",
+  "if(!line)return;",
+  "if(line.indexOf(B_CB_STR)>=0){",
+  "var bo;try{bo=JSON.parse(line);}catch(e){bo=null;}",
+  'if(bo&&bo.type==="system"&&bo.subtype==="compact_boundary"){if(!pastBd){pastBd=true;atBd=rows;}return;}}',
+  "if(line.indexOf(B_USR_STR)<0&&line.indexOf(B_AST_STR)<0)return;",
+  "var o;try{o=JSON.parse(line);}catch(e){return;}",
+  "if(!o||o.isSidechain||o.isCompactSummary||o.isMeta||o.isVisibleInTranscriptOnly)return;",
+  'if(o.type!=="user"&&o.type!=="assistant")return;',
+  'if(o.type==="user"&&!(o.origin&&o.origin.kind==="human"))return;',
+  "cs=o.message&&o.message.content;",
+  'hay=ccHistText(cs)||"";',
+  'if(o.type==="assistant"){th2=ccHistThinking(cs);if(th2)hay+=" "+th2;}',
+  // What a reader searches for is also in the calls: a file name, a command.
+  'if(Array.isArray(cs)){for(var ci=0;ci<cs.length;ci++){',
+  'if(cs[ci]&&cs[ci].type==="tool_use")hay+=" "+String(cs[ci].name||"")+" "+ccToolBrief(cs[ci]);}}',
+  "rows++;",
+  "if(!pastBd)return;",
+  "if(!hay)return;",
+  "var at=hay.toLowerCase().indexOf(needle);",
+  "if(at<0)return;",
+  "total++;",
+  "if(hits.length>=limit)return;",
+  "var from=Math.max(0,at-70),to=Math.min(hay.length,at+q.length+90),",
+  'snip=(from>0?"…":"")+hay.slice(from,to).replace(/\\s+/g," ").trim()+(to<hay.length?"…":"");',
+  "hits.push({page:Math.ceil((rows-atBd)/600)||1,uuid:o.uuid||null,role:o.type,ts:o.timestamp||null,text:snip});",
+  "}",
+  'var fh=null;try{fh=await fsp.open(file,"r");}catch(e){return out;}',
+  "try{var pos=st.size,carry=Buffer.alloc(0);",
+  "while(pos>0){var len=Math.min(1048576,pos);pos-=len;",
+  "var b=Buffer.allocUnsafe(len),rd=await fh.read(b,0,len,pos),",
+  "chunk=b.subarray(0,rd.bytesRead),data=carry.length?Buffer.concat([chunk,carry]):chunk;",
+  "out.scanned+=len;",
+  "var idx=data.length;",
+  "while(idx>0){var nl=data.lastIndexOf(10,idx-1);if(nl<0)break;",
+  "scanLine(data.toString(\"utf8\",nl+1,idx));idx=nl;}",
+  "carry=Buffer.from(data.subarray(0,idx));",
+  "if(carry.length>2097152)carry=Buffer.alloc(0);}",
+  "if(carry.length)scanLine(carry.toString(\"utf8\"));",
+  "}catch(e){out.error=String((e&&e.message)||e);return out;}finally{try{await fh.close();}catch(e){}}",
+  "out.total=total;out.matches=hits;",
+  "return out;}",
   "async function ccSessionHistory(id,page){",
   'var fs=require("fs"),fsp=fs.promises,os=require("os"),path=require("path"),',
   "out={records:[],boundary:null,ready:false};",
@@ -938,6 +1011,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen38*/",
     "\n;/*cc-changed-files-card-gen37*/",
     "\n;/*cc-changed-files-card-gen36*/",
     "\n;/*cc-changed-files-card-gen35*/",
@@ -1389,7 +1463,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen38", "gen37", "gen36", "gen35", "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen39", "gen38", "gen37", "gen36", "gen35", "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +

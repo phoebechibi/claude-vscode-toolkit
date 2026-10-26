@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.32] - 2026-10-27
+
+### Added
+
+- **Find searches the whole session, not just the painted half.** Paging made
+  the old DOM-only search a regression: rows that were not loaded could not be
+  found. The find bar now asks the host, which walks the transcript backwards
+  from the end and reports every hit with the page that would paint it. The
+  counter says how many hits live in history (`3/12 · 40 in history`) and a
+  `⤒` button loads that page and lands on the match.
+
 ## [0.11.31] - 2026-10-27
 
 ### Fixed

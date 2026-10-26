@@ -20,8 +20,8 @@ const check = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' â€
 const mod = new Module(require('./helpers').ART + '/cc-host-hist.js');
 mod.filename = require('./helpers').ART + '/cc-host-hist.js';
 mod.paths = Module._nodeModulePaths('/tmp');
-mod._compile(HOST_FN + '\nmodule.exports={ccSessionHistory,ccHistRecord};\n', require('./helpers').ART + '/cc-host-hist.js');
-const { ccSessionHistory, ccHistRecord } = mod.exports;
+mod._compile(HOST_FN + '\nmodule.exports={ccSessionHistory,ccHistRecord,ccFindHistory};\n', require('./helpers').ART + '/cc-host-hist.js');
+const { ccSessionHistory, ccHistRecord, ccFindHistory } = mod.exports;
 
 const textOf = (rec) =>
   ((rec && rec.message && rec.message.content) || [])
@@ -201,6 +201,23 @@ fs.writeFileSync(file, lines.join('\n'));
   check('a thought of the oldest segment survives as its own row',
     thoughtRow && thoughtRow.message.content.length === 1,
     thoughtRow && JSON.stringify(thoughtRow.message.content.map((b) => b.type)));
+
+  // ---- whole-file search ---------------------------------------------------
+  const found = await ccFindHistory(multi, 'seg0 ask', 6);
+  check('search reaches rows outside the painted page',
+    found.ready === true && found.matches.length === 6,
+    JSON.stringify({ total: found.total, n: found.matches.length }));
+  check('a hit names the page that would paint it',
+    found.matches.every((m) => m.page >= 1) && found.matches[0].page >= 1,
+    JSON.stringify(found.matches[0]));
+  check('a hit carries the line it was found in',
+    /seg0 ask/.test(found.matches[0].text || ''), found.matches[0].text);
+  check('every hit in the file is counted, not just the ones kept',
+    found.total >= found.matches.length && found.total >= 8, String(found.total));
+  const miss = await ccFindHistory(multi, 'phrase-that-is-not-there', 6);
+  check('a miss is a clean answer', miss.ready === true && miss.total === 0);
+  const short = await ccFindHistory(multi, 's', 6);
+  check('one character is not a search', short.ready === false || short.total === 0);
 
   // ---- pages: the first paint is a window, the rest is on request ----------
   const paged = 'dddddddd-eeee-ffff-0000-111111111111';

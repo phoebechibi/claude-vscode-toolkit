@@ -223,7 +223,7 @@ function type(ctx, text) {
   input.dispatch('input', { target: input });
 }
 
-(() => {
+(async () => {
   const ctx = scenario();
   check('nothing is added to the page until it is used', !barOf(ctx));
 
@@ -421,6 +421,25 @@ function type(ctx, text) {
   type(ctx, 'ghostmarker');
   check('a hit in a container we cannot open is not counted',
     countOf(ctx) === '0/0', countOf(ctx));
+
+  // ---- the part of the transcript that is not painted ----------------------
+  const hctx = scenario();
+  let asked = null;
+  hctx.window.__ccHistMore = true;
+  hctx.window.__ccHistFind = (q) => {
+    asked = q;
+    return Promise.resolve({ matches: [{ page: 4, text: 'older hit' }] });
+  };
+  hctx.fire('keydown', { key: 'f', metaKey: true });
+  type(hctx, 'brown');
+  await new Promise((r) => setTimeout(r, 0));
+  check('a search also asks the host about unloaded history',
+    asked === 'brown', String(asked));
+  const olderBtn = barOf(hctx).childNodes.find(
+    (c) => c.getAttribute && c.getAttribute('data-ccf-older') === '1');
+  check('matches outside the painted half are advertised',
+    olderBtn && olderBtn.style.display !== 'none' && /in history/.test(countOf(hctx)),
+    (olderBtn && olderBtn.style.display) + ' | ' + countOf(hctx));
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);
