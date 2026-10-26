@@ -2854,13 +2854,30 @@
     return h.matches || [];
   }
 
+  // Matches that sit above the loaded window: the only ones a click can
+  // actually bring into view.
+  function olderMatches() {
+    var page = Number(window.__ccHistPage) || 1;
+    return historyMatches().filter(function (m) { return (Number(m.page) || 1) > page; });
+  }
+
   function paintOlder(painted) {
-    var older = historyMatches().length;
+    var older = olderMatches().length;
+    var all = historyMatches().length;
     var btn = FIND.older;
-    if (btn) btn.style.display = older ? "" : "none";
-    if (btn) btn.title = "Search " + older + " more match" + (older === 1 ? "" : "es") + " in unloaded history";
-    if (FIND.count && older) {
-      FIND.count.textContent = FIND.count.textContent + " · " + older + " in history";
+    // Nothing painted and nothing above the window means the query only lives
+    // in rows the DOM cannot reach; the button is still the way there.
+    var offer = older > 0 || (all > 0 && !painted);
+    if (btn) {
+      btn.style.display = offer ? "" : "none";
+      btn.textContent = offer ? (older > 0 ? "⤒" + older : "⤒") : "⤒";
+      btn.title = older > 0
+        ? "Load " + older + " earlier match" + (older === 1 ? "" : "es")
+        : "Load the page holding this match";
+    }
+    if (FIND.count && offer) {
+      FIND.count.textContent =
+        FIND.count.textContent + (older > 0 ? " · " + older + " older" : " · in history");
     }
   }
 
@@ -2904,11 +2921,19 @@
   }
 
   function gotoOlderMatch() {
-    var matches = historyMatches();
+    var matches = olderMatches();
+    if (!matches.length) matches = historyMatches();
     if (!matches.length) return;
     var page = Number(matches[0].page) || 1;
     var have = Number(window.__ccHistPage) || 1;
-    if (page <= have) return;
+    if (page <= have) {
+      // Already on that page: the rows are here, they just did not match as
+      // text the find bar can read. Re-run it once the view has settled.
+      setTimeout(function () {
+        if (FIND.open && FIND.query) runFind(FIND.query, true);
+      }, 80);
+      return;
+    }
     window.__ccHistPage = page;
     window.__ccHistMore = true;
     var pending = earlierLoad(window.__ccSession);
@@ -3007,7 +3032,9 @@
         if (!ev) return;
         if (ev.key === "Enter") {
           if (ev.preventDefault) ev.preventDefault();
-          gotoMatch(ev.shiftKey ? -1 : 1);
+          // With nothing painted, Enter is the reader asking "then where is it".
+          if (!FIND.matches.length && historyMatches().length) gotoOlderMatch();
+          else gotoMatch(ev.shiftKey ? -1 : 1);
         } else if (ev.key === "Escape") {
           if (ev.preventDefault) ev.preventDefault();
           if (ev.stopPropagation) ev.stopPropagation();

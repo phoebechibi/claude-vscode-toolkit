@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.33] - 2026-10-27
+
+### Changed
+
+- **The find bar says where the unloaded matches are, and takes you there.**
+  The counter reads `0/0 · 23 older` instead of implying something is broken,
+  the button carries the count (`⤒23`), and Enter on a query with no painted
+  hit loads the page holding the first older match instead of doing nothing.
+
 ## [0.11.32] - 2026-10-27
 
 ### Added

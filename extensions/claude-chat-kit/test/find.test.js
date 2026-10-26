@@ -438,8 +438,9 @@ function type(ctx, text) {
   const olderBtn = barOf(hctx).childNodes.find(
     (c) => c.getAttribute && c.getAttribute('data-ccf-older') === '1');
   check('matches outside the painted half are advertised',
-    olderBtn && olderBtn.style.display !== 'none' && /in history/.test(countOf(hctx)),
-    (olderBtn && olderBtn.style.display) + ' | ' + countOf(hctx));
+    olderBtn && olderBtn.style.display !== 'none' &&
+      /1 older/.test(countOf(hctx)) && olderBtn.textContent === '⤒1',
+    (olderBtn && olderBtn.textContent) + ' | ' + countOf(hctx));
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);
