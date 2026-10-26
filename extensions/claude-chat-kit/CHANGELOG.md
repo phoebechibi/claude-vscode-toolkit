@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.28] - 2026-10-27
+
+### Changed
+
+- **A page is three screens, not one.** 200 rows per page was a single
+  viewport in a busy session; the window is now 600 rows per page (page one
+  covers roughly an hour here, with 214 tool calls and 149 thoughts).
+- **The pill can no longer stick in its loading state.** It is rebuilt for the
+  page it belongs to, and a reload that never settles puts the button back
+  after eight seconds.
+
+### Fixed
+
+- **The diagnostics now actually reach a log.** `console.log` from inside the
+  official host lands nowhere readable, so both the page summary and the
+  view-side report are appended to `claude-chat-kit.log` in the system temp
+  directory instead.
+
 ## [0.11.27] - 2026-10-27
 
 ### Changed

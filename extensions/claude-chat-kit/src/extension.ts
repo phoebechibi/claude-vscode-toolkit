@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen34*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen35*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -283,7 +283,7 @@ const HOST_CASE_SNIPPET =
   // seconds after a splice. The host can only say what it handed over; this is
   // the one place that sees what the message list actually kept.
   'case"cc_hist_report":{' +
-  'try{console.log("[claude-chat-kit] view "+JSON.stringify($.request.data||null));}catch(e){}' +
+  'ccLog("view "+JSON.stringify($.request.data||null));' +
   'return {type:"cc_hist_report_response",ok:true};}' +
   // The view knows its channel id; the channel knows its session id; the
   // session id names the transcript on disk. ready:false means "no channel yet",
@@ -297,8 +297,8 @@ const HOST_CASE_SNIPPET =
   // One line per page in the host log. When the view looks empty the first
   // question is always whether the splice had anything to splice, and this
   // answers it without a round trip through devtools.
-  'try{console.log("[claude-chat-kit] history page "+($.request.page||1)+": "+' +
-  '((hr&&hr.records&&hr.records.length)||0)+" records, boundary "+JSON.stringify((hr&&hr.boundary)||null));}catch(e){}' +
+  'ccLog("page "+($.request.page||1)+" records "+((hr&&hr.records&&hr.records.length)||0)+' +
+  '" blocks "+ccBlocks(hr&&hr.records)+" boundary "+JSON.stringify((hr&&hr.boundary)||null));' +
   'return Object.assign({type:"cc_history_response"},hr);}' +
   // In-place rewind: the official fork branches into a new session, which is
   // not what "edit the prompt I already sent" wants. Cut this session's
@@ -411,6 +411,12 @@ const HOST_FN = [
   // JSONL on disk still has them. Parsed once per file revision (mtime+size),
   // because a compaction-prone session is long and this runs on demand.
   "var ccHistCache=Object.create(null);",
+  // console.log from the official host goes nowhere readable, so the record
+  // goes to a file both halves can append to.
+  "function ccLog(msg){try{",
+  'var fs9=require("fs"),os9=require("os"),p9=require("path"),f9=p9.join(os9.tmpdir(),"claude-chat-kit.log");',
+  "fs9.appendFileSync(f9,new Date().toISOString()+' '+String(msg)+String.fromCharCode(10));",
+  "}catch(e){}}",
   // Session bookkeeping the renderer never reads (measured against the view
   // bundle). A long history is mostly envelope otherwise: a dozen inert fields
   // per line cost more than the text of the conversation itself.
@@ -502,6 +508,12 @@ const HOST_FN = [
   "out.is_meta=r.isMeta===true||r.isCompactSummary===true||r.isVisibleInTranscriptOnly===true;",
   "if(tools.length)out.tools=tools;",
   "return out;}",
+  "function ccBlocks(recs){",
+  "if(!recs||!recs.length)return 'none';",
+  'var t=0,h=0,u=0,i,j,cs,ty;',
+  "for(i=0;i<recs.length;i++){cs=(recs[i]&&recs[i].message&&recs[i].message.content)||[];",
+  'for(j=0;j<cs.length;j++){ty=cs[j]&&cs[j].type;if(ty==="tool_use")u++;else if(ty==="thinking")h++;else if(ty==="text")t++;}}',
+  'return "text "+t+" think "+h+" tool "+u;}',
   "async function ccSessionHistory(id,page){",
   'var fs=require("fs"),fsp=fs.promises,os=require("os"),path=require("path"),',
   "out={records:[],boundary:null,ready:false};",
@@ -531,7 +543,7 @@ const HOST_FN = [
   // the densest segment happened to contain — and paging then only added
   // detail to the same window instead of reaching further back. Each page now
   // covers the last ROWPAGE*page rows before the boundary, in full.
-  "var ROWPAGE=200,MAX_SCAN=67108864,CHUNK=262144,MAX_ROWS=ROWPAGE*page,",
+  "var ROWPAGE=600,MAX_SCAN=67108864,CHUNK=262144,MAX_ROWS=ROWPAGE*page,",
   "MAX_CHARS=300000*page,",
   // Payload guards only: a page is meant to be read, so nothing inside the
   // window is dropped for budget reasons any more.
@@ -919,6 +931,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen34*/",
     "\n;/*cc-changed-files-card-gen33*/",
     "\n;/*cc-changed-files-card-gen32*/",
     "\n;/*cc-changed-files-card-gen31*/",
@@ -1366,7 +1379,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen35", "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +

@@ -161,7 +161,7 @@ fs.writeFileSync(file, lines.join('\n'));
   const multi = 'cccccccc-dddd-eeee-ffff-000000000000';
   const segLines = [rec({ type: 'system', subtype: 'pad', pad: 'x'.repeat(5 * 1024 * 1024 + 4096) })];
   for (let segIndex = 0; segIndex < 3; segIndex++) {
-    for (let t = 0; t < 4; t++) {
+    for (let t = 0; t < 8; t++) {
       segLines.push(rec({ type: 'user', origin: { kind: 'human' }, message: { content: `seg${segIndex} ask ${t}` } }));
       segLines.push(rec({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: `seg${segIndex} thought ${t}` }] } }));
       segLines.push(rec({ type: 'assistant', message: { content: [{ type: 'text', text: `seg${segIndex} say ${t}` }] } }));
@@ -181,15 +181,15 @@ fs.writeFileSync(file, lines.join('\n'));
   // A turn adds its companion row and its own row together, so the window can
   // overshoot its stop by one pair.
   check('one page is a bounded window of rows',
-    mres.records.length <= 205, String(mres.records.length));
+    mres.records.length <= 605, String(mres.records.length));
   check('the window starts at the seam, next to the compaction',
     calls.some((c) => c.id.startsWith('t-2-')) && mres.boundary.more === true,
     JSON.stringify(mres.boundary));
   check('the seam keeps the newest segment.s calls',
-    calls.filter((c) => c.id.startsWith('t-2-')).length === 48,
+    calls.filter((c) => c.id.startsWith('t-2-')).length === 96,
     String(calls.filter((c) => c.id.startsWith('t-2-')).length));
 
-  const far = await ccSessionHistory(multi, 3);
+  const far = await ccSessionHistory(multi, 2);
   const farCalls = far.records.flatMap((r) => (r.message.content || []).filter((b) => b.type === 'tool_use'));
   check('a deeper page reaches the older compactions',
     [0, 1, 2].every((seg) => farCalls.some((c) => c.id.startsWith('t-' + seg + '-'))),
@@ -206,7 +206,7 @@ fs.writeFileSync(file, lines.join('\n'));
   const paged = 'dddddddd-eeee-ffff-0000-111111111111';
   const wide = [rec({ type: 'system', subtype: 'pad', pad: 'x'.repeat(5 * 1024 * 1024 + 4096) })];
   for (let segIndex = 0; segIndex < 2; segIndex++) {
-    for (let t = 0; t < 8; t++) {
+    for (let t = 0; t < 16; t++) {
       wide.push(rec({ type: 'user', origin: { kind: 'human' }, message: { content: `wide ${segIndex} ${t}` } }));
       wide.push(rec({ type: 'assistant', message: { content: [{ type: 'text', text: `reply ${segIndex} ${t}` }] } }));
       for (let c = 0; c < 10; c++) {
@@ -234,9 +234,11 @@ fs.writeFileSync(file, lines.join('\n'));
   // ---- the RPC case --------------------------------------------------------
   const runCase = (channels, request, enabled = true) => {
     const body = 'return (async()=>{switch("cc_history"){' + CASE + '}})()';
-    const fn = new Function('$', 'D1', 'ccReviewDiffs', 'ccFileStats', 'ccSessionHistory', body);
+    const fn = new Function('$', 'D1', 'ccReviewDiffs', 'ccFileStats', 'ccSessionHistory',
+      'ccLog', 'ccBlocks', body);
     const D1 = { workspace: { getConfiguration: () => ({ get: (k) => (k === 'history' ? enabled : undefined) }) } };
-    return fn.call({ channels }, { request }, D1, null, null, ccSessionHistory);
+    return fn.call({ channels }, { request }, D1, null, null, ccSessionHistory,
+      () => {}, (recs) => (recs && recs.length ? 'blocks' : 'none'));
   };
   let r = await runCase(new Map([[ 'chan-1', { sessionId: SID } ]]), { channelId: 'chan-1' });
   check('case resolves the session through the channel', r.type === 'cc_history_response' && r.ready === true && r.records.length === 5,

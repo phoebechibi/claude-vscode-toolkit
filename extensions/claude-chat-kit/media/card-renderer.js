@@ -857,6 +857,7 @@
       border: "1px dashed var(--app-input-border,rgba(128,128,128,.35))",
     });
     bar.setAttribute(EARLIER_ATTR, "1");
+    bar.__ccfPage = Number(window.__ccHistPage) || 1;
     bar.setAttribute("role", "button");
     bar.setAttribute("tabindex", "0");
     bar.textContent = "Load earlier conversation";
@@ -907,6 +908,16 @@
     return wrap;
   }
 
+  function resetBar(bar) {
+    if (!bar) return;
+    bar.__ccfBusy = false;
+    bar.__ccfPage = Number(window.__ccHistPage) || 1;
+    bar.style.opacity = "";
+    bar.style.cursor = "pointer";
+    bar.style.borderColor = "";
+    bar.textContent = "Load earlier conversation";
+  }
+
   function loadEarlier(bar) {
     if (bar && bar.__ccfBusy) return;
     var session = window.__ccSession;
@@ -949,16 +960,24 @@
       grown.scrollTop = before.top + added;
       anchored = true;
     }
+    // A reload that never settles would otherwise leave the pill spinning for
+    // good; give it a few seconds and put the button back.
+    try {
+      setTimeout(function () {
+        if (bar && bar.__ccfBusy) resetBar(bar);
+      }, 8000);
+    } catch (e) {}
     pending.then(
       function () {
         anchor();
+        if (bar) bar.__ccfBusy = false;
         // Markdown and tool rows settle a frame later; re-anchor once.
         try {
           setTimeout(anchor, 120);
         } catch (e) {}
       },
       function () {
-        if (bar) bar.__ccfBusy = false;
+        resetBar(bar);
         toast("Could not load earlier turns — reopen the chat tab.");
       },
     );
@@ -974,6 +993,11 @@
     if (window.__ccHistState !== "injected" || !window.__ccHistMore) {
       if (have && have.parentNode) have.parentNode.removeChild(have);
       return false;
+    }
+    var page = Number(window.__ccHistPage) || 1;
+    if (have && have.__ccfPage !== page) {
+      if (have.parentNode) have.parentNode.removeChild(have);
+      have = null;
     }
     if (have) return true;
     var box = messagesBox();
