@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen26*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen27*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -745,6 +745,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen26*/",
     "\n;/*cc-changed-files-card-gen25*/",
     "\n;/*cc-changed-files-card-gen24*/",
     "\n;/*cc-changed-files-card-gen23*/",
@@ -825,6 +826,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen26*/") ||
     src.includes("/*cc-changed-files-card-gen25*/") ||
     src.includes("/*cc-changed-files-card-gen24*/") ||
     src.includes("/*cc-changed-files-card-gen23*/") ||
@@ -1159,7 +1161,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +

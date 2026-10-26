@@ -61,8 +61,9 @@ Four independent chat-webview enhancements for the Claude Code native UI:
      thousands of words "from you" that you never typed. It now collapses to
      `Compacted summary · Nk characters, written by Claude Code — show it`,
      one click (or Enter/Space) to read; find expands it on the way to a hit.
-     The recovery path never injects those lines; this is our fold on top of
-     what the host serves.
+     Expanded, it is framed as a dashed system panel rather than a bubble, so
+     it never reads as something you typed. The recovery path never injects
+     those lines; this is our fold on top of what the host serves.
    - **Fallback block**: if rows are still missing — the recovery read fails,
      or a future build trims somewhere else — a collapsed
      **Earlier conversation · N messages before compaction** block sits above
@@ -118,7 +119,8 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    `n/total`, `↑`/`↓` or Enter / Shift+Enter to step through the hits, `×` or
    Escape to close. Highlights use the CSS Custom Highlight API, so no spans are
    injected into the transcript and React re-renders cannot eat them; the bar
-   also re-runs while a reply streams, staying on the hit you stepped to. A hit
+   also re-runs while a reply streams, staying on the hit you stepped to, and
+   says `3/13 · 2 here` when several hits share one message. A hit
    inside collapsed content (tool output, a folded code block, a thinking
    block, the *Earlier conversation* block, an official *Show more*) opens it on
    the way there, so the jump lands on text rather than on an empty row; a hit
@@ -176,7 +178,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.15.vsix
+  code --install-extension claude-chat-kit-0.11.16.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension

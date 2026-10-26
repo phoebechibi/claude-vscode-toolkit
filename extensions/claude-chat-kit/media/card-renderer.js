@@ -1024,6 +1024,12 @@
     style.textContent =
       "[data-ccf-summary]{margin:6px 0}" +
       "[data-ccf-summary='0'] [data-ccf-summary-body]{display:none!important}" +
+      // Expanded, it must not read as something typed: no bubble chrome, a
+      // dashed frame and a system-ish face instead.
+      "[data-ccf-summary] [data-ccf-summary-body]{background:transparent!important;" +
+      "border:1px dashed var(--app-input-border,rgba(128,128,128,.35))!important;" +
+      "border-radius:6px!important;padding:8px 10px!important;font-size:11.5px!important;" +
+      "line-height:1.5!important;max-height:60vh;overflow:auto}" +
       ".ccf-summary-bar{display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:6px;" +
       "cursor:pointer;user-select:none;font-size:11.5px;line-height:1.4;" +
       "color:var(--app-secondary-foreground,inherit);" +
@@ -2353,10 +2359,31 @@
     api.highlights.delete("ccf-find-current");
   }
 
+  function rowOf(node) {
+    var el = node && node.nodeType === 3 ? node.parentNode : node;
+    try {
+      return el && el.closest ? el.closest("[data-transcript-message]") : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   function updateFindCount() {
     if (!FIND.count) return;
     var total = FIND.matches.length;
-    FIND.count.textContent = total ? FIND.index + 1 + "/" + total : "0/0";
+    if (!total) {
+      FIND.count.textContent = "0/0";
+      return;
+    }
+    // Two hits in one message look like the same place on screen; say so
+    // rather than letting the arrow seem broken.
+    var row = rowOf(FIND.matches[FIND.index].node);
+    var here = 0;
+    if (row) {
+      for (var i = 0; i < total; i++) if (rowOf(FIND.matches[i].node) === row) here++;
+    }
+    FIND.count.textContent =
+      FIND.index + 1 + "/" + total + (here > 1 ? " · " + here + " here" : "");
   }
 
   // A hit can sit inside something the reader has collapsed — a tool row body,

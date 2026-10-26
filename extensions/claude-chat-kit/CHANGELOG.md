@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.16] - 2026-10-27
+
+### Changed
+
+- **The find counter names hits that share a message.** Two occurrences inside
+  one answer are two matches but one place on screen, which reads as the arrow
+  being stuck; the counter now says `3/13 · 2 here` instead.
+- **An expanded compaction summary is framed as a system panel**, not a user
+  bubble: dashed border, no bubble background, smaller face. The text is the
+  same node, so find still works inside it — it just no longer looks typed.
+
 ## [0.11.15] - 2026-10-27
 
 ### Added

@@ -314,10 +314,11 @@ function type(ctx, text) {
   type(ctx, 'pairmarker');
   const first = ctx.box.scrollTop;
   check('the first of two hits in one message is parked in view',
-    ctx.find.state.index === 0 && countOf(ctx) === '1/2', countOf(ctx));
+    ctx.find.state.index === 0 && countOf(ctx) === '1/2 · 2 here', countOf(ctx));
   inputOf(ctx).dispatch('keydown', { key: 'Enter' });
   check('stepping to the second hit in the same message moves the view',
-    ctx.find.state.index === 1 && ctx.box.scrollTop !== first,
+    ctx.find.state.index === 1 && ctx.box.scrollTop !== first &&
+    countOf(ctx) === '2/2 · 2 here',
     countOf(ctx) + ' scroll ' + first + ' → ' + ctx.box.scrollTop);
 
   // ---- a hit inside collapsed content is opened on the way to it ----------
