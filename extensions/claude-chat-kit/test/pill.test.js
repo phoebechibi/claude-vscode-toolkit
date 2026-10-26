@@ -25,6 +25,7 @@ class Elem {
     this.tabIndex = -1;
   }
   get firstChild() { return this.children[0] || null; }
+  get parentElement() { return this.parentNode; }
   appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
   insertBefore(c, ref) {
     c.parentNode = this;
@@ -160,8 +161,8 @@ function addRow(ctx, opts) {
   tick(ctx);
   check('scrolling up a screen brings the pill out', shown(ctx), label(ctx));
   check('with nothing new it reads as a jump, not a count', label(ctx) === 'Jump to latest', label(ctx));
-  check('the pill is centred over the transcript, above the composer',
-    pill(ctx).style.left === '350px' && pill(ctx).style.top === '610px',
+  check('without a composer to measure, it keeps 100px clear of the bottom',
+    pill(ctx).style.left === '350px' && pill(ctx).style.top === '510px',
     pill(ctx).style.left + ' / ' + pill(ctx).style.top);
   check('it is a focusable button with a label',
     pill(ctx).getAttribute('role') === 'button' && pill(ctx).tabIndex === 0 &&
@@ -206,6 +207,20 @@ function addRow(ctx, opts) {
   addRow(short, { text: 'only a line' });
   tick(short);
   check('a short transcript never shows it', !shown(short), label(short) || '(hidden)');
+
+  // ---- the composer covers the transcript's bottom -----------------------
+  const withComposer = scenario({});
+  const composer = new Elem('div', 'inputContainer_07S1Yg');
+  composer.top = 520;
+  composer.h = 80;
+  withComposer.box.parentNode.appendChild(composer);
+  addRow(withComposer, { text: 'prompt one' });
+  addRow(withComposer, { assistant: true, text: 'answer' });
+  withComposer.box.scrollTop = 0;
+  tick(withComposer);
+  check('the pill floats above the composer, not behind it',
+    shown(withComposer) && pill(withComposer).style.top === '480px',
+    pill(withComposer).style.top);
 
   // ---- styles ship with it ----------------------------------------------
   const css = ctx.head.children.map((c) => c._text || '').join('');

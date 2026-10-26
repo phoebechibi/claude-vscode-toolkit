@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.3] - 2026-10-26
+
+### Fixed
+
+- **Back to latest was parked behind the composer.** The official layout keeps
+  the scroll region at full height and paints the input over its last stretch
+  (the message list ends with a spacer of the composer's own height), so
+  anchoring the pill to the bottom of the transcript put it underneath the
+  input. It now measures the composer sibling and floats above it; when that
+  element cannot be found it keeps a 100px clearance from the box bottom, so
+  the pill is visible either way.
+
 ## [0.11.2] - 2026-10-26
 
 ### Added

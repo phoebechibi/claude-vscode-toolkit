@@ -1598,12 +1598,38 @@
     box.scrollTop = box.scrollHeight;
   }
 
+  // The composer is painted over the bottom of the transcript — the official
+  // layout gives the message list a trailing spacer of the composer's height
+  // and floats the input on top of it — so the scroll box's own bottom is
+  // behind the input. Anchor to the composer's top instead and fall back to a
+  // fixed clearance when the markup has no element we recognise.
+  var PILL_CLEARANCE = 100;
+
+  function composerTop(box) {
+    var wrap = box.parentElement;
+    if (!wrap) return 0;
+    var kids = wrap.children || [];
+    var best = 0;
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      if (k === box || !k.getBoundingClientRect) continue;
+      if (String(k.className || "").indexOf("inputContainer_") < 0) continue;
+      var r = k.getBoundingClientRect();
+      if (r && r.height > 0 && r.top > 0 && (best === 0 || r.top < best)) best = r.top;
+    }
+    return best;
+  }
+
   function placePill(box) {
     var node = PILL.node;
     if (!node || !box.getBoundingClientRect) return;
     var r = box.getBoundingClientRect();
     if (!r || !r.height) return;
-    node.style.top = Math.round(r.top + r.height - 40) + "px";
+    var floor = r.top + r.height - PILL_CLEARANCE;
+    var top = composerTop(box) || floor;
+    if (top > floor) top = floor;
+    if (top < r.top + 30) top = r.top + 30;
+    node.style.top = Math.round(top - 40) + "px";
     node.style.left = Math.round(r.left + r.width / 2) + "px";
   }
 
