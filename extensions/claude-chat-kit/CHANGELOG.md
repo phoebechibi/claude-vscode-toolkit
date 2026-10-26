@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.9] - 2026-10-26
+
+### Fixed
+
+- **Edit & rewind still ended with "reload the window".** The session handle was
+  captured from the composer's restart prop, which only renders while a slash
+  popup is open — so it was almost never set. The capture moved to the
+  user-message component, which renders for every prompt; the restart now runs
+  as intended, in place.
+
 ## [0.11.8] - 2026-10-26
 
 ### Fixed

@@ -53,11 +53,19 @@ const MARKER_D = "/*cc-cf-open-d*/";
 // The chat session object itself, captured at render time so the view can ask
 // it to restart after the transcript under it was rewritten.
 const MARKER_E = "/*cc-cf-session*/";
-const ANCHOR_E = "onRestartClaude:async()=>{await J.restartClaude()}";
+// Captured on the user-message component: it renders for every prompt, so the
+// handle exists whether or not any particular popup is open. (The composer's
+// restart prop was the first attempt and only renders with a slash popup.)
+const ANCHOR_E =
+  "function Zb1({context:$,session:J,message:Z,containerRef:X,promptText:Y,onCreateNewSession:Q,onRewindError:z}){";
 const REPLACE_E =
-  MARKER_E + "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
+  ANCHOR_E + MARKER_E + "try{window.__ccSession=J}catch(e){}";
+// The 0.11.8 spelling, so an install of it is upgraded cleanly.
+const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
+const LEGACY_E_BODY =
+  "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen19*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen20*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -666,6 +674,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen19*/",
     "\n;/*cc-changed-files-card-gen18*/",
     "\n;/*cc-changed-files-card-gen17*/",
     "\n;/*cc-changed-files-card-gen16*/",
@@ -687,6 +696,7 @@ function unpatchSurgical(src: string): string {
     out = out.split(snip).join("");
   }
   out = out.split(REPLACE_E).join(ANCHOR_E);
+  out = out.split(MARKER_E + LEGACY_E_BODY).join(LEGACY_E_ANCHOR);
   out = out.split(V1_ANCHOR).join('sendInput($,J,Z,X){');
   for (const [open, close] of [
     [CARD_OPEN, CARD_CLOSE],
@@ -738,6 +748,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen19*/") ||
     src.includes("/*cc-changed-files-card-gen18*/") ||
     src.includes("/*cc-changed-files-card-gen17*/") ||
     src.includes("/*cc-changed-files-card-gen16*/") ||
@@ -1065,7 +1076,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
