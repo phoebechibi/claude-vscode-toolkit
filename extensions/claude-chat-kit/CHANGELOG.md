@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.31] - 2026-10-27
+
+### Fixed
+
+- **The unloaded gap on the rail was scrolling out of view.** The lane follows
+  the reader, so a mark at the top of the lane was only visible while at the
+  top of the transcript. It is now sticky to the lane's top edge, thicker, and
+  reports itself into the history log (`{"why":"rail",…}`) so its absence can
+  be measured rather than assumed.
+
 ## [0.11.30] - 2026-10-27
 
 ### Changed

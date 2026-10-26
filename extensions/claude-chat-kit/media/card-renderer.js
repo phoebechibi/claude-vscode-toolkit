@@ -1756,26 +1756,43 @@
       RAIL.pointer = null;
       var mode = RAIL_MODES[RAIL.mode];
       RAIL.more = moreNow;
+      if (RAIL.reported !== moreNow) {
+        RAIL.reported = moreNow;
+        try {
+          var conn = window.__ccSession && window.__ccSession.connection && window.__ccSession.connection.value;
+          if (conn && typeof conn.sendRequest === "function") {
+            conn.sendRequest({
+              type: "cc_hist_report",
+              data: { why: "rail", turns: rows.length, more: moreNow, mode: RAIL.mode },
+            });
+          }
+        } catch (e) {}
+      }
       // Turns still on disk are part of the session's shape: show the gap as a
       // dashed tick that loads them, instead of pretending the transcript
       // starts where the loaded half does.
       if (moreNow) {
+        // Sticky: the lane scrolls to follow the reader, and the one mark that
+        // must never scroll away is the one saying "there is more above".
         var ghost = el("div", {
           height: RAIL_ITEM_H + "px",
           marginBottom: RAIL_ITEM_GAP + "px",
           flex: "0 0 auto",
+          position: "sticky",
+          top: "0",
+          zIndex: "2",
           cursor: "pointer",
-          opacity: ".5",
+          opacity: ".7",
         });
         ghost.setAttribute("data-ccf-ghost", "1");
         ghost.setAttribute("aria-label", "Load earlier turns");
         ghost.title = "Earlier turns are not loaded yet — click to load them";
         ghost.tabIndex = 0;
         var gbar = el("span", {
-          width: mode.resting + "px",
-          height: "1px",
-          borderTop: "1px dashed var(--app-secondary-foreground,#8b949e)",
-          background: "transparent",
+          display: "block",
+          width: mode.resting + 4 + "px",
+          height: "0px",
+          borderTop: "2px dashed var(--app-secondary-foreground,#8b949e)",
           pointerEvents: "none",
         });
         ghost.appendChild(gbar);
