@@ -42,6 +42,9 @@ const lines = [
   rec({ type: 'system', subtype: 'pad', pad: 'x'.repeat(5 * 1024 * 1024 + 4096) }),
   rec({ type: 'user', uuid: 'u-1', origin: { kind: 'human' }, timestamp: '2026-10-01T10:00:00Z', message: { content: 'first question' } }),
   rec({ type: 'assistant', uuid: 'u-2', timestamp: '2026-10-01T10:00:05Z', message: { content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'text', text: 'first answer' }] } }),
+  // a call and its result: the result is a separate user line of its own
+  rec({ type: 'assistant', uuid: 'u-3', timestamp: '2026-10-01T10:00:07Z', message: { content: [{ type: 'tool_use', id: 'tu-1', name: 'Read', input: { file_path: 'a.ts' } }] } }),
+  rec({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu-1', content: 'file body' }] } }),
   // tool plumbing: user role, no text, not human
   rec({ type: 'user', message: { content: [{ type: 'tool_result', content: 'ok' }] } }),
   // slash-command expansion: user role with text, still not something typed
@@ -61,8 +64,9 @@ fs.writeFileSync(file, lines.join('\n'));
 
   const res = await ccSessionHistory(SID);
   check('ready after a session id resolves', res.ready === true, JSON.stringify(res.ready));
-  check('two pre-compaction messages kept', res.records.length === 2, JSON.stringify(res.records.map((r) => r.message.role)));
-  check('boundary count is the lost half', res.boundary && res.boundary.count === 2, JSON.stringify(res.boundary));
+  check('the restored turns keep the call and its result',
+    res.records.length === 4, JSON.stringify(res.records.map((r) => r.message.role)));
+  check('boundary count is the lost half', res.boundary && res.boundary.count === 3, JSON.stringify(res.boundary));
   check('first message is the human prompt',
     res.records[0].message.role === 'user' && textOf(res.records[0]) === 'first question',
     JSON.stringify(textOf(res.records[0])));
@@ -85,9 +89,20 @@ fs.writeFileSync(file, lines.join('\n'));
     JSON.stringify(res.records[1].message.content.map((b) => b.type)));
   check('thinking stays a thinking block', res.records[1].message.content[0].type === 'thinking' &&
     res.records[1].message.content[0].thinking === 'hmm');
-  check('records carry no tool blocks in their content',
-    res.records.every((r) => r.message.content.every((b) => b.type === 'text' || b.type === 'thinking')),
-    JSON.stringify(res.records.map((r) => r.message.content.map((b) => b.type))));
+  const call = res.records[2];
+  const result = res.records[3];
+  check('the call keeps its tool_use block',
+    call.message.content.length === 1 && call.message.content[0].type === 'tool_use' &&
+    call.message.content[0].id === 'tu-1' && call.message.content[0].name === 'Read',
+    JSON.stringify(call.message.content));
+  check('a companion row carries the matching tool_result',
+    result.type === 'user' && result.message.content.length === 1 &&
+    result.message.content[0].type === 'tool_result' &&
+    result.message.content[0].tool_use_id === 'tu-1' &&
+    result.message.content[0].content[0].text === 'file body',
+    JSON.stringify(result.message.content));
+  check('the companion sits right after its call',
+    res.records[3] === result && res.records[2] === call && res.records.length === 4);
 
   // ---- cache ---------------------------------------------------------------
   const again = await ccSessionHistory(SID);
@@ -96,8 +111,8 @@ fs.writeFileSync(file, lines.join('\n'));
   fs.appendFileSync(file, rec({ type: 'user', origin: { kind: 'human' }, message: { content: 'third question' } }) + '\n');
   const grown = await ccSessionHistory(SID);
   check('grown file re-parses', grown.records !== res.records);
-  check('grown file still recovers the same half', grown.records.length === 2, String(grown.records.length));
-  check('the appended turn is post-boundary, not pre', grown.boundary.count === 2, JSON.stringify(grown.boundary));
+  check('grown file still recovers the same half', grown.records.length === 4, String(grown.records.length));
+  check('the appended turn is post-boundary, not pre', grown.boundary.count === 3, JSON.stringify(grown.boundary));
 
   // ---- unknown / unstarted sessions ---------------------------------------
   const other = await ccSessionHistory('99999999-9999-9999-9999-999999999999');
@@ -124,7 +139,7 @@ fs.writeFileSync(file, lines.join('\n'));
     return fn.call({ channels }, { request }, D1, null, null, ccSessionHistory);
   };
   let r = await runCase(new Map([[ 'chan-1', { sessionId: SID } ]]), { channelId: 'chan-1' });
-  check('case resolves the session through the channel', r.type === 'cc_history_response' && r.ready === true && r.records.length === 2,
+  check('case resolves the session through the channel', r.type === 'cc_history_response' && r.ready === true && r.records.length === 4,
     JSON.stringify({ type: r.type, ready: r.ready, n: r.records.length }));
   r = await runCase(new Map(), { channelId: 'nope' });
   check('unknown channel reports not-ready', r.ready === false && r.type === 'cc_history_response');

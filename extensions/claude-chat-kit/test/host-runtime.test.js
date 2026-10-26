@@ -73,15 +73,19 @@ const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession } = mod.ex
     rec && JSON.stringify(rec.tools));
   check('command tools summarize by their command', rec && rec.tools[1].detail === 'npm test --watch',
     rec && rec.tools[1].detail);
-  check('the spliced content stays text-only (a tool row would look stuck)',
-    rec && rec.message.content.length === 1 && rec.message.content[0].type === 'text');
+  check('the tool call travels in the content so the view can paint a real row',
+    rec && rec.message.content.length === 3 && rec.message.content[0].type === 'text' &&
+    rec.message.content[1].type === 'tool_use' && rec.message.content[1].name === 'Read' &&
+    rec.message.content[1].input.file_path === 'src/a.ts',
+    JSON.stringify(rec && rec.message.content.map((b) => b.type)));
   const onlyTools = ccHistRecord({
     type: 'assistant',
     message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'b.ts' } }] },
   });
   check('a tool-only record still becomes a row',
-    onlyTools && onlyTools.tools.length === 1 && onlyTools.message.content.length === 0,
-    JSON.stringify(onlyTools && onlyTools.tools));
+    onlyTools && onlyTools.tools.length === 1 &&
+    onlyTools.message.content.length === 1 && onlyTools.message.content[0].type === 'tool_use',
+    JSON.stringify(onlyTools && onlyTools.message.content.map((b) => b.type)));
 
   // ---- the cc_review branch, run against fake editor plumbing -------------
   const calls = { diff: [], multi: [] };

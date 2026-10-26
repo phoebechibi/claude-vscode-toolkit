@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen28*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen29*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -133,7 +133,11 @@ const SESSION_SNIPPET =
   "var out={};for(var k in res)out[k]=res[k];out.messages=add.concat(res.messages);" +
   // The rail draws its compaction divider after this many prompts; records
   // arrive oldest-first, so counting the user ones is the boundary itself.
-  'var cut=0;for(i=0;i<add.length;i++){if(add[i]&&add[i].type==="user")cut++;}window.__ccHistCut=cut;' +
+  // Only prompts count as turns; the companion tool-result rows do not.
+  "var cut=0;for(i=0;i<add.length;i++){var rec=add[i];if(!rec||rec.type!==\"user\")continue;" +
+  "var cc=rec.message&&rec.message.content,isTool=false;" +
+  "if(Array.isArray(cc)){for(var cj=0;cj<cc.length;cj++){if(cc[cj]&&cc[cj].type===\"tool_result\"){isTool=true;break;}}}" +
+  "if(!isTool)cut++;}window.__ccHistCut=cut;" +
   'window.__ccHistState="injected";return out;' +
   '},function(){window.__ccHistState="error";return res;});' +
   "});};}";
@@ -334,6 +338,28 @@ const HOST_FN = [
   'function ccHistText(c){if(typeof c==="string")return c;if(!Array.isArray(c))return "";var out="",i;',
   'for(i=0;i<c.length;i++){var b=c[i];if(!b||b.type!=="text"||typeof b.text!=="string")continue;',
   'out+=(out?String.fromCharCode(10,10):"")+b.text;}return out;}',
+  // The result half of a tool call. It lives in a *different* transcript line
+  // (a user-role message), so the scan pairs them by tool_use id before the
+  // restored turn can be painted as a real tool row.
+  "function ccToolResultBlocks(c){",
+  "if(!Array.isArray(c))return null;var out=null,i,b,txt;",
+  'for(i=0;i<c.length;i++){b=c[i];if(!b||b.type!=="tool_result"||typeof b.tool_use_id!=="string")continue;',
+  'txt=typeof b.content==="string"?b.content:ccHistText(b.content);',
+  'if(txt.length>800)txt=txt.slice(0,800)+String.fromCharCode(8230);',
+  "(out||(out=[])).push({type:'tool_result',tool_use_id:b.tool_use_id,content:[{type:'text',text:txt}],is_error:b.is_error===true});}",
+  "return out;}",
+  "function ccToolUseIds(c){",
+  "if(!Array.isArray(c))return [];var out=[],i,b;",
+  'for(i=0;i<c.length;i++){b=c[i];if(b&&b.type==="tool_use"&&typeof b.id==="string")out.push(b.id);}',
+  "return out;}",
+  // The companion message that carries those results, so the view pairs it
+  // with the tool_use and paints one finished row instead of a spinner.
+  "function ccHistResults(r,blocks){",
+  'var out={type:"user",uuid:String(r.uuid||"x")+"-tool",message:{role:"user",content:blocks},',
+  'parentUuid:r.uuid||null,is_meta:false,parent_tool_use_id:null,isSynthetic:false};',
+  "if(typeof r.sessionId==='string')out.session_id=r.sessionId;",
+  "if(typeof r.timestamp==='string')out.timestamp=r.timestamp;",
+  "return out;}",
   // A one-line summary of a tool call's argument, for the restored rows.
   "function ccToolBrief(b){",
   'var i=b&&b.input&&typeof b.input==="object"?b.input:{},v="",j,',
@@ -349,16 +375,21 @@ const HOST_FN = [
   // restored tool_use without its result would read as a permanently running
   // tool); tool calls travel beside it in `tools`, which only the fallback
   // block reads.
-  "function ccHistRecord(r){",
+  "function ccHistRecord(r,noTools){",
   'var m=r.message||{},c=m.content,o=[],i,b,tx,tools=[];',
   'if(typeof c==="string")o.push({type:"text",text:c});',
   'else if(Array.isArray(c)){for(i=0;i<c.length;i++){b=c[i];if(!b)continue;',
-  'if(b.type==="tool_use"){if(tools.length<12)tools.push(ccToolBrief(b));continue;}',
+  'if(b.type==="tool_use"){if(noTools)continue;if(tools.length<12)tools.push(ccToolBrief(b));',
+  // Kept whole so the view can render the row itself; the argument is
+  // truncated because a Write payload can be megabytes.
+  "var bi={},bk;try{bi=JSON.parse(JSON.stringify(b.input||{}));}catch(e){bi={};}",
+  "for(bk in bi){if(typeof bi[bk]==='string'&&bi[bk].length>1000)bi[bk]=bi[bk].slice(0,1000);}",
+  'o.push({type:"tool_use",id:typeof b.id==="string"?b.id:"",name:typeof b.name==="string"?b.name:"Tool",input:bi});continue;}',
   'if(b.type==="text"&&typeof b.text==="string")tx=b.text;',
   'else if(b.type==="thinking"&&typeof b.thinking==="string")tx=b.thinking;',
   "else continue;",
   'if(tx.length>8000)tx=tx.slice(0,8000)+String.fromCharCode(10,8230);',
-  'o.push(b.type==="text"?{type:"text",text:tx}:{type:"thinking",thinking:tx});}}',
+  'o.push(b.type==="text"?{type:"text",text:tx}:{type:"thinking",thinking:tx,signature:typeof b.signature==="string"?b.signature:void 0});}}',
   "if(!o.length&&!tools.length)return null;",
   // Everything else travels as it sits in the transcript. The view paints
   // these objects directly, and the fields it keys on (origin, is_meta,
@@ -399,7 +430,8 @@ const HOST_FN = [
   // number of JSON.parse calls, all asynchronously — the extension host never
   // blocks on a whole-file parse.
   "var MAX_SCAN=67108864,CHUNK=262144,MAX_MSGS=600,MAX_CHARS=400000;",
-  "var kept=[],chars=0,preCount=0,found=false,scanned=0,stopped=false;",
+  "var kept=[],chars=0,preCount=0,found=false,scanned=0,stopped=false,",
+  "pendingResults=Object.create(null),pendingCount=0,msgCount=0,toolCount=0;",
   'var B_CCB=Buffer.from(String.fromCharCode(34)+"compact_boundary"+String.fromCharCode(34)),',
   'B_USR=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"user"+String.fromCharCode(34)),',
   'B_AST=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"assistant"+String.fromCharCode(34));',
@@ -423,16 +455,36 @@ const HOST_FN = [
   // as plain prompts turns a summary into a bubble that looks typed.
   "if(!m||m.isSidechain||m.isCompactSummary||m.isMeta||m.isVisibleInTranscriptOnly)return;",
   'if(m.type!=="user"&&m.type!=="assistant")return;',
+  // A tool result is a user-role line of its own; walking backwards reaches it
+  // before the call it belongs to, so it waits here to be attached.
+  'if(m.type==="user"){var rb=ccToolResultBlocks(m.message&&m.message.content);',
+  "if(rb){for(var rj=0;rj<rb.length;rj++){if(pendingCount<400){pendingResults[rb[rj].tool_use_id]=rb[rj];pendingCount++;}}}}",
   "t=ccHistText(m.message&&m.message.content);",
-  "if(!t.trim())return;",
+  // Collect this message's own tool results before deciding whether to keep
+  // it: an assistant turn can be nothing but tool calls.
+  "var ui=m.type===\"assistant\"?ccToolUseIds(m.message&&m.message.content):[],",
+  "tbl=[],uj,pr,stripTools=false;",
+  "for(uj=0;uj<ui.length;uj++){pr=pendingResults[ui[uj]];if(pr){tbl.push(pr);delete pendingResults[ui[uj]];}}",
+  // No result collected (outside the window) or over the budget: the call
+  // must not be painted, or the view shows a tool that never finished.
+  "if(ui.length&&(!tbl.length||toolCount+tbl.length>120)){tbl=[];stripTools=true;}",
+  "if(!t.trim()&&!tbl.length)return;",
   // Slash-command expansions, hook output and tool results all carry the user
   // role on disk; only origin.kind==="human" is something the person typed.
   'if(m.type==="user"&&!(m.origin&&m.origin.kind==="human"))return;',
   "preCount++;",
   "if(stopped)return;",
-  "if(kept.length>=MAX_MSGS){stopped=true;return;}",
+  // Only turns with text count against the message budget: the tool rows
+  // annotate the conversation and would otherwise crowd it out.
+  "if(t.trim()&&msgCount>=MAX_MSGS){stopped=true;return;}",
   "chars+=t.length;if(chars>MAX_CHARS){stopped=true;preCount--;return;}",
-  'kept.push({role:m.type,text:t,ts:m.timestamp||null,raw:m});',
+  "if(t.trim())msgCount++;",
+  // Emit the companion first: `kept` is reversed at the end, so this lands
+  // right after the assistant message that owns the calls.
+  "if(tbl.length){var ri,tl=0;for(ri=0;ri<tbl.length;ri++)tl+=tbl[ri].content[0].text.length;",
+  "chars+=tl;toolCount+=tbl.length;",
+  "kept.push({role:'tool',text:'',ts:m.timestamp||null,raw:m,results:tbl});}",
+  'kept.push({role:m.type,text:t,ts:m.timestamp||null,raw:m,noTools:stripTools});',
   "}",
   "var fh=null;",
   'try{fh=await fsp.open(file,"r");}catch(e){return out;}',
@@ -458,7 +510,9 @@ const HOST_FN = [
   "if(!found){ccHistCache[file]={m:st.mtimeMs,s:st.size,r:out};return out;}",
   "kept.reverse();",
   "out.records=[];",
-  "for(i=0;i<kept.length;i++){var rec=ccHistRecord(kept[i].raw);if(rec)out.records.push(rec);}",
+  "for(i=0;i<kept.length;i++){var kk=kept[i],rec;",
+  "if(kk.results){out.records.push(ccHistResults(kk.raw,kk.results));continue;}",
+  "rec=ccHistRecord(kk.raw,kk.noTools===true);if(rec)out.records.push(rec);}",
   "out.boundary={count:preCount,truncated:stopped||scanned>=MAX_SCAN};",
   "ccHistCache[file]={m:st.mtimeMs,s:st.size,r:out};return out;",
   "}",
@@ -745,6 +799,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen28*/",
     "\n;/*cc-changed-files-card-gen27*/",
     "\n;/*cc-changed-files-card-gen26*/",
     "\n;/*cc-changed-files-card-gen25*/",
@@ -827,6 +882,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen28*/") ||
     src.includes("/*cc-changed-files-card-gen27*/") ||
     src.includes("/*cc-changed-files-card-gen26*/") ||
     src.includes("/*cc-changed-files-card-gen25*/") ||
@@ -1163,7 +1219,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +

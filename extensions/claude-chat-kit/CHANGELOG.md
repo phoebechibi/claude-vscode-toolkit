@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.18] - 2026-10-27
+
+### Added
+
+- **Restored turns carry their tool calls again.** The recovery path used to
+  keep text and thinking only, so a pre-compaction turn looked like a reply
+  with no work behind it. Each `tool_use` now travels in the message and its
+  result — which lives on a separate user-role line in the transcript — is
+  paired back in as the companion message the view expects, so the turn paints
+  real, expandable tool rows. Bounded: at most 120 calls, arguments trimmed to
+  1 000 characters, results to 800. A call whose result fell outside the scan
+  is stripped rather than shown as one that never finished, and tool rows no
+  longer eat the message budget that belongs to the conversation text.
+
 ## [0.11.17] - 2026-10-27
 
 ### Fixed
