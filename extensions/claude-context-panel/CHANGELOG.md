@@ -4,6 +4,17 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.1] - 2026-10-27
+
+### Changed
+
+- **Search keeps the toolbar on one row.** With five tabs the field was pushed
+  to a second row, stranded on the left with a blank right half. Search is now
+  an icon at the right edge that expands left over the tabs on click or
+  Cmd/Ctrl+F. Enter, Escape or losing focus collapses it but keeps the filter
+  (the icon turns accent-coloured); a clear button empties it without closing
+  the field.
+
 ## [0.20.0] - 2026-10-27
 
 ### Added

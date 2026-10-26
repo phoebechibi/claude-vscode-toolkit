@@ -84,12 +84,15 @@ body {
 
 /* The toolbar is one horizontal run: scope, then tabs, then search pushed to
    the right edge. No dividers — separation is whitespace, except the single
-   hairline between the scope control and the tabs. */
+   hairline between the scope control and the tabs. It does not wrap: the
+   search is a single icon and the tab group absorbs a narrow column by
+   wrapping inside itself, so the search can never end up alone on row two. */
 .toolbar {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  position: relative;
 }
 
 .grow {
@@ -119,6 +122,7 @@ body {
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
   color: var(--muted);
+  flex: 0 0 auto;
 }
 
 .scope svg {
@@ -153,8 +157,10 @@ body {
   gap: 4px;
   /* Five tabs no longer fit beside the scope control in a narrow editor
      column. Wrapping inside the group keeps every label reachable instead of
-     clipping the last tab; the toolbar itself already wraps. */
+     clipping the last tab; the toolbar itself stays on one row. */
   flex-wrap: wrap;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* No outer track: the reference's tabs are independent pills in whitespace,
@@ -259,7 +265,7 @@ body {
 
 /* The generic button rule is scoped to real buttons only: the tab switcher
    and the colour dots are also <button>s and must keep their own chrome. */
-button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close) {
+button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close):not(.search-toggle):not(.search-clear) {
   font: inherit;
   font-size: var(--toolbar-size);
   color: var(--btn-fg);
@@ -272,7 +278,7 @@ button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.no
   line-height: 1.4;
 }
 
-button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close):hover {
+button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close):not(.search-toggle):not(.search-clear):hover {
   background: var(--vscode-button-hoverBackground, var(--btn-bg));
 }
 
@@ -1189,4 +1195,76 @@ input.disabled-input {
    one block instead of three separate choices. */
 .advanced .switch-inline {
   margin: 2px 0;
+}
+
+/* ---------- collapsing search ---------- */
+
+/* The slot holds the icon's width even while the field is open, so opening
+   search does not reflow the tabs; the field itself is absolutely positioned
+   and grows left over them. */
+.search-slot {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--control-h);
+  height: var(--control-h);
+}
+
+button.search-toggle {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: var(--r-box);
+  background: var(--input-bg);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+button.search-toggle:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+
+/* A filter survives the field closing; the accent border is the only visible
+   sign that the list is still narrowed. */
+button.search-toggle.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.search-wrap.expanded {
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: 10;
+  width: min(340px, 78vw);
+  min-width: 0;
+  /* Opaque: this floats over the tab labels, so a translucent input colour
+     would let them show through the field. */
+  background: var(
+    --vscode-input-background,
+    var(--vscode-editorWidget-background, #252526)
+  );
+  border-color: var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+button.search-clear {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+button.search-clear:hover {
+  color: var(--fg);
 }

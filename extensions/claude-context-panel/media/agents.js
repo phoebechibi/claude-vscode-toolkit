@@ -55,6 +55,9 @@
     // cannot come from an array's length.
     counts: { agents: 0, skills: 0, mcp: 0, hooks: 0, commands: 0 },
     filter: "",
+    // The search field is an icon until clicked, then overlays the toolbar so
+    // five tabs and the scope control stay on one row at ordinary widths.
+    searchOpen: false,
     editing: null, // agent being edited, or null for the list
     mcpEditing: null, // MCP server being edited, or null for the list
     hookEditing: null, // hook being edited, or null for the list
@@ -407,6 +410,7 @@
         }
         state.mode = t.v;
         state.listScroll = 0;
+        state.searchOpen = false;
         post({ type: "setMode", mode: t.v });
         render();
       });
@@ -451,6 +455,7 @@
       state.mcpEditing = null;
       state.hookEditing = null;
       state.commandEditing = null;
+      state.searchOpen = false;
       post({ type: "setScope", scope: state.scope });
     });
     wrap.appendChild(sel);
@@ -505,12 +510,11 @@
     var grow = el("div", "grow");
     bar.appendChild(grow);
 
-    var search = el("div", "search-wrap");
-    search.appendChild(iconWrap(SEARCH_ICON));
-    var input = document.createElement("input");
-    input.type = "text";
-    input.className = "search";
-    input.placeholder =
+    // Search: an icon in the row, expanding left over the tabs when opened.
+    // The slot keeps the icon's width reserved so opening the field does not
+    // reflow the toolbar; the field itself is absolutely positioned.
+    var slot = el("div", "search-slot");
+    var placeholder =
       state.mode === "agents"
         ? "Search agents..."
         : state.mode === "skills"
@@ -520,13 +524,82 @@
             : state.mode === "hooks"
               ? "Search hooks..."
               : "Search commands...";
-    input.value = state.filter;
-    input.addEventListener("input", function () {
-      state.filter = input.value;
-      render();
-    });
-    search.appendChild(input);
-    bar.appendChild(search);
+
+    if (state.searchOpen) {
+      var search = el("div", "search-wrap expanded");
+      search.appendChild(iconWrap(SEARCH_ICON));
+      var input = document.createElement("input");
+      input.type = "text";
+      input.className = "search";
+      input.placeholder = placeholder;
+      input.value = state.filter;
+      input.setAttribute("aria-label", placeholder);
+      input.addEventListener("input", function () {
+        state.filter = input.value;
+        render();
+      });
+      input.addEventListener("keydown", function (ev) {
+        // Enter or Escape closes the field but keeps the filter: the list is
+        // still filtered, shown by the icon's active state.
+        if (ev.key === "Enter" || ev.key === "Escape") {
+          ev.preventDefault();
+          state.searchOpen = false;
+          render();
+        }
+      });
+      input.addEventListener("blur", function () {
+        // Deferred because typing re-renders the field: by the next tick the
+        // replacement input is focused again and this blur was only the old
+        // element leaving the DOM.
+        setTimeout(function () {
+          var wrap = document.querySelector(".search-wrap.expanded");
+          if (!wrap) {
+            state.searchOpen = false;
+            return;
+          }
+          if (wrap.contains(document.activeElement)) {
+            return;
+          }
+          state.searchOpen = false;
+          render();
+        }, 120);
+      });
+      search.appendChild(input);
+      if (state.filter) {
+        var clear = el("button", "search-clear", "✕");
+        clear.type = "button";
+        clear.title = "Clear search";
+        clear.setAttribute("aria-label", "Clear search");
+        // Keep focus in the input so the field stays open while clearing.
+        clear.addEventListener("mousedown", function (ev) {
+          ev.preventDefault();
+        });
+        clear.addEventListener("click", function () {
+          state.filter = "";
+          render();
+        });
+        search.appendChild(clear);
+      }
+      slot.appendChild(search);
+    } else {
+      var toggle = el("button", "search-toggle" + (state.filter ? " active" : ""));
+      toggle.type = "button";
+      toggle.setAttribute("aria-label", "Search");
+      toggle.title = state.filter
+        ? 'Search — filtering by "' + state.filter + '" (Ctrl/Cmd+F)'
+        : "Search (Ctrl/Cmd+F)";
+      toggle.appendChild(iconWrap(SEARCH_ICON));
+      toggle.addEventListener("click", function () {
+        state.searchOpen = true;
+        render();
+        var field = app.querySelector(".search");
+        if (field) {
+          field.focus();
+        }
+      });
+      slot.appendChild(toggle);
+    }
+    bar.appendChild(slot);
 
     header.appendChild(bar);
 
@@ -3890,6 +3963,32 @@
     );
     list.scrollTop = prevScroll;
   }
+
+  // Cmd/Ctrl+F opens the search field without a trip through the toolbar.
+  // Editors replace the header with Back, so it only applies to the lists.
+  document.addEventListener("keydown", function (ev) {
+    if (!(ev.ctrlKey || ev.metaKey) || (ev.key !== "f" && ev.key !== "F")) {
+      return;
+    }
+    if (
+      state.editing ||
+      state.mcpEditing ||
+      state.hookEditing ||
+      state.commandEditing
+    ) {
+      return;
+    }
+    ev.preventDefault();
+    if (!state.searchOpen) {
+      state.searchOpen = true;
+      render();
+    }
+    var field = app.querySelector(".search");
+    if (field) {
+      field.focus();
+      field.select();
+    }
+  });
 
   // Initial state arrives from the host.
   app.appendChild(el("div", "empty", "Loading…"));
