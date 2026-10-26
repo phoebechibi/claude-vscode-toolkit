@@ -325,9 +325,13 @@ function handleStop(input) {
     saveState(file, state);
     pruneOldState();
 
+    // This runs at Stop, after the answer has already been delivered. Saying so
+    // explicitly is what keeps the model from restating that answer: the only
+    // thing still missing is the payload the webview renders as the card.
     const context = [
-      '[UI card payload - changed-files] Output the following changed-files fence verbatim at the end of this reply:',
-      'Copy the JSON character for character, with no rewording and nothing added or removed. Do not list the files again outside the fence, and do not call any tools. Fence:',
+      '[UI card payload - changed-files] Automated hook message, not a user request.',
+      'Your previous reply has already been delivered. Do not repeat, summarise, continue or re-send it.',
+      'Emit exactly one fenced block and nothing else: the fence below, character for character, with no prose before or after it and no tool calls.',
       '```changed-files',
       JSON.stringify(payload),
       '```',

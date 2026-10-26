@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2026-10-26
+
+### Fixed
+
+- A turn that changed files could end with its answer repeated. The Stop hook
+  asks the model for the ```changed-files fence through `additionalContext`,
+  which re-wakes the model **after** the answer has already been delivered; the
+  old wording ("at the end of this reply") read as a fresh request, so the
+  whole reply was restated before the fence. The injected message now says it
+  is an automated payload, that the reply is already delivered, that it must
+  not be repeated, and that the fence is the only expected output. The extra
+  wake-up itself is still there; removing it (card payload read from the hook's
+  state instead of echoed by the model) is tracked as the next change.
+
 ## [0.10.0] - 2026-10-26
 
 ### Added
