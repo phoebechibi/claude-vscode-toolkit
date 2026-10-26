@@ -1,16 +1,16 @@
 /**
- * Syncs the Claude-side half of the feature as a native Claude Code plugin
- * (`changed-files-card@personal`) in the user's local directory marketplace,
+ * Syncs the Claude-side half as a native Claude Code plugin
+ * (`claude-chat-kit@personal`) in the user's local directory marketplace,
  * mirroring how claude-notify is installed. The VS Code extension is the
  * installer/owner; the user can also enable/disable/uninstall it through
  * Claude's own plugin UI, and that choice is respected on later activations.
  *
  * Files touched:
- *   <personal marketplace>/plugins/changed-files-card/**   (published source)
+ *   <personal marketplace>/plugins/claude-chat-kit/**      (published source)
  *   <personal marketplace>/.claude-plugin/marketplace.json (one array entry)
  *   ~/.claude/plugins/known_marketplaces.json              (personal entry)
  *   ~/.claude/plugins/installed_plugins.json               (one plugin entry)
- *   ~/.claude/plugins/cache/personal/changed-files-card/*  (installed copy)
+ *   ~/.claude/plugins/cache/personal/claude-chat-kit/*     (installed copy)
  *   ~/.claude/settings.json: enabledPlugins + extraKnownMarketplaces
  *
  * All writes are atomic (tmp + rename). An existing shared JSON file that
@@ -24,9 +24,13 @@ import * as os from "os";
 import * as path from "path";
 import type * as vscode from "vscode";
 
-const PLUGIN_NAME = "changed-files-card";
+const PLUGIN_NAME = "claude-chat-kit";
 const MARKET = "personal";
 export const PLUGIN_ID = `${PLUGIN_NAME}@${MARKET}`;
+/** Pre-0.8.0 name; its plugin artifacts are purged on activation so two hook
+ *  registrations never run side by side. */
+const LEGACY_PLUGIN_NAME = "changed-files-card";
+const LEGACY_PLUGIN_ID = `${LEGACY_PLUGIN_NAME}@${MARKET}`;
 const DEFAULT_MARKET_ROOT = path.join(
   os.homedir(),
   ".agents",
@@ -264,6 +268,54 @@ function userOptedOut(): boolean {
 }
 
 /**
+ * Remove every artifact of the pre-rename plugin (`changed-files-card`).
+ * Idempotent; runs on each activation because leaving the old plugin enabled
+ * would register a second Stop/PostToolUse pair against the same host.
+ */
+export function removeLegacyPlugin(log: (m: string) => void): void {
+  const root = marketRoot();
+  const mj = path.join(root, ".claude-plugin", "marketplace.json");
+  let removed = false;
+  if (fs.existsSync(mj)) {
+    const d = readJson(mj);
+    if (d && Array.isArray(d.plugins)) {
+      const rest = d.plugins.filter((p: any) => p?.name !== LEGACY_PLUGIN_NAME);
+      if (rest.length !== d.plugins.length) {
+        d.plugins = rest;
+        writeJsonAtomic(mj, d);
+        removed = true;
+      }
+    }
+  }
+  for (const dir of [
+    path.join(root, "plugins", LEGACY_PLUGIN_NAME),
+    path.join(claudeHome(), "plugins", "cache", MARKET, LEGACY_PLUGIN_NAME),
+  ]) {
+    if (fs.existsSync(dir)) {
+      rmrf(dir);
+      removed = true;
+    }
+  }
+  const installedFile = path.join(claudeHome(), "plugins", "installed_plugins.json");
+  if (fs.existsSync(installedFile)) {
+    const installed = readJson(installedFile);
+    if (installed?.plugins && LEGACY_PLUGIN_ID in installed.plugins) {
+      delete installed.plugins[LEGACY_PLUGIN_ID];
+      writeJsonAtomic(installedFile, installed);
+      removed = true;
+    }
+  }
+  const flagCleared = editSettings((d) => {
+    const cur = d.enabledPlugins && typeof d.enabledPlugins === "object" ? d.enabledPlugins : null;
+    if (!cur || !(LEGACY_PLUGIN_ID in cur)) return false;
+    delete cur[LEGACY_PLUGIN_ID];
+    d.enabledPlugins = cur;
+    return true;
+  });
+  if (removed || flagCleared) log(`legacy plugin ${LEGACY_PLUGIN_ID} removed`);
+}
+
+/**
  * Publish + install + enable.
  *
  * `force` (VS Code toggle/reapply/first run) installs and enables
@@ -304,7 +356,7 @@ export function syncPluginInstall(
     fs.writeFileSync(marketStamp, hash);
   }
   const manifest = readJson(path.join(assetsPlugin, ".claude-plugin", "plugin.json"));
-  ensureMarketplaceEntry(root, String(manifest?.description ?? "Changed files card"));
+  ensureMarketplaceEntry(root, String(manifest?.description ?? "Claude Chat Kit"));
 
   // 2. Cache copy = what CLAUDE_PLUGIN_ROOT resolves to. Refreshes whenever
   // shipped content changes, even if plugin.json's version was not bumped.

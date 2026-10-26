@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Changed-files card feed for Claude Code.
-// Part of the `changed-files-card` Claude plugin (installed by the
-// "Claude Changed Files Card" VS Code extension).
+// Part of the `claude-chat-kit` Claude plugin (installed by the
+// "Claude Chat Kit" VS Code extension).
 //
 // Gates (all must pass or the script exits silently):
 //   1. CLAUDE_CODE_ENTRYPOINT=claude-vscode (official VS Code native UI only)

@@ -1,7 +1,7 @@
 /*cc-changed-files-card-start*/
 /**
  * Changed-files card renderer for the Claude Code chat webview (local patch,
- * managed by the "Claude Changed Files Card" VS Code extension).
+ * managed by the "Claude Chat Kit" VS Code extension).
  *
  * The Stop hook makes the model end a turn with a ```changed-files fence:
  *   {"version":1,"files":[{"abs":"...","rel":"...","status":"modified",...}]}

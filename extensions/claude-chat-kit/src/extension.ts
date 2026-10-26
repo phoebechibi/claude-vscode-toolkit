@@ -1,9 +1,9 @@
 /**
- * Claude Changed Files Card — VS Code extension.
+ * Claude Chat Kit — VS Code extension.
  *
- * Owns two halves of one feature and keeps them in sync:
+ * Owns two halves and keeps them in sync:
  *
- *   Claude side — the `changed-files-card@personal` plugin (installed into the
+ *   Claude side — the `claude-chat-kit@personal` plugin (installed into the
  *   user's local directory marketplace by plugin-sync.ts). It contributes the
  *   Stop/PostToolUse hooks that emit a ```changed-files JSON fence. Hooks can
  *   be enabled/disabled/uninstalled through Claude's native plugin UI too; the
@@ -12,14 +12,20 @@
  *   before the plugin state catches up.
  *
  *   VS Code side — an anchor-gated patch of each installed
- *   anthropic.claude-code-* chat webview bundle: a window.__ccFileOpen bridge
- *   (open_file RPC) plus the card renderer. This is the only piece that needs
- *   a window reload; the pristine bundle is kept as index.js.ccbak.
+ *   anthropic.claude-code-* chat webview bundle (bridges + card renderer +
+ *   chat polish) and of the host extension.js (git-backed review and line
+ *   counts). This is the only piece that needs a window reload; pristine
+ *   bundles are kept as index.js.ccbak / extension.js.ccbak.
  *
- * Lifecycle via `claudeChangedFilesCard.enabled`: on → install/enable plugin +
- * patch bundles; off → disable plugin + restore bundles (plugin files stay,
- * matching native "disabled" semantics). The restore command performs a full
- * physical uninstall of both halves.
+ * Lifecycle via `claudeChatKit.enabled`: on → install/enable plugin + patch
+ * bundles; off → disable plugin + restore bundles (plugin files stay, matching
+ * native "disabled" semantics). The restore command performs a full physical
+ * uninstall of both halves.
+ *
+ * Everything that changes the chat window lands in this extension: one owner
+ * of the host patch, so two extensions never patch extension.js against each
+ * other. The patch markers keep their historical `cc-cf-*` / `cc-changed-files-card-*`
+ * spelling on purpose: renaming them would strand patches already on disk.
  */
 import * as crypto from "crypto";
 import * as fs from "fs";
@@ -27,6 +33,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import {
   migrateLegacyHooks,
+  removeLegacyPlugin,
   setPluginDisabled,
   syncPluginInstall,
   uninstallPluginArtifacts,
@@ -34,9 +41,10 @@ import {
   PLUGIN_ID,
 } from "./plugin-sync";
 
-const CFG = "claudeChangedFilesCard";
+const CFG = "claudeChatKit";
 const ENABLED = "enabled";
-const CLEANUP_FILE = "changed-files-card-cleanup.cjs";
+const CLEANUP_FILE = "chat-kit-cleanup.cjs";
+const LEGACY_CLEANUP_FILE = "changed-files-card-cleanup.cjs";
 
 const MARKER_A = "/*cc-cf-open-a*/";
 const MARKER_B = "/*cc-cf-open-b*/";
@@ -271,6 +279,13 @@ function releaseHost(): void {
 // ---------------------------------------------------------------------------
 
 function installCleanupHelper(context: vscode.ExtensionContext): void {
+  // The pre-rename helper would otherwise linger and remove only half of what
+  // is now installed.
+  try {
+    fs.rmSync(path.join(hooksDir(), LEGACY_CLEANUP_FILE), { force: true });
+  } catch {
+    /* absent */
+  }
   const src = path.join(context.extensionPath, "assets", CLEANUP_FILE);
   const dst = path.join(hooksDir(), CLEANUP_FILE);
   const wanted = fs.readFileSync(src, "utf8");
@@ -767,12 +782,12 @@ function checkCompatibility(): void {
     for (const line of lines) log(line);
     output.show(true);
     void vscode.window.showInformationMessage(
-      `Changed Files Card: ${verdict}. See the output channel for details.`,
+      `Chat Kit: ${verdict}. See the output channel for details.`,
     );
   } catch (e) {
     log(`compatibility check failed: ${(e as Error).message}`);
     void vscode.window.showWarningMessage(
-      `Changed Files Card: compatibility check failed: ${(e as Error).message}`,
+      `Chat Kit: compatibility check failed: ${(e as Error).message}`,
     );
   }
 }
@@ -783,7 +798,7 @@ function checkCompatibility(): void {
 
 function offerReload(reason: string): void {
   void vscode.window
-    .showInformationMessage(`Changed Files Card: ${reason}`, "Reload Window")
+    .showInformationMessage(`Chat Kit: ${reason}`, "Reload Window")
     .then((choice) => {
       if (choice === "Reload Window") {
         void vscode.commands.executeCommand("workbench.action.reloadWindow");
@@ -844,7 +859,7 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
         if (!context.globalState.get(key)) {
           void context.globalState.update(key, true);
           void vscode.window.showWarningMessage(
-            `Changed Files Card: ${s}. Cards stay disabled for that build until this extension is updated.`,
+            `Chat Kit: ${s}. Cards stay disabled for that build until this extension is updated.`,
           );
         }
       }
@@ -852,7 +867,7 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
   } catch (e) {
     log(`install failed: ${(e as Error).message}`);
     void vscode.window.showWarningMessage(
-      `Changed Files Card install failed: ${(e as Error).message}. See the output channel.`,
+      `Chat Kit install failed: ${(e as Error).message}. See the output channel.`,
     );
   }
 }
@@ -944,9 +959,36 @@ function fullUninstall(context: vscode.ExtensionContext): void {
   }
 }
 
-export function activate(context: vscode.ExtensionContext): void {
-  output = vscode.window.createOutputChannel("Claude Changed Files Card");
+/**
+ * The extension was `claudeChangedFilesCard` before 0.8.0. Carry an explicit
+ * user value over once and drop the dead keys, so settings.json does not keep
+ * a namespace nothing reads. Runs before anything reads the settings.
+ */
+async function migrateSettingsNamespace(): Promise<void> {
+  const legacy = vscode.workspace.getConfiguration("claudeChangedFilesCard");
+  const current = vscode.workspace.getConfiguration(CFG);
+  for (const key of [ENABLED, CHAT_POLISH, REVIEW_FILE_LIST]) {
+    const old = legacy.inspect<boolean>(key);
+    if (!old) continue;
+    const value = old.globalValue ?? old.workspaceValue ?? old.workspaceFolderValue;
+    if (value === undefined) continue;
+    if (current.inspect<boolean>(key)?.globalValue !== undefined) continue;
+    try {
+      await current.update(key, value, vscode.ConfigurationTarget.Global);
+      await legacy.update(key, undefined, vscode.ConfigurationTarget.Global);
+      log(`settings: claudeChangedFilesCard.${key} → ${CFG}.${key}`);
+    } catch (e) {
+      log(`settings migration failed for ${key}: ${(e as Error).message}`);
+    }
+  }
+}
+
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  output = vscode.window.createOutputChannel("Claude Chat Kit");
   context.subscriptions.push(output);
+
+  removeLegacyPlugin(log);
+  await migrateSettingsNamespace();
 
   const cfg = vscode.workspace.getConfiguration(CFG);
   if (cfg.get<boolean>(ENABLED, true)) {
@@ -991,9 +1033,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand(`${CFG}.reapply`, () => {
       installAll(context, true);
-      void vscode.window.showInformationMessage("Changed Files Card: re-synced.");
+      void vscode.window.showInformationMessage("Chat Kit: re-synced.");
     }),
-    vscode.commands.registerCommand("claudeChangedFilesCard.checkCompatibility", () => {
+    vscode.commands.registerCommand(`${CFG}.checkCompatibility`, () => {
       checkCompatibility();
     }),
     vscode.commands.registerCommand(`${CFG}.restore`, async () => {

@@ -1,11 +1,30 @@
 # Changelog
 
-All notable changes to the Claude Changed Files Card extension are documented
-in this file.
+All notable changes to the Claude Chat Kit extension are documented in this
+file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.8.0] - 2026-10-26
+
+### Changed
+
+- Renamed from **Claude Changed Files Card** (`claude-changed-files-card`) to
+  **Claude Chat Kit** (`claude-chat-kit`). Everything that changes the chat
+  window lives in this extension, so one extension owns the host patch and two
+  extensions can never re-patch `extension.js` against each other.
+- Settings moved to `claudeChatKit.*` and commands to `claudeChatKit.*`. An
+  explicit value under the old `claudeChangedFilesCard.*` keys is carried over
+  once on activation and the old keys are removed.
+- The Claude-side plugin is now `claude-chat-kit@personal`. On activation the
+  pre-rename plugin's marketplace entry, cache copy, install record and enabled
+  flag are removed, so two hook registrations never run side by side.
+- The standalone cleaner is now `~/.claude/hooks/chat-kit-cleanup.cjs`; it also
+  removes pre-rename artifacts and deletes the old helper.
+- Patch markers keep their historical `cc-cf-*` / `cc-changed-files-card-*`
+  spelling: they are on-disk anchors for already-patched bundles, not names.
 
 ## [0.7.0] - 2026-10-26
 

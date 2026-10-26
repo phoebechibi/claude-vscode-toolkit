@@ -1,20 +1,20 @@
-# Claude Changed Files Card
+# Claude Chat Kit
 
 **English** | [简体中文](README.zh-CN.md)
 
-A VS Code extension that adds a collapsible changed-files card to Claude Code
-chat, plus an on-by-default chat polish layer with highlight.js syntax
-highlighting, language labels, panel-tuned typography, and scrollable tables.
+A VS Code extension that enhances the Claude Code chat window: a collapsible
+changed-files card with per-file diffs and line counts, plus an on-by-default
+polish layer with highlight.js syntax highlighting, language labels,
+panel-tuned typography, and scrollable tables.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
-![Changed-files card collapsed at the end of a turn](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-changed-files-card/docs/images/card-collapsed.png)
-![Changed-files card expanded, with per-file status badges](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-changed-files-card/docs/images/card-expanded.png)
+![Changed-files card collapsed at the end of a turn](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/card-collapsed.png)
+![Changed-files card expanded, with per-file line counts](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/card-expanded.png)
 
 ## What it does
 
-A VS Code extension with two independent chat-webview enhancements for the
-Claude Code native UI:
+Two independent chat-webview enhancements for the Claude Code native UI:
 
 1. **Changed-files card** — a collapsible **本轮修改文件（N）** card at the end
    of each turn. It lists the files Claude edited since the previous card,
@@ -28,7 +28,7 @@ Claude Code native UI:
    them together in VS Code's native multi-diff editor, so every listed file
    is covered, including changes made through `Bash`. The multi-diff uses VS
    Code's own file list as a navigator, so a large review is not one long
-   scroll (see `claudeChangedFilesCard.reviewFileList`). This is a repository
+   scroll (see `claudeChatKit.reviewFileList`). This is a repository
    baseline rather than a per-turn snapshot: uncommitted changes from earlier
    turns in the same file are included, and files outside a repository appear
    as additions. Binary files and files over 2 MB open as plain files instead
@@ -51,7 +51,7 @@ Claude Code native UI:
      ordered-list gutters, and a 13px secondary treatment for thinking
      blocks. No Mermaid, no font changes; user bubbles and tool rows are
      plain text and are never restyled. Toggle with
-     `claudeChangedFilesCard.chatPolish` or the **Toggle Chat Polish**
+     `claudeChatKit.chatPolish` or the **Toggle Chat Polish**
      command. Third-party license text: `media/third-party-licenses.txt`.
 
 The extension is self-contained: it has no companion service, no account, and
@@ -70,7 +70,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-changed-files-card-0.7.0.vsix
+  code --install-extension claude-chat-kit-0.8.0.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -94,11 +94,11 @@ variable is set):
   custom `--extensions-dir` and over Remote-SSH.
 - **Publishes the Claude plugin.** It copies `assets/plugin` into the local
   directory marketplace under
-  `~/.agents/claude-plugins/personal-marketplace/plugins/changed-files-card`
+  `~/.agents/claude-plugins/personal-marketplace/plugins/claude-chat-kit`
   (or the `installLocation` recorded in `known_marketplaces.json`) and updates
   that marketplace's `.claude-plugin/marketplace.json`.
 - **Installs a cached copy.** It copies the plugin into
-  `~/.claude/plugins/cache/personal/changed-files-card/<version>/`.
+  `~/.claude/plugins/cache/personal/claude-chat-kit/<version>/`.
 - **Writes plugin records.** It writes
   `~/.claude/plugins/installed_plugins.json`,
   `~/.claude/plugins/known_marketplaces.json`, and
@@ -110,7 +110,7 @@ variable is set):
   reads these same files (including `settings.json`) to detect a plugin that
   was disabled or uninstalled in Claude's own plugin UI.
 - **Installs a cleanup helper** at
-  `~/.claude/hooks/changed-files-card-cleanup.cjs`.
+  `~/.claude/hooks/chat-kit-cleanup.cjs`.
 - **Maintains a live-host marker** at
   `~/.claude/hooks/.changed-files-state/hosts.json`, containing the PIDs of
   VS Code extension hosts running this extension (refreshed every 30
@@ -158,7 +158,7 @@ On activation this extension reapplies its append-only segment to the new
 bundle. If the anchors disappear, that build is skipped and logged (with a
 one-time warning), the card stops rendering and fences degrade to plain JSON
 code blocks, while the official Claude panel keeps working normally. Use
-**Changed Files Card: Re-apply After an Official Extension Update** after an
+**Chat Kit: Re-apply After an Official Extension Update** after an
 update, or reload the window.
 
 If Claude Code changes its settings or plugin record schema, the sync skips
@@ -169,11 +169,11 @@ not throw.
 ## Architecture: two synced halves
 
 **Claude side — a native Claude Code plugin.** Activation publishes and
-installs `changed-files-card@personal` into the user's local directory
+installs `claude-chat-kit@personal` into the user's local directory
 marketplace (the same mechanism as `claude-notify@personal`):
 
-- marketplace source: `~/.agents/claude-plugins/personal-marketplace/plugins/changed-files-card`
-- installed copy: `~/.claude/plugins/cache/personal/changed-files-card/<version>/`
+- marketplace source: `~/.agents/claude-plugins/personal-marketplace/plugins/claude-chat-kit`
+- installed copy: `~/.claude/plugins/cache/personal/claude-chat-kit/<version>/`
 - records in `installed_plugins.json` and `enabledPlugins`
 
 The plugin contributes the Stop/PostToolUse hooks, so it can be
@@ -202,7 +202,7 @@ Pristine bundles are kept as `webview/index.js.ccbak` and `extension.js.ccbak`;
 if a future build changes a bundle shape, that half is skipped and logged,
 never patched blind.
 
-The master `claudeChangedFilesCard.enabled` setting toggles both card halves
+The master `claudeChatKit.enabled` setting toggles both card halves
 together: on → install/enable plugin + patch; off → disable plugin + restore
 bundles (plugin files stay, matching native "disabled" semantics). The
 independent `chatPolish` setting only adds/removes the polish segment; it
@@ -225,18 +225,18 @@ The feature exists only in the Claude Code **VS Code native UI**.
 
 ## Commands
 
-- `Changed Files Card: Toggle Enabled`
-- `Changed Files Card: Toggle Chat Polish` — flip the assistant-message
+- `Chat Kit: Toggle Enabled`
+- `Chat Kit: Toggle Chat Polish` — flip the assistant-message
   typography layer independently of the card.
-- `Changed Files Card: Re-apply After an Official Extension Update` — the
+- `Chat Kit: Re-apply After an Official Extension Update` — the
   extension also re-checks automatically at every startup.
-- `Changed Files Card: Check Compatibility` — report the installed official
+- `Chat Kit: Check Compatibility` — report the installed official
   Claude Code version, whether `webview/index.js` and `extension.js` exist,
   whether the card-renderer, webview RPC-bridge, and host review markers are
   present, and whether the Claude plugin is installed and enabled. The verdict
   (`applied`, `not applied`,
   or `incompatible`) is printed to the output channel.
-- `Changed Files Card: Disable and Restore Everything`
+- `Chat Kit: Disable and Restore Everything`
 
 The webview patch needs **Developer: Reload Window** after install/enable/
 disable. Hooks are loaded when a session starts, so new cards appear in new
@@ -258,7 +258,7 @@ dormant pieces are harmless (the hook self-mutes) and can be removed with the
 standalone cleaner:
 
 ```bash
-node ~/.claude/hooks/changed-files-card-cleanup.cjs
+node ~/.claude/hooks/chat-kit-cleanup.cjs
 ```
 
 It strips the webview patch and the host review helper (only from bundles that

@@ -24,7 +24,7 @@ Initial public release.
 - Hollow dashed placeholder dot in session rows without a status light, so every session title starts at the same left edge. Real status lights are untouched.
 - Settings `claudeUiTweaks.enabled`, `searchButton`, `modeSwitcher`, `defaultMode`, and `inactiveIndicator`, all applied on change with a reload prompt.
 - Commands **UI Tweaks: Re-apply After an Official Extension Update** and **UI Tweaks: Disable and Restore Everything**.
-- Append-only, marker-based patch (`/*cc-session-tweaks-start*/` … `/*cc-session-tweaks-end*/`) of each installed `anthropic.claude-code` webview bundle. Removal is a single tail splice, so other patchers such as Claude Changed Files Card are unaffected.
+- Append-only, marker-based patch (`/*cc-session-tweaks-start*/` … `/*cc-session-tweaks-end*/`) of each installed `anthropic.claude-code` webview bundle. Removal is a single tail splice, so other patchers such as Claude Chat Kit are unaffected.
 - **Session Tweaks** output channel with per-bundle patch and skip diagnostics.
 
 ### Notes

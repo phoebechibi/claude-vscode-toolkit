@@ -15,7 +15,7 @@ Understanding the intended surface makes an unexpected one easier to spot.
 | Extension | Reads | Writes |
 | --- | --- | --- |
 | claude-context-panel | `~/.claude/projects/**`, `~/.claude.json`, agent/skill/MCP/plugin config, every VS Code `workspaceStorage/*/state.vscdb` (read-only) | agent, skill, MCP and plugin config files when you use its editors |
-| claude-changed-files-card | the official `anthropic.claude-code` webview bundle, git status of the workspace | that bundle (append-only, between markers), its own state under `hooks/.changed-files-state`, and a Claude Code plugin in `~/.agents/...` and `~/.claude/plugins/...` |
+| claude-chat-kit | the official `anthropic.claude-code` webview and host (`extension.js`) bundles, git status and `git show HEAD:` of the workspace, the session transcript JSONL | those bundles (append-only, between markers, with `.ccbak` backups), its own state under `hooks/.changed-files-state`, a Claude Code plugin in `~/.agents/...` and `~/.claude/plugins/...`, and one VS Code setting (`multiDiffEditor.experimental.fileList`) while the review file list is enabled |
 | claude-ui-tweaks | the official webview bundle, `<appRoot>/product.json`, the workbench stylesheet | that bundle (append-only, between markers); the workbench stylesheet and `product.json` when `workbenchBorders` is on |
 
 No extension sends session content anywhere. The only outbound request in the

@@ -11,14 +11,14 @@ A monorepo of three independent, unofficial VS Code extensions that extend the C
 | Extension | What it does | Status |
 | --- | --- | --- |
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | Context window breakdown, turn timing, cost, a status-bar brief and Token Usage page, and editors for subagents/skills/MCP/plugins. | Intended first public release. |
-| [`extensions/claude-changed-files-card`](extensions/claude-changed-files-card) | Collapsible changed-files card with one-click multi-diff review at the end of each Claude Code turn, plus chat syntax highlighting and typography. | Pre-release. |
+| [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | Chat-window toolkit: collapsible changed-files card with per-file diffs and line counts, plus syntax highlighting and panel-tuned typography. | Pre-release. |
 | [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | Session manager tweaks: full-width Search button, date grouping, aligned session rows. | Pre-release. |
 
 ## How these work
 
 These extensions work by integrating with parts of VS Code and Claude Code that are not public extension APIs:
 
-- Two of them (`claude-changed-files-card` and `claude-ui-tweaks`) patch the official `anthropic.claude-code` webview bundle append-only, between marker comments, so the original bundle content is preserved and the added code is clearly delimited.
+- Two of them (`claude-chat-kit` and `claude-ui-tweaks`) patch the official `anthropic.claude-code` webview bundle append-only, between marker comments, so the original bundle content is preserved and the added code is clearly delimited. `claude-chat-kit` also owns the single host-side patch (`extension.js`) for review and chat features.
 - One (`claude-context-panel`) reads Claude Code's local transcript files to compute its context, timing, cost and daily token-usage figures.
 - `claude-ui-tweaks` can also append a marked block to VS Code's own workbench stylesheet (flat panel borders, hidden seams) and update the matching `product.json` checksum so the modified workbench still loads. That part writes to the VS Code installation, is on by default, and can be switched off independently.
 

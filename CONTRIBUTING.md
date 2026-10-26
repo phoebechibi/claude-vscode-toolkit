@@ -8,7 +8,7 @@ work inside one directory at a time.
 
 ```
 extensions/claude-context-panel      TypeScript, esbuild
-extensions/claude-changed-files-card TypeScript, esbuild, bundles a Claude Code plugin
+extensions/claude-chat-kit        TypeScript, esbuild, bundles a Claude Code plugin
 extensions/claude-ui-tweaks     TypeScript, esbuild, patches a webview bundle
 ```
 
@@ -52,13 +52,13 @@ If `code` is not on your PATH, use the binary inside the app bundle:
   --install-extension ./*.vsix --force
 ```
 
-**Never leave two copies active.** `claude-changed-files-card` and
+**Never leave two copies active.** `claude-chat-kit` and
 `claude-ui-tweaks` both own a marker block in the same webview bundle and
 each removes the other's block and appends its own. When you change the
 publisher or the version, uninstall the old id first:
 
 ```bash
-code --uninstall-extension local.claude-changed-files-card
+code --uninstall-extension phoebechibi.claude-chat-kit
 ```
 
 Then confirm the patch actually landed rather than assuming it: run the
@@ -68,7 +68,7 @@ missing line usually means the reload was skipped.
 
 ## Testing a patch-based extension
 
-`claude-changed-files-card` and `claude-ui-tweaks` rewrite the installed
+`claude-chat-kit` and `claude-ui-tweaks` rewrite the installed
 `anthropic.claude-code` webview bundle. To test that path:
 
 1. Install the official Claude Code extension in the Extension Development Host.

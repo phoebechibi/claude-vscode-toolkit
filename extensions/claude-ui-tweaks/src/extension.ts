@@ -21,7 +21,7 @@
  *   - If an official update reshapes the panel, our adjustments stop applying
  *     and the panel keeps working exactly as shipped.
  *   - Removal is a single tail splice, so co-installed patchers (notably
- *     "Claude Changed Files Card") are unaffected.
+ *     "Claude Chat Kit") are unaffected.
  */
 import * as fs from "fs";
 import * as path from "path";

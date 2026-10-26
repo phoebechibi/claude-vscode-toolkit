@@ -159,7 +159,7 @@ What you see when those change:
 - The patch is append-only and marker-based, so an official update that reshapes the session panel does not break it: the selectors simply stop matching, the adjustments stop applying, and the panel keeps working exactly as shipped. The same applies if an element is renamed or the bundle is restructured.
 - Patch progress is logged to the **Claude UI Tweaks** output channel, including per-install entries that were skipped and why.
 - After a Claude Code update, run **UI Tweaks: Re-apply After an Official Extension Update** (or reload the window; activation re-runs automatically). A new version installs into a new folder, which is picked up on the next activation.
-- Removal is a single tail splice of the marker-delimited segment, so co-installed patchers — notably **Claude Changed Files Card** — are unaffected: their segments and the `.ccbak` they own are never read, written, or disturbed.
+- Removal is a single tail splice of the marker-delimited segment, so co-installed patchers — notably **Claude Chat Kit** — are unaffected: their segments and the `.ccbak` they own are never read, written, or disturbed.
 
 If an official build ever stops being patched, the safe outcome is an unmodified panel, not a broken one.
 
