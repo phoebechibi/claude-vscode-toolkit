@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.30] - 2026-10-27
+
+### Changed
+
+- **"Load earlier" rebuilds in place instead of relaunching the session.**
+  The hook now publishes the tail it spliced and a page fetcher, so the view
+  can rebuild `messages` from raw records directly — no 34 MB re-read, no
+  `launchClaude` round trip behind every click, and it falls back to the old
+  full reload if either half is missing.
+
+### Added
+
+- **The turn rail shows the part that is not loaded.** When more history is
+  still on disk the rail leads with a dashed gap; clicking it loads the next
+  page, so the lane stops pretending the transcript begins where the loaded
+  half does.
+
 ## [0.11.29] - 2026-10-27
 
 ### Fixed

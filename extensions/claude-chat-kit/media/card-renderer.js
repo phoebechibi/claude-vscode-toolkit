@@ -918,6 +918,38 @@
     bar.textContent = "Load earlier conversation";
   }
 
+  // Rebuild the transcript in place from raw records when the hook left us the
+  // tail it used. This is the cheap path: no host re-read, no CLI launch, so a
+  // page arrives without the session visibly restarting.
+  function earlierLoad(session) {
+    var fetchPage = window.__ccHistFetch;
+    var tail = window.__ccHistTail;
+    var page = Number(window.__ccHistPage) || 1;
+    if (typeof fetchPage !== "function" || !tail || !tail.length) return reloadSession(session);
+    if (!session || typeof session.loadFromMessages !== "function") return reloadSession(session);
+    return fetchPage(page).then(function (h) {
+      var recs = (h && h.records) || [];
+      if (!recs.length) return reloadSession(session);
+      var seen = Object.create(null);
+      var add = [];
+      var i;
+      for (i = 0; i < tail.length; i++) if (tail[i] && tail[i].uuid) seen[tail[i].uuid] = 1;
+      for (i = 0; i < recs.length; i++) {
+        var n = recs[i];
+        if (n && n.uuid && seen[n.uuid]) break;
+        add.push(n);
+      }
+      if (!add.length) return reloadSession(session);
+      window.__ccRowExtra = add.length;
+      window.__ccHistMore = !!(h && h.boundary && h.boundary.more);
+      window.__ccHistState = "injected";
+      session.loadFromMessages(add.concat(tail), false);
+      return true;
+    }, function () {
+      return reloadSession(session);
+    });
+  }
+
   function loadEarlier(bar) {
     if (bar && bar.__ccfBusy) return;
     var session = window.__ccSession;
@@ -944,7 +976,7 @@
       label.textContent = "Loading earlier turns…";
       bar.appendChild(label);
     }
-    var pending = reloadSession(session);
+    var pending = earlierLoad(session);
     if (!pending || typeof pending.then !== "function") {
       if (bar) bar.__ccfBusy = false;
       toast("Could not reload the session — reopen the chat tab.");
@@ -1690,6 +1722,7 @@
     RAIL.items = [];
     RAIL.rows = [];
     RAIL.count = -1;
+    RAIL.more = -1;
     RAIL.active = -1;
     RAIL.pointer = null;
     hideTip();
@@ -1711,7 +1744,9 @@
     }
     var cut = histCut();
     var cutIdx = cut > 0 && cut < rows.length ? cut : 0;
-    if (rows.length !== RAIL.count || RAIL.items.length !== rows.length || cutIdx !== RAIL.cut) {
+    var moreNow = window.__ccHistMore ? 1 : 0;
+    if (rows.length !== RAIL.count || RAIL.items.length !== rows.length ||
+        cutIdx !== RAIL.cut || moreNow !== RAIL.more) {
       while (rail.firstChild) rail.removeChild(rail.firstChild);
       RAIL.items = [];
       RAIL.rows = rows;
@@ -1720,6 +1755,45 @@
       RAIL.active = -1;
       RAIL.pointer = null;
       var mode = RAIL_MODES[RAIL.mode];
+      RAIL.more = moreNow;
+      // Turns still on disk are part of the session's shape: show the gap as a
+      // dashed tick that loads them, instead of pretending the transcript
+      // starts where the loaded half does.
+      if (moreNow) {
+        var ghost = el("div", {
+          height: RAIL_ITEM_H + "px",
+          marginBottom: RAIL_ITEM_GAP + "px",
+          flex: "0 0 auto",
+          cursor: "pointer",
+          opacity: ".5",
+        });
+        ghost.setAttribute("data-ccf-ghost", "1");
+        ghost.setAttribute("aria-label", "Load earlier turns");
+        ghost.title = "Earlier turns are not loaded yet — click to load them";
+        ghost.tabIndex = 0;
+        var gbar = el("span", {
+          width: mode.resting + "px",
+          height: "1px",
+          borderTop: "1px dashed var(--app-secondary-foreground,#8b949e)",
+          background: "transparent",
+          pointerEvents: "none",
+        });
+        ghost.appendChild(gbar);
+        ghost.addEventListener("click", function (ev) {
+          if (ev) {
+            if (ev.preventDefault) ev.preventDefault();
+            if (ev.stopPropagation) ev.stopPropagation();
+          }
+          loadEarlier(null);
+        });
+        ghost.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") {
+            if (ev.preventDefault) ev.preventDefault();
+            loadEarlier(null);
+          }
+        });
+        rail.appendChild(ghost);
+      }
       for (var i = 0; i < rows.length; i++) {
         (function (idx) {
           var item = el("div", {

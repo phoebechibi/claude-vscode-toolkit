@@ -315,6 +315,22 @@ const scale = (item) => {
     sr.children.filter((c) => c.attrs['data-ccf-tick'] === undefined && c.attrs['data-ccf-sep'] !== '1').length === 4,
     String(sr.children.length));
 
+  // ---- turns still on disk are shown as a gap ------------------------------
+  sp = scenario(4);
+  sp.window.__ccHistState = 'injected';
+  sp.window.__ccHistMore = true;
+  sp.timers.intervals[0]();
+  sr = rail(sp);
+  check('unloaded turns appear as a dashed gap above the first one',
+    sr.children[0].attrs['data-ccf-ghost'] === '1' && sr.children[1].attrs['data-ccf-item'] === '1',
+    sr.children.map((c) => (c.attrs['data-ccf-ghost'] ? 'GAP' : c.attrs['data-ccf-item'] ? 'turn' : '?')).join(','));
+  check('the gap says what it is for', /not loaded/.test(sr.children[0].title), sr.children[0].title);
+  sp.window.__ccHistMore = false;
+  sp.timers.intervals[0]();
+  sr = rail(sp);
+  check('the gap goes away once everything is loaded',
+    !sr.children.some((c) => c.attrs['data-ccf-ghost'] === '1'));
+
   // ---- nothing to navigate -------------------------------------------------
   ctx = scenario(1);
   ctx.timers.intervals[0]();

@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen36*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen37*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -204,6 +204,10 @@ const SESSION_SNIPPET =
   "var cc=rec.message&&rec.message.content,isTool=false;" +
   "if(Array.isArray(cc)){for(var cj=0;cj<cc.length;cj++){if(cc[cj]&&cc[cj].type===\"tool_result\"){isTool=true;break;}}}" +
   "if(!isTool)cut++;}window.__ccHistCut=cut;" +
+  // Kept so "load earlier" can rebuild the list in place, without asking the
+  // CLI to launch again: the tail is the half the view already had.
+  'window.__ccHistTail=res.messages;window.__ccHistPage=window.__ccHistPage||1;' +
+  'window.__ccHistFetch=function(p){return _ccSelf.sendRequest({type:"cc_history",sessionId:sid,page:p});};' +
   'window.__ccRowExtra=add.length;window.__ccHistState="injected";' +
   '_ccRp({why:"injected",add:add.length,tail:res.messages.length,recs:recs.length,page:window.__ccHistPage||1});return out;' +
   '},function(e){window.__ccHistState="error";_ccRp({why:"rpc-error",err:String((e&&e.message)||e)});return res;});' +
@@ -934,6 +938,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen36*/",
     "\n;/*cc-changed-files-card-gen35*/",
     "\n;/*cc-changed-files-card-gen34*/",
     "\n;/*cc-changed-files-card-gen33*/",
@@ -1383,7 +1388,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen36", "gen35", "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen37", "gen36", "gen35", "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
