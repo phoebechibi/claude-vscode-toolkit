@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.27] - 2026-10-27
+
+### Changed
+
+- **"Load earlier" keeps your place, and looks like it is working.** The pill
+  is centred, shows three breathing dots while the page loads, ignores a
+  second click, and the new rows are inserted above the viewport with the
+  scroll offset preserved — instead of the whole transcript jumping.
+
+### Added
+
+- **The view now reports what it actually painted.** A couple of seconds after
+  a splice the page sends back how many rows its message list holds and how
+  many of them carry text, thinking and tool calls; the host logs it as
+  `[claude-chat-kit] view {...}` next to the page summary. Both halves of the
+  pipeline are now measurable from the extension log alone.
+
 ## [0.11.26] - 2026-10-27
 
 ### Changed

@@ -842,13 +842,17 @@
     var bar = el("div", {
       display: "flex",
       alignItems: "center",
+      justifyContent: "center",
       gap: "6px",
-      margin: "8px 0 10px",
+      margin: "8px auto 10px",
       padding: "6px 12px",
       fontSize: "12px",
       borderRadius: "999px",
       width: "fit-content",
+      alignSelf: "center",
       cursor: "pointer",
+      userSelect: "none",
+      transition: "opacity .15s ease, border-color .15s ease",
       color: "var(--app-secondary-foreground,#8b949e)",
       border: "1px dashed var(--app-input-border,rgba(128,128,128,.35))",
     });
@@ -865,43 +869,99 @@
       if (ev.key === "Enter" || ev.key === " ") go(ev);
     });
     bar.addEventListener("mouseenter", function () {
+      if (bar.__ccfBusy) return;
       bar.style.borderColor = "var(--app-secondary-foreground,#8b949e)";
     });
     bar.addEventListener("mouseleave", function () {
+      if (bar.__ccfBusy) return;
       bar.style.borderColor = "";
     });
     return bar;
   }
 
+  // Three dots that breathe, so the wait reads as "fetching" instead of a
+  // frozen label. Inline keyframes, injected once per document.
+  function loadingDots() {
+    var wrap = el("span", { display: "inline-flex", alignItems: "center", gap: "3px" });
+    try {
+      if (!document.getElementById("ccf-earlier-anim")) {
+        var style = document.createElement("style");
+        style.id = "ccf-earlier-anim";
+        style.textContent =
+          "@keyframes ccfPulse{0%,80%,100%{opacity:.25}40%{opacity:1}}" +
+          "[data-ccf-earlier] .ccf-dot{width:4px;height:4px;border-radius:50%;" +
+          "background:currentColor;animation:ccfPulse 1.1s ease-in-out infinite}" +
+          "[data-ccf-earlier] .ccf-dot:nth-child(2){animation-delay:.15s}" +
+          "[data-ccf-earlier] .ccf-dot:nth-child(3){animation-delay:.3s}";
+        (document.head || document.body || document.documentElement).appendChild(style);
+      }
+    } catch (e) {
+      /* a document without a head still gets the label */
+    }
+    for (var i = 0; i < 3; i++) {
+      var dot = el("span");
+      dot.className = "ccf-dot";
+      dot.style.display = "inline-block";
+      wrap.appendChild(dot);
+    }
+    return wrap;
+  }
+
   function loadEarlier(bar) {
+    if (bar && bar.__ccfBusy) return;
     var session = window.__ccSession;
     var page = Number(window.__ccHistPage) || 1;
     if (page >= 40) {
       toast("That is all of the transcript there is.");
       return;
     }
+    var box = messagesBox();
+    // Where the reader is now, in content coordinates: the new page is painted
+    // above the viewport, so the height it adds is exactly the scroll offset
+    // that keeps the same rows under the reader's eyes.
+    var before = box ? { h: box.scrollHeight || 0, top: box.scrollTop || 0 } : null;
     window.__ccHistPage = page + 1;
     window.__ccHistMore = false;
-    bar.textContent = "Loading earlier turns…";
-    bar.style.cursor = "default";
-    var box = messagesBox();
+    if (bar) {
+      bar.__ccfBusy = true;
+      bar.style.cursor = "default";
+      bar.style.opacity = ".75";
+      bar.style.borderColor = "var(--app-input-border,rgba(128,128,128,.35))";
+      bar.textContent = "";
+      bar.appendChild(loadingDots());
+      var label = el("span");
+      label.textContent = "Loading earlier turns…";
+      bar.appendChild(label);
+    }
     var pending = reloadSession(session);
     if (!pending || typeof pending.then !== "function") {
+      if (bar) bar.__ccfBusy = false;
       toast("Could not reload the session — reopen the chat tab.");
       return;
     }
+    var anchored = false;
+    function anchor() {
+      if (anchored || !before) return;
+      var grown = messagesBox();
+      if (!grown) return;
+      var added = (grown.scrollHeight || 0) - before.h;
+      if (added <= 0) return;
+      grown.scrollTop = before.top + added;
+      anchored = true;
+    }
     pending.then(
       function () {
-        var grown = messagesBox();
-        // The reader asked for older turns, so land them at the oldest one that
-        // just arrived rather than wherever the rebuild left the scroll.
-        if (grown) grown.scrollTop = 0;
+        anchor();
+        // Markdown and tool rows settle a frame later; re-anchor once.
+        try {
+          setTimeout(anchor, 120);
+        } catch (e) {}
       },
       function () {
+        if (bar) bar.__ccfBusy = false;
         toast("Could not load earlier turns — reopen the chat tab.");
       },
     );
-    if (box) box.scrollTop = 0;
   }
 
   function mountEarlier() {

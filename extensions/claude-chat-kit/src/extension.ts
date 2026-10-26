@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen33*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen34*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -168,19 +168,31 @@ const REWIND_SNIPPET =
 // this is a no-op once the transcript is complete.
 const SESSION_SNIPPET =
   'if(!this.__ccGsHooked){this.__ccGsHooked=1;var _ccSelf=this,_ccGs=this.getSession.bind(this);' +
+  // The splice can only be checked from inside the page: two seconds after a
+  // load, report what the view's own message list ended up holding. Without
+  // this every answer about "why is it empty" is a guess about minified code.
+  'var _ccRp=function(info){try{setTimeout(function(){' +
+  'var ms=window.__ccSession&&window.__ccSession.messages?window.__ccSession.messages.value:null,' +
+  "n={rows:0,text:0,thinking:0,tool:0};" +
+  "if(ms&&ms.length){n.rows=ms.length;for(var i=0;i<ms.length;i++){var cs=(ms[i]&&ms[i].content)||[];" +
+  "for(var j=0;j<cs.length;j++){var t=cs[j]&&cs[j].content&&cs[j].content.type;" +
+  'if(t==="text")n.text++;else if(t==="thinking")n.thinking++;else if(t==="tool_use")n.tool++;}}}' +
+  'info.state=window.__ccHistState;info.extra=window.__ccRowExtra;info.view=n;' +
+  'try{_ccSelf.sendRequest({type:"cc_hist_report",data:info});}catch(e){}' +
+  '},2500);}catch(e){}};' +
   'this.getSession=function(sid,purpose){var p=_ccGs(sid,purpose);' +
   'if(!p||typeof p.then!=="function"||purpose==="diff_refresh")return p;' +
   'window.__ccHistMore=false;window.__ccRowExtra=0;' +
   'return p.then(function(res){' +
-  'if(!res||!Array.isArray(res.messages)||!res.messages.length){window.__ccHistState="none";return res;}' +
+  'if(!res||!Array.isArray(res.messages)||!res.messages.length){window.__ccHistState="none";_ccRp({why:"no-messages"});return res;}' +
   'return _ccSelf.sendRequest({type:"cc_history",sessionId:sid,page:window.__ccHistPage||1}).then(function(h){' +
   // How much of the lost half is still on disk and not in this splice.
   'window.__ccHistMore=!!(h&&h.boundary&&h.boundary.more);' +
-  'var recs=h&&h.records;if(!recs||!recs.length){window.__ccHistState="none";return res;}' +
+  'var recs=h&&h.records;if(!recs||!recs.length){window.__ccHistState="none";_ccRp({why:"no-records",tail:res.messages.length});return res;}' +
   "var seen=Object.create(null),add=[],i,n;" +
   "for(i=0;i<res.messages.length;i++){n=res.messages[i];if(n&&n.uuid)seen[n.uuid]=1;}" +
   "for(i=0;i<recs.length;i++){n=recs[i];if(n&&n.uuid&&seen[n.uuid])break;add.push(n);}" +
-  'if(!add.length){window.__ccHistState="none";return res;}' +
+  'if(!add.length){window.__ccHistState="none";_ccRp({why:"nothing-new",tail:res.messages.length,recs:recs.length});return res;}' +
   "var out={};for(var k in res)out[k]=res[k];out.messages=add.concat(res.messages);" +
   // The rail draws its compaction divider after this many prompts; records
   // arrive oldest-first, so counting the user ones is the boundary itself.
@@ -189,8 +201,9 @@ const SESSION_SNIPPET =
   "var cc=rec.message&&rec.message.content,isTool=false;" +
   "if(Array.isArray(cc)){for(var cj=0;cj<cc.length;cj++){if(cc[cj]&&cc[cj].type===\"tool_result\"){isTool=true;break;}}}" +
   "if(!isTool)cut++;}window.__ccHistCut=cut;" +
-  'window.__ccRowExtra=add.length;window.__ccHistState="injected";return out;' +
-  '},function(){window.__ccHistState="error";return res;});' +
+  'window.__ccRowExtra=add.length;window.__ccHistState="injected";' +
+  '_ccRp({why:"injected",add:add.length,tail:res.messages.length,recs:recs.length,page:window.__ccHistPage||1});return out;' +
+  '},function(e){window.__ccHistState="error";_ccRp({why:"rpc-error",err:String((e&&e.message)||e)});return res;});' +
   "});};}";
 // Cumulative bridge sets. Every released spelling stays listed in
 // unpatchSurgical so an upgrade can strip whatever an older build wrote.
@@ -266,6 +279,12 @@ const HOST_CASE_SNIPPET =
   '}catch(e){}}' +
   'return {type:"cc_review_response",opened:n};}' +
   'case"cc_stats":return {type:"cc_stats_response",stats:await ccFileStats($.request.files)};' +
+  // What the view ended up painting, sent from inside the page a couple of
+  // seconds after a splice. The host can only say what it handed over; this is
+  // the one place that sees what the message list actually kept.
+  'case"cc_hist_report":{' +
+  'try{console.log("[claude-chat-kit] view "+JSON.stringify($.request.data||null));}catch(e){}' +
+  'return {type:"cc_hist_report_response",ok:true};}' +
   // The view knows its channel id; the channel knows its session id; the
   // session id names the transcript on disk. ready:false means "no channel yet",
   // which the webview retries rather than treating as "nothing to show".
@@ -900,6 +919,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen33*/",
     "\n;/*cc-changed-files-card-gen32*/",
     "\n;/*cc-changed-files-card-gen31*/",
     "\n;/*cc-changed-files-card-gen30*/",
@@ -1346,7 +1366,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +

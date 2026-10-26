@@ -274,10 +274,17 @@ const bodyOf = (block) => block.children[1];
   check('the offer sits above the transcript',
     earlier && ctx.container.children[0] === earlier,
     ctx.container.children.map((c) => c.tagName).join(','));
+  check('the offer is centred, not flush left',
+    earlier.style.alignSelf === 'center' && /auto/.test(String(earlier.style.margin)),
+    JSON.stringify({ alignSelf: earlier.style.alignSelf, margin: earlier.style.margin }));
   earlier.dispatch('click');
   check('clicking it asks for the next page', ctx.window.__ccHistPage === 2, String(ctx.window.__ccHistPage));
   check('and reloads the session transcript', loaded === 1, String(loaded));
   check('the offer disappears while the page loads', ctx.window.__ccHistMore === false);
+  check('the offer shows it is fetching, and ignores a second click',
+    /Loading earlier turns/.test(earlier.textContent) && earlier.__ccfBusy === true &&
+      (earlier.dispatch('click'), loaded === 1),
+    earlier.textContent);
 
   ctx = scenario({ state: 'injected', more: false, session: fakeSession });
   await tick();
