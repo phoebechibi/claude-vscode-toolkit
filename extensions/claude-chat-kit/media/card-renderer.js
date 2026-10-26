@@ -2381,8 +2381,12 @@
     var br = box.getBoundingClientRect();
     if (!r || !br) return false;
     var height = box.clientHeight || br.height || 0;
-    if (r.top >= br.top + 4 && r.bottom <= br.top + height - 4) return true;
-    box.scrollTop += r.top - br.top - Math.max(24, height / 3);
+    // Park the line a third of the way down rather than only when it is off
+    // screen: two hits in one message are both "visible", and without the
+    // nudge stepping between them looks like nothing happened.
+    var band = br.top + Math.max(24, height / 3);
+    if (Math.abs(r.top - band) < 16) return true;
+    box.scrollTop += r.top - band;
     return true;
   }
 

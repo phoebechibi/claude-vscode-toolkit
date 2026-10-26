@@ -169,7 +169,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.13.vsix
+  code --install-extension claude-chat-kit-0.11.14.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -448,10 +448,17 @@ after the card appears.
   not what the model lost. Claude still works from the compaction summary, so
   referring to it ("as we discussed above") does not feed those turns back into
   the context; resuming the session is what does that.
-- **Recovered turns are simplified**: text and thinking only, so code, tables
+- **Recovered turns are simplified in content, not in identity**: text and
+  thinking only (tool calls become a one-line summary each), so code, tables
   and prose come back exactly as written but without live syntax-highlight
-  decoration from the original turn, and the tool calls that produced the
-  changed files are not replayed. Tool rows in later turns are untouched.
+  decoration from the original turn. The message objects themselves are passed
+  through as they sit in the transcript — `origin`, `is_meta`,
+  `message.model` and friends are what make a row paint as a prompt, a reply
+  or a system note, and dropping them is what made replies appear as user
+  bubbles.
+- **Recovered turns are read-only**: they are not lines in the live session
+  file, so they have no message actions (no Fork, no rewind) and cannot be
+  rewound out of the session.
 - **Recovery is bounded, not sampled**: everything before the most recent
   compaction boundary is recovered, up to 600 messages / ~400 KB (the same
   600-row ceiling the transcript itself keeps) with each message clamped to

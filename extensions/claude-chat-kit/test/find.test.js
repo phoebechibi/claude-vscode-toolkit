@@ -143,6 +143,8 @@ function scenario() {
   const body = new Elem('body');
   const head = new Elem('head');
   const box = new Elem('div', 'messagesContainer_abc');
+  box.clientHeight = 600;
+  box.scrollTop = 0;
   body.appendChild(box);
   const row = (text) => {
     const d = new Elem('div', 'message_abc');
@@ -178,7 +180,12 @@ function scenario() {
     createRange: () => {
       const r = { start: null, end: null, setStart(n, o) { this.start = [n, o]; }, setEnd(n, o) { this.end = [n, o]; },
         getClientRects() { return laidOut(this.start && this.start[0]) ? [{ top: 300, bottom: 312 }] : []; },
-        getBoundingClientRect: () => ({ top: 300, bottom: 312, left: 0, right: 40 }) };
+        // Offset stands in for line position, so two hits in one message are
+        // at different heights the way real lines are.
+        getBoundingClientRect() {
+          const top = 300 + (this.start && this.start[1] ? this.start[1] : 0);
+          return { top, bottom: top + 12, left: 0, right: 40 };
+        } };
       ranges.push(r);
       return r;
     },
@@ -297,6 +304,21 @@ function type(ctx, text) {
   type(ctx, 'fox');
   check('reopening and searching works', ctx.find.state.matches.length === 2 && countOf(ctx) === '1/2',
     countOf(ctx));
+
+  // ---- two hits in one message still move ---------------------------------
+  const pair = new Elem('div', 'message_abc');
+  pair.setAttribute('data-transcript-message', '1');
+  const pairText = new Text('pairmarker first, pairmarker second');
+  pair.appendChild(pairText);
+  ctx.box.appendChild(pair);
+  type(ctx, 'pairmarker');
+  const first = ctx.box.scrollTop;
+  check('the first of two hits in one message is parked in view',
+    ctx.find.state.index === 0 && countOf(ctx) === '1/2', countOf(ctx));
+  inputOf(ctx).dispatch('keydown', { key: 'Enter' });
+  check('stepping to the second hit in the same message moves the view',
+    ctx.find.state.index === 1 && ctx.box.scrollTop !== first,
+    countOf(ctx) + ' scroll ' + first + ' → ' + ctx.box.scrollTop);
 
   // ---- a hit inside collapsed content is opened on the way to it ----------
   // Otherwise the jump lands on a row whose text is not rendered: the mark is

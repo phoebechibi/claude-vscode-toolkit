@@ -85,8 +85,9 @@ fs.writeFileSync(file, lines.join('\n'));
     JSON.stringify(res.records[1].message.content.map((b) => b.type)));
   check('thinking stays a thinking block', res.records[1].message.content[0].type === 'thinking' &&
     res.records[1].message.content[0].thinking === 'hmm');
-  check('records never carry tool blocks',
-    !JSON.stringify(res.records).includes('tool_'));
+  check('records carry no tool blocks in their content',
+    res.records.every((r) => r.message.content.every((b) => b.type === 'text' || b.type === 'thinking')),
+    JSON.stringify(res.records.map((r) => r.message.content.map((b) => b.type))));
 
   // ---- cache ---------------------------------------------------------------
   const again = await ccSessionHistory(SID);

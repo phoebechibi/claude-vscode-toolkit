@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen24*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen25*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -360,10 +360,20 @@ const HOST_FN = [
   'if(tx.length>8000)tx=tx.slice(0,8000)+String.fromCharCode(10,8230);',
   'o.push(b.type==="text"?{type:"text",text:tx}:{type:"thinking",thinking:tx});}}',
   "if(!o.length&&!tools.length)return null;",
-  'var out={type:r.type,message:{role:r.type,content:o}};',
+  // Everything else travels as it sits in the transcript. The view paints
+  // these objects directly, and the fields it keys on (origin, is_meta,
+  // message.model, id) decide whether a row reads as a prompt, a reply or a
+  // system note — rebuilding a minimal object loses exactly that.
+  "var out={},k;",
+  'for(k in r)if(k!=="message")out[k]=r[k];',
+  'out.message={role:(m&&m.role)||r.type,content:o};',
+  "if(m&&m.id)out.message.id=m.id;",
+  "if(m&&m.model)out.message.model=m.model;",
+  "if(m&&m.usage)out.message.usage=m.usage;",
+  'if(typeof r.sessionId==="string")out.session_id=r.sessionId;',
+  "out.parent_tool_use_id=null;",
+  "out.is_meta=r.isMeta===true||r.isCompactSummary===true||r.isVisibleInTranscriptOnly===true;",
   "if(tools.length)out.tools=tools;",
-  'if(typeof r.uuid==="string")out.uuid=r.uuid;',
-  'if(typeof r.timestamp==="string")out.timestamp=r.timestamp;',
   "return out;}",
   "async function ccSessionHistory(id){",
   'var fs=require("fs"),fsp=fs.promises,os=require("os"),path=require("path"),',
@@ -409,7 +419,9 @@ const HOST_FN = [
   "if(!hit(d,B_USR,s,e)&&!hit(d,B_AST,s,e))return;",
   'line=d.toString("utf8",s,e);',
   "try{m=JSON.parse(line);}catch(x){return;}",
-  "if(!m||m.isSidechain||m.isCompactSummary)return;",
+  // Meta lines, summaries and sidechains are not conversation: injecting them
+  // as plain prompts turns a summary into a bubble that looks typed.
+  "if(!m||m.isSidechain||m.isCompactSummary||m.isMeta||m.isVisibleInTranscriptOnly)return;",
   'if(m.type!=="user"&&m.type!=="assistant")return;',
   "t=ccHistText(m.message&&m.message.content);",
   "if(!t.trim())return;",
@@ -733,6 +745,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen24*/",
     "\n;/*cc-changed-files-card-gen23*/",
     "\n;/*cc-changed-files-card-gen22*/",
     "\n;/*cc-changed-files-card-gen21*/",
@@ -811,6 +824,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen24*/") ||
     src.includes("/*cc-changed-files-card-gen23*/") ||
     src.includes("/*cc-changed-files-card-gen22*/") ||
     src.includes("/*cc-changed-files-card-gen21*/") ||
@@ -1143,7 +1157,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +

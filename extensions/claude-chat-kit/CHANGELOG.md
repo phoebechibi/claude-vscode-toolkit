@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.14] - 2026-10-27
+
+### Fixed
+
+- **Restored pre-compaction turns showed up as prompts you had typed.** The
+  recovery path rebuilt each record as a minimal `{type, message:{role,
+  content}}` object, which is enough for text but drops every field the view
+  keys on — `origin`, `is_meta`, `message.model`, `message.id`. So a reply
+  painted as a user bubble, and the compaction summary (a `user` line on disk)
+  read as your own question. Records now travel as they sit in the transcript,
+  with only the content narrowed to text and thinking; meta lines, summaries
+  and sidechains are skipped outright.
+- **Find stayed put between two hits in the same message.** The jump only
+  scrolled when the line was off screen, so stepping from one match to the next
+  inside one answer looked like the button did nothing. It now parks the line a
+  third of the way down the transcript.
+
 ## [0.11.13] - 2026-10-27
 
 ### Fixed
