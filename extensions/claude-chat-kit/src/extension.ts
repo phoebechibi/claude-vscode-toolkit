@@ -506,7 +506,7 @@ const HOST_FN = [
   // Each page adds a screenful of detail: the first paint carries the newest
   // tool work and reasoning, and "load earlier" asks for the next page.
   "capV=ccRowCap(),capExtra=capV>600?Math.min(2400,capV-500):420,",
-  "extra=Math.min(capExtra,200*page),",
+  "extra=Math.min(capExtra,300*page),",
   "TOOL_ROWS=Math.round(extra*0.75),THINK_ROWS=Math.round(extra*0.25);",
   "var kept=[],chars=0,preCount=0,found=false,scanned=0,stopped=false,",
   "pendingResults=Object.create(null),pendingCount=0,msgCount=0,toolCount=0,",
@@ -611,11 +611,19 @@ const HOST_FN = [
   "var segs={},si2,se;",
   "for(si2=0;si2<kept.length;si2++)segs[kept[si2].seg||0]=1;",
   "var nSeg=0;for(si2 in segs)nSeg++;if(nSeg<1)nSeg=1;",
-  "var perTools=Math.floor(TOOL_ROWS/nSeg/2),perThink=Math.floor(THINK_ROWS/nSeg);",
-  "if(perTools<6)perTools=6;if(perThink<4)perThink=4;",
+  // The segment right before the last compaction is the one a reader opens the
+  // history for, so it takes half the budget; the older ones share the rest,
+  // which still leaves each of them with a floor of its own.
+  "var pairsTotal=Math.floor(TOOL_ROWS/2),",
+  "pairNew=nSeg>1?Math.ceil(pairsTotal/2):pairsTotal,",
+  "pairOld=nSeg>1?Math.floor((pairsTotal-pairNew)/(nSeg-1)):pairsTotal,",
+  "thinkNew=nSeg>1?Math.ceil(THINK_ROWS/2):THINK_ROWS,",
+  "thinkOld=nSeg>1?Math.floor((THINK_ROWS-thinkNew)/(nSeg-1)):THINK_ROWS;",
+  "if(pairOld<4)pairOld=4;if(thinkOld<3)thinkOld=3;",
   "var usedT=Object.create(null),usedH=Object.create(null),gone=Object.create(null);",
   "for(si2=0;si2<kept.length;si2++){var ek=kept[si2],sg=ek.seg||0;",
-  "if(ek.nTools){usedT[sg]=(usedT[sg]||0)+ek.nTools;if(usedT[sg]>perTools)gone[ek.pair]=1;}}",
+  "if(ek.nTools){usedT[sg]=(usedT[sg]||0)+ek.nTools;",
+  "if(usedT[sg]>(sg===0?pairNew:pairOld))gone[ek.pair]=1;}}",
   // A result row sits *before* its call in the walk, so whether the pair
   // survives is only known once the whole list has been counted.
   "for(si2=0;si2<kept.length;si2++){var ek2=kept[si2];",
@@ -625,7 +633,7 @@ const HOST_FN = [
   // one whose tool row was just dropped, since that is all it has left.
   "for(si2=0;si2<kept.length;si2++){var ek3=kept[si2],sg3=ek3.seg||0;",
   "if(!ek3.nThink||ek3.text.trim()||(!ek3.noTools&&ek3.nTools))continue;",
-  "usedH[sg3]=(usedH[sg3]||0)+1;if(usedH[sg3]>perThink)ek3.noThink=true;}",
+  "usedH[sg3]=(usedH[sg3]||0)+1;if(usedH[sg3]>(sg3===0?thinkNew:thinkOld))ek3.noThink=true;}",
   // Anything the budgets cut can be asked for with the next page.
   "var trimmed=false;for(si2=0;si2<kept.length;si2++){",
   "if(kept[si2].noThink||(kept[si2].pair&&gone[kept[si2].pair])){trimmed=true;break;}}",

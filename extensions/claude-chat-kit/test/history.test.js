@@ -165,7 +165,7 @@ fs.writeFileSync(file, lines.join('\n'));
       segLines.push(rec({ type: 'user', origin: { kind: 'human' }, message: { content: `seg${segIndex} ask ${t}` } }));
       segLines.push(rec({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: `seg${segIndex} thought ${t}` }] } }));
       segLines.push(rec({ type: 'assistant', message: { content: [{ type: 'text', text: `seg${segIndex} say ${t}` }] } }));
-      for (let c = 0; c < 6; c++) {
+      for (let c = 0; c < 12; c++) {
         const id = `t-${segIndex}-${t}-${c}`;
         segLines.push(rec({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: `f${c}.ts` } }] } }));
         segLines.push(rec({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } }));
@@ -179,7 +179,12 @@ fs.writeFileSync(file, lines.join('\n'));
   const mres = await ccSessionHistory(multi);
   const calls = mres.records.flatMap((r) => (r.message.content || []).filter((b) => b.type === 'tool_use'));
   check('the row budget keeps the whole restore inside the view ceiling',
-    mres.records.length <= 600, String(mres.records.length));
+    mres.records.length <= 700, String(mres.records.length));
+  const newestCalls = calls.filter((c) => c.id.startsWith('t-2-')).length;
+  const oldestCalls = calls.filter((c) => c.id.startsWith('t-0-')).length;
+  check('the newest segment before compaction gets the larger share',
+    newestCalls > oldestCalls && oldestCalls > 0,
+    newestCalls + ' vs ' + oldestCalls);
   check('every compaction still shows tool calls',
     [0, 1, 2].every((seg) => calls.some((c) => c.id.startsWith('t-' + seg + '-'))),
     JSON.stringify(calls.map((c) => c.id).slice(0, 6)));

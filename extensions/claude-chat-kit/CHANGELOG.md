@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.24] - 2026-10-27
+
+### Changed
+
+- **The newest pre-compaction segment gets half the detail budget.** Sharing
+  the rows strictly evenly gave every segment the same thin slice (about ten
+  calls and seven thoughts each), which reads as "the earlier turns have no
+  tool calls at all" — the opposite of the point. The segment right before the
+  last compaction now takes half of the tool and thought budget and the older
+  segments share the rest, each still with a floor of its own.
+- The first page of restored history is larger (about 110 calls and 74 thoughts
+  on a two-day session) so reading the recent past needs no extra click.
+
 ## [0.11.23] - 2026-10-27
 
 ### Added
