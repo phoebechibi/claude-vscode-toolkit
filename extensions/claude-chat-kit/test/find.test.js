@@ -441,6 +441,8 @@ function type(ctx, text) {
     olderBtn && olderBtn.style.display !== 'none' &&
       /1 older/.test(countOf(hctx)) && olderBtn.textContent === '⤒1',
     (olderBtn && olderBtn.textContent) + ' | ' + countOf(hctx));
+  check('the counter stays a single line when both facts exist',
+    !/here/.test(countOf(hctx)), countOf(hctx));
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);

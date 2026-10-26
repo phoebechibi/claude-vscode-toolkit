@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.34] - 2026-10-27
+
+### Fixed
+
+- **The find bar stayed on one line and inside the window.** The counter could
+  say both "3 here" and "19 older", wrap, and push the close button off screen.
+  It now shows one extra fact at a time, ellipsises past 112px (full text in
+  the tooltip), and the bar is re-placed after every update and clamped to the
+  transcript's width.
+
 ## [0.11.33] - 2026-10-27
 
 ### Changed

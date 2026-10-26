@@ -2513,7 +2513,8 @@
       "[data-ccf-find] button{width:20px;height:20px;padding:0;border:0;border-radius:5px;cursor:pointer;" +
       "background:transparent;color:inherit;opacity:.7;font:inherit;line-height:1}" +
       "[data-ccf-find] button:hover{opacity:1;background:rgba(128,128,128,.18)}" +
-      ".ccf-find-count{min-width:40px;text-align:center;opacity:.65;font-variant-numeric:tabular-nums}" +
+      ".ccf-find-count{min-width:40px;max-width:112px;text-align:center;opacity:.65;" +
+      "font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
       "::highlight(ccf-find){background-color:rgba(210,153,34,.3)}" +
       "::highlight(ccf-find-current){background-color:var(--app-claude-orange,var(--app-accent-color,#d29922));" +
       "color:#111}";
@@ -2665,21 +2666,25 @@
   function updateFindCount() {
     if (!FIND.count) return;
     var total = FIND.matches.length;
-    if (!total) {
-      FIND.count.textContent = "0/0";
-      paintOlder(0);
-      return;
+    var older = olderMatches().length;
+    var text = total ? FIND.index + 1 + "/" + total : "0/0";
+    if (total && !older) {
+      // Two hits in one message look like the same place on screen; say so
+      // rather than letting the arrow seem broken. Only when there is nothing
+      // else to say: the bar is a single line and the close button must stay
+      // inside the window.
+      var row = rowOf(FIND.matches[FIND.index].node);
+      var here = 0;
+      if (row) {
+        for (var i = 0; i < total; i++) if (rowOf(FIND.matches[i].node) === row) here++;
+      }
+      if (here > 1) text += " · " + here + " here";
     }
-    // Two hits in one message look like the same place on screen; say so
-    // rather than letting the arrow seem broken.
-    var row = rowOf(FIND.matches[FIND.index].node);
-    var here = 0;
-    if (row) {
-      for (var i = 0; i < total; i++) if (rowOf(FIND.matches[i].node) === row) here++;
-    }
-    FIND.count.textContent =
-      FIND.index + 1 + "/" + total + (here > 1 ? " · " + here + " here" : "");
+    if (older) text += " · " + older + " older";
+    FIND.count.textContent = text;
+    FIND.count.title = text;
     paintOlder(total);
+    placeFind(messagesBox());
   }
 
   // A hit can sit inside something the reader has collapsed — a tool row body,
@@ -2875,10 +2880,7 @@
         ? "Load " + older + " earlier match" + (older === 1 ? "" : "es")
         : "Load the page holding this match";
     }
-    if (FIND.count && offer) {
-      FIND.count.textContent =
-        FIND.count.textContent + (older > 0 ? " · " + older + " older" : " · in history");
-    }
+    if (FIND.count && offer && !older) FIND.count.textContent += " · in history";
   }
 
   // The find bar can only see what is painted. Ask the host what the rest of
@@ -2996,8 +2998,11 @@
     var r = box.getBoundingClientRect();
     if (!r || !r.height) return;
     var width = bar.offsetWidth || 250;
+    var room = Math.max(120, r.width - 20);
+    bar.style.maxWidth = room + "px";
+    var left = Math.round(r.left + r.width - Math.min(width, room) - 10);
     bar.style.top = Math.round(r.top + 8) + "px";
-    bar.style.left = Math.round(r.left + r.width - width - 10) + "px";
+    bar.style.left = Math.max(r.left + 8, left) + "px";
   }
 
   function openFind() {
