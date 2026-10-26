@@ -272,16 +272,87 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Facts line: type, tier, requests, cost. The type gives way first — the
+   figures keep their space and the tooltip still carries the full label. */
 .sub-meta {
+  display: flex;
+  align-items: baseline;
   color: var(--muted);
   font-size: 10.5px;
   line-height: 1.4;
+  overflow: hidden;
+}
+
+.sub-type {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Same custom tooltip mechanism as .row.hintable, but for a two-line row. */
+.sub-facts {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Context fill on its own line. Three pixels tall, like the category
+   mini-bars, so it reads as a measurement rather than a second status line.
+   The tone mirrors the Context bar at the top of the panel. */
+.sub-ctx {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.sub-ctx-label {
+  flex: 0 0 auto;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.sub-ctx-track {
+  flex: 1 1 auto;
+  min-width: 24px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--bar-bg);
+  overflow: hidden;
+}
+
+.sub-ctx-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+.sub-ctx-fill.val-good {
+  background: var(--vscode-charts-green, #3c9e4f);
+}
+
+.sub-ctx-fill.val-warn {
+  background: var(--vscode-charts-yellow, var(--vscode-editorWarning-foreground, #e5a000));
+}
+
+.sub-ctx-fill.val-bad {
+  background: var(--vscode-charts-red, var(--vscode-editorError-foreground, #f14c4c));
+}
+
+/* Fixed width in tabular figures, so the track's right edge does not jump as
+   the percentage changes width ("9.5%" → "10.0%"). */
+.sub-ctx-pct {
+  flex: 0 0 auto;
+  min-width: 38px;
+  text-align: right;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Same custom tooltip mechanism as .row.hintable, but for a multi-line row. */
 .sub-row::after {
   content: attr(data-tip);
   position: absolute;

@@ -57,6 +57,13 @@ those files incrementally, so a delegated task stays visible (running pulse,
 live timer, requests, tokens, cost, context) while the main transcript is
 still.
 
+A subagent row reads in three layers: what it is doing (description, and a live
+timer while running or its token total once done), what it was configured as and
+what it has spent (type, tier, requests, cost), and how full its context window
+is (a bar and percentage). The type is the part that ellipsizes on a narrow
+sidebar — the counts keep their space — and the tooltip carries every value in
+full.
+
 A subagent row shows only its configured **tier** (`opus`, `inherit`), taken
 from the agent definition's frontmatter. The rest is in the row tooltip: the
 spawn-time `model` override when the caller passed one, and the backend the
@@ -69,8 +76,9 @@ request count.
 The section is a list, not a sum, for the metrics where summing is wrong:
 
 - **Context** is per conversation. Adding a subagent's context to the main
-  one would invent a number; each agent's own context is shown in its row
-  tooltip.
+  one would invent a number; each agent's own context gets a line of its own
+  in its row — a fill bar and percentage, toned like the Context bar at the
+  top of the panel — with the absolute tokens and window in the row tooltip.
 - **Model/Tool/Your time** is the main conversation's wall-clock split.
   Subagent runtime is nested inside the main tool time, so it is reported per
   agent, never added again.

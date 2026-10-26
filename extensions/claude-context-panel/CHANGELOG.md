@@ -4,6 +4,18 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.1] - 2026-10-26
+
+### Changed
+
+- **Subagent rows give context its own line.** "ctx 34%" was the fifth item on
+  the facts line, so on a narrow sidebar the row truncated before it — and the
+  one figure that moves while an agent runs was the one lost. Each row now
+  reads description plus timer, then type · tier · requests · cost, then a
+  context bar with its percentage, toned like the Context bar at the top of the
+  panel. A long agent type ellipsizes before the counts do, and the tooltip
+  adds the absolute tokens, the window, and the percentage.
+
 ## [0.19.0] - 2026-10-26
 
 ### Added

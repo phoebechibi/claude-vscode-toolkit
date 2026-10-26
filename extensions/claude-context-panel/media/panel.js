@@ -373,6 +373,34 @@
     return a.declaredModel || a.model || a.servedModel || "";
   }
 
+  /**
+   * Context fill as its own line under a subagent's facts.
+   *
+   * "ctx 34%" used to be the fifth item on the facts line, which pushed that
+   * line past the sidebar's width: the row truncated at whatever did not fit,
+   * and on a narrow panel that was the context figure. A running agent's fill
+   * is the one number that moves while you watch, so it gets a track of its own
+   * — label, bar, percentage — toned like the Context bar at the top of the
+   * panel (green → amber → red), and the facts line keeps only static counts.
+   */
+  function subagentContext(last) {
+    var used = last.inputTokens + last.cacheRead + last.cacheCreation;
+    var ratio = last.windowSize > 0 ? used / last.windowSize : 0;
+    var tone = contextTone(ratio);
+
+    var line = el("div", "sub-ctx");
+    line.appendChild(el("span", "sub-ctx-label", "ctx"));
+    var track = el("div", "sub-ctx-track");
+    // The bar repeats the percentage beside it, so it is not read out twice.
+    track.setAttribute("aria-hidden", "true");
+    var fill = el("span", "sub-ctx-fill val-" + tone);
+    fill.style.width = Math.min(100, ratio * 100).toFixed(2) + "%";
+    track.appendChild(fill);
+    line.appendChild(track);
+    line.appendChild(el("span", "sub-ctx-pct val-" + tone, pct(ratio)));
+    return line;
+  }
+
   /** One compact subagent row: state, label, and the figures that move. */
   function subagentRow(a) {
     var r = el("div", "sub-row");
@@ -408,20 +436,27 @@
     );
     body.appendChild(line);
 
-    var bits = [a.agentType || "agent"];
+    // Facts line. The type is its own span so it can be the thing that gets
+    // ellipsized: on a narrow sidebar a long type ("savvy-flow:savvy-heavy")
+    // would otherwise take the requests and cost with it, and those are the
+    // figures the line exists for.
+    var meta = el("div", "sub-meta");
+    meta.appendChild(el("span", "sub-type", a.agentType || "agent"));
+    var facts = [];
     var modelLabel = agentModelLabel(a);
     if (modelLabel) {
-      bits.push(modelLabel);
+      facts.push(modelLabel);
     }
-    bits.push((a.requests || 0) + " req");
+    facts.push((a.requests || 0) + " req");
     if (a.costUsd !== null && a.costUsd !== undefined) {
-      bits.push(fmtCost(a.costUsd));
+      facts.push(fmtCost(a.costUsd));
     }
+    meta.appendChild(el("span", "sub-facts", " · " + facts.join(" · ")));
+    body.appendChild(meta);
+
     if (a.last && a.last.windowSize) {
-      var used = a.last.inputTokens + a.last.cacheRead + a.last.cacheCreation;
-      bits.push("ctx " + pct(used / a.last.windowSize));
+      body.appendChild(subagentContext(a.last));
     }
-    body.appendChild(el("div", "sub-meta", bits.join(" · ")));
     r.appendChild(body);
 
     r.setAttribute("data-tip", subagentTip(a));
@@ -460,7 +495,14 @@
     }
     if (a.last) {
       var u = a.last.inputTokens + a.last.cacheRead + a.last.cacheCreation;
-      tip.push("Context " + fmtTokens(u) + " / " + fmtTokens(a.last.windowSize));
+      tip.push(
+        "Context " +
+          fmtTokens(u) +
+          " / " +
+          fmtTokens(a.last.windowSize) +
+          (a.last.windowSize > 0 ? " (" + pct(u / a.last.windowSize) + ")" : "") +
+          (a.last.windowAssumed ? " · window assumed" : ""),
+      );
     }
     return tip;
   }
