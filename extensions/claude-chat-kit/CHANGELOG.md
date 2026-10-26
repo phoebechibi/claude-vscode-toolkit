@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.7] - 2026-10-26
+
+### Fixed
+
+- The rewind (and the history fallback) read the channel id from the wrong
+  place: the webview sends it on the request envelope, not inside the request
+  object, so the host always saw `undefined` and refused with "this view has no
+  live session yet". Both now read `$.channelId` and keep the old field as a
+  fallback.
+
+## [0.11.6] - 2026-10-26
+
+### Fixed
+
+- **Edit & rewind refused with "this view has no live session yet"** in a panel
+  that had not sent anything since it was opened or reloaded. The channel id —
+  the view's only handle on its session — was recorded from outgoing messages,
+  so a freshly loaded transcript had none. It is now also taken from the launch
+  call, which happens as soon as the panel boots. The history recovery reads the
+  same value and benefits from the same fix.
+
 ## [0.11.5] - 2026-10-26
 
 ### Added

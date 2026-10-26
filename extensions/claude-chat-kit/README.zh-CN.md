@@ -38,7 +38,7 @@
 - 从扩展视图安装打包好的 VSIX（**... → 从 VSIX 安装...**），或在命令行中执行：
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.5.vsix
+  code --install-extension claude-chat-kit-0.11.7.vsix
   ```
 
 - 安装、启用或禁用扩展后需重载窗口（**Developer: Reload Window**）。Webview 补丁只在聊天 Webview 加载时才会被读取。

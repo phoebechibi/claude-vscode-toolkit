@@ -51,7 +51,7 @@ const MARKER_B = "/*cc-cf-open-b*/";
 const MARKER_C = "/*cc-cf-open-c*/";
 const MARKER_D = "/*cc-cf-open-d*/";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen16*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen18*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -89,7 +89,11 @@ const STATS_SNIPPET =
 // The channel id is only known once the webview sends something for that
 // channel; wrapping `send` records it so cc_history can resolve the session.
 const CHANNEL_SNIPPET =
-  'if(!this.__ccSendHooked){this.__ccSendHooked=1;var _ccSend=this.send.bind(this);this.send=function(m){try{if(m&&typeof m.channelId==="string"&&m.channelId)window.__ccChannelId=m.channelId;}catch(e){}return _ccSend(m);};}';
+  'if(!this.__ccSendHooked){this.__ccSendHooked=1;var _ccSend=this.send.bind(this);this.send=function(m){try{if(m&&typeof m.channelId==="string"&&m.channelId)window.__ccChannelId=m.channelId;}catch(e){}return _ccSend(m);};}' +
+  // A panel that has not sent anything yet (just opened, or just reloaded) has
+  // no channel id from `send`, and then the view cannot name its own session.
+  // The launch call carries it from the very first moment.
+  'if(!this.__ccLaunchHooked&&typeof this.launchClaude==="function"){this.__ccLaunchHooked=1;var _ccLaunch=this.launchClaude.bind(this);this.launchClaude=function(c){try{if(typeof c==="string"&&c)window.__ccChannelId=c;}catch(e){}return _ccLaunch.apply(null,arguments);};}';
 const HISTORY_SNIPPET =
   'window.__ccHistory=()=>this.sendRequest({type:"cc_history"},window.__ccChannelId);';
 // Truncates the transcript of THIS session at an assistant message and stops
@@ -198,7 +202,7 @@ const HOST_CASE_SNIPPET =
   // which the webview retries rather than treating as "nothing to show".
   'case"cc_history":{' +
   'if(D1.workspace.getConfiguration("claudeChatKit").get("history")===false)return {type:"cc_history_response",ready:true,records:[],boundary:null};' +
-  'const g=$.request.channelId,' +
+  'const g=$.channelId||$.request.channelId,' +
   'ch=g&&typeof this.channels.get==="function"?this.channels.get(g):void 0,' +
   'sid=ch&&ch.sessionId||$.request.sessionId;' +
   'return Object.assign({type:"cc_history_response"},await ccSessionHistory(sid));}' +
@@ -209,7 +213,7 @@ const HOST_CASE_SNIPPET =
   // resumes from the shortened file under the same session id.
   'case"cc_rewind":{' +
   'if(D1.workspace.getConfiguration("claudeChatKit").get("rewindEdit")===false)return {type:"cc_rewind_response",error:"rewind is off in settings"};' +
-  'const g=$.request.channelId,' +
+  'const g=$.channelId||$.request.channelId,' +
   'ch=g&&typeof this.channels.get==="function"?this.channels.get(g):void 0,' +
   'sid=ch&&ch.sessionId||$.request.session;' +
   // Look before leaping: a missing transcript or anchor must not stop the
@@ -656,6 +660,8 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen17*/",
+    "\n;/*cc-changed-files-card-gen16*/",
     "\n;/*cc-changed-files-card-gen15*/",
     "\n;/*cc-changed-files-card-gen14*/",
     "\n;/*cc-changed-files-card-gen13*/",
@@ -723,6 +729,8 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_C) ||
     src.includes(MARKER_D) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen17*/") ||
+    src.includes("/*cc-changed-files-card-gen16*/") ||
     src.includes("/*cc-changed-files-card-gen15*/") ||
     src.includes("/*cc-changed-files-card-gen14*/") ||
     src.includes("/*cc-changed-files-card-gen13*/") ||
@@ -1045,7 +1053,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
