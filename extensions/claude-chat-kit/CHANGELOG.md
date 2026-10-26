@@ -7,6 +7,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.21] - 2026-10-27
+
+### Fixed
+
+- **Restoring more history made the view show less.** The transcript is capped
+  at 600 rows: past that, the official view deletes whole classes of rows —
+  thoughts first, then tool rows — before it paints anything. 0.11.20 restored
+  2 400 rows, so the view threw away exactly what the feature exists to bring
+  back, and older turns lost even the tool rows 0.11.19 had. The restored half
+  now stays inside that ceiling.
+
+### Changed
+
+- **Rows are shared out per compaction.** Each segment of the history gets its
+  own slice of the budget, so no segment is bare text while the newest one
+  keeps everything — the tool calls and thoughts of *every* compaction show,
+  not just the last one's. The newest turns of each segment are the ones kept.
+- **A thought now rides on the message it explains.** The CLI writes reasoning
+  on its own transcript line, but the API shape — and the row the view paints —
+  is one message holding the thought and what followed. Merging them also
+  halves the row cost, and fixes thought-only turns that had no following text.
+- A tool result is no longer restored without its call: when a call is dropped
+  for budget, the result row goes with it instead of showing as an orphan row
+  that belongs to nothing.
+
 ## [0.11.20] - 2026-10-27
 
 ### Fixed

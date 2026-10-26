@@ -178,7 +178,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.20.vsix
+  code --install-extension claude-chat-kit-0.11.21.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -461,12 +461,15 @@ after the card appears.
   and tool calls with their results, so a turn reads the way it did — code,
   tables and prose exactly as written (without live syntax-highlight
   decoration from the original turn), tool rows expandable. The bounds exist
-  because this is spliced into the transcript on every load, and a session can
-  carry several compactions: conversation text reaches the whole session, tools
-  and thoughts run on their own budgets (800 calls, 700 thoughts) so they are
-  not spent on the last segment alone, arguments are trimmed to 500 characters,
-  results to 240 and a single thought to 400. Beyond those budgets the turn
-  keeps its text and drops the rest, so nothing is painted half-finished.
+  because this is spliced into the transcript on every load, and the view caps
+  what it paints at 600 rows: past that it deletes whole classes of rows —
+  thoughts first, then tool rows — so restoring more than the ceiling makes the
+  reader see *less*. The budget is therefore shared out per compaction: every
+  segment of the history keeps the newest of its tool calls and thoughts (about
+  200 and 70 rows in total across segments), while conversation text reaches
+  the whole session. Arguments are trimmed to 500 characters, results to 240
+  and a single thought to 400. Beyond those budgets the turn keeps its text and
+  drops the rest, so nothing is painted half-finished.
   Deeper than that, session bookkeeping the view never reads (`requestRef`,
   `message.usage`, `thinkingDurationMs` and friends) is left behind — on a
   two-day transcript it was 40% of the payload. The fields that do decide how a

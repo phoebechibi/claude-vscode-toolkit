@@ -448,14 +448,23 @@ const HOST_FN = [
   // back until the budgets are spent. A 16 MB transcript costs a few hundred
   // KB of reads and a bounded number of JSON.parse calls, all asynchronously —
   // the extension host never blocks on a whole-file parse.
-  // Tool rows and thoughts have their own budgets because a session with many
-  // compactions gets long: one shared message count spent it all on the last
-  // segment, leaving every older turn looking like it ran no tools at all.
-  "var MAX_SCAN=67108864,CHUNK=262144,MAX_MSGS=600,MAX_CHARS=400000,",
-  "MAX_TOOLS=800,MAX_TOOL_CHARS=420000,MAX_THINK=340000,MAX_THINK_MSGS=700,THINK_CAP=400;",
+  // The transcript the view paints has a hard ceiling: past 600 messages it
+  // evicts whole classes of rows, oldest first, and standalone thought rows and
+  // tool rows go before anything else. So the restored half has to leave room
+  // under that ceiling — restoring everything (thousands of rows) makes the
+  // view throw away exactly the turns this feature exists to bring back.
+  "var MAX_SCAN=67108864,CHUNK=262144,MAX_MSGS=260,MAX_CHARS=400000,",
+  // Collection is deliberately loose: the per-segment share below is what
+  // decides, and it has to see every segment before it can. A cap here would
+  // be spent entirely by the newest segment, which is the bug this replaced.
+  "MAX_TOOLS=4000,MAX_TOOL_CHARS=2000000,MAX_THINK=2000000,THINK_CAP=400,",
+  // Rows the view will keep before it starts deleting them, split across the
+  // compactions in this file so every segment of the history shows its work
+  // instead of the newest one taking the whole budget.
+  "TOOL_ROWS=200,THINK_ROWS=70;",
   "var kept=[],chars=0,preCount=0,found=false,scanned=0,stopped=false,",
   "pendingResults=Object.create(null),pendingCount=0,msgCount=0,toolCount=0,",
-  "toolChars=0,thinkChars=0,thinkCount=0;",
+  "toolChars=0,thinkChars=0,prevEntry=null,seg=0,pairId=0;",
   'var B_CCB=Buffer.from(String.fromCharCode(34)+"compact_boundary"+String.fromCharCode(34)),',
   'B_USR=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"user"+String.fromCharCode(34)),',
   'B_AST=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"assistant"+String.fromCharCode(34));',
@@ -472,6 +481,11 @@ const HOST_FN = [
   "try{r=JSON.parse(line);}catch(x){return;}",
   'if(r&&r.type==="system"&&r.subtype==="compact_boundary")found=true;',
   "return;}",
+  // Every compaction crossed on the way back starts a new segment; the rows
+  // are later shared out per segment, so the count has to be tracked here.
+  "if(found&&hit(d,B_CCB,s,e)){",
+  'var bl=d.toString("utf8",s,e),bo;try{bo=JSON.parse(bl);}catch(x){bo=null;}',
+  'if(bo&&bo.type==="system"&&bo.subtype==="compact_boundary"){seg++;return;}}',
   "if(!hit(d,B_USR,s,e)&&!hit(d,B_AST,s,e))return;",
   'line=d.toString("utf8",s,e);',
   "try{m=JSON.parse(line);}catch(x){return;}",
@@ -486,6 +500,12 @@ const HOST_FN = [
   "t=ccHistText(m.message&&m.message.content);",
   'th=m.type==="assistant"?ccHistThinking(m.message&&m.message.content):"";',
   "if(th&&th.length>THINK_CAP)th=th.slice(0,THINK_CAP);",
+  // The line this one follows in the file, held so a thought can be attached
+  // to the message it belongs to instead of becoming a row of its own. Only a
+  // user line ends that association: assistant lines that paint no row (an
+  // empty text block, a call with no result) sit *between* a thought and the
+  // message it explains, so they must not break the chain.
+  "var prev=prevEntry;if(m.type===\"user\")prevEntry=null;",
   // Collect this message's own tool results before deciding whether to keep
   // it: an assistant turn can be nothing but tool calls.
   "var ui=m.type===\"assistant\"?ccToolUseIds(m.message&&m.message.content):[],",
@@ -496,10 +516,16 @@ const HOST_FN = [
   "if(ui.length&&(!tbl.length||toolCount+tbl.length>MAX_TOOLS)){tbl=[];stripTools=true;}",
   "for(ri=0;ri<tbl.length;ri++)tc+=tbl[ri].content[0].text.length;",
   "if(tbl.length&&toolChars+tc>MAX_TOOL_CHARS){tbl=[];stripTools=true;}",
-  // Reasons are the first thing a long history runs out of: past the budget
-  // the turn keeps its text, and a thought-only turn is dropped rather than
-  // painted as an empty assistant bubble.
-  "if(th&&(thinkCount>=MAX_THINK_MSGS||thinkChars+th.length>MAX_THINK)){th=\"\";stripThink=true;}",
+  // Past the thought budget the turn keeps its text: a thought-only line is
+  // then dropped rather than painted as an empty assistant bubble.
+  "if(th&&thinkChars+th.length>MAX_THINK){th=\"\";stripThink=true;}",
+  // A thought is part of the message it explains — the CLI writes it on its own
+  // line, but the API shape is one message holding both. Merging it keeps the
+  // row count (and with it the view's budget) unchanged.
+  "if(th&&!t.trim()&&!tbl.length&&prev&&prev.role===\"assistant\"&&prev.raw&&Array.isArray(prev.raw.message&&prev.raw.message.content)){",
+  "var pb=m.message.content,pj;",
+  "for(pj=pb.length-1;pj>=0;pj--){if(pb[pj]&&pb[pj].type===\"thinking\")prev.raw.message.content.unshift(pb[pj]);}",
+  "prev.nThink=1;thinkChars+=th.length;return;}",
   "if(!t.trim()&&!tbl.length&&!th)return;",
   // Slash-command expansions, hook output and tool results all carry the user
   // role on disk; only origin.kind==="human" is something the person typed.
@@ -513,10 +539,15 @@ const HOST_FN = [
   "if(t.trim())msgCount++;",
   // Emit the companion first: `kept` is reversed at the end, so this lands
   // right after the assistant message that owns the calls.
-  "if(tbl.length){chars+=tc;toolChars+=tc;toolCount+=tbl.length;",
-  "kept.push({role:'tool',text:'',ts:m.timestamp||null,raw:m,results:tbl});}",
-  "if(th){thinkChars+=th.length;thinkCount++;}",
-  "kept.push({role:m.type,text:t,ts:m.timestamp||null,raw:m,noTools:stripTools,noThink:stripThink});",
+  "var pid=tbl.length&&!stripTools?++pairId:0;",
+  // No result row without its call: a stripped call would leave the view an
+  // orphan "tool result" bubble that belongs to nothing.
+  "if(pid){toolChars+=tc;toolCount+=tbl.length;",
+  "kept.push({role:'tool',text:'',ts:m.timestamp||null,raw:m,results:tbl,seg:seg,pair:pid});}",
+  "if(th)thinkChars+=th.length;",
+  'prevEntry={role:m.type,text:t,ts:m.timestamp||null,raw:m,noTools:stripTools,noThink:stripThink,',
+  "nTools:stripTools?0:tbl.length,nThink:th?1:0,seg:seg,pair:pid};",
+  "kept.push(prevEntry);",
   "}",
   "var fh=null;",
   'try{fh=await fsp.open(file,"r");}catch(e){return out;}',
@@ -540,9 +571,32 @@ const HOST_FN = [
   "}catch(e){return out;}",
   "finally{try{await fh.close();}catch(e){}}",
   "if(!found){ccHistCache[file]={m:st.mtimeMs,s:st.size,r:out};return out;}",
+  // One compaction's worth of detail can be enough; seven of them is what the
+  // view's 600-row ceiling cannot hold. Rows are shared out per segment
+  // instead, newest turn of each segment first, so no segment of the history
+  // ends up as bare text while another keeps everything.
+  "var segs={},si2,se;",
+  "for(si2=0;si2<kept.length;si2++)segs[kept[si2].seg||0]=1;",
+  "var nSeg=0;for(si2 in segs)nSeg++;if(nSeg<1)nSeg=1;",
+  "var perTools=Math.floor(TOOL_ROWS/nSeg/2),perThink=Math.floor(THINK_ROWS/nSeg);",
+  "if(perTools<6)perTools=6;if(perThink<4)perThink=4;",
+  "var usedT=Object.create(null),usedH=Object.create(null),gone=Object.create(null);",
+  "for(si2=0;si2<kept.length;si2++){var ek=kept[si2],sg=ek.seg||0;",
+  "if(ek.nTools){usedT[sg]=(usedT[sg]||0)+ek.nTools;if(usedT[sg]>perTools)gone[ek.pair]=1;}}",
+  // A result row sits *before* its call in the walk, so whether the pair
+  // survives is only known once the whole list has been counted.
+  "for(si2=0;si2<kept.length;si2++){var ek2=kept[si2];",
+  "if(ek2.pair&&gone[ek2.pair]){ek2.noTools=true;if(ek2.results)ek2.skip=true;}}",
+  // A thought that rides inside a message which already has a row is free,
+  // so only a thought that would need a row of its own is counted — including
+  // one whose tool row was just dropped, since that is all it has left.
+  "for(si2=0;si2<kept.length;si2++){var ek3=kept[si2],sg3=ek3.seg||0;",
+  "if(!ek3.nThink||ek3.text.trim()||(!ek3.noTools&&ek3.nTools))continue;",
+  "usedH[sg3]=(usedH[sg3]||0)+1;if(usedH[sg3]>perThink)ek3.noThink=true;}",
   "kept.reverse();",
   "out.records=[];",
   "for(i=0;i<kept.length;i++){var kk=kept[i],rec;",
+  "if(kk.skip)continue;",
   "if(kk.results){out.records.push(ccHistResults(kk.raw,kk.results));continue;}",
   "rec=ccHistRecord(kk.raw,kk.noTools===true,kk.noThink===true);if(rec)out.records.push(rec);}",
   "out.boundary={count:preCount,truncated:stopped||scanned>=MAX_SCAN};",

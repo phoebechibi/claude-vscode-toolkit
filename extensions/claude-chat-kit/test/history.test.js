@@ -69,8 +69,8 @@ fs.writeFileSync(file, lines.join('\n'));
   const res = await ccSessionHistory(SID);
   check('ready after a session id resolves', res.ready === true, JSON.stringify(res.ready));
   check('the restored turns keep the call and its result',
-    res.records.length === 5, JSON.stringify(res.records.map((r) => r.message.role)));
-  check('boundary count is the lost half', res.boundary && res.boundary.count === 4, JSON.stringify(res.boundary));
+    res.records.length === 4, JSON.stringify(res.records.map((r) => r.message.role)));
+  check('boundary count is the lost half', res.boundary && res.boundary.count === 3, JSON.stringify(res.boundary));
   check('first message is the human prompt',
     res.records[0].message.role === 'user' && textOf(res.records[0]) === 'first question',
     JSON.stringify(textOf(res.records[0])));
@@ -93,20 +93,24 @@ fs.writeFileSync(file, lines.join('\n'));
     JSON.stringify(res.records[1].message.content.map((b) => b.type)));
   check('thinking stays a thinking block', res.records[1].message.content[0].type === 'thinking' &&
     res.records[1].message.content[0].thinking === 'hmm');
-  check('a thought written on its own line is restored as a turn',
-    res.records[2].message.content.length === 1 &&
+  // The CLI writes a thought on its own line; the API shape is one message
+  // holding the thought and what followed it, which is also one row instead of
+  // two in a transcript the view caps at 600 rows.
+  check('a thought written on its own line joins the message it explains',
+    res.records[2].message.content.length === 2 &&
     res.records[2].message.content[0].type === 'thinking' &&
-    res.records[2].message.content[0].thinking === 'solo thought',
+    res.records[2].message.content[0].thinking === 'solo thought' &&
+    res.records[2].message.content[1].type === 'tool_use',
     JSON.stringify(res.records[2].message.content));
   check('session bookkeeping the view never reads is dropped',
     res.records[1].requestRef === undefined && res.records[1].userType === undefined &&
     res.records[1].message.usage === undefined && res.records[1].uuid === 'u-2',
     JSON.stringify(Object.keys(res.records[1])));
-  const call = res.records[3];
-  const result = res.records[4];
+  const call = res.records[2];
+  const result = res.records[3];
   check('the call keeps its tool_use block',
-    call.message.content.length === 1 && call.message.content[0].type === 'tool_use' &&
-    call.message.content[0].id === 'tu-1' && call.message.content[0].name === 'Read',
+    call.message.content.length === 2 && call.message.content[1].type === 'tool_use' &&
+    call.message.content[1].id === 'tu-1' && call.message.content[1].name === 'Read',
     JSON.stringify(call.message.content));
   check('a companion row carries the matching tool_result',
     result.type === 'user' && result.message.content.length === 1 &&
@@ -115,7 +119,7 @@ fs.writeFileSync(file, lines.join('\n'));
     result.message.content[0].content[0].text === 'file body',
     JSON.stringify(result.message.content));
   check('the companion sits right after its call',
-    res.records[4] === result && res.records[3] === call && res.records.length === 5);
+    res.records[3] === result && res.records[2] === call && res.records.length === 4);
 
   // ---- per-record budgets --------------------------------------------------
   const long = ccHistRecord({ type: 'assistant', uuid: 'a', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'x'.repeat(900) }] } });
@@ -135,8 +139,8 @@ fs.writeFileSync(file, lines.join('\n'));
   fs.appendFileSync(file, rec({ type: 'user', origin: { kind: 'human' }, message: { content: 'third question' } }) + '\n');
   const grown = await ccSessionHistory(SID);
   check('grown file re-parses', grown.records !== res.records);
-  check('grown file still recovers the same half', grown.records.length === 5, String(grown.records.length));
-  check('the appended turn is post-boundary, not pre', grown.boundary.count === 4, JSON.stringify(grown.boundary));
+  check('grown file still recovers the same half', grown.records.length === 4, String(grown.records.length));
+  check('the appended turn is post-boundary, not pre', grown.boundary.count === 3, JSON.stringify(grown.boundary));
 
   // ---- unknown / unstarted sessions ---------------------------------------
   const other = await ccSessionHistory('99999999-9999-9999-9999-999999999999');
@@ -155,6 +159,40 @@ fs.writeFileSync(file, lines.join('\n'));
   check('no boundary, nothing to restore', p.boundary === null && p.ready === true);
   check('a small transcript is not parsed at all (native view already has it)', p.boundary === null && p.records.length === 0);
 
+  // ---- several compactions: rows are shared out per segment ----------------
+  const multi = 'cccccccc-dddd-eeee-ffff-000000000000';
+  const segLines = [rec({ type: 'system', subtype: 'pad', pad: 'x'.repeat(5 * 1024 * 1024 + 4096) })];
+  for (let segIndex = 0; segIndex < 3; segIndex++) {
+    for (let t = 0; t < 4; t++) {
+      segLines.push(rec({ type: 'user', origin: { kind: 'human' }, message: { content: `seg${segIndex} ask ${t}` } }));
+      segLines.push(rec({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: `seg${segIndex} thought ${t}` }] } }));
+      segLines.push(rec({ type: 'assistant', message: { content: [{ type: 'text', text: `seg${segIndex} say ${t}` }] } }));
+      for (let c = 0; c < 6; c++) {
+        const id = `t-${segIndex}-${t}-${c}`;
+        segLines.push(rec({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: `f${c}.ts` } }] } }));
+        segLines.push(rec({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } }));
+      }
+    }
+    segLines.push(rec({ type: 'system', subtype: 'compact_boundary', content: 'compacted' }));
+    segLines.push(rec({ type: 'user', isCompactSummary: true, message: { content: 'summary' } }));
+  }
+  fs.writeFileSync(path.join(projectDir, multi + '.jsonl'), segLines.join('\n'));
+
+  const mres = await ccSessionHistory(multi);
+  const calls = mres.records.flatMap((r) => (r.message.content || []).filter((b) => b.type === 'tool_use'));
+  check('the row budget keeps the whole restore inside the view ceiling',
+    mres.records.length <= 600, String(mres.records.length));
+  check('every compaction still shows tool calls',
+    [0, 1, 2].every((seg) => calls.some((c) => c.id.startsWith('t-' + seg + '-'))),
+    JSON.stringify(calls.map((c) => c.id).slice(0, 6)));
+  check('the text of every segment survives',
+    [0, 1, 2].every((seg) => textOf({ message: { content: mres.records.flatMap((r) => r.message.content || []) } }).includes(`seg${seg} ask`)),
+    String(mres.records.length));
+  const sameRow = mres.records.find((r) => (r.message.content || []).some((b) => b.type === 'thinking' && /seg0 thought/.test(b.thinking || '')));
+  check('a thought shares the row of the message it explains',
+    sameRow && sameRow.message.content.some((b) => b.type === 'text'),
+    sameRow && JSON.stringify(sameRow.message.content.map((b) => b.type)));
+
   // ---- the RPC case --------------------------------------------------------
   const runCase = (channels, request, enabled = true) => {
     const body = 'return (async()=>{switch("cc_history"){' + CASE + '}})()';
@@ -163,7 +201,7 @@ fs.writeFileSync(file, lines.join('\n'));
     return fn.call({ channels }, { request }, D1, null, null, ccSessionHistory);
   };
   let r = await runCase(new Map([[ 'chan-1', { sessionId: SID } ]]), { channelId: 'chan-1' });
-  check('case resolves the session through the channel', r.type === 'cc_history_response' && r.ready === true && r.records.length === 5,
+  check('case resolves the session through the channel', r.type === 'cc_history_response' && r.ready === true && r.records.length === 4,
     JSON.stringify({ type: r.type, ready: r.ready, n: r.records.length }));
   r = await runCase(new Map(), { channelId: 'nope' });
   check('unknown channel reports not-ready', r.ready === false && r.type === 'cc_history_response');
