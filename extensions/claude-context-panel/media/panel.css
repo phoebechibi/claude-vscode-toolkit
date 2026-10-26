@@ -207,13 +207,23 @@
 
 /* ---------- subagents ---------- */
 
+/* Three content lines per row need more air than a one-line row: 6px keeps
+   successive agents apart without a divider. The hover tint is painted
+   outward, the same way .task-head and .wf-agent do it — an inset background
+   would either consume text width or sit flush against the status dot. */
 .sub-row {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 4px 0;
+  padding: 6px 0;
   position: relative;
   cursor: help;
+  border-radius: 4px;
+}
+
+.sub-row:hover {
+  box-shadow: 0 0 0 5px var(--hover);
+  z-index: 1;
 }
 
 .sub-dot {

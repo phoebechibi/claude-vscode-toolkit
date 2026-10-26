@@ -4,6 +4,16 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.2] - 2026-10-26
+
+### Changed
+
+- **Subagent rows get room to breathe.** The three-line rows now carry 6px of
+  vertical padding, and hovering one tints it with the outward-painted
+  highlight the Background and Workflow rows already use. No permanent card
+  background: the tint costs no text width and does not make a tooltip-only row
+  look expandable.
+
 ## [0.19.1] - 2026-10-26
 
 ### Changed
