@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.13] - 2026-10-27
+
+### Fixed
+
+- **Find counted hits it could not show.** Searching a compacted session listed
+  matches that did nothing when stepped to, because they sat inside the
+  collapsed *Earlier conversation* block — the text is in the DOM, the block is
+  closed, so the count saw it and the jump landed on nothing. That block now
+  opens on the way to a hit, inner scroll areas (the block's own 60vh viewport,
+  long tool output) are scrolled to the line, and a hit whose container cannot
+  be opened at all is no longer counted — the counter only promises what it can
+  put on screen. Navigation also steps past anything that still cannot be
+  revealed instead of stopping on it.
+
 ## [0.11.12] - 2026-10-27
 
 ### Changed

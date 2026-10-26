@@ -120,6 +120,13 @@ function atom(sel) {
 }
 const value = (n, attr) => (attr === 'class' ? n.className : attr in n.attrs ? n.attrs[attr] : null);
 const match = (n, sel) => atom(sel)(n);
+// What the browser would report: an inline display:none ancestor means no box.
+function laidOut(node) {
+  for (let n = node; n && n !== null; n = n.parentNode) {
+    if (n.nodeType === 1 && n.style && n.style.display === 'none') return false;
+  }
+  return true;
+}
 function chain(n, parts) {
   if (!atom(parts[parts.length - 1])(n)) return false;
   let i = parts.length - 2;
@@ -170,6 +177,7 @@ function scenario() {
     querySelectorAll: (sel) => body.querySelectorAll(sel),
     createRange: () => {
       const r = { start: null, end: null, setStart(n, o) { this.start = [n, o]; }, setEnd(n, o) { this.end = [n, o]; },
+        getClientRects() { return laidOut(this.start && this.start[0]) ? [{ top: 300, bottom: 312 }] : []; },
         getBoundingClientRect: () => ({ top: 300, bottom: 312, left: 0, right: 40 }) };
       ranges.push(r);
       return r;
@@ -180,6 +188,7 @@ function scenario() {
     innerWidth: 800,
     innerHeight: 900,
     addEventListener: () => {},
+    getComputedStyle: (n) => ({ display: (n && n.style && n.style.display) || 'block' }),
     CSS: { highlights: { set: (k, v) => highlights.set(k, v), delete: (k) => highlights.delete(k) } },
   };
   const sandbox = {
@@ -333,6 +342,31 @@ function type(ctx, text) {
   type(ctx, 'foldmarker');
   check('a folded code block is unfolded',
     wrapper.className.indexOf('cc-folded') < 0 && countOf(ctx) === '1/1', countOf(ctx));
+
+  // ---- a hit inside the earlier-conversation block ----------------------
+  const histblock = new Elem('div', 'historyblock_abc');
+  histblock.setAttribute('data-ccf-history', '1');
+  const histBody = new Elem('div');
+  histBody.style.display = 'none';
+  histBody.appendChild(new Text('histmarker from before compaction'));
+  let opened = 0;
+  histblock.ccfOpen = (open) => { opened++; histBody.style.display = open ? 'block' : 'none'; };
+  histblock.appendChild(histBody);
+  ctx.box.appendChild(histblock);
+
+  type(ctx, 'histmarker');
+  check('a hit in the collapsed earlier-conversation block opens it on the way',
+    countOf(ctx) === '1/1' && opened > 0 && histBody.style.display === 'block',
+    countOf(ctx) + ' / display=' + histBody.style.display);
+
+  // ---- a hit nobody can reveal is not promised ---------------------------
+  const ghost = new Elem('div');
+  ghost.style.display = 'none';
+  ghost.appendChild(new Text('ghostmarker nobody can reach'));
+  ctx.box.appendChild(ghost);
+  type(ctx, 'ghostmarker');
+  check('a hit in a container we cannot open is not counted',
+    countOf(ctx) === '0/0', countOf(ctx));
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);

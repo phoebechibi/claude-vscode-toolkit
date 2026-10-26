@@ -818,6 +818,8 @@
       header.style.background = "";
     });
 
+    // Find has to be able to open this, or its hits are matches nobody can see.
+    block.ccfOpen = setOpen;
     block.appendChild(header);
     block.appendChild(body);
     setOpen(HIST.open);
@@ -2150,6 +2152,42 @@
     }
   }
 
+  // A hit counts only if it can be put in front of the reader. Everything we
+  // own that hides text (collapsed tool rows, the earlier-conversation block,
+  // folded code) opens on demand, so it stays; a container we cannot open does
+  // not, or the counter promises hits that are not there when you get to them.
+  function openable(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (node.getAttribute && node.getAttribute(TOOL_ATTR) === "0") return true;
+    if (node.hasAttribute && node.hasAttribute(HIST_ATTR)) return true;
+    if (node.tagName === "DETAILS" && node.open === false) return true;
+    if (node.className && String(node.className).indexOf("cc-folded") >= 0) return true;
+    return false;
+  }
+
+  function unreachable(node, root) {
+    var api = window.getComputedStyle;
+    var outermostHidden = -1;
+    var openAt = -1;
+    var i = 0;
+    for (var n = node && node.nodeType === 3 ? node.parentNode : node; n && n !== root; n = n.parentNode, i++) {
+      if (!n || n.nodeType !== 1) continue;
+      if (openAt < 0 && openable(n)) openAt = i;
+      if (typeof api !== "function") continue;
+      var cs = null;
+      try {
+        cs = api.call(window, n);
+      } catch (e) {
+        cs = null;
+      }
+      if (cs && cs.display === "none") outermostHidden = i;
+    }
+    if (outermostHidden < 0) return false;
+    if (openAt < 0) return true;
+    // Hidden deeper than the box we can open is restored by opening it.
+    return outermostHidden >= openAt;
+  }
+
   function findMatches(root, query) {
     var out = [];
     var text = String(query || "");
@@ -2159,6 +2197,8 @@
     var needle = text.toLowerCase();
     for (var i = 0; i < nodes.length && out.length < FIND_MAX; i++) {
       var hay = String(nodes[i].nodeValue || "").toLowerCase();
+      if (hay.indexOf(needle) < 0) continue;
+      if (unreachable(nodes[i], root)) continue;
       var at = 0;
       var hit;
       while ((hit = hay.indexOf(needle, at)) >= 0) {
@@ -2287,34 +2327,81 @@
     }
     if (root) expandToolRowAt(root);
     expandFoldedCode(el);
+    var hist = null;
+    try {
+      hist = el.closest ? el.closest("[" + HIST_ATTR + "]") : null;
+    } catch (e) {
+      hist = null;
+    }
+    if (hist && typeof hist.ccfOpen === "function") hist.ccfOpen(true);
   }
 
+  function hasBox(range) {
+    if (!range) return false;
+    if (typeof range.getClientRects !== "function") return true;
+    return range.getClientRects().length > 0;
+  }
+
+  // The earlier-conversation block and long tool output scroll inside
+  // themselves, so the outer transcript can be positioned perfectly and the
+  // line still be out of view.
+  function scrollInner(match, range, box) {
+    var el = match.node && match.node.nodeType === 3 ? match.node.parentNode : match.node;
+    for (var a = el; a && a !== box; a = a.parentNode) {
+      if (!a.getBoundingClientRect || !a.clientHeight) continue;
+      if (a.scrollHeight <= a.clientHeight + 4) continue;
+      var ar = a.getBoundingClientRect();
+      var rr = range.getBoundingClientRect();
+      if (!ar || !rr) continue;
+      if (rr.top >= ar.top + 4 && rr.bottom <= ar.top + a.clientHeight - 4) continue;
+      a.scrollTop += rr.top - ar.top - Math.max(24, a.clientHeight / 3);
+      range = findRange(match) || range;
+    }
+    return range;
+  }
+
+  // Returns false when the hit cannot be put on screen at all, so callers can
+  // move on instead of stopping on a highlight nobody can see.
   function revealMatch() {
     var match = FIND.matches[FIND.index];
     var box = messagesBox();
-    if (!match || !box || !box.getBoundingClientRect) return;
+    if (!match || !box || !box.getBoundingClientRect) return false;
     expandAround(match.node);
     var range = findRange(match);
-    if (!range || !range.getBoundingClientRect) return;
+    if (!range || !range.getBoundingClientRect) return false;
     // Anything still unrendered after that (an official Show more, say) gets
     // one generic attempt before giving up on the scroll.
-    if (typeof range.getClientRects === "function" && !range.getClientRects().length) {
-      if (expandShowMore(match.node)) range = findRange(match);
-      if (!range || (typeof range.getClientRects === "function" && !range.getClientRects().length)) return;
+    if (!hasBox(range)) {
+      if (!expandShowMore(match.node)) return false;
+      range = findRange(match);
+      if (!hasBox(range)) return false;
     }
+    range = scrollInner(match, range, box);
     var r = range.getBoundingClientRect();
     var br = box.getBoundingClientRect();
-    if (!r || !br) return;
+    if (!r || !br) return false;
     var height = box.clientHeight || br.height || 0;
-    if (r.top >= br.top + 4 && r.bottom <= br.top + height - 4) return;
+    if (r.top >= br.top + 4 && r.bottom <= br.top + height - 4) return true;
     box.scrollTop += r.top - br.top - Math.max(24, height / 3);
+    return true;
+  }
+
+  // Step until something can actually be shown; a hit that cannot be revealed
+  // is not a place to stop.
+  function stepTo(step) {
+    var total = FIND.matches.length;
+    if (!total) return false;
+    for (var k = 0; k < total; k++) {
+      FIND.index = (FIND.index + step + total) % total;
+      if (revealMatch()) return true;
+    }
+    return false;
   }
 
   function gotoMatch(step) {
     if (!FIND.matches.length) return;
-    FIND.index = (FIND.index + step + FIND.matches.length) % FIND.matches.length;
+    stepTo(step);
     paintFind();
-    revealMatch();
     updateFindCount();
   }
 
@@ -2348,9 +2435,12 @@
       }
     }
     FIND.index = index;
+    if (reveal !== false && FIND.matches.length && !revealMatch()) {
+      // The hit at the cursor cannot be shown; the next one can.
+      stepTo(1);
+    }
     paintFind();
     updateFindCount();
-    if (reveal !== false && FIND.matches.length) revealMatch();
   }
 
   function scheduleFind() {

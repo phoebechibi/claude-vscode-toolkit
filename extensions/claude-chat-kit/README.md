@@ -113,8 +113,9 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    injected into the transcript and React re-renders cannot eat them; the bar
    also re-runs while a reply streams, staying on the hit you stepped to. A hit
    inside collapsed content (tool output, a folded code block, a thinking
-   block, an official *Show more*) opens it on the way there, so the jump lands
-   on text rather than on an empty row. Only the conversation is searched — not
+   block, the *Earlier conversation* block, an official *Show more*) opens it on
+   the way there, so the jump lands on text rather than on an empty row; a hit
+   nothing can reveal is not counted at all. Only the conversation is searched — not
    the composer, not the sidebar — and this `⌘F` stays in the panel instead of
    reaching an editor's find.
 7. **Tool rows stay one line tall** (0.11.0+, on by default) — the official
@@ -168,7 +169,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.12.vsix
+  code --install-extension claude-chat-kit-0.11.13.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
