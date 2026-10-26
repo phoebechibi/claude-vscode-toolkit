@@ -1684,6 +1684,244 @@
     else placePill(box);
   }
 
+  // ---- edit & rewind this turn -------------------------------------------
+  // The official "Fork conversation from here" branches into a new session.
+  // This one stays put: the transcript of THIS session is cut back to the
+  // reply before the prompt, the CLI is stopped so the view's relaunch resumes
+  // from the shortened file, and the prompt is handed back as a draft. Files
+  // the turn changed are not rolled back.
+  var REWIND_KEY = "ccf.rewindDraft";
+  var REWIND_LABEL = "Edit & rewind this turn";
+  var REWIND = { toast: null, timer: 0 };
+  var FORK_LABEL = "Fork conversation from here";
+
+  function toast(text) {
+    if (!document || !document.body) return;
+    if (!REWIND.toast || REWIND.toast.parentNode !== document.body) {
+      var node = el("div", {
+        position: "fixed",
+        zIndex: "9",
+        left: "50%",
+        bottom: "120px",
+        transform: "translateX(-50%)",
+        maxWidth: "min(320px,80vw)",
+        padding: "8px 12px",
+        borderRadius: "8px",
+        fontSize: "12px",
+        lineHeight: "1.4",
+        background: "var(--app-input-background,var(--vscode-editorWidget-background,#252526))",
+        color: "var(--app-primary-foreground,var(--vscode-foreground,#ddd))",
+        border: "1px solid var(--app-input-border,var(--vscode-editorWidget-border,rgba(128,128,128,.35)))",
+        boxShadow: "0 6px 20px rgba(0,0,0,.3)",
+      });
+      node.setAttribute("data-ccf-toast", "1");
+      document.body.appendChild(node);
+      REWIND.toast = node;
+    }
+    REWIND.toast.textContent = text;
+    REWIND.toast.style.display = "block";
+    if (REWIND.timer) clearTimeout(REWIND.timer);
+    REWIND.timer = setTimeout(function () {
+      if (REWIND.toast) REWIND.toast.style.display = "none";
+    }, 4000);
+  }
+
+  function draftStore() {
+    try {
+      return window.localStorage || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function stashDraft(text) {
+    var store = draftStore();
+    if (!store) return;
+    try {
+      store.setItem(REWIND_KEY, JSON.stringify({ t: Date.now(), text: text }));
+    } catch (e) {
+      /* full or blocked; the rewind still works, only the draft is lost */
+    }
+  }
+
+  function clearDraft() {
+    var store = draftStore();
+    if (!store) return;
+    try {
+      store.removeItem(REWIND_KEY);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function composerBox() {
+    try {
+      return (
+        document.querySelector('[contenteditable="true"][class*="messageInput_"]') ||
+        document.querySelector('[class*="messageInput_"][contenteditable]') ||
+        document.querySelector('[class*="messageInput_"]')
+      );
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // React owns the composer, so the text has to arrive as input. insertText
+  // goes through the browser's own editing path and is seen as typing; only
+  // fall back to a direct assignment when it is unavailable.
+  function fillComposer(box, text) {
+    if (!box) return false;
+    try {
+      if (box.focus) box.focus();
+    } catch (e) {
+      /* ignore */
+    }
+    var ok = false;
+    try {
+      var sel = window.getSelection ? window.getSelection() : null;
+      if (sel && document.createRange) {
+        var range = document.createRange();
+        range.selectNodeContents(box);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      ok = document.execCommand ? document.execCommand("insertText", false, text) : false;
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) {
+      box.textContent = text;
+      try {
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    return true;
+  }
+
+  // Hand the prompt back after the reload, once the composer exists.
+  function restoreDraft() {
+    var store = draftStore();
+    if (!store) return;
+    var raw = null;
+    try {
+      raw = store.getItem(REWIND_KEY);
+    } catch (e) {
+      return;
+    }
+    if (!raw) return;
+    var saved = null;
+    try {
+      saved = JSON.parse(raw);
+    } catch (e) {
+      saved = null;
+    }
+    if (!saved || typeof saved.text !== "string" || !(Date.now() - saved.t < 180000)) {
+      clearDraft();
+      return;
+    }
+    var tries = 0;
+    function attempt() {
+      var box = composerBox();
+      if (box) {
+        clearDraft();
+        fillComposer(box, saved.text);
+        return;
+      }
+      if (++tries < 40) setTimeout(attempt, 250);
+      else clearDraft();
+    }
+    attempt();
+  }
+
+  // The prompt text only, without the attachments row or our own injection.
+  function promptText(row) {
+    if (!row) return "";
+    var box = null;
+    var nodes = row.querySelectorAll ? row.querySelectorAll('[class*="userMessage_"]') : [];
+    for (var i = 0; i < nodes.length; i++) {
+      var cls = String(nodes[i].className || "");
+      if (cls.indexOf("Container_") >= 0 || cls.indexOf("Attachments_") >= 0) continue;
+      box = nodes[i];
+      break;
+    }
+    return String((box || row).textContent || "").replace(/ /g, " ").trim();
+  }
+
+  function rewindRow(row) {
+    var rows = messageRows();
+    var at = null;
+    var i;
+    for (i = 0; i < rows.length; i++) if (rows[i] === row) break;
+    for (i = i - 1; i >= 0; i--) {
+      var uuid = rows[i].getAttribute("data-bookmark-uuid");
+      if (uuid) {
+        at = uuid;
+        break;
+      }
+    }
+    if (!at) return toast("There is no earlier reply to rewind to.");
+    if (typeof window.__ccRewind !== "function") return toast("Rewind is not available in this build.");
+    var text = promptText(row);
+    if (!text) return toast("Could not read that prompt.");
+    stashDraft(text);
+    window.__ccRewind(window.__ccChannelId, at).then(
+      function (res) {
+        if (!res || res.ok !== true) {
+          clearDraft();
+          toast((res && res.error) || "Rewind failed.");
+          return;
+        }
+        location.reload();
+      },
+      function () {
+        clearDraft();
+        toast("Rewind failed.");
+      },
+    );
+  }
+
+  // The official menu is the natural home for this: same place as Fork, same
+  // styling, and nothing is added to the transcript when it is closed.
+  function syncRewindMenu() {
+    if (window.__ccfRewind === false) return;
+    var labels;
+    try {
+      labels = document.querySelectorAll('[class*="optionText_"]');
+    } catch (e) {
+      return;
+    }
+    var fork = null;
+    for (var i = 0; i < labels.length; i++) {
+      var t = String(labels[i].textContent || "").replace(/\s+/g, " ").trim();
+      if (t === FORK_LABEL) {
+        fork = labels[i];
+        break;
+      }
+    }
+    if (!fork) return;
+    var option = fork.parentElement;
+    var popup = option && option.parentElement;
+    if (!popup || popup.getAttribute("data-ccf-rewind") === "1") return;
+    if (typeof option.cloneNode !== "function") return;
+    var row = popup.closest ? popup.closest("[data-transcript-message]") : null;
+    if (!row) return;
+    var item = option.cloneNode(true);
+    var label = item.querySelector ? item.querySelector('[class*="optionText_"]') : null;
+    if (!label) return;
+    label.textContent = REWIND_LABEL;
+    item.addEventListener("click", function (ev) {
+      if (ev) {
+        if (ev.preventDefault) ev.preventDefault();
+        if (ev.stopPropagation) ev.stopPropagation();
+      }
+      rewindRow(row);
+    });
+    popup.setAttribute("data-ccf-rewind", "1");
+    popup.insertBefore(item, option);
+  }
+
   function start() {
     if (!document || !document.body) return;
     scan(document);
@@ -1704,6 +1942,7 @@
         }
         // Only worth recounting while the reader is away from the bottom.
         if (PILL.armed) syncPill();
+        syncRewindMenu();
       });
       mo.observe(document.body, { childList: true, subtree: true });
     }
@@ -1717,6 +1956,7 @@
       if (HIST.data && !document.querySelector("[" + HIST_ATTR + "]")) mountHistory();
       syncRail();
       syncPill();
+      syncRewindMenu();
     }, 1500);
 
     if (typeof window.addEventListener === "function") {
@@ -1731,6 +1971,8 @@
     syncToolRows();
     syncRail();
     syncPill();
+    syncRewindMenu();
+    restoreDraft();
   }
 
   if (document.readyState === "loading") {

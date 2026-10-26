@@ -92,7 +92,18 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    to the latest`), so the button itself stays a bare arrow. The official
    build has neither the button nor any new-message marker, so this is purely
    additive: nothing is sent to the model.
-5. **Tool rows stay one line tall** (0.11.0+, on by default) — the official
+5. **Edit & rewind this turn** (0.11.5+, on by default) — hover a prompt, open
+   its `↰` message actions and pick **Edit & rewind this turn** (above the
+   official *Fork conversation from here*). Unlike the fork, which branches
+   into a new session, this stays here: the session's transcript is cut back to
+   the reply before that prompt, the CLI is stopped and the view reloads so it
+   resumes from the shortened file, and the prompt comes back in the composer
+   as a draft. A full copy of the transcript is kept beside it
+   (`<session>.jsonl.bak-<timestamp>`) first, and the cut is verified before
+   anything is stopped. Files the turn changed are *not* rolled back — use the
+   official *Rewind code to here*, on the forked copy, for that. Off with
+   `claudeChatKit.rewindEdit`.
+6. **Tool rows stay one line tall** (0.11.0+, on by default) — the official
    transcript keeps every tool call's input grid and output preview open, so a
    turn with ten calls fills the panel before the answer begins. Each call now
    shows its header (the tool name plus the argument the official header already
@@ -101,7 +112,7 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    left alone, and what you opened survives React re-renders. Text only: no
    timings, because the webview does not expose per-step durations (see
    `claudeChatKit.compactToolRows`).
-6. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
+7. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
    messages:
    - **Real syntax highlighting**: highlight.js v11 (BSD-3-Clause; bundled
      core + ~25 common grammars — TS/JS, Python, JSON, Bash, XML/HTML, CSS,
@@ -143,7 +154,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.4.vsix
+  code --install-extension claude-chat-kit-0.11.5.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension

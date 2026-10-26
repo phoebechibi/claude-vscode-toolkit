@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.5] - 2026-10-26
+
+### Added
+
+- **Edit & rewind this turn** (`claudeChatKit.rewindEdit`, default on) — a
+  sent prompt's actions menu (`↰`) gains an entry next to the official *Fork
+  conversation from here*. Where the fork branches into a new session, this one
+  stays in the current session: the transcript on disk is cut back to the reply
+  *before* that prompt, the session's CLI is stopped so the view's relaunch
+  resumes from the shortened file, and the prompt is put back in the composer
+  as a draft — edit it and send again. A full copy of the transcript is kept
+  beside it (`<session>.jsonl.bak-<timestamp>`) before anything is rewritten,
+  and the cut is verified before the session is stopped, so a missing
+  transcript or anchor leaves everything untouched. Files the turn changed are
+  not rolled back; the official menu's *Rewind code to here* still does that on
+  the forked copy.
+
 ## [0.11.4] - 2026-10-26
 
 ### Added

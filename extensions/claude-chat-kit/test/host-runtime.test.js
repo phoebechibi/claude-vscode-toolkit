@@ -22,8 +22,8 @@ const check = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' â€
 const mod = new Module(require('./helpers').ART + '/cc-host-fn.js');
 mod.filename = require('./helpers').ART + '/cc-host-fn.js';
 mod.paths = Module._nodeModulePaths('/tmp');
-mod._compile(HOST_FN + '\nmodule.exports={ccReviewDiffs,ccFileStats,ccReviewMarkers,ccHunkMarkers,ccHistRecord};\n', require('./helpers').ART + '/cc-host-fn.js');
-const { ccFileStats, ccReviewMarkers, ccHistRecord } = mod.exports;
+mod._compile(HOST_FN + '\nmodule.exports={ccReviewDiffs,ccFileStats,ccReviewMarkers,ccHunkMarkers,ccHistRecord,ccTruncateSession};\n', require('./helpers').ART + '/cc-host-fn.js');
+const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession } = mod.exports;
 
 (async () => {
   // ---- temp repo -----------------------------------------------------------
@@ -160,6 +160,48 @@ const { ccFileStats, ccReviewMarkers, ccHistRecord } = mod.exports;
   res = await run([path.join(dir, 'mod.txt'), path.join(dir, 'new.txt')], 'two');
   check('two files open the multi-diff', calls.multi.length === 1 && calls.diff.length === 0);
   check('two files return opened:2', res && res.opened === 2);
+
+  // ---- truncating a transcript in place ------------------------------------
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccf-rewind-'));
+  const projects = path.join(home, 'projects', 'p1');
+  fs.mkdirSync(projects, { recursive: true });
+  const SID = '11111111-2222-3333-4444-555555555555';
+  const ANCHOR = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const file = path.join(projects, SID + '.jsonl');
+  const lines = [
+    JSON.stringify({ type: 'queue-operation' }),
+    JSON.stringify({ type: 'user', uuid: 'u1', parentUuid: null, origin: { kind: 'human' }, message: { role: 'user', content: 'first' } }),
+    JSON.stringify({ type: 'assistant', uuid: ANCHOR, parentUuid: 'u1', message: { role: 'assistant', content: [{ type: 'text', text: 'reply' }] } }),
+    JSON.stringify({ type: 'user', uuid: 'u2', parentUuid: ANCHOR, origin: { kind: 'human' }, message: { role: 'user', content: 'the one to edit' } }),
+    JSON.stringify({ type: 'assistant', uuid: 'a2', parentUuid: 'u2', message: { role: 'assistant', content: [{ type: 'text', text: 'answer' }] } }),
+  ];
+  const whole = lines.join('\n') + '\n';
+  fs.writeFileSync(file, whole);
+
+  const savedCfg = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = home;
+  const cut = await ccTruncateSession(SID, ANCHOR);
+  check('the transcript is cut right after the anchor', cut.ok === true && fs.readFileSync(file, 'utf8') === lines.slice(0, 3).join('\n') + '\n',
+    JSON.stringify({ ok: cut.ok, kept: cut.keptBytes, dropped: cut.droppedBytes }));
+  check('the dropped bytes are reported', cut.droppedBytes > 0, String(cut.droppedBytes));
+  check('a full copy is kept beside it',
+    typeof cut.backup === 'string' && fs.readFileSync(cut.backup, 'utf8') === whole, cut.backup && path.basename(cut.backup));
+
+  const again = await ccTruncateSession(SID, ANCHOR);
+  check('rewinding twice at the same anchor is harmless', again.ok === true && again.droppedBytes === 0,
+    JSON.stringify({ kept: again.keptBytes, dropped: again.droppedBytes }));
+
+  const missing = await ccTruncateSession(SID, 'ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee');
+  check('an unknown anchor changes nothing', missing.ok === false && /no longer in the transcript/.test(missing.error),
+    missing.error);
+  const noSession = await ccTruncateSession('99999999-2222-3333-4444-555555555555', ANCHOR);
+  check('an unknown session is refused', noSession.ok === false && /not found/.test(noSession.error), noSession.error);
+  const junk = await ccTruncateSession('../../etc/passwd', ANCHOR);
+  check('a path is not a session id', junk.ok === false && junk.error === 'bad input', junk.error);
+
+  if (savedCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+  else process.env.CLAUDE_CONFIG_DIR = savedCfg;
+  fs.rmSync(home, { recursive: true, force: true });
 
   fs.rmSync(dir, { recursive: true, force: true });
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');

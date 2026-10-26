@@ -51,7 +51,7 @@ const MARKER_B = "/*cc-cf-open-b*/";
 const MARKER_C = "/*cc-cf-open-c*/";
 const MARKER_D = "/*cc-cf-open-d*/";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen15*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen16*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -72,6 +72,7 @@ const FOREIGN_TAIL = "/*cc-session-tweaks-start*/";
 const CHAT_POLISH = "chatPolish";
 const REVIEW_FILE_LIST = "reviewFileList";
 const COMPACT_ROWS = "compactToolRows";
+const REWIND_EDIT = "rewindEdit";
 const VSCODE_MULTI_DIFF = "multiDiffEditor";
 const MULTI_DIFF_FILE_LIST = "experimental.fileList";
 const FILE_LIST_OWNED = "setMultiDiffFileList";
@@ -91,6 +92,10 @@ const CHANNEL_SNIPPET =
   'if(!this.__ccSendHooked){this.__ccSendHooked=1;var _ccSend=this.send.bind(this);this.send=function(m){try{if(m&&typeof m.channelId==="string"&&m.channelId)window.__ccChannelId=m.channelId;}catch(e){}return _ccSend(m);};}';
 const HISTORY_SNIPPET =
   'window.__ccHistory=()=>this.sendRequest({type:"cc_history"},window.__ccChannelId);';
+// Truncates the transcript of THIS session at an assistant message and stops
+// the CLI so the view's next launch resumes from the shortened file.
+const REWIND_SNIPPET =
+  'window.__ccRewind=(s,a)=>this.sendRequest({type:"cc_rewind",session:s,at:a},window.__ccChannelId);';
 // The transcript the chat view paints comes from getSession(); wrapping it
 // puts the pre-compaction records back into that array, so React renders them
 // as ordinary messages. Records the host already returned are left alone, so
@@ -118,7 +123,8 @@ const SESSION_SNIPPET =
 // unpatchSurgical so an upgrade can strip whatever an older build wrote.
 const BRIDGE_V1 = OPEN_SNIPPET + REVIEW_V1_SNIPPET;
 const BRIDGE_V2 = BRIDGE_V1 + STATS_SNIPPET;
-const BRIDGE = BRIDGE_V2 + HISTORY_SNIPPET;
+const BRIDGE_V3 = BRIDGE_V2 + HISTORY_SNIPPET;
+const BRIDGE = BRIDGE_V3 + REWIND_SNIPPET;
 // Forms written by 0.5.0 / the earlier 0.6.x builds, kept so an upgrade can
 // strip them without leaving a stale bridge behind.
 const OLD_OPEN_SNIPPET =
@@ -195,7 +201,26 @@ const HOST_CASE_SNIPPET =
   'const g=$.request.channelId,' +
   'ch=g&&typeof this.channels.get==="function"?this.channels.get(g):void 0,' +
   'sid=ch&&ch.sessionId||$.request.sessionId;' +
-  'return Object.assign({type:"cc_history_response"},await ccSessionHistory(sid));}';
+  'return Object.assign({type:"cc_history_response"},await ccSessionHistory(sid));}' +
+  // In-place rewind: the official fork branches into a new session, which is
+  // not what "edit the prompt I already sent" wants. Cut this session's
+  // transcript back to the message before the prompt, stop the process (it
+  // still holds the dropped turn in memory) and let the view relaunch, which
+  // resumes from the shortened file under the same session id.
+  'case"cc_rewind":{' +
+  'if(D1.workspace.getConfiguration("claudeChatKit").get("rewindEdit")===false)return {type:"cc_rewind_response",error:"rewind is off in settings"};' +
+  'const g=$.request.channelId,' +
+  'ch=g&&typeof this.channels.get==="function"?this.channels.get(g):void 0,' +
+  'sid=ch&&ch.sessionId||$.request.session;' +
+  // Look before leaping: a missing transcript or anchor must not stop the
+  // session, so the dry pass runs first and nothing else happens if it fails.
+  'if(!g)return {type:"cc_rewind_response",error:"this view has no live session yet"};' +
+  'const pre=await ccTruncateSession(sid,$.request.at,!0);' +
+  'if(!pre.ok)return Object.assign({type:"cc_rewind_response",session:sid},pre);' +
+  'try{await this.closeChannel(g,!1);}catch(e){}' +
+  'await new Promise(function(r){setTimeout(r,150);});' +
+  'const rw=await ccTruncateSession(sid,$.request.at);' +
+  'return Object.assign({type:"cc_rewind_response",session:sid},rw);}';
 const HOST_REPLACE_CASE =
   HOST_MARKER_CASE + HOST_CASE_SNIPPET + HOST_CASE_ANCHOR;
 const HOST_FN_ANCHOR = "function fr1($,J,Q){";
@@ -407,6 +432,35 @@ const HOST_FN = [
   "out.boundary={count:preCount,truncated:stopped||scanned>=MAX_SCAN};",
   "ccHistCache[file]={m:st.mtimeMs,s:st.size,r:out};return out;",
   "}",
+  // Cuts a session transcript back to (and including) the line carrying
+  // `at`. The file is append-only JSON lines linked by parentUuid, so keeping
+  // the prefix is a valid conversation; a copy of the whole file is kept
+  // beside it before anything is rewritten.
+  "async function ccTruncateSession(id,at,dry){",
+  'var fs=require("fs"),os=require("os"),path=require("path"),out={ok:false,error:"bad input"};',
+  'if(typeof id!=="string"||!/^[A-Za-z0-9_-]{8,64}$/.test(id))return out;',
+  'if(typeof at!=="string"||!/^[A-Za-z0-9_-]{8,64}$/.test(at))return out;',
+  'var cfg=process.env.CLAUDE_CONFIG_DIR,',
+  'base=path.join(cfg&&cfg.trim()?cfg.trim():path.join(os.homedir(),".claude"),"projects"),names,file=null,i;',
+  'try{names=fs.readdirSync(base);}catch(e){out.error="no transcript directory";return out;}',
+  'for(i=0;i<names.length;i++){var f=path.join(base,names[i],id+".jsonl");try{if(fs.statSync(f).isFile()){file=f;break;}}catch(e){}}',
+  'if(!file){out.error="session transcript not found";return out;}',
+  'var buf;try{buf=fs.readFileSync(file);}catch(e){out.error="cannot read transcript";return out;}',
+  'var Q=String.fromCharCode(34),',
+  'needle=Buffer.from(Q+"uuid"+Q+":"+Q+at+Q),',
+  'end=-1,start=0;',
+  'while(start<buf.length){var nl=buf.indexOf(10,start),stop=nl<0?buf.length:nl,hit=buf.indexOf(needle,start);',
+  'if(hit>=0&&hit<stop)end=nl<0?stop:nl+1;',
+  'start=stop+1;}',
+  'if(end<0){out.error="that message is no longer in the transcript";return out;}',
+  'out.keptBytes=end;out.droppedBytes=buf.length-end;',
+  'if(end>=buf.length||dry){out.ok=true;out.backup=null;return out;}',
+  'var bak=file+".bak-"+new Date().toISOString().replace(/[:.]/g,"-");',
+  'try{fs.copyFileSync(file,bak);}catch(e){out.error="could not back up the transcript";return out;}',
+  'var tmp=file+".tmp-"+process.pid;',
+  'try{fs.writeFileSync(tmp,buf.slice(0,end));fs.renameSync(tmp,file);}',
+  'catch(e){try{fs.unlinkSync(tmp);}catch(e2){}out.error="could not rewrite the transcript";return out;}',
+  'out.ok=true;out.backup=bak;return out;}',
 ].join("");
 const HOST_REPLACE_FN = HOST_MARKER_FN + HOST_FN + HOST_FN_ANCHOR;
 
@@ -572,18 +626,22 @@ function unpatchSurgical(src: string): string {
   // review snippet behind when only its shorter prefix is stripped.
   for (const snip of [
     MARKER_A + BRIDGE,
+    MARKER_A + BRIDGE_V3,
     MARKER_A + BRIDGE_V2,
     MARKER_A + BRIDGE_V1,
     MARKER_A + OPEN_SNIPPET,
     MARKER_B + BRIDGE,
+    MARKER_B + BRIDGE_V3,
     MARKER_B + BRIDGE_V2,
     MARKER_B + BRIDGE_V1,
     MARKER_B + OPEN_SNIPPET,
     MARKER_C + BRIDGE,
+    MARKER_C + BRIDGE_V3,
     MARKER_C + BRIDGE_V2,
     MARKER_C + BRIDGE_V1,
     MARKER_C + OPEN_SNIPPET,
     MARKER_D + BRIDGE,
+    MARKER_D + BRIDGE_V3,
     MARKER_D + BRIDGE_V2,
     MARKER_D + BRIDGE_V1,
     MARKER_D + OPEN_SNIPPET,
@@ -598,6 +656,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen15*/",
     "\n;/*cc-changed-files-card-gen14*/",
     "\n;/*cc-changed-files-card-gen13*/",
     "\n;/*cc-changed-files-card-gen12*/",
@@ -664,6 +723,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_C) ||
     src.includes(MARKER_D) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen15*/") ||
     src.includes("/*cc-changed-files-card-gen14*/") ||
     src.includes("/*cc-changed-files-card-gen13*/") ||
     src.includes("/*cc-changed-files-card-gen12*/") ||
@@ -985,7 +1045,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
@@ -1225,6 +1285,9 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
     if (!vscode.workspace.getConfiguration(CFG).get<boolean>(COMPACT_ROWS, true)) {
       renderer = renderer.replace(CARD_OPEN, `${CARD_OPEN}\nwindow.__ccfToolRows=false;`);
     }
+    if (!vscode.workspace.getConfiguration(CFG).get<boolean>(REWIND_EDIT, true)) {
+      renderer = renderer.replace(CARD_OPEN, `${CARD_OPEN}\nwindow.__ccfRewind=false;`);
+    }
     let polish: string | null = null;
     if (vscode.workspace.getConfiguration(CFG).get<boolean>(CHAT_POLISH, true)) {
       polish = fs.readFileSync(
@@ -1402,7 +1465,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         } else if (!restoring) {
           disableFeature(context);
         }
-      } else if (e.affectsConfiguration(`${CFG}.${COMPACT_ROWS}`)) {
+      } else if (
+        e.affectsConfiguration(`${CFG}.${COMPACT_ROWS}`) ||
+        e.affectsConfiguration(`${CFG}.${REWIND_EDIT}`)
+      ) {
         if (vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true)) {
           installAll(context, false);
         }
