@@ -236,6 +236,23 @@ function type(ctx, text) {
   inputOf(ctx).dispatch('keydown', { key: 'Enter', shiftKey: true });
   check('shift+Enter goes backwards', ctx.find.state.index === 0, String(ctx.find.state.index));
 
+  // ---- a background re-search keeps the hit the reader stepped to ---------
+  // The transcript grows while the bar is open, so the same query is re-run
+  // behind the reader; it must not drag them back to the first hit.
+  next.dispatch('click');
+  check('next from the first hit reaches the second',
+    ctx.find.state.index === 1 && countOf(ctx) === '2/2', countOf(ctx));
+  ctx.find.run(inputOf(ctx).value);
+  check('re-running the same query keeps the second hit selected',
+    ctx.find.state.index === 1 && countOf(ctx) === '2/2', countOf(ctx));
+  const cur2 = ctx.highlights.get('ccf-find-current');
+  check('and the current highlight still marks that hit',
+    !!cur2 && cur2.ranges.length === 1, cur2 && String(cur2.ranges.length));
+  next.dispatch('click');
+  ctx.find.run(inputOf(ctx).value);
+  check('wrapping back to the first also survives a re-run',
+    ctx.find.state.index === 0 && countOf(ctx) === '1/2', countOf(ctx));
+
   // ---- no hits ------------------------------------------------------------
   type(ctx, 'zebra');
   check('a miss reports zero and paints nothing',
@@ -250,6 +267,7 @@ function type(ctx, text) {
   type(ctx, 'brown');
   check('text being typed in the composer is not a match', ctx.find.state.matches.length === 2,
     String(ctx.find.state.matches.length));
+  check('a new query starts again from the first hit', countOf(ctx) === '1/2', countOf(ctx));
 
   // ---- Escape closes, highlights go away ----------------------------------
   ctx.fire('keydown', { key: 'Escape' });

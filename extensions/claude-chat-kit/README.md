@@ -97,8 +97,9 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    official *Fork conversation from here*). It asks once, then — unlike the
    fork, which branches
    into a new session, this stays here: the session's transcript is cut back to
-   the reply before that prompt, the CLI is stopped and the view reloads so it
-   resumes from the shortened file, and the prompt comes back in the composer
+   the reply before that prompt, the CLI is stopped and relaunched from the
+   shortened file, the view re-reads the transcript (the turn disappears from
+   the screen, no reopen needed) and the prompt comes back in the composer
    as a draft. A full copy of the transcript is kept beside it
    (`<session>.jsonl.bak-<timestamp>`) first, and the cut is verified before
    anything is stopped. Files the turn changed are *not* rolled back — use the
@@ -109,7 +110,7 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    `n/total`, `↑`/`↓` or Enter / Shift+Enter to step through the hits, `×` or
    Escape to close. Highlights use the CSS Custom Highlight API, so no spans are
    injected into the transcript and React re-renders cannot eat them; the bar
-   also re-runs while a reply streams. Only the conversation is searched — not
+   also re-runs while a reply streams, staying on the hit you stepped to. Only the conversation is searched — not
    the composer, not the sidebar — and this `⌘F` stays in the panel instead of
    reaching an editor's find.
 7. **Tool rows stay one line tall** (0.11.0+, on by default) — the official
@@ -163,7 +164,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.10.vsix
+  code --install-extension claude-chat-kit-0.11.11.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension

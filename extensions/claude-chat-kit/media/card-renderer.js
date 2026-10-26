@@ -1692,7 +1692,7 @@
   // the turn changed are not rolled back.
   var REWIND_KEY = "ccf.rewindDraft";
   var REWIND_LABEL = "Edit & rewind this turn";
-  var REWIND = { toast: null, timer: 0 };
+  var REWIND = { toast: null, timer: 0, busy: false };
   var FORK_LABEL = "Fork conversation from here";
 
   function toast(text) {
@@ -1938,21 +1938,54 @@
     }
   }
 
+  // loadFromServer keeps its first promise in this slot for the life of the
+  // session, so every later call returns that already-settled promise and
+  // never re-reads the transcript. Clearing it is the only way to ask again.
+  function reloadSession(session) {
+    if (!session || typeof session.loadFromServer !== "function") return null;
+    try {
+      session.loadingPromise = undefined;
+    } catch (e) {
+      return null;
+    }
+    try {
+      return session.loadFromServer({ retry: true });
+    } catch (e) {
+      return null;
+    }
+  }
+
   // The transcript under the view has been rewritten; the CLI is gone, so the
-  // session must launch again to pick it up. Restarting keeps the same session
-  // id and re-reads the shortened history — reloading the page instead leaves
-  // a blank webview.
+  // session must launch again to pick it up — and its in-memory message list
+  // has to be rebuilt from the shortened file, which restarting alone does
+  // not do (that is why the rewound turn lingered until the window reopened).
   function restartSession() {
     var session = window.__ccSession;
     if (!session || typeof session.restartClaude !== "function") {
       toast("Transcript cut. Reload the window to continue.");
       return;
     }
+    toast("Rewinding…");
     var done = false;
     function after() {
       if (done) return;
       done = true;
-      setTimeout(restoreDraft, 600);
+      var reloaded = reloadSession(session);
+      if (!reloaded || typeof reloaded.then !== "function") {
+        toast("Turn rewound — reload the window to refresh the transcript.");
+        setTimeout(restoreDraft, 600);
+        return;
+      }
+      reloaded.then(
+        function () {
+          toast("Turn rewound — edit the prompt and send again.");
+          setTimeout(restoreDraft, 400);
+        },
+        function () {
+          toast("Turn rewound. Reload the window if the old messages remain.");
+          setTimeout(restoreDraft, 400);
+        },
+      );
     }
     try {
       var pending = session.restartClaude();
@@ -1977,20 +2010,26 @@
     }
     if (!at) return toast("There is no earlier reply to rewind to.");
     if (typeof window.__ccRewind !== "function") return toast("Rewind is not available in this build.");
+    if (REWIND.busy) return;
     var text = promptText(row);
     if (!text) return toast("Could not read that prompt.");
     askRewind(function () {
+      REWIND.busy = true;
       stashDraft(text);
+      toast("Rewinding…");
       window.__ccRewind(window.__ccChannelId, at).then(
         function (res) {
           if (!res || res.ok !== true) {
+            REWIND.busy = false;
             clearDraft();
             toast((res && res.error) || "Rewind failed.");
             return;
           }
+          REWIND.busy = false;
           restartSession();
         },
         function () {
+          REWIND.busy = false;
           clearDraft();
           toast("Rewind failed.");
         },
@@ -2048,6 +2087,7 @@
     count: null,
     matches: [],
     index: -1,
+    query: null,
     styled: false,
     open: false,
     timer: 0,
@@ -2199,13 +2239,39 @@
     updateFindCount();
   }
 
-  function runFind(query) {
+  function sameSpot(a, b) {
+    return !!a && !!b && a.node === b.node && a.start === b.start;
+  }
+
+  // The transcript grows while the bar is open, so the search re-runs behind
+  // the reader's back. A re-run must not lose the match they stepped to: the
+  // same text node and offset wins, otherwise the ordinal is kept.
+  function runFind(query, reveal) {
     var box = messagesBox();
-    FIND.matches = findMatches(box, query);
-    FIND.index = FIND.matches.length ? 0 : -1;
+    var keep = FIND.matches[FIND.index];
+    var text = String(query || "");
+    var changed = text !== FIND.query;
+    FIND.query = text;
+    FIND.matches = findMatches(box, text);
+    var index = -1;
+    if (FIND.matches.length) {
+      index = 0;
+      if (!changed && keep) {
+        var carried = -1;
+        for (var i = 0; i < FIND.matches.length; i++) {
+          if (sameSpot(FIND.matches[i], keep)) {
+            carried = i;
+            break;
+          }
+        }
+        if (carried >= 0) index = carried;
+        else if (FIND.index >= 0 && FIND.index < FIND.matches.length) index = FIND.index;
+      }
+    }
+    FIND.index = index;
     paintFind();
     updateFindCount();
-    if (FIND.matches.length) revealMatch();
+    if (reveal !== false && FIND.matches.length) revealMatch();
   }
 
   function scheduleFind() {
@@ -2213,7 +2279,11 @@
     if (FIND.timer) clearTimeout(FIND.timer);
     FIND.timer = setTimeout(function () {
       FIND.timer = 0;
-      if (FIND.open) runFind(FIND.input ? FIND.input.value : "");
+      if (!FIND.open) return;
+      var value = FIND.input ? FIND.input.value : "";
+      // Only a new query moves the viewport; a refresh of the same one leaves
+      // the reader where they stepped to.
+      runFind(value, String(value || "") !== FIND.query);
     }, 120);
   }
 

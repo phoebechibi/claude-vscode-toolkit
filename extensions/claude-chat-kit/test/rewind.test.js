@@ -168,7 +168,7 @@ function transcript(opts) {
   body.appendChild(composer);
 
   const store = new Map();
-  const calls = { rewind: [], reload: 0, restart: 0, toast: [] };
+  const calls = { rewind: [], reload: 0, restart: 0, toast: [], reloadMessages: 0, loadOpt: null, loadingAtCall: 'unset' };
   const document = {
     readyState: 'complete',
     body,
@@ -205,11 +205,21 @@ function transcript(opts) {
     };
   }
   window.__ccSession = {
+    // The real session caches its first load promise here forever, which is
+    // why a second loadFromServer() is a no-op unless this is cleared.
+    loadingPromise: 'settled',
     restartClaude() {
       calls.restart++;
       return Promise.resolve();
     },
+    loadFromServer(opt) {
+      calls.reloadMessages++;
+      calls.loadOpt = opt;
+      calls.loadingAtCall = this.loadingPromise;
+      return Promise.resolve();
+    },
   };
+  if (o.noReload) delete window.__ccSession.loadFromServer;
   if (o.disabled) window.__ccfRewind = false;
   if (o.noSession) delete window.__ccSession;
   const location = { reload: () => { calls.reload++; } };
@@ -270,6 +280,14 @@ const labelOf = (node) => (node ? node.children[0].textContent : '');
   check('the session restarts instead of reloading a blank page',
     ctx.calls.restart === 1 && ctx.calls.reload === 0,
     'restart=' + ctx.calls.restart + ' reload=' + ctx.calls.reload);
+  check('and the message list is rebuilt from the shortened file',
+    ctx.calls.reloadMessages === 1, String(ctx.calls.reloadMessages));
+  check('the cached load promise is cleared so the re-read actually happens',
+    ctx.calls.loadingAtCall === undefined && ctx.calls.loadOpt && ctx.calls.loadOpt.retry === true,
+    String(ctx.calls.loadingAtCall) + ' / ' + JSON.stringify(ctx.calls.loadOpt));
+  const done = ctx.body.children.find((c) => c.getAttribute('data-ccf-toast') === '1');
+  check('it reports the outcome when the turn is gone',
+    done && /Turn rewound/.test(done.textContent), done && done.textContent);
   check('the prompt is waiting in the composer afterwards',
     ctx.composer.textContent === 'please explian this' && !ctx.store.has('ccf.rewindDraft'),
     JSON.stringify(ctx.composer.textContent));
@@ -293,6 +311,16 @@ const labelOf = (node) => (node ? node.children[0].textContent : '');
   const t2 = ctx.body.children.find((c) => c.getAttribute('data-ccf-toast') === '1');
   check('a missing session handle tells the reader to reload',
     t2 && /Reload the window/.test(t2.textContent), t2 && t2.textContent);
+
+  // ---- a session that cannot re-read still restarts, with a caveat --------
+  ctx = transcript({ noReload: true });
+  ours(ctx).dispatch('click');
+  dialogOf(ctx).querySelector('[data-ccf-confirm-ok]').dispatch('click');
+  await new Promise((r) => setImmediate(r));
+  const t3 = ctx.body.children.find((c) => c.getAttribute('data-ccf-toast') === '1');
+  check('without a reload path it says the window has to be reopened',
+    ctx.calls.restart === 1 && t3 && /reload the window to refresh/.test(t3.textContent),
+    t3 && t3.textContent);
 
   // ---- the draft comes back into the composer -----------------------------
   ctx = transcript({ draft: { t: Date.now(), text: 'please explain this' } });

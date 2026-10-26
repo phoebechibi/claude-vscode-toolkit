@@ -7,6 +7,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.11] - 2026-10-27
+
+### Fixed
+
+- **The rewound turn stayed on screen until the window was reopened.** The
+  session was restarted, which relaunches the CLI from the shortened file, but
+  the view keeps its own in-memory message list and nothing rebuilt it. The
+  panel now re-reads the transcript after the restart (`loadFromServer`, with
+  its cached first-load promise cleared — otherwise every later call is a
+  no-op), so the turn disappears immediately; the panel also says
+  "Rewinding…" while it works and reports the outcome afterwards.
+- **Find stepped back to the first hit on every "next".** The bar re-runs the
+  search whenever the transcript grows, and every run reset the cursor to the
+  first match — so "next" was instantly undone (the jitter). A re-run of the
+  same query now keeps the match the reader stepped to, and only a new query
+  starts again from the top.
+
+## [0.11.10] - 2026-10-27
+
+### Added
+
+- **Find in conversation.** `⌘F` / `Ctrl+F` inside the chat panel opens a small
+  bar with a match counter; `↑`/`↓` or Enter / Shift+Enter step through the hits
+  and wrap around, `×` or Esc closes. Matching is case-insensitive and covers
+  the transcript only. Highlights use the CSS Custom Highlight API, so no spans
+  are inserted into the conversation and React re-renders cannot wipe them.
+
 ## [0.11.9] - 2026-10-26
 
 ### Fixed
