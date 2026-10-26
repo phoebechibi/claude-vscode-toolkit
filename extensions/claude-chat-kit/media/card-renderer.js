@@ -2239,6 +2239,15 @@
     document.head.appendChild(style);
   }
 
+  function readerOnly(node) {
+    if (!node || node.nodeType !== 1) return false;
+    var cls = String(node.className || "");
+    if (cls.indexOf("visuallyHidden") >= 0 || cls.indexOf("visually-hidden") >= 0) return true;
+    if (cls.indexOf("screenReader") >= 0 || cls.indexOf("sr-only") >= 0) return true;
+    if (node.getAttribute && node.getAttribute("aria-hidden") === "true") return true;
+    return false;
+  }
+
   function findTextNodes(root, out) {
     var kids = root.childNodes || [];
     for (var i = 0; i < kids.length; i++) {
@@ -2255,6 +2264,10 @@
           break;
         }
       }
+      // The transcript keeps a screen-reader copy of every prompt (a visually
+      // hidden heading that repeats "You said: …"). Counting it makes two
+      // matches point at the same characters.
+      if (!skip && readerOnly(node)) skip = true;
       if (!skip) findTextNodes(node, out);
     }
   }

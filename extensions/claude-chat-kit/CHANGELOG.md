@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.17] - 2026-10-27
+
+### Fixed
+
+- **The same prompt counted twice.** Every user turn carries a screen-reader
+  copy of its text (a visually hidden "You said: …" heading), and find counted
+  it as a second match — so stepping to it highlighted the same characters and
+  the arrow looked stuck. Visually hidden and `aria-hidden` text is no longer
+  searched.
+
 ## [0.11.16] - 2026-10-27
 
 ### Changed

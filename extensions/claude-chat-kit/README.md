@@ -178,7 +178,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.16.vsix
+  code --install-extension claude-chat-kit-0.11.17.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension

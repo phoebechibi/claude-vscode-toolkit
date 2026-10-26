@@ -366,6 +366,20 @@ function type(ctx, text) {
   check('a folded code block is unfolded',
     wrapper.className.indexOf('cc-folded') < 0 && countOf(ctx) === '1/1', countOf(ctx));
 
+  // ---- the screen-reader copy of a prompt is not a second match ---------
+  const srRow = new Elem('div', 'message_abc');
+  srRow.setAttribute('data-transcript-message', '1');
+  const srHeading = new Elem('h3', 'visuallyHidden_abc screenReaderTurnHeading_abc');
+  srHeading.appendChild(new Text('You said: srmark and that is all'));
+  srRow.appendChild(srHeading);
+  const srBubble = new Elem('div', 'userMessage_abc');
+  srBubble.appendChild(new Text('srmark and that is all'));
+  srRow.appendChild(srBubble);
+  ctx.box.appendChild(srRow);
+  type(ctx, 'srmark');
+  check('a prompt the screen reader repeats counts once',
+    countOf(ctx) === '1/1', countOf(ctx) + ' / ' + ctx.find.state.matches.length);
+
   // ---- the compaction summary is folded, and find can open it ----------
   const summaryRow = new Elem('div', 'message_abc');
   summaryRow.setAttribute('data-transcript-message', '1');
