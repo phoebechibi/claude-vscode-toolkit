@@ -2,7 +2,7 @@
 	"name": "claude-context-panel",
 	"displayName": "Claude Context Panel",
 	"description": "Sidebar panel showing Claude Code context window usage, turn stats, context sources, workflow runs and background tasks. Follows the active Claude Code tab. A second view shows the session's tasks, plan file and loaded memory files. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
-	"version": "0.20.1",
+	"version": "0.20.2",
 	"publisher": "phoebechibi",
 	"license": "MIT",
 	"author": {

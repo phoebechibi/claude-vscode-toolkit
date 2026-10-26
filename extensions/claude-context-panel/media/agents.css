@@ -159,7 +159,7 @@ body {
      column. Wrapping inside the group keeps every label reachable instead of
      clipping the last tab; the toolbar itself stays on one row. */
   flex-wrap: wrap;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -231,9 +231,9 @@ body {
   border-radius: var(--r-box);
   background: var(--input-bg);
   color: var(--muted);
-  /* Wide but bounded: it fills what is left of the toolbar up to ~360px, then
-     stops, rather than stretching across a wide editor column. */
-  flex: 0 1 300px;
+  /* Bounded, and modest: the five tab labels plus the scope control need the
+     rest of the row, so the field only claims 240px and gives way first. */
+  flex: 0 1 240px;
   min-width: 120px;
 }
 
@@ -1199,28 +1199,38 @@ input.disabled-input {
 
 /* ---------- collapsing search ---------- */
 
-/* The slot holds the icon's width even while the field is open, so opening
-   search does not reflow the tabs; the field itself is absolutely positioned
-   and grows left over them. */
+/* Stretched, not control-height: when the tabs wrap, this slot spans both
+   rows so the expanded field can cover them instead of floating between
+   them with tab text sticking out above and below. The pill inside keeps the
+   normal control height and stays vertically centred; while the field is
+   open a hidden pill keeps the slot's width, so the tabs never reflow. */
 .search-slot {
   position: relative;
   flex: 0 0 auto;
-  width: var(--control-h);
-  height: var(--control-h);
+  align-self: stretch;
+  display: flex;
+  align-items: center;
 }
 
+/* The collapsed search: a stadium pill with the magnifier and the word
+   "Search", so the control says what it is instead of relying on the glyph. */
 button.search-toggle {
-  width: 100%;
-  height: 100%;
-  padding: 0;
+  height: var(--control-h);
+  padding: 0 12px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
   border: 1px solid var(--border);
-  border-radius: var(--r-box);
+  border-radius: var(--r-pill);
   background: var(--input-bg);
   color: var(--muted);
   cursor: pointer;
+}
+
+button.search-toggle svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
 }
 
 button.search-toggle:hover {
@@ -1235,11 +1245,18 @@ button.search-toggle.active {
   border-color: var(--accent);
 }
 
+/* Placeholder that holds the slot's width while the overlay is open. */
+button.search-toggle.spacer {
+  visibility: hidden;
+}
+
 .search-wrap.expanded {
   position: absolute;
   right: 0;
   top: 0;
+  bottom: 0;
   z-index: 10;
+  height: auto;
   width: min(340px, 78vw);
   min-width: 0;
   /* Opaque: this floats over the tab labels, so a translucent input colour

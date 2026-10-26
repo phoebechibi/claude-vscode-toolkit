@@ -37,6 +37,13 @@
   var SEARCH_ICON = "search";
 
   var app = document.getElementById("app");
+  // Header width watcher: decides between the inline field and the pill.
+  var headerObserver = null;
+  var observedHeader = null;
+  // Scope + divider + five tabs (about 530px) + a 240px field + gaps. Below
+  // this the tabs wrap under the field, which is the second row the pill is
+  // there to prevent.
+  var INLINE_SEARCH_MIN_WIDTH = 1040;
   var state = {
     mode: "agents", // "agents" | "skills" | "mcp" | "hooks" | "commands"
     cwd: "",
@@ -55,9 +62,14 @@
     // cannot come from an array's length.
     counts: { agents: 0, skills: 0, mcp: 0, hooks: 0, commands: 0 },
     filter: "",
-    // The search field is an icon until clicked, then overlays the toolbar so
-    // five tabs and the scope control stay on one row at ordinary widths.
+    // Narrow headers collapse the field into a pill; clicking it opens the
+    // field as an overlay so five tabs and the scope control keep one row.
     searchOpen: false,
+    // Measured against the header width: wide columns get the full input in
+    // the row, narrow ones get the pill that opens the overlay. The observer
+    // re-measures on the first frame; this guess only avoids a flash, so it
+    // subtracts the header's 22px side paddings from the window width.
+    searchInline: window.innerWidth - 44 >= INLINE_SEARCH_MIN_WIDTH,
     editing: null, // agent being edited, or null for the list
     mcpEditing: null, // MCP server being edited, or null for the list
     hookEditing: null, // hook being edited, or null for the list
@@ -505,15 +517,11 @@
     var divider = el("div", "divider");
     bar.appendChild(divider);
 
+    // The tab group absorbs the free space (flex: 1) instead of a separate
+    // grow element: a grow would eat the leftover width after the tabs had
+    // already been squeezed into wrapping, leaving a gap before the search.
     bar.appendChild(renderTabs());
 
-    var grow = el("div", "grow");
-    bar.appendChild(grow);
-
-    // Search: an icon in the row, expanding left over the tabs when opened.
-    // The slot keeps the icon's width reserved so opening the field does not
-    // reflow the toolbar; the field itself is absolutely positioned.
-    var slot = el("div", "search-slot");
     var placeholder =
       state.mode === "agents"
         ? "Search agents..."
@@ -524,86 +532,191 @@
             : state.mode === "hooks"
               ? "Search hooks..."
               : "Search commands...";
-
-    if (state.searchOpen) {
-      var search = el("div", "search-wrap expanded");
-      search.appendChild(iconWrap(SEARCH_ICON));
-      var input = document.createElement("input");
-      input.type = "text";
-      input.className = "search";
-      input.placeholder = placeholder;
-      input.value = state.filter;
-      input.setAttribute("aria-label", placeholder);
-      input.addEventListener("input", function () {
-        state.filter = input.value;
-        render();
-      });
-      input.addEventListener("keydown", function (ev) {
-        // Enter or Escape closes the field but keeps the filter: the list is
-        // still filtered, shown by the icon's active state.
-        if (ev.key === "Enter" || ev.key === "Escape") {
-          ev.preventDefault();
-          state.searchOpen = false;
-          render();
-        }
-      });
-      input.addEventListener("blur", function () {
-        // Deferred because typing re-renders the field: by the next tick the
-        // replacement input is focused again and this blur was only the old
-        // element leaving the DOM.
-        setTimeout(function () {
-          var wrap = document.querySelector(".search-wrap.expanded");
-          if (!wrap) {
-            state.searchOpen = false;
-            return;
-          }
-          if (wrap.contains(document.activeElement)) {
-            return;
-          }
-          state.searchOpen = false;
-          render();
-        }, 120);
-      });
-      search.appendChild(input);
-      if (state.filter) {
-        var clear = el("button", "search-clear", "✕");
-        clear.type = "button";
-        clear.title = "Clear search";
-        clear.setAttribute("aria-label", "Clear search");
-        // Keep focus in the input so the field stays open while clearing.
-        clear.addEventListener("mousedown", function (ev) {
-          ev.preventDefault();
-        });
-        clear.addEventListener("click", function () {
-          state.filter = "";
-          render();
-        });
-        search.appendChild(clear);
-      }
-      slot.appendChild(search);
-    } else {
-      var toggle = el("button", "search-toggle" + (state.filter ? " active" : ""));
-      toggle.type = "button";
-      toggle.setAttribute("aria-label", "Search");
-      toggle.title = state.filter
-        ? 'Search — filtering by "' + state.filter + '" (Ctrl/Cmd+F)'
-        : "Search (Ctrl/Cmd+F)";
-      toggle.appendChild(iconWrap(SEARCH_ICON));
-      toggle.addEventListener("click", function () {
-        state.searchOpen = true;
-        render();
-        var field = app.querySelector(".search");
-        if (field) {
-          field.focus();
-        }
-      });
-      slot.appendChild(toggle);
-    }
-    bar.appendChild(slot);
+    bar.appendChild(renderSearch(placeholder));
 
     header.appendChild(bar);
 
     return header;
+  }
+
+  /**
+   * The search control, in whichever form the row has room for.
+   *
+   * Wide headers show the field inline, as before the fifth tab existed.
+   * Narrow ones show a `Search` pill; clicking it opens the same field as an
+   * overlay growing left over the tabs. Only one form is in the DOM at a
+   * time, so focus and selection restoration have exactly one `.search` to
+   * find.
+   */
+  function renderSearch(placeholder) {
+    if (state.searchInline) {
+      return renderInlineSearch(placeholder);
+    }
+    var slot = el("div", "search-slot");
+    if (!state.searchOpen) {
+      slot.appendChild(renderSearchPill());
+      return slot;
+    }
+    // The overlay is positioned out of flow, so without the hidden pill the
+    // slot would collapse to zero width — the tabs would gain it back, rewrap,
+    // and shift the list every time the field opens or closes.
+    var spacer = renderSearchPill();
+    spacer.classList.add("spacer");
+    spacer.tabIndex = -1;
+    spacer.setAttribute("aria-hidden", "true");
+    slot.appendChild(spacer);
+    slot.appendChild(renderOverlaySearch(placeholder));
+    return slot;
+  }
+
+  function makeSearchInput(placeholder) {
+    var input = document.createElement("input");
+    input.type = "text";
+    input.className = "search";
+    input.placeholder = placeholder;
+    input.value = state.filter;
+    input.setAttribute("aria-label", placeholder);
+    input.addEventListener("input", function () {
+      state.filter = input.value;
+      render();
+    });
+    return input;
+  }
+
+  /** The clear affordance, shared by the inline field and the overlay. */
+  function appendSearchClear(search) {
+    if (!state.filter) {
+      return;
+    }
+    var clear = el("button", "search-clear", "✕");
+    clear.type = "button";
+    clear.title = "Clear search";
+    clear.setAttribute("aria-label", "Clear search");
+    // Keep focus in the input so the overlay stays open while clearing.
+    clear.addEventListener("mousedown", function (ev) {
+      ev.preventDefault();
+    });
+    clear.addEventListener("click", function () {
+      state.filter = "";
+      render();
+    });
+    search.appendChild(clear);
+  }
+
+  /** Always-visible field for a header wide enough to hold it. */
+  function renderInlineSearch(placeholder) {
+    var search = el("div", "search-wrap inline");
+    search.appendChild(iconWrap(SEARCH_ICON));
+    var input = makeSearchInput(placeholder);
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        input.blur();
+      }
+    });
+    search.appendChild(input);
+    appendSearchClear(search);
+    return search;
+  }
+
+  /** The field that floats left over the tabs in a narrow header. */
+  function renderOverlaySearch(placeholder) {
+    var search = el("div", "search-wrap expanded");
+    search.appendChild(iconWrap(SEARCH_ICON));
+    var input = makeSearchInput(placeholder);
+    input.addEventListener("keydown", function (ev) {
+      // Enter or Escape closes the field but keeps the filter: the list is
+      // still filtered, shown by the pill's active state.
+      if (ev.key === "Enter" || ev.key === "Escape") {
+        ev.preventDefault();
+        state.searchOpen = false;
+        render();
+      }
+    });
+    input.addEventListener("blur", function () {
+      // Deferred because typing re-renders the field: by the next tick the
+      // replacement input is focused again and this blur was only the old
+      // element leaving the DOM.
+      setTimeout(function () {
+        var wrap = document.querySelector(".search-wrap.expanded");
+        if (!wrap) {
+          state.searchOpen = false;
+          return;
+        }
+        if (wrap.contains(document.activeElement)) {
+          return;
+        }
+        state.searchOpen = false;
+        render();
+      }, 120);
+    });
+    search.appendChild(input);
+    appendSearchClear(search);
+    return search;
+  }
+
+  /** The collapsed pill: icon plus label, one row, no overlay. */
+  function renderSearchPill() {
+    var toggle = el(
+      "button",
+      "search-toggle" + (state.filter ? " active" : ""),
+    );
+    toggle.type = "button";
+    toggle.setAttribute("aria-label", "Search");
+    toggle.title = state.filter
+      ? 'Search — filtering by "' + state.filter + '" (Ctrl/Cmd+F)'
+      : "Search (Ctrl/Cmd+F)";
+    toggle.appendChild(iconWrap(SEARCH_ICON));
+    toggle.appendChild(el("span", "search-toggle-label", "Search"));
+    toggle.addEventListener("click", function () {
+      state.searchOpen = true;
+      render();
+      var field = app.querySelector(".search");
+      if (field) {
+        field.focus();
+      }
+    });
+    return toggle;
+  }
+
+  /**
+   * Show the inline field only when the header is wide enough for it.
+   *
+   * A fixed pixel breakpoint would be wrong for a long scope label, so the
+   * header's own measured width decides. A resize that crosses the line
+   * re-renders once; the filter and cursor are not the point at that moment.
+   */
+  function observeHeaderWidth() {
+    var header = app.querySelector(".header");
+    var toolbar = header && header.querySelector(".toolbar");
+    if (!toolbar) {
+      if (headerObserver) {
+        headerObserver.disconnect();
+      }
+      observedHeader = null;
+      return;
+    }
+    if (header === observedHeader) {
+      return;
+    }
+    observedHeader = header;
+    if (!headerObserver) {
+      headerObserver = new ResizeObserver(function (entries) {
+        var width = entries[0].contentRect.width;
+        var inline = width >= INLINE_SEARCH_MIN_WIDTH;
+        if (inline === state.searchInline) {
+          return;
+        }
+        state.searchInline = inline;
+        if (inline) {
+          state.searchOpen = false;
+        }
+        render();
+      });
+    } else {
+      headerObserver.disconnect();
+    }
+    headerObserver.observe(header);
   }
 
   // ---------- agents ----------
@@ -3362,6 +3475,7 @@
 
     app.textContent = "";
     app.appendChild(renderHeader());
+    observeHeaderWidth();
 
     if (searchWasFocused) {
       var newSearch = app.querySelector(".search");
@@ -3979,7 +4093,9 @@
       return;
     }
     ev.preventDefault();
-    if (!state.searchOpen) {
+    // Wide headers already show the field; focus it instead of opening the
+    // overlay, which would duplicate it.
+    if (!state.searchInline && !state.searchOpen) {
       state.searchOpen = true;
       render();
     }
