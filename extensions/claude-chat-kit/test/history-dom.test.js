@@ -163,6 +163,8 @@ function scenario(opts) {
   };
   if (o.noBridge) window.__ccHistory = undefined;
   if (o.state !== undefined) window.__ccHistState = o.state;
+  if (o.more !== undefined) window.__ccHistMore = o.more;
+  if (o.session !== undefined) window.__ccSession = o.session;
   window.document = document;
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
@@ -260,6 +262,27 @@ const bodyOf = (block) => block.children[1];
   check('the drawn rows are the two visible turns',
     /ship it/.test(bodyOf(thinBlock).children[0].textContent) && /shipped/.test(bodyOf(thinBlock).children[1].textContent),
     bodyOf(thinBlock).children.map((c) => c.textContent.slice(0, 20)).join('|'));
+
+  // ---- loading the rest of the history on demand ---------------------------
+  let loaded = 0;
+  const fakeSession = { loadFromServer: () => { loaded++; return Promise.resolve(); } };
+  ctx = scenario({ state: 'injected', more: true, session: fakeSession });
+  await tick();
+  const earlier = ctx.find((n) => n.attrs && n.attrs['data-ccf-earlier'] === '1')[0];
+  check('a splice that left turns behind offers to load them', !!earlier,
+    earlier ? earlier.textContent : 'missing');
+  check('the offer sits above the transcript',
+    earlier && ctx.container.children[0] === earlier,
+    ctx.container.children.map((c) => c.tagName).join(','));
+  earlier.dispatch('click');
+  check('clicking it asks for the next page', ctx.window.__ccHistPage === 2, String(ctx.window.__ccHistPage));
+  check('and reloads the session transcript', loaded === 1, String(loaded));
+  check('the offer disappears while the page loads', ctx.window.__ccHistMore === false);
+
+  ctx = scenario({ state: 'injected', more: false, session: fakeSession });
+  await tick();
+  check('nothing left to load means no offer',
+    !ctx.find((n) => n.attrs && n.attrs['data-ccf-earlier'] === '1').length);
 
   // ---- nothing to restore --------------------------------------------------
   ctx = scenario({ state: 'error', responses: [{ ready: true, boundary: null, records: [] }] });

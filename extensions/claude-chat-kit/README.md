@@ -178,7 +178,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.22.vsix
+  code --install-extension claude-chat-kit-0.11.23.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -472,6 +472,10 @@ after the card appears.
   whole session. Arguments are trimmed to 500 characters, results to 240
   and a single thought to 400. Beyond those budgets the turn keeps its text and
   drops the rest, so nothing is painted half-finished.
+- **The history arrives a page at a time**: the splice carries the newest page,
+  and a *Load earlier conversation* bar above the transcript asks for the next
+  one — each click doubles the detail until the row cap is reached. Opening a
+  long session costs the same whether it holds two compactions or twenty.
   Deeper than that, session bookkeeping the view never reads (`requestRef`,
   `message.usage`, `thinkingDurationMs` and friends) is left behind — on a
   two-day transcript it was 40% of the payload. The fields that do decide how a

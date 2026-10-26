@@ -832,6 +832,96 @@
     return block;
   }
 
+  // ---- load earlier ------------------------------------------------------
+  // The splice carries one page at a time; the rest of the lost half stays on
+  // disk until asked for, so opening a long session does not paint a thousand
+  // rows nobody is looking at.
+  var EARLIER_ATTR = "data-ccf-earlier";
+
+  function earlierBar() {
+    var bar = el("div", {
+      display: "flex",
+      alignItems: "center",
+      gap: "6px",
+      margin: "8px 0 10px",
+      padding: "6px 12px",
+      fontSize: "12px",
+      borderRadius: "999px",
+      width: "fit-content",
+      cursor: "pointer",
+      color: "var(--app-secondary-foreground,#8b949e)",
+      border: "1px dashed var(--app-input-border,rgba(128,128,128,.35))",
+    });
+    bar.setAttribute(EARLIER_ATTR, "1");
+    bar.setAttribute("role", "button");
+    bar.setAttribute("tabindex", "0");
+    bar.textContent = "Load earlier conversation";
+    function go(ev) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      loadEarlier(bar);
+    }
+    bar.addEventListener("click", go);
+    bar.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") go(ev);
+    });
+    bar.addEventListener("mouseenter", function () {
+      bar.style.borderColor = "var(--app-secondary-foreground,#8b949e)";
+    });
+    bar.addEventListener("mouseleave", function () {
+      bar.style.borderColor = "";
+    });
+    return bar;
+  }
+
+  function loadEarlier(bar) {
+    var session = window.__ccSession;
+    var page = Number(window.__ccHistPage) || 1;
+    if (page >= 40) {
+      toast("That is all of the transcript there is.");
+      return;
+    }
+    window.__ccHistPage = page + 1;
+    window.__ccHistMore = false;
+    bar.textContent = "Loading earlier turns…";
+    bar.style.cursor = "default";
+    var box = messagesBox();
+    var pending = reloadSession(session);
+    if (!pending || typeof pending.then !== "function") {
+      toast("Could not reload the session — reopen the chat tab.");
+      return;
+    }
+    pending.then(
+      function () {
+        var grown = messagesBox();
+        // The reader asked for older turns, so land them at the oldest one that
+        // just arrived rather than wherever the rebuild left the scroll.
+        if (grown) grown.scrollTop = 0;
+      },
+      function () {
+        toast("Could not load earlier turns — reopen the chat tab.");
+      },
+    );
+    if (box) box.scrollTop = 0;
+  }
+
+  function mountEarlier() {
+    var have = null;
+    try {
+      have = document.querySelector("[" + EARLIER_ATTR + "]");
+    } catch (e) {
+      return false;
+    }
+    if (window.__ccHistState !== "injected" || !window.__ccHistMore) {
+      if (have && have.parentNode) have.parentNode.removeChild(have);
+      return false;
+    }
+    if (have) return true;
+    var box = messagesBox();
+    if (!box || !box.firstChild) return false;
+    box.insertBefore(earlierBar(), box.firstChild);
+    return true;
+  }
+
   function mountHistory() {
     var res = HIST.data;
     if (!res || !res.records || !res.records.length) return false;
@@ -2763,6 +2853,7 @@
       syncChannel();
       // React can drop the block while re-rendering the transcript.
       if (HIST.data && !document.querySelector("[" + HIST_ATTR + "]")) mountHistory();
+      mountEarlier();
       syncRail();
       syncPill();
       syncRewindMenu();
@@ -2787,6 +2878,7 @@
     }
 
     requestHistory();
+    mountEarlier();
     syncToolRows();
     syncSummaryRows();
     syncRail();

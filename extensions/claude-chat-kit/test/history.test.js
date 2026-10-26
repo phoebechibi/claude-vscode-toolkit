@@ -69,8 +69,8 @@ fs.writeFileSync(file, lines.join('\n'));
   const res = await ccSessionHistory(SID);
   check('ready after a session id resolves', res.ready === true, JSON.stringify(res.ready));
   check('the restored turns keep the call and its result',
-    res.records.length === 4, JSON.stringify(res.records.map((r) => r.message.role)));
-  check('boundary count is the lost half', res.boundary && res.boundary.count === 3, JSON.stringify(res.boundary));
+    res.records.length === 5, JSON.stringify(res.records.map((r) => r.message.role)));
+  check('boundary count is the lost half', res.boundary && res.boundary.count === 4, JSON.stringify(res.boundary));
   check('first message is the human prompt',
     res.records[0].message.role === 'user' && textOf(res.records[0]) === 'first question',
     JSON.stringify(textOf(res.records[0])));
@@ -93,24 +93,22 @@ fs.writeFileSync(file, lines.join('\n'));
     JSON.stringify(res.records[1].message.content.map((b) => b.type)));
   check('thinking stays a thinking block', res.records[1].message.content[0].type === 'thinking' &&
     res.records[1].message.content[0].thinking === 'hmm');
-  // The CLI writes a thought on its own line; the API shape is one message
-  // holding the thought and what followed it, which is also one row instead of
-  // two in a transcript the view caps at 600 rows.
-  check('a thought written on its own line joins the message it explains',
-    res.records[2].message.content.length === 2 &&
+  // The CLI writes a thought on its own line, and the view styles a thought
+  // row the same way live or restored — so it stays a row of its own.
+  check('a thought written on its own line is restored as a turn',
+    res.records[2].message.content.length === 1 &&
     res.records[2].message.content[0].type === 'thinking' &&
-    res.records[2].message.content[0].thinking === 'solo thought' &&
-    res.records[2].message.content[1].type === 'tool_use',
+    res.records[2].message.content[0].thinking === 'solo thought',
     JSON.stringify(res.records[2].message.content));
   check('session bookkeeping the view never reads is dropped',
     res.records[1].requestRef === undefined && res.records[1].userType === undefined &&
     res.records[1].message.usage === undefined && res.records[1].uuid === 'u-2',
     JSON.stringify(Object.keys(res.records[1])));
-  const call = res.records[2];
-  const result = res.records[3];
+  const call = res.records[3];
+  const result = res.records[4];
   check('the call keeps its tool_use block',
-    call.message.content.length === 2 && call.message.content[1].type === 'tool_use' &&
-    call.message.content[1].id === 'tu-1' && call.message.content[1].name === 'Read',
+    call.message.content.length === 1 && call.message.content[0].type === 'tool_use' &&
+    call.message.content[0].id === 'tu-1' && call.message.content[0].name === 'Read',
     JSON.stringify(call.message.content));
   check('a companion row carries the matching tool_result',
     result.type === 'user' && result.message.content.length === 1 &&
@@ -119,7 +117,7 @@ fs.writeFileSync(file, lines.join('\n'));
     result.message.content[0].content[0].text === 'file body',
     JSON.stringify(result.message.content));
   check('the companion sits right after its call',
-    res.records[3] === result && res.records[2] === call && res.records.length === 4);
+    res.records[4] === result && res.records[3] === call && res.records.length === 5);
 
   // ---- per-record budgets --------------------------------------------------
   const long = ccHistRecord({ type: 'assistant', uuid: 'a', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'x'.repeat(900) }] } });
@@ -139,8 +137,8 @@ fs.writeFileSync(file, lines.join('\n'));
   fs.appendFileSync(file, rec({ type: 'user', origin: { kind: 'human' }, message: { content: 'third question' } }) + '\n');
   const grown = await ccSessionHistory(SID);
   check('grown file re-parses', grown.records !== res.records);
-  check('grown file still recovers the same half', grown.records.length === 4, String(grown.records.length));
-  check('the appended turn is post-boundary, not pre', grown.boundary.count === 3, JSON.stringify(grown.boundary));
+  check('grown file still recovers the same half', grown.records.length === 5, String(grown.records.length));
+  check('the appended turn is post-boundary, not pre', grown.boundary.count === 4, JSON.stringify(grown.boundary));
 
   // ---- unknown / unstarted sessions ---------------------------------------
   const other = await ccSessionHistory('99999999-9999-9999-9999-999999999999');
@@ -188,10 +186,39 @@ fs.writeFileSync(file, lines.join('\n'));
   check('the text of every segment survives',
     [0, 1, 2].every((seg) => textOf({ message: { content: mres.records.flatMap((r) => r.message.content || []) } }).includes(`seg${seg} ask`)),
     String(mres.records.length));
-  const sameRow = mres.records.find((r) => (r.message.content || []).some((b) => b.type === 'thinking' && /seg0 thought/.test(b.thinking || '')));
-  check('a thought shares the row of the message it explains',
-    sameRow && sameRow.message.content.some((b) => b.type === 'text'),
-    sameRow && JSON.stringify(sameRow.message.content.map((b) => b.type)));
+  const thoughtRow = mres.records.find((r) => (r.message.content || []).some((b) => b.type === 'thinking' && /seg0 thought/.test(b.thinking || '')));
+  check('a thought of the oldest segment survives as its own row',
+    thoughtRow && thoughtRow.message.content.length === 1,
+    thoughtRow && JSON.stringify(thoughtRow.message.content.map((b) => b.type)));
+
+  // ---- pages: the first paint is a window, the rest is on request ----------
+  const paged = 'dddddddd-eeee-ffff-0000-111111111111';
+  const wide = [rec({ type: 'system', subtype: 'pad', pad: 'x'.repeat(5 * 1024 * 1024 + 4096) })];
+  for (let segIndex = 0; segIndex < 2; segIndex++) {
+    for (let t = 0; t < 8; t++) {
+      wide.push(rec({ type: 'user', origin: { kind: 'human' }, message: { content: `wide ${segIndex} ${t}` } }));
+      wide.push(rec({ type: 'assistant', message: { content: [{ type: 'text', text: `reply ${segIndex} ${t}` }] } }));
+      for (let c = 0; c < 10; c++) {
+        const id = `w-${segIndex}-${t}-${c}`;
+        wide.push(rec({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: `w${c}.ts` } }] } }));
+        wide.push(rec({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } }));
+      }
+    }
+    wide.push(rec({ type: 'system', subtype: 'compact_boundary', content: 'compacted' }));
+    wide.push(rec({ type: 'user', isCompactSummary: true, message: { content: 'summary' } }));
+  }
+  fs.writeFileSync(path.join(projectDir, paged + '.jsonl'), wide.join('\n'));
+
+  const first = await ccSessionHistory(paged, 1);
+  const deeper = await ccSessionHistory(paged, 3);
+  check('the first page is a window, not the whole history',
+    deeper.records.length > first.records.length,
+    first.records.length + ' → ' + deeper.records.length);
+  check('the first page admits there is more', first.boundary.more === true, JSON.stringify(first.boundary));
+  check('a deeper page can be complete',
+    deeper.boundary.more === false || deeper.records.length > first.records.length,
+    JSON.stringify(deeper.boundary));
+  check('pages are cached separately', first.records !== deeper.records);
 
   // ---- the RPC case --------------------------------------------------------
   const runCase = (channels, request, enabled = true) => {
@@ -201,7 +228,7 @@ fs.writeFileSync(file, lines.join('\n'));
     return fn.call({ channels }, { request }, D1, null, null, ccSessionHistory);
   };
   let r = await runCase(new Map([[ 'chan-1', { sessionId: SID } ]]), { channelId: 'chan-1' });
-  check('case resolves the session through the channel', r.type === 'cc_history_response' && r.ready === true && r.records.length === 4,
+  check('case resolves the session through the channel', r.type === 'cc_history_response' && r.ready === true && r.records.length === 5,
     JSON.stringify({ type: r.type, ready: r.ready, n: r.records.length }));
   r = await runCase(new Map(), { channelId: 'nope' });
   check('unknown channel reports not-ready', r.ready === false && r.type === 'cc_history_response');

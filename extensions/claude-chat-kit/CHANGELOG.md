@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.23] - 2026-10-27
+
+### Added
+
+- **The restored history loads a page at a time.** The splice used to carry
+  everything it could fit on every session open; now the first paint holds the
+  newest page (about 70 tool calls and 50 thoughts on a two-day session,
+  ~380 KB) and a *Load earlier conversation* bar at the top asks for the next
+  one, which doubles the detail until the row cap is reached. Opening a long
+  session costs the same whether it holds two compactions or twenty.
+
+### Fixed
+
+- **Restored thoughts looked different from the live ones.** A thought used to
+  be folded into the message it explained; the view draws a thought row with
+  its own spacing and colour, so inside another message it came out dimmer and
+  flush against the following text. Each thought is a row of its own again —
+  exactly the styling the host gives it — and the per-segment quota, not
+  merging, is what keeps the row count in budget.
+
 ## [0.11.22] - 2026-10-27
 
 ### Added
