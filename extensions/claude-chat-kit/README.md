@@ -33,6 +33,14 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    turns in the same file are included, and files outside a repository appear
    as additions. Binary files and files over 2 MB open as plain files instead
    of diffs.
+   - **Review also lands in Problems**: each changed hunk becomes one
+     Information diagnostic on the new side, source `Claude Chat Kit`, so the
+     changes are clickable from the Problems panel as well as inside the diff
+     editor (see `claudeChatKit.reviewDiagnostics`).
+   - **Explorer badges**: files edited in the current turn carry a `C` badge in
+     the Explorer, read from the hook's own state, so the file tree agrees with
+     the card without a second source of truth (see
+     `claudeChatKit.fileDecorations`).
 2. **Compaction no longer loses the transcript** (0.9.0+, on by default) — a
    long session used to reopen with only the turns after its last compaction.
    The transcript the view paints comes from a single call
@@ -43,9 +51,11 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    them as **ordinary messages** — their own bubbles, timestamps and scroll
    positions, not a widget standing in for them. Turns the view already has are
    matched by message id and never added twice, so a short session is untouched.
-   Tool calls from those old turns are skipped (a restored tool call with no
-   result would read as one that never finished); their text and thinking are
-   kept.
+   In the transcript itself the restored turns carry text and thinking only: a
+   spliced tool call with no result would read as one that never finished. The
+   fallback block lists them separately, one muted line per call
+   (`Read src/a.ts`), because there they are clearly history rather than a
+   running tool.
    - **Fallback block**: if rows are still missing — the recovery read fails,
      or a future build trims somewhere else — a collapsed
      **Earlier conversation · N messages before compaction** block sits above
@@ -65,9 +75,13 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    a three-line excerpt. The rail is centred in the panel and capped at 64% of
    its height; a longer session scrolls the lane inside that band (no
    scrollbar) and keeps the current turn in view, and a narrow sidebar drops to
-   shorter bars so the hit area stays usable. It appears once a session has two
-   or more turns, follows the transcript through re-renders, and disappears
-   with it. Nothing is sent to the model and no state is stored.
+   shorter bars so the hit area stays usable. Turns you have already reached
+   fade, so unread ones stand out, and a dashed break marks the edge of the
+   recovered pre-compaction half. Tabbing into the rail makes it one tab stop:
+   `j`/`k` or `↓`/`↑` walk the turns while `Home`/`End` and `⌘`/`Ctrl` + arrow jump
+   to the ends. It appears once a session has two or more turns, follows the
+   transcript through re-renders, and disappears with it. Nothing is sent to
+   the model and nothing is stored beyond the session.
 4. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
    messages:
    - **Real syntax highlighting**: highlight.js v11 (BSD-3-Clause; bundled
@@ -105,7 +119,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.9.0.vsix
+  code --install-extension claude-chat-kit-0.10.0.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -279,12 +293,14 @@ The feature exists only in the Claude Code **VS Code native UI**.
   typography layer independently of the card.
 - `Chat Kit: Re-apply After an Official Extension Update` — the
   extension also re-checks automatically at every startup.
-- `Chat Kit: Check Compatibility` — report the installed official
-  Claude Code version, whether `webview/index.js` and `extension.js` exist,
-  whether the card-renderer, webview RPC-bridge, and host review markers are
-  present, and whether the Claude plugin is installed and enabled. The verdict
-  (`applied`, `not applied`,
-  or `incompatible`) is printed to the output channel.
+- `Chat Kit: Doctor (Anchors, Generation, Backup)` (also listed as
+  **Check Compatibility**) — report the installed official Claude Code
+  version, whether `webview/index.js` and `extension.js` exist, the hit count
+  of every patch anchor, the patch generation on disk versus the one this
+  build writes, whether `index.js.ccbak` is still pristine, the card /
+  RPC-bridge / host-review markers, the six settings, and whether the Claude
+  plugin is installed and enabled. The verdict (`applied`, `not applied`, or
+  `incompatible`) is printed to the output channel.
 - `Chat Kit: Disable and Restore Everything`
 
 The webview patch needs **Developer: Reload Window** after install/enable/

@@ -7,6 +7,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-10-26
+
+### Added
+
+- **Review diagnostics** (`claudeChatKit.reviewDiagnostics`, default on): each
+  changed hunk of a review becomes one Information diagnostic on the new side,
+  source `Claude Chat Kit`, so the changes are clickable from the Problems
+  panel. Hunk headers are read with `git diff -U0`, capped at 40 per file and
+  600 per review, and the collection is cleared at the start of the next
+  review. Deletion-only hunks anchor at the line before the removal and quote
+  the removed line.
+- **Explorer badges** (`claudeChatKit.fileDecorations`, default on): files
+  edited in the current turn carry a `C` badge in the Explorer. The list comes
+  from the plugin hook's own state
+  (`~/.claude/hooks/.changed-files-state/<session>.json`): entries newer than
+  the `reported` high-water mark of the last Stop, ignoring anything older than
+  six hours. Watched with `fs.watch` plus a five-second poll, so a turn's files
+  clear as soon as the next turn is reported.
+- **The rail is navigable from the keyboard.** It is a single tab stop;
+  `j`/`k` and the arrows walk the turns, `Home`/`End` and `⌘`/`Ctrl` + arrow jump
+  to the ends, and the focused bar shows its brief. Turns already reached fade,
+  so unvisited ones stand out.
+- **Compaction divider in the rail**: the splice reports how many recovered
+  prompts it prepended, and the rail draws a dashed break after them, so the
+  recovered half is visibly separate from the post-compaction turns.
+- **Restored turns list their tool calls** in the fallback block: one muted
+  line per call (`Read src/a.ts`). The spliced records still carry text and
+  thinking only, so nothing renders as a tool that never finished.
+- `Chat Kit: Doctor (Anchors, Generation, Backup)`, the same report as
+  **Check Compatibility**, now also printing the patch generation on disk
+  versus the one this build writes, whether `index.js.ccbak` is still pristine,
+  and the state of all six settings.
+
+### Changed
+
+- The webview bridge no longer patches the `sendRequest` anchor. Current builds
+  minify that method's default argument to a fresh identifier every release, so
+  the anchor only ever matched by luck and a miss produced a warning on every
+  activation. The bridge now lives on `requestInit`, which is stable and runs
+  before any transcript card can be clicked; the old marker is still stripped
+  from existing installs. Patch generation is `gen10`.
+
 ## [0.9.0] - 2026-10-26
 
 ### Added

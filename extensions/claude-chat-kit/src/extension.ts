@@ -51,7 +51,9 @@ const MARKER_B = "/*cc-cf-open-b*/";
 const MARKER_C = "/*cc-cf-open-c*/";
 const MARKER_D = "/*cc-cf-open-d*/";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen9*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen10*/";
+/** The generation this build writes, for the doctor's report. */
+const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
 const CARD_CLOSE = "/*cc-changed-files-card-end*/";
 const POLISH_OPEN = "/*cc-chat-polish-start*/";
@@ -105,6 +107,9 @@ const SESSION_SNIPPET =
   "for(i=0;i<recs.length;i++){n=recs[i];if(n&&n.uuid&&seen[n.uuid])break;add.push(n);}" +
   'if(!add.length){window.__ccHistState="none";return res;}' +
   "var out={};for(var k in res)out[k]=res[k];out.messages=add.concat(res.messages);" +
+  // The rail draws its compaction divider after this many prompts; records
+  // arrive oldest-first, so counting the user ones is the boundary itself.
+  'var cut=0;for(i=0;i<add.length;i++){if(add[i]&&add[i].type==="user")cut++;}window.__ccHistCut=cut;' +
   'window.__ccHistState="injected";return out;' +
   '},function(){window.__ccHistState="error";return res;});' +
   "});};}";
@@ -134,11 +139,12 @@ const REPLACE_B =
   MARKER_B +
   BRIDGE +
   "return this.sendRequest({type:\"open_file\",filePath:$,location:J})}";
-// Early-binding anchor: sendRequest is the RPC funnel; requestInit() calls it
-// with {type:"init"} during view startup, so the bridge exists before any
-// transcript card (including resumed-session history cards) can be clicked.
+// 0.6.0 installed its bridge on sendRequest as well. Current builds minify that
+// default argument to a different identifier every release, so the anchor is
+// only kept for the compatibility report and for stripping old patches; the
+// bridge now lives on requestInit (D), which is stable and runs before any
+// transcript card can be clicked.
 const ANCHOR_C = "sendRequest($,J,Z,X=d$1()){";
-const REPLACE_C = ANCHOR_C + MARKER_C + OPEN_SNIPPET;
 
 // requestInit runs once per connection during view startup, before history
 // cards can be clicked, so both bridges exist even in a resumed session that
@@ -166,6 +172,18 @@ const HOST_CASE_SNIPPET =
   'r=c.newContent===null?this.readOnlyTempFileProvider.createFile(k,"").uri:u;' +
   'await D1.commands.executeCommand("vscode.diff",l,r,d.title||k,{preview:!0});}' +
   'else if(n>1){await this.openFileDiffs(d);}' +
+  // Each changed hunk becomes one Information diagnostic on the new side, so
+  // the review also lands in the Problems panel with clickable locations.
+  'if(D1.workspace.getConfiguration("claudeChatKit").get("reviewDiagnostics")!==false){try{' +
+  'const ms=await ccReviewMarkers($.request.files);' +
+  'if(!this.__ccDiag)this.__ccDiag=D1.languages.createDiagnosticCollection("claude-chat-kit");' +
+  'const col=this.__ccDiag,by=Object.create(null);col.clear();' +
+  'for(let i=0;i<ms.length&&i<600;i++){const m=ms[i];' +
+  'if(!by[m.file])by[m.file]=[];if(by[m.file].length>=40)continue;' +
+  'const dg=new D1.Diagnostic(new D1.Range(m.line-1,0,m.line-1,200),m.text,D1.DiagnosticSeverity.Information);' +
+  'dg.source="Claude Chat Kit";by[m.file].push(dg);}' +
+  'for(const f in by)col.set(D1.Uri.file(f),by[f]);' +
+  '}catch(e){}}' +
   'return {type:"cc_review_response",opened:n};}' +
   'case"cc_stats":return {type:"cc_stats_response",stats:await ccFileStats($.request.files)};' +
   // The view knows its channel id; the channel knows its session id; the
@@ -231,6 +249,39 @@ const HOST_FN = [
   "}}",
   "return stats;",
   "}",
+  // ---- review diagnostics -------------------------------------------------
+  // One marker per changed hunk, anchored on the new side, so a review also
+  // shows up in the Problems panel. `-U0` keeps it to the changed lines only.
+  "async function ccReviewMarkers(files){",
+  'var fs=require("fs"),cp=require("child_process"),path=require("path");',
+  "var list=Array.isArray(files)?files.slice(0,60):[],out=[],i;",
+  "for(i=0;i<list.length;i++){",
+  'var p=list[i];if(typeof p!=="string"||!p)continue;',
+  "var real=p;try{real=fs.realpathSync(p);}catch(e){try{real=path.join(fs.realpathSync(path.dirname(p)),path.basename(p));}catch(e2){}}",
+  "var root=null,rel=null;",
+  'try{root=cp.execFileSync("git",["-C",path.dirname(real),"rev-parse","--show-toplevel"],{encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();',
+  'rel=path.relative(root,real).split(path.sep).join("/");}catch(e){continue;}',
+  "var txt;",
+  'try{txt=cp.execFileSync("git",["-C",root,"diff","--no-color","--no-ext-diff","--unified=0","HEAD","--",rel],{encoding:"utf8",maxBuffer:4194304,stdio:["ignore","pipe","ignore"]});}catch(e){continue;}',
+  "out=out.concat(ccHunkMarkers(txt,p));",
+  "if(out.length>=600)break;",
+  "}",
+  "return out;}",
+  "function ccHunkMarkers(txt,file){",
+  'var lines=String(txt).split(String.fromCharCode(10)),out=[],cur=null,n=0,i,L,m;',
+  "function flush(){if(!cur)return;",
+  'if(!cur.text&&cur.removed)cur.text="Removed: "+cur.removed;',
+  "if(cur.text){if(cur.text.length>160)cur.text=cur.text.slice(0,160)+String.fromCharCode(8230);",
+  "out.push({file:file,line:cur.line,text:cur.text});}cur=null;}",
+  "for(i=0;i<lines.length;i++){L=lines[i];",
+  'if(L.charAt(0)==="@"&&L.charAt(1)==="@"){flush();if(++n>40)break;',
+  "m=/^@@ -[0-9]+(?:,[0-9]+)? \\+([0-9]+)(?:,([0-9]+))? @@/.exec(L);",
+  "if(!m)continue;cur={line:Math.max(1,parseInt(m[1],10)),text:null,removed:null};continue;}",
+  "if(!cur)continue;",
+  'if(L.charAt(0)==="+"&&L.slice(0,3)!=="+++"&&!cur.text)cur.text=L.slice(1).trim();',
+  'else if(L.charAt(0)==="-"&&L.slice(0,3)!=="---"&&!cur.removed)cur.removed=L.slice(1).trim();',
+  "}",
+  "flush();return out;}",
   // ---- pre-compaction history -------------------------------------------
   // The webview drops every turn before the last compaction; the transcript
   // JSONL on disk still has them. Parsed once per file revision (mtime+size),
@@ -239,21 +290,34 @@ const HOST_FN = [
   'function ccHistText(c){if(typeof c==="string")return c;if(!Array.isArray(c))return "";var out="",i;',
   'for(i=0;i<c.length;i++){var b=c[i];if(!b||b.type!=="text"||typeof b.text!=="string")continue;',
   'out+=(out?String.fromCharCode(10,10):"")+b.text;}return out;}',
+  // A one-line summary of a tool call's argument, for the restored rows.
+  "function ccToolBrief(b){",
+  'var i=b&&b.input&&typeof b.input==="object"?b.input:{},v="",j,',
+  'keys=["file_path","notebook_path","path","command","pattern","url","query","prompt","description"];',
+  'for(j=0;j<keys.length;j++){if(typeof i[keys[j]]==="string"&&i[keys[j]]){v=i[keys[j]];break;}}',
+  'if(!v){try{v=JSON.stringify(i);}catch(e){v="";}}',
+  'v=String(v||"").replace(/\\s+/g," ").trim();',
+  'if(v.length>160)v=v.slice(0,160)+String.fromCharCode(8230);',
+  'return {name:typeof b.name==="string"&&b.name?b.name:"Tool",detail:v};}',
   // A transcript record in the shape the webview feeds to its own renderer
   // ({type,uuid,message,timestamp}), so it can be spliced into getSession's
-  // result and painted by React. Tool calls are dropped: a restored tool_use
-  // without its result would read as a permanently running tool.
+  // result and painted by React. The message content stays text+thinking (a
+  // restored tool_use without its result would read as a permanently running
+  // tool); tool calls travel beside it in `tools`, which only the fallback
+  // block reads.
   "function ccHistRecord(r){",
-  'var m=r.message||{},c=m.content,o=[],i,b,tx;',
+  'var m=r.message||{},c=m.content,o=[],i,b,tx,tools=[];',
   'if(typeof c==="string")o.push({type:"text",text:c});',
   'else if(Array.isArray(c)){for(i=0;i<c.length;i++){b=c[i];if(!b)continue;',
+  'if(b.type==="tool_use"){if(tools.length<12)tools.push(ccToolBrief(b));continue;}',
   'if(b.type==="text"&&typeof b.text==="string")tx=b.text;',
   'else if(b.type==="thinking"&&typeof b.thinking==="string")tx=b.thinking;',
   "else continue;",
   'if(tx.length>8000)tx=tx.slice(0,8000)+String.fromCharCode(10,8230);',
   'o.push(b.type==="text"?{type:"text",text:tx}:{type:"thinking",thinking:tx});}}',
-  "if(!o.length)return null;",
+  "if(!o.length&&!tools.length)return null;",
   'var out={type:r.type,message:{role:r.type,content:o}};',
+  "if(tools.length)out.tools=tools;",
   'if(typeof r.uuid==="string")out.uuid=r.uuid;',
   'if(typeof r.timestamp==="string")out.timestamp=r.timestamp;',
   "return out;}",
@@ -533,6 +597,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen9*/",
     "\n;/*cc-changed-files-card-gen8*/",
     "\n;/*cc-changed-files-card-gen7*/",
     "\n;/*cc-changed-files-card-gen6*/",
@@ -593,6 +658,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_C) ||
     src.includes(MARKER_D) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen9*/") ||
     src.includes("/*cc-changed-files-card-gen8*/") ||
     src.includes("/*cc-changed-files-card-gen7*/") ||
     src.includes("/*cc-changed-files-card-gen6*/") ||
@@ -661,7 +727,6 @@ function patchBundles(renderer: string, polish: string | null, force = false): {
     for (const [anchor, replacement, marker] of [
       [ANCHOR_A, REPLACE_A, MARKER_A],
       [ANCHOR_B, REPLACE_B, MARKER_B],
-      [ANCHOR_C, REPLACE_C, MARKER_C],
       [ANCHOR_D, REPLACE_D, MARKER_D],
     ] as const) {
       if (countOccurrences(out, anchor) === 1) {
@@ -905,8 +970,38 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
       lines.push(`RPC bridge markers: ${bridgeMarkers ? "present" : "missing"}`);
       lines.push(
         `anchors: A ${anchorCounts[0]}×, B ${anchorCounts[1]}×, ` +
-          `C ${anchorCounts[2]}×, D ${anchorCounts[3]}×` +
+          `D ${anchorCounts[3]}× (legacy C ${anchorCounts[2]}×)` +
           `${patchable ? "" : " (no usable anchor)"}`,
+      );
+      const gens = [
+        "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+      ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
+      lines.push(
+        `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
+          `(this build writes ${PATCH_GEN_NAME})`,
+      );
+      const backup = file + ".ccbak";
+      if (!fs.existsSync(backup)) {
+        lines.push("backup: missing (the pristine bundle is not recoverable)");
+      } else {
+        const pristine = fs.readFileSync(backup, "utf8");
+        lines.push(
+          `backup: ${isPatched(pristine) ? "NOT pristine (patched copy)" : "pristine"}`,
+        );
+      }
+      const settings = vscode.workspace.getConfiguration(CFG);
+      lines.push(
+        "settings: " +
+          [
+            "enabled",
+            "chatPolish",
+            "history",
+            "reviewDiagnostics",
+            "fileDecorations",
+            "reviewFileList",
+          ]
+            .map((k) => `${k}=${settings.get<boolean>(k, true) ? "on" : "off"}`)
+            .join(", "),
       );
 
       const hostFile = path.join(ext.extensionPath, "extension.js");
@@ -969,6 +1064,110 @@ function checkCompatibility(): void {
 }
 
 // ---------------------------------------------------------------------------
+// Explorer decorations for the current turn's files
+// ---------------------------------------------------------------------------
+
+/**
+ * The hook records each edited file in
+ * `~/.claude/hooks/.changed-files-state/<session>.json` as
+ * `{entries:[{ts,cwd,file,tool}], reported}`; `reported` is the high-water mark
+ * the last Stop consumed, so `entries.slice(reported)` is exactly "changed
+ * since the last turn ended". Reading that file keeps the Explorer in step with
+ * the card without a second source of truth (and without touching the model).
+ */
+let decorated = new Map<string, number>();
+const decorEvents = new vscode.EventEmitter<vscode.Uri | undefined>();
+let decorWatch: fs.FSWatcher | null = null;
+let decorPoll: ReturnType<typeof setInterval> | null = null;
+
+const decorProvider: vscode.FileDecorationProvider = {
+  onDidChangeFileDecorations: decorEvents.event,
+  provideFileDecoration(uri: vscode.Uri) {
+    if (uri.scheme !== "file" || !decorated.has(uri.fsPath)) return undefined;
+    return {
+      badge: "C",
+      color: new vscode.ThemeColor("gitDecoration.modifiedResourceForeground"),
+      tooltip: "Changed by Claude in this turn",
+    };
+  },
+};
+
+function stateDir(): string {
+  return path.join(hooksDir(), ".changed-files-state");
+}
+
+function readTurnFiles(): void {
+  const dir = stateDir();
+  const next = new Map<string, number>();
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    /* no hooks have run yet */
+  }
+  const now = Date.now();
+  for (const name of names) {
+    if (!name.endsWith(".json") || name === "hosts.json") continue;
+    let state: { entries?: unknown; reported?: unknown };
+    try {
+      state = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+    } catch {
+      continue; // torn/corrupt: the hook rewrites atomically, keep the last set
+    }
+    if (!state || !Array.isArray(state.entries)) continue;
+    const from = Number.isInteger(state.reported) ? (state.reported as number) : 0;
+    for (const e of state.entries.slice(from) as Array<{ ts?: number; file?: string }>) {
+      if (!e || typeof e.file !== "string") continue;
+      const ts = Number(e.ts) || 0;
+      if (now - ts > 6 * 60 * 60 * 1000) continue; // an old turn is not "this turn"
+      next.set(e.file, ts);
+      try {
+        next.set(fs.realpathSync(e.file), ts);
+      } catch {
+        /* deleted since */
+      }
+    }
+  }
+  const changed =
+    next.size !== decorated.size || Array.from(next.keys()).some((k) => !decorated.has(k));
+  decorated = next;
+  if (changed) decorEvents.fire(undefined);
+}
+
+function startDecorations(): void {
+  if (!vscode.workspace.getConfiguration(CFG).get<boolean>("fileDecorations", true)) return;
+  readTurnFiles();
+  if (!decorWatch) {
+    try {
+      fs.mkdirSync(stateDir(), { recursive: true });
+      decorWatch = fs.watch(stateDir(), { persistent: false }, () => readTurnFiles());
+    } catch {
+      /* the poll below still covers it */
+    }
+  }
+  if (!decorPoll) decorPoll = setInterval(readTurnFiles, 5_000);
+}
+
+function stopDecorations(): void {
+  if (decorWatch) {
+    try {
+      decorWatch.close();
+    } catch {
+      /* already closed */
+    }
+    decorWatch = null;
+  }
+  if (decorPoll) {
+    clearInterval(decorPoll);
+    decorPoll = null;
+  }
+  if (decorated.size > 0) {
+    decorated = new Map();
+    decorEvents.fire(undefined);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------------------
 
@@ -1001,6 +1200,7 @@ function stopHeartbeat(): void {
 function installAll(context: vscode.ExtensionContext, force = false): void {
   try {
     startHeartbeat();
+    startDecorations();
     installCleanupHelper(context);
     void ensureMultiDiffFileList(context);
     migrateLegacyHooks(log);
@@ -1099,6 +1299,7 @@ let restoring = false;
 function disableFeature(context: vscode.ExtensionContext): void {
   try {
     stopHeartbeat();
+    stopDecorations();
     const restored = [...restoreBundles(), ...restoreHost()];
     void restoreMultiDiffFileList(context);
     setPluginDisabled();
@@ -1115,6 +1316,7 @@ function disableFeature(context: vscode.ExtensionContext): void {
 function fullUninstall(context: vscode.ExtensionContext): void {
   try {
     stopHeartbeat();
+    stopDecorations();
     restoreBundles();
     restoreHost();
     void restoreMultiDiffFileList(context);
@@ -1174,6 +1376,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 
   context.subscriptions.push(
+    vscode.window.registerFileDecorationProvider(decorProvider),
+    decorEvents,
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration(`${CFG}.${ENABLED}`)) {
         const on = vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true);
@@ -1187,6 +1391,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         // native plugin opt-out must not be overridden (force = false).
         if (vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true)) {
           installAll(context, false);
+        }
+      } else if (e.affectsConfiguration(`${CFG}.fileDecorations`)) {
+        if (vscode.workspace.getConfiguration(CFG).get<boolean>("fileDecorations", true)) {
+          startDecorations();
+        } else {
+          stopDecorations();
         }
       } else if (e.affectsConfiguration(`${CFG}.${REVIEW_FILE_LIST}`)) {
         if (vscode.workspace.getConfiguration(CFG).get<boolean>(REVIEW_FILE_LIST, true)) {
@@ -1211,6 +1421,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void vscode.window.showInformationMessage("Chat Kit: re-synced.");
     }),
     vscode.commands.registerCommand(`${CFG}.checkCompatibility`, () => {
+      checkCompatibility();
+    }),
+    // Same report under the name the README points at.
+    vscode.commands.registerCommand(`${CFG}.doctor`, () => {
       checkCompatibility();
     }),
     vscode.commands.registerCommand(`${CFG}.restore`, async () => {
@@ -1238,6 +1452,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 }
 
 export function deactivate(): void {
+  stopDecorations();
   // Release THIS window's host. Other windows keep their PIDs; the hook prunes
   // dead entries. Bundle/plugin removal happens only via the setting toggle or
   // the restore command, not on every reload/quit.

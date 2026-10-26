@@ -627,7 +627,12 @@
   // The host sends transcript records (the same shape the injection uses), so
   // the fallback block reads them instead of carrying a second copy of the text.
   function recordRow(rec) {
-    var m = { role: (rec && rec.message && rec.message.role) || "user", ts: rec && rec.timestamp, text: "" };
+    var m = {
+      role: (rec && rec.message && rec.message.role) || "user",
+      ts: rec && rec.timestamp,
+      text: "",
+      tools: rec && rec.tools && rec.tools.length ? rec.tools : [],
+    };
     var blocks = (rec && rec.message && rec.message.content) || [];
     var parts = [];
     for (var i = 0; i < blocks.length; i++) {
@@ -636,6 +641,37 @@
     }
     m.text = parts.join("\n\n");
     return m;
+  }
+
+  // The tool calls a restored turn made, as one muted line each: the fallback
+  // block is read-only, so "Read src/foo.ts" is enough context to follow it.
+  function toolRows(parent, tools) {
+    for (var i = 0; i < tools.length; i++) {
+      var t = tools[i] || {};
+      var row = el("div", {
+        display: "flex",
+        alignItems: "baseline",
+        gap: "6px",
+        marginTop: "4px",
+        paddingLeft: "8px",
+        borderLeft: "2px solid var(--app-input-border,rgba(128,128,128,.35))",
+        fontFamily: MONO,
+        fontSize: "11.5px",
+        lineHeight: "1.5",
+        opacity: ".72",
+      });
+      var name = el("span", { fontWeight: "600", flex: "0 0 auto" });
+      name.textContent = String(t.name || "Tool");
+      row.appendChild(name);
+      var detail = el("span", {
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap",
+      });
+      detail.textContent = String(t.detail || "");
+      row.appendChild(detail);
+      parent.appendChild(row);
+    }
   }
 
   function historyRow(m) {
@@ -675,6 +711,7 @@
       color: "var(--app-primary-foreground,var(--vscode-foreground))",
     });
     appendRich(body, m.text);
+    if (m.tools && m.tools.length) toolRows(body, m.tools);
     row.appendChild(body);
     return row;
   }
@@ -849,6 +886,7 @@
   var RAIL_ITEM_H = 12;
   var RAIL_ITEM_GAP = 1;
   var RAIL_PAD = 6;
+  var RAIL_SEP_H = 7;
   var RAIL_WAVE_RADIUS = 2;
   // full / compact / edge, chosen by the width the transcript actually gets.
   var RAIL_MODES = {
@@ -858,11 +896,13 @@
   };
   var RAIL = {
     node: null,
-    items: [],   // { row, bar }
+    items: [],   // { node, bar, row }
     rows: [],
     count: -1,
+    cut: 0,      // recovered prompts before the compaction boundary
     active: -1,
     pointer: null,
+    seen: null,  // rows already reached, so unvisited turns stand out
     styled: false,
     tip: null,
     mode: "full",
@@ -886,6 +926,8 @@
       "height .18s ease}" +
       "[data-ccf-item]:focus-visible [data-ccf-tick]{box-shadow:0 0 0 1px var(--vscode-focusBorder,#4daafc)}" +
       "[data-ccf-item][data-ccf-near='1']{animation:ccf-rail-pulse 1.6s ease-in-out infinite}" +
+      "[data-ccf-sep]{flex:0 0 auto;width:64%;height:1px;margin:3px 0;" +
+      "border-top:1px dashed var(--app-secondary-foreground,#8b949e);opacity:.45}" +
       "@keyframes ccf-rail-pulse{0%,100%{opacity:.85}50%{opacity:1}}" +
       "[data-ccf-tip]{position:fixed;z-index:6;pointer-events:none;" +
       "width:min(320px,calc(100vw - 88px));padding:10px 14px;border-radius:10px;" +
@@ -900,6 +942,14 @@
       "[data-ccf-tip] .ccf-tip-body{opacity:.78;display:-webkit-box;-webkit-line-clamp:3;" +
       "-webkit-box-orient:vertical;overflow:hidden}";
     document.head.appendChild(style);
+  }
+
+  // The splice counts the recovered prompts it put in front of the session;
+  // the divider marks where those end and the post-compaction turns begin.
+  function histCut() {
+    if (window.__ccHistState !== "injected") return 0;
+    var n = Number(window.__ccHistCut);
+    return isFinite(n) && n > 0 ? Math.floor(n) : 0;
   }
 
   function railModeName(width) {
@@ -959,6 +1009,7 @@
     });
     rail.setAttribute(RAIL_ATTR, "1");
     rail.addEventListener("mousemove", onRailMove);
+    rail.addEventListener("keydown", onRailKey);
     rail.addEventListener("mouseleave", function () {
       RAIL.pointer = null;
       paintBars();
@@ -969,8 +1020,10 @@
     RAIL.items = [];
     RAIL.rows = [];
     RAIL.count = -1;
+    RAIL.cut = 0;
     RAIL.active = -1;
     RAIL.pointer = null;
+    RAIL.seen = typeof WeakSet === "function" ? new WeakSet() : null;
     return rail;
   }
 
@@ -981,7 +1034,10 @@
     if (!r || !r.height) return;
     RAIL.mode = railModeName(r.width);
     var mode = RAIL_MODES[RAIL.mode];
-    var want = RAIL.rows.length * (RAIL_ITEM_H + RAIL_ITEM_GAP) + RAIL_PAD * 2;
+    var want =
+      RAIL.rows.length * (RAIL_ITEM_H + RAIL_ITEM_GAP) +
+      (RAIL.cut ? RAIL_SEP_H : 0) +
+      RAIL_PAD * 2;
     var maxH = Math.max(120, Math.round(r.height * 0.64));
     var h = Math.min(want, maxH);
     // Sits on the transcript's left gutter, mirroring cc-haha's navigator, so
@@ -1063,7 +1119,9 @@
         : i === near
           ? "var(--app-primary-foreground,var(--vscode-foreground,#ddd))"
           : "var(--app-secondary-foreground,#8b949e)";
-      var opacity = active || i === near ? "1" : ".65";
+      // Visited turns fade so the ones you have not reached yet read first.
+      var seen = !!(RAIL.seen && item.row && RAIL.seen.has(item.row));
+      var opacity = active || i === near ? "1" : seen ? ".38" : ".65";
       var key = factor + "|" + active + "|" + bg + "|" + opacity + "|" + mode.resting;
       if (item.key === key) continue;
       item.key = key;
@@ -1073,6 +1131,8 @@
       bar.style.background = bg;
       bar.style.opacity = opacity;
       item.node.setAttribute("data-ccf-active", active ? "1" : "0");
+      // Roving tabindex: the rail is one tab stop, arrows/j/k move inside it.
+      item.node.tabIndex = active || (RAIL.active < 0 && i === 0) ? 0 : -1;
       var nearNow = i === near ? "1" : "0";
       if (item.near !== nearNow) {
         item.near = nearNow;
@@ -1108,11 +1168,43 @@
     rail.scrollTop = Math.max(0, top + RAIL_ITEM_H / 2 - height / 2);
   }
 
+  function markSeen(i) {
+    if (RAIL.seen && RAIL.rows[i]) RAIL.seen.add(RAIL.rows[i]);
+  }
+
   function setRailActive(i) {
+    markSeen(i);
     if (RAIL.active === i) return;
     RAIL.active = i;
     paintBars();
     ensureActiveVisible();
+  }
+
+  function focusItem(i) {
+    var item = RAIL.items[i];
+    if (item && item.node && item.node.focus) item.node.focus();
+  }
+
+  // j/k and the arrows walk the rail, ⌘/Ctrl + arrow and Home/End jump to the
+  // ends. Only reachable while the rail itself has focus, so typing in the
+  // composer is never intercepted.
+  function onRailKey(ev) {
+    if (!ev || typeof ev.key !== "string" || !RAIL.rows.length) return;
+    var last = RAIL.rows.length - 1;
+    var cur = RAIL.active < 0 ? 0 : RAIL.active;
+    var mod = ev.metaKey || ev.ctrlKey;
+    var next = null;
+    var k = ev.key;
+    if (mod && k === "ArrowUp") next = 0;
+    else if (mod && k === "ArrowDown") next = last;
+    else if (k === "Home") next = 0;
+    else if (k === "End") next = last;
+    else if (k === "ArrowDown" || k === "j") next = Math.min(last, cur + 1);
+    else if (k === "ArrowUp" || k === "k") next = Math.max(0, cur - 1);
+    if (next === null) return;
+    if (ev.preventDefault) ev.preventDefault();
+    jumpToTurn(next);
+    focusItem(next);
   }
 
   function jumpToTurn(i) {
@@ -1145,6 +1237,7 @@
     // Never let the rail scroll itself while scrolling the transcript.
     if (active !== RAIL.active) {
       RAIL.active = active;
+      markSeen(active);
       paintBars();
       ensureActiveVisible();
     }
@@ -1176,11 +1269,14 @@
       box.__ccfScrollHooked = 1;
       box.addEventListener("scroll", markCurrentTurn, { passive: true });
     }
-    if (rows.length !== RAIL.count || RAIL.items.length !== rows.length) {
+    var cut = histCut();
+    var cutIdx = cut > 0 && cut < rows.length ? cut : 0;
+    if (rows.length !== RAIL.count || RAIL.items.length !== rows.length || cutIdx !== RAIL.cut) {
       while (rail.firstChild) rail.removeChild(rail.firstChild);
       RAIL.items = [];
       RAIL.rows = rows;
       RAIL.count = rows.length;
+      RAIL.cut = cutIdx;
       RAIL.active = -1;
       RAIL.pointer = null;
       var mode = RAIL_MODES[RAIL.mode];
@@ -1227,7 +1323,15 @@
             }
           });
           rail.appendChild(item);
-          RAIL.items.push({ node: item, bar: bar });
+          RAIL.items.push({ node: item, bar: bar, row: rows[idx] });
+          // One break in the column where the recovered turns end.
+          if (cutIdx && idx === cutIdx - 1) {
+            var sep = el("div");
+            sep.setAttribute("data-ccf-sep", "1");
+            sep.setAttribute("aria-hidden", "true");
+            sep.title = "Compaction boundary";
+            rail.appendChild(sep);
+          }
         })(i);
       }
     }
