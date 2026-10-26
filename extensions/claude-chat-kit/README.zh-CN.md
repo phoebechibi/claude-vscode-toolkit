@@ -11,10 +11,15 @@
 
 ## 功能说明
 
-两项互相独立的聊天 Webview 增强：
+四项互相独立的聊天 Webview 增强：
 
 1. **变更文件卡片** —— 每轮对话末尾显示一张可折叠的 **本轮修改文件（N）** 卡片。卡片列出 Claude 自上一张卡片以来编辑过的文件，每个文件带一个彩色状态圆点、行数增减（`+12 -3`，来自对照 `HEAD` 的 `git diff --numstat`），标题栏显示同一组合计；已删除的文件名带删除线。点击行会打开该文件，行内的 **Review** 按钮则打开该文件对照 `HEAD` 的差异（单文件使用普通双向 diff，不带文件导航栏）。列表默认折叠，因此即便一轮改动涉及数百个文件，也只占一行高度。改动文件多于一个时，标题栏的 **Review** 会把它们一起送进 VS Code 原生多差异编辑器，卡片列出的每个文件都会覆盖，包括通过 `Bash` 做的修改；面板使用 VS Code 自带的文件列表作为导航，不必一路下拉（见 `claudeChatKit.reviewFileList`）。这是以仓库的 HEAD 为基线，而不是逐轮快照：同一文件里更早轮次留下的未提交改动也会包含在内；不在 Git 仓库中的文件按新增处理。二进制文件和超过 2 MB 的文件会改为直接打开原文件。
-2. **Chat Polish**（0.5.0 起，默认开启）—— 面向助手消息的两层增强：
+2. **压缩不再丢失对话记录**（0.9.0 起，默认开启）—— 长会话重新打开时，以前只剩最后一次压缩之后的轮次。聊天窗的转录来自唯一一个调用（`get_session_request`），而对超过 5 MB 的会话文件，宿主只返回压缩之后的那一段。Webview 补丁包住这个调用：把缺失的压缩前轮次从同一个会话文件读回来，拼在返回消息的前面，于是 React 把它们当作**普通消息**渲染 —— 各自的气泡、时间戳和滚动位置，而不是一个替代它们的控件。视图里已经有的消息按 uuid 匹配、绝不重复插入，所以短会话完全不受影响。旧轮次里的工具调用会被跳过（恢复出的工具调用没有对应结果，会显示成永远没跑完），文本和思考内容保留。
+   - **兜底区块**：如果仍有缺失（恢复读取失败，或未来版本在别处裁剪），第一条可见消息上方会出现一个折叠的 **Earlier conversation · 压缩前 N 条消息** 区块，列出剩下的部分。一旦视图已经完整它就自动隐藏，两者不会重复显示同一轮。
+   - 设置：`claudeChatKit.history`（默认开）同时控制这两部分。
+   - 两条路径都不会把内容送回模型：Claude 仍然只依据压缩摘要工作，恢复的是你能看到的，不是它记得的。
+3. **轮次时间轴**（0.9.0 起，默认开启）—— 转录左缘一条竖轨，每个提示词一根短横线。所有横线共用左边缘、长度不一，鼠标靠近时会在它左右两根上掀起一道波峰，于是整列读起来是长短阶梯式的坡道，而不是一排等长的短杠：亮起的那根是当前视口顶部的轮次，滚动时自动跟随；点击任意一根即跳到那一轮；悬停（或 Tab 聚焦）弹出简讯卡片——`第 N / 共 M 轮`、提示词首行作标题、其余作三行摘要。竖轨在面板内垂直居中，最高占面板高度的 64%；轮次多到放不下时只在这次区间内滚动（隐藏滚动条）并保持当前轮可见；面板变窄时自动缩短横线与波峰，保证点击区域仍然够用。会话超过一轮才出现，随 React 重渲染保持同步，转录销毁时一并移除。不发任何内容给模型，也不存状态。
+4. **Chat Polish**（0.5.0 起，默认开启）—— 面向助手消息的两层增强：
    - **真正的语法高亮**：highlight.js v11（BSD-3-Clause；打包了核心及约 25 种常用语法 —— TS/JS、Python、JSON、Bash、XML/HTML、CSS、Markdown、SQL、YAML、Go、Rust、Java、C/C++/C#、Ruby、PHP、Dockerfile、INI/TOML、diff、Kotlin、Swift、PowerShell、plaintext；压缩后约 125 KB）。Token 颜色优先解析 VS Code 注入的主题变量（`--vscode-symbolIcon-*`、终端 ANSI），并以 Light/Dark+ 调色板和高对比度安全模式作为回退。流式输出的代码块会随文本到达重新分词；超过 50 KB 的代码块保持纯文本；未知语言的围栏保留其标签，但不会被自动识别。
    - **针对面板调优的排版**：为窄侧边面板采用克制的字号体系（正文 14px / 行高 1.6，标题层级步进较小，段落间距适度），每个代码块带一个小号语言标签，代码块有细微边框（官方复制按钮保持不变），表格极简且可滚动，有序列表使用基于 `ch` 的标尺间距，思考块使用 13px 的次级样式。不支持 Mermaid，不更改字体；用户气泡和工具调用行保持纯文本，绝不被重新样式化。可通过 `claudeChatKit.chatPolish` 或 **Toggle Chat Polish** 命令切换。第三方许可证文本见：`media/third-party-licenses.txt`。
 
@@ -28,7 +33,7 @@
 - 从扩展视图安装打包好的 VSIX（**... → 从 VSIX 安装...**），或在命令行中执行：
 
   ```sh
-  code --install-extension claude-chat-kit-0.8.0.vsix
+  code --install-extension claude-chat-kit-0.9.0.vsix
   ```
 
 - 安装、启用或禁用扩展后需重载窗口（**Developer: Reload Window**）。Webview 补丁只在聊天 Webview 加载时才会被读取。
@@ -43,6 +48,7 @@
 - **安装缓存副本。** 它把插件复制到 `~/.claude/plugins/cache/personal/claude-chat-kit/<version>/`。
 - **写入插件记录。** 它会写入 `~/.claude/plugins/installed_plugins.json`、`~/.claude/plugins/known_marketplaces.json`，以及 `~/.claude/settings.json` 中的 `enabledPlugins` / `extraKnownMarketplaces`。如果 `settings.json` 含有注释，首次规范化重写前会在 `~/.claude/settings.json.ccf-bak` 保留一份一次性副本。每次 JSON 写入都是原子的（临时文件 + 重命名），已有的共享文件若解析失败绝不会被默认值覆盖。同步前它会读取这些相同的文件（包括 `settings.json`），以探测在 Claude 自己的插件 UI 中被禁用或卸载的插件。
 - **安装清理辅助脚本**至 `~/.claude/hooks/chat-kit-cleanup.cjs`。
+- **只读会话记录。** 当聊天在压缩边界处丢弃了轮次时，主机补丁会读取 `~/.claude/projects/<project>/<session-id>.jsonl`（Claude Code 自己写的那个文件）以恢复它们。只使用属于对话本身的行：子代理 sidechain、压缩摘要本身和工具结果都会被跳过，用户消息只在确实由人输入时才保留。该文件只读不写，结果按会话缓存在内存中，不会发送到任何地方。`claudeChatKit.history: false` 可关闭。
 - **维护存活主机标记**于 `~/.claude/hooks/.changed-files-state/hosts.json`，其中包含运行本扩展的 VS Code 扩展宿主进程 PID（窗口打开期间每 30 秒刷新一次）。Hook 借助它在扩展被禁用时保持静默。
 - **开启 VS Code 的 multi-diff 文件列表。** 当 `reviewFileList` 打开、且你尚未自行配置 `multiDiffEditor.experimental.fileList` 时，会写入一次该设置（全局用户设置），让 Review 面板带文件导航器。扩展会记录这一改动，并在功能被禁用或卸载时移除该设置。其他设置不会被触碰。
 - **运行本地 Hooks。** 插件注册了 `Stop` 和 `PostToolUse` 两个 Hook，在 `Write`、`Edit`、`MultiEdit` 和 `NotebookEdit`（以及 `Stop`）时运行本地 Node 脚本。Hook 输入从 stdin 传入（会话 id、cwd、工具名、文件路径）。脚本把每个会话的编辑条目存到 `~/.claude/hooks/.changed-files-state/<session>.json`（`.lock` 文件、原子写入、7 天 TTL 清理），检查记录的文件是否仍然存在，并运行只读的 `git -C <cwd> rev-parse` 和 `git status --porcelain` 用于给状态徽标着色。它不读取文件内容或对话记录。
@@ -82,6 +88,8 @@
 原始 bundle 保留为 `webview/index.js.ccbak` 和 `extension.js.ccbak`；如果未来的构建改变了某个 bundle 的结构，该部分会被跳过并记录日志，绝不会盲目修补。
 
 主开关 `claudeChatKit.enabled` 会同时切换卡片相关的两半：开启 → 安装/启用插件 + 打补丁；关闭 → 禁用插件 + 还原 bundle（插件文件保留，与原生"已禁用"语义一致）。独立的 `chatPolish` 设置只增删 polish 片段，绝不触碰 Hooks、插件或卡片。切换任一设置都会重新打补丁并提示重载窗口。0.2 之前直接在 settings.json 中注册的 Hook 会被自动迁移移除。
+
+`history`（默认开启）覆盖整套恢复：拼进转录的轮次与兜底的 **Earlier conversation** 区块。它在每次加载转录时读取，因此在下一个打开的会话即生效 —— 无需重打补丁或重载窗口。
 
 `reviewFileList`（默认开启）只控制 VS Code 的 multi-diff 文件导航器：开启且你未配置 `multiDiffEditor.experimental.fileList` 时，会写入一次该设置，让 Review 带上文件列表/树；关闭 `reviewFileList`（或禁用功能）会将其移除。它不会改动卡片、Hooks 或补丁。如果你不想要多差异编辑器里的侧栏，可以用 VS Code 自带的 **Toggle Files** 动作关掉；扩展不会覆盖你显式设置过的值。
 
@@ -143,6 +151,9 @@ Stop Hook 要求模型逐字回显一个围栏代码块：
 - **路径信任**：卡片行渲染自工具记录的编辑事件，但 JSON 围栏由模型生成，未经密码学认证。点击只会于编辑器中打开文件（绝不执行任何内容）；会话 cwd 之外的路径会以绝对路径显示。
 - **统计边界**：只有 `Write | Edit | MultiEdit | NotebookEdit` 工具调用会被计入，与官方 Rewind 语义一致。Bash 编辑和手动编辑不会列出；git status 仅用于给状态徽标着色。
 - 如果未来的官方构建重塑了全部三个 bundle 锚点，该版本将保持未打补丁状态（会显示一次性警告），围栏会以纯 JSON 代码块的形式出现，直到本扩展更新其锚点。
+- **恢复的历史仅用于显示**：它找回的是读者丢掉的内容，不是模型丢掉的内容。Claude 仍然只依据压缩摘要工作，所以对它说“前面讨论过的”并不会把这些轮次送回上下文；恢复会话才会。
+- **恢复出的轮次是简化版**：只有文本和思考内容，代码、表格和正文按原样回来，但不带原轮次的实时语法高亮装饰，产生文件改动的工具调用也不会重放。之后轮次里的工具行不受影响。
+- **恢复是完整取回，不是抽样**：最近一次压缩边界之前的全部内容都会取回，最多 600 条 / 约 400 KB（与转录自身保留的 600 行上限一致），单条截断到 16 KB。实现是从文件末尾按 256 KB 分块倒着读，先按字节匹配再解码，因此代价是读取而非整文件解析：17 MB 会话首次打开约 60–180 ms 的异步 I/O，之后（按大小 + mtime 缓存，文件增长才重读）约 0.5 ms。扫描在 64 MB 或收够 600 条后停止。
 - **Chat Polish 的范围**：它只样式化助手的 markdown —— 用户气泡和工具调用行保持原样 —— 且不渲染 Mermaid 图表。超过 50 KB 的代码块保持纯文本，未知语言的围栏保留标签但不会被自动识别。polish 标记器按 DOM 结构（`span.root_<hash>`，其子节点为块级 hast 元素）识别 markdown 根，而不依赖每次构建的哈希值本身。如果未来的构建改变了该组件的形态，样式层只是不生效（绝不报错）；该片段仍可干净移除。关闭主开关会还原原始 bundle，包括 polish 在内一并还原。
 
 ## 开发

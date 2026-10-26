@@ -42,12 +42,39 @@ function rmrf(p) { try { fs.rmSync(p, { recursive: true, force: true }); } catch
 // 0.6 review bridge), after which the extension itself may be gone.
 const OPEN =
   'window.__ccFileOpen=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
+const HISTORY =
+  'window.__ccHistory=()=>this.sendRequest({type:"cc_history"},window.__ccChannelId);';
 const REVIEW =
+  'window.__ccReviewFiles=(f,t)=>this.sendRequest({type:"cc_review",files:f,title:t});' +
+  'window.__ccFileStats=(f)=>this.sendRequest({type:"cc_stats",files:f});' +
+  HISTORY;
+// 0.7.x wrote the review bridge without the history bridge.
+const REVIEW_V2 =
   'window.__ccReviewFiles=(f,t)=>this.sendRequest({type:"cc_review",files:f,title:t});' +
   'window.__ccFileStats=(f)=>this.sendRequest({type:"cc_stats",files:f});';
 // 0.6.x wrote the review bridge without the stats bridge.
 const REVIEW_V1 =
   'window.__ccReviewFiles=(f,t)=>this.sendRequest({type:"cc_review",files:f,title:t});';
+// Written at the head of requestInit from 0.9.0 on; SESSION wraps
+// getSession so recovered records join the transcript the view paints.
+const SESSION =
+  'if(!this.__ccGsHooked){this.__ccGsHooked=1;var _ccSelf=this,_ccGs=this.getSession.bind(this);' +
+  'this.getSession=function(sid,purpose){var p=_ccGs(sid,purpose);' +
+  'if(!p||typeof p.then!=="function"||purpose==="diff_refresh")return p;' +
+  'return p.then(function(res){' +
+  'if(!res||!Array.isArray(res.messages)||!res.messages.length){window.__ccHistState="none";return res;}' +
+  'return _ccSelf.sendRequest({type:"cc_history",sessionId:sid}).then(function(h){' +
+  'var recs=h&&h.records;if(!recs||!recs.length){window.__ccHistState="none";return res;}' +
+  "var seen=Object.create(null),add=[],i,n;" +
+  "for(i=0;i<res.messages.length;i++){n=res.messages[i];if(n&&n.uuid)seen[n.uuid]=1;}" +
+  "for(i=0;i<recs.length;i++){n=recs[i];if(n&&n.uuid&&seen[n.uuid])break;add.push(n);}" +
+  'if(!add.length){window.__ccHistState="none";return res;}' +
+  "var out={};for(var k in res)out[k]=res[k];out.messages=add.concat(res.messages);" +
+  'window.__ccHistState="injected";return out;' +
+  '},function(){window.__ccHistState="error";return res;});' +
+  "});};}";
+const CHANNEL =
+  'if(!this.__ccSendHooked){this.__ccSendHooked=1;var _ccSend=this.send.bind(this);this.send=function(m){try{if(m&&typeof m.channelId==="string"&&m.channelId)window.__ccChannelId=m.channelId;}catch(e){}return _ccSend(m);};}';
 const OLD_OPEN =
   'window.__ccFileOpen??=(p,l)=>this.sendRequest({type:"open_file",filePath:p,location:l});';
 const OLD_REVIEW =
@@ -64,12 +91,25 @@ const HOST_FN_END = 'function fr1($,J,Q){';
 
 function stripBundle(src) {
   let out = src;
+  // The requestInit insertion is "hooks, then the bridges"; the hook bodies
+  // change between builds, so cut it by position: marker → first bridge line.
+  for (;;) {
+    const at = out.indexOf('/*cc-cf-open-d*/');
+    if (at < 0) break;
+    const to = out.indexOf(OPEN, at + 16);
+    if (to < 0 || to === at + 16) break;
+    // Keep the marker: the exact-match list below removes marker + bridge.
+    out = out.slice(0, at) + '/*cc-cf-open-d*/' + out.slice(to);
+  }
   // Longest first, so a generation without the review bridge does not leave
   // the review snippet behind when only its shorter prefix would match.
   const anchored = [];
   for (const marker of ['/*cc-cf-open-a*/', '/*cc-cf-open-b*/', '/*cc-cf-open-d*/']) {
     anchored.push(
+      marker + CHANNEL + SESSION + OPEN + REVIEW,
+      marker + CHANNEL + OPEN + REVIEW,
       marker + OPEN + REVIEW,
+      marker + OPEN + REVIEW_V2,
       marker + OPEN + REVIEW_V1,
       marker + OPEN,
       marker + OLD_OPEN + OLD_REVIEW,
@@ -82,6 +122,11 @@ function stripBundle(src) {
     '/*cc-cf-diffs*/' + OLD_DIFFS,
     '/*cc-cf-diffs-live*/' + OLD_DIFFS,
     '/*cc-cf-open*/' + OLD_OPEN,
+    '\n;/*cc-changed-files-card-gen9*/',
+    '\n;/*cc-changed-files-card-gen8*/',
+    '\n;/*cc-changed-files-card-gen7*/',
+    '\n;/*cc-changed-files-card-gen6*/',
+    '\n;/*cc-changed-files-card-gen5*/',
     '\n;/*cc-changed-files-card-gen4*/',
     '\n;/*cc-changed-files-card-gen3*/',
     '\n;/*cc-changed-files-card-gen2*/',

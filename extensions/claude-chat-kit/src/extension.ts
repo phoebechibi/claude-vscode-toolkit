@@ -51,7 +51,7 @@ const MARKER_B = "/*cc-cf-open-b*/";
 const MARKER_C = "/*cc-cf-open-c*/";
 const MARKER_D = "/*cc-cf-open-d*/";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen4*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen9*/";
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
 const CARD_CLOSE = "/*cc-changed-files-card-end*/";
 const POLISH_OPEN = "/*cc-chat-polish-start*/";
@@ -82,7 +82,37 @@ const REVIEW_V1_SNIPPET =
   'window.__ccReviewFiles=(f,t)=>this.sendRequest({type:"cc_review",files:f,title:t});';
 const STATS_SNIPPET =
   'window.__ccFileStats=(f)=>this.sendRequest({type:"cc_stats",files:f});';
-const REVIEW_SNIPPET = REVIEW_V1_SNIPPET + STATS_SNIPPET;
+// The channel id is only known once the webview sends something for that
+// channel; wrapping `send` records it so cc_history can resolve the session.
+const CHANNEL_SNIPPET =
+  'if(!this.__ccSendHooked){this.__ccSendHooked=1;var _ccSend=this.send.bind(this);this.send=function(m){try{if(m&&typeof m.channelId==="string"&&m.channelId)window.__ccChannelId=m.channelId;}catch(e){}return _ccSend(m);};}';
+const HISTORY_SNIPPET =
+  'window.__ccHistory=()=>this.sendRequest({type:"cc_history"},window.__ccChannelId);';
+// The transcript the chat view paints comes from getSession(); wrapping it
+// puts the pre-compaction records back into that array, so React renders them
+// as ordinary messages. Records the host already returned are left alone, so
+// this is a no-op once the transcript is complete.
+const SESSION_SNIPPET =
+  'if(!this.__ccGsHooked){this.__ccGsHooked=1;var _ccSelf=this,_ccGs=this.getSession.bind(this);' +
+  'this.getSession=function(sid,purpose){var p=_ccGs(sid,purpose);' +
+  'if(!p||typeof p.then!=="function"||purpose==="diff_refresh")return p;' +
+  'return p.then(function(res){' +
+  'if(!res||!Array.isArray(res.messages)||!res.messages.length){window.__ccHistState="none";return res;}' +
+  'return _ccSelf.sendRequest({type:"cc_history",sessionId:sid}).then(function(h){' +
+  'var recs=h&&h.records;if(!recs||!recs.length){window.__ccHistState="none";return res;}' +
+  "var seen=Object.create(null),add=[],i,n;" +
+  "for(i=0;i<res.messages.length;i++){n=res.messages[i];if(n&&n.uuid)seen[n.uuid]=1;}" +
+  "for(i=0;i<recs.length;i++){n=recs[i];if(n&&n.uuid&&seen[n.uuid])break;add.push(n);}" +
+  'if(!add.length){window.__ccHistState="none";return res;}' +
+  "var out={};for(var k in res)out[k]=res[k];out.messages=add.concat(res.messages);" +
+  'window.__ccHistState="injected";return out;' +
+  '},function(){window.__ccHistState="error";return res;});' +
+  "});};}";
+// Cumulative bridge sets. Every released spelling stays listed in
+// unpatchSurgical so an upgrade can strip whatever an older build wrote.
+const BRIDGE_V1 = OPEN_SNIPPET + REVIEW_V1_SNIPPET;
+const BRIDGE_V2 = BRIDGE_V1 + STATS_SNIPPET;
+const BRIDGE = BRIDGE_V2 + HISTORY_SNIPPET;
 // Forms written by 0.5.0 / the earlier 0.6.x builds, kept so an upgrade can
 // strip them without leaving a stale bridge behind.
 const OLD_OPEN_SNIPPET =
@@ -95,16 +125,14 @@ const ANCHOR_A = 'sendInput($,J,Z,X){this.send({type:"io_message"';
 const REPLACE_A =
   'sendInput($,J,Z,X){' +
   MARKER_A +
-  OPEN_SNIPPET +
-  REVIEW_SNIPPET +
+  BRIDGE +
   'this.send({type:"io_message"';
 const ANCHOR_B =
   'openFile($,J){return this.sendRequest({type:"open_file",filePath:$,location:J})}';
 const REPLACE_B =
   "openFile($,J){" +
   MARKER_B +
-  OPEN_SNIPPET +
-  REVIEW_SNIPPET +
+  BRIDGE +
   "return this.sendRequest({type:\"open_file\",filePath:$,location:J})}";
 // Early-binding anchor: sendRequest is the RPC funnel; requestInit() calls it
 // with {type:"init"} during view startup, so the bridge exists before any
@@ -116,7 +144,9 @@ const REPLACE_C = ANCHOR_C + MARKER_C + OPEN_SNIPPET;
 // cards can be clicked, so both bridges exist even in a resumed session that
 // has not sent a prompt yet.
 const ANCHOR_D = "async requestInit(){";
-const REPLACE_D = ANCHOR_D + MARKER_D + OPEN_SNIPPET + REVIEW_SNIPPET;
+const OPEN_HEAD = "window.__ccFileOpen=(p,l)=>";
+const EARLY_SNIPPET = CHANNEL_SNIPPET + SESSION_SNIPPET;
+const REPLACE_D = ANCHOR_D + MARKER_D + EARLY_SNIPPET + BRIDGE;
 
 
 const LEGACY_SNIPPET = "/*cc-cf-open*/" + OLD_OPEN_SNIPPET;
@@ -137,7 +167,16 @@ const HOST_CASE_SNIPPET =
   'await D1.commands.executeCommand("vscode.diff",l,r,d.title||k,{preview:!0});}' +
   'else if(n>1){await this.openFileDiffs(d);}' +
   'return {type:"cc_review_response",opened:n};}' +
-  'case"cc_stats":return {type:"cc_stats_response",stats:await ccFileStats($.request.files)};';
+  'case"cc_stats":return {type:"cc_stats_response",stats:await ccFileStats($.request.files)};' +
+  // The view knows its channel id; the channel knows its session id; the
+  // session id names the transcript on disk. ready:false means "no channel yet",
+  // which the webview retries rather than treating as "nothing to show".
+  'case"cc_history":{' +
+  'if(D1.workspace.getConfiguration("claudeChatKit").get("history")===false)return {type:"cc_history_response",ready:true,records:[],boundary:null};' +
+  'const g=$.request.channelId,' +
+  'ch=g&&typeof this.channels.get==="function"?this.channels.get(g):void 0,' +
+  'sid=ch&&ch.sessionId||$.request.sessionId;' +
+  'return Object.assign({type:"cc_history_response"},await ccSessionHistory(sid));}';
 const HOST_REPLACE_CASE =
   HOST_MARKER_CASE + HOST_CASE_SNIPPET + HOST_CASE_ANCHOR;
 const HOST_FN_ANCHOR = "function fr1($,J,Q){";
@@ -191,6 +230,117 @@ const HOST_FN = [
   "if(untracked[rr]){var ln2=count(orig);if(ln2!==null)stats[orig]=[ln2,0];}else{stats[orig]=[0,0];}}",
   "}}",
   "return stats;",
+  "}",
+  // ---- pre-compaction history -------------------------------------------
+  // The webview drops every turn before the last compaction; the transcript
+  // JSONL on disk still has them. Parsed once per file revision (mtime+size),
+  // because a compaction-prone session is long and this runs on demand.
+  "var ccHistCache=Object.create(null);",
+  'function ccHistText(c){if(typeof c==="string")return c;if(!Array.isArray(c))return "";var out="",i;',
+  'for(i=0;i<c.length;i++){var b=c[i];if(!b||b.type!=="text"||typeof b.text!=="string")continue;',
+  'out+=(out?String.fromCharCode(10,10):"")+b.text;}return out;}',
+  // A transcript record in the shape the webview feeds to its own renderer
+  // ({type,uuid,message,timestamp}), so it can be spliced into getSession's
+  // result and painted by React. Tool calls are dropped: a restored tool_use
+  // without its result would read as a permanently running tool.
+  "function ccHistRecord(r){",
+  'var m=r.message||{},c=m.content,o=[],i,b,tx;',
+  'if(typeof c==="string")o.push({type:"text",text:c});',
+  'else if(Array.isArray(c)){for(i=0;i<c.length;i++){b=c[i];if(!b)continue;',
+  'if(b.type==="text"&&typeof b.text==="string")tx=b.text;',
+  'else if(b.type==="thinking"&&typeof b.thinking==="string")tx=b.thinking;',
+  "else continue;",
+  'if(tx.length>8000)tx=tx.slice(0,8000)+String.fromCharCode(10,8230);',
+  'o.push(b.type==="text"?{type:"text",text:tx}:{type:"thinking",thinking:tx});}}',
+  "if(!o.length)return null;",
+  'var out={type:r.type,message:{role:r.type,content:o}};',
+  'if(typeof r.uuid==="string")out.uuid=r.uuid;',
+  'if(typeof r.timestamp==="string")out.timestamp=r.timestamp;',
+  "return out;}",
+  "async function ccSessionHistory(id){",
+  'var fs=require("fs"),fsp=fs.promises,os=require("os"),path=require("path"),',
+  "out={records:[],boundary:null,ready:false};",
+  'if(typeof id!=="string"||!/^[A-Za-z0-9_-]{8,64}$/.test(id))return out;',
+  'var cfg=process.env.CLAUDE_CONFIG_DIR,base=path.join(cfg&&cfg.trim()?cfg.trim():path.join(os.homedir(),".claude"),"projects"),names;',
+  "try{names=fs.readdirSync(base);}catch(e){return out;}",
+  "var file=null,i;",
+  'for(i=0;i<names.length;i++){var f=path.join(base,names[i],id+".jsonl");try{if(fs.statSync(f).isFile()){file=f;break;}}catch(e){}}',
+  "if(!file){out.ready=true;return out;}",
+  // A resolvable session is a "ready" answer even if the read below fails.
+  "out.ready=true;",
+  "var st;try{st=fs.statSync(file);}catch(e){return out;}",
+  // Same 5 MB line the official reader draws: below it the whole transcript is
+  // already handed to the view, so there is nothing to recover and nothing to
+  // read. Above it the view only ever gets the post-compaction tail.
+  "if(st.size<=5242880){out.ready=true;return out;}",
+  "var cached=ccHistCache[file];if(cached&&cached.m===st.mtimeMs&&cached.s===st.size)return cached.r;",
+  // Only the newest part of the lost half is ever shown, so this walks the file
+  // backwards in chunks: find the last compaction boundary, then keep reading
+  // back until 200 messages / ~100 KB are collected or the scan budget runs
+  // out. A 16 MB transcript costs a few hundred KB of reads and a bounded
+  // number of JSON.parse calls, all asynchronously — the extension host never
+  // blocks on a whole-file parse.
+  "var MAX_SCAN=67108864,CHUNK=262144,MAX_MSGS=600,MAX_CHARS=400000;",
+  "var kept=[],chars=0,preCount=0,found=false,scanned=0,stopped=false;",
+  'var B_CCB=Buffer.from(String.fromCharCode(34)+"compact_boundary"+String.fromCharCode(34)),',
+  'B_USR=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"user"+String.fromCharCode(34)),',
+  'B_AST=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"assistant"+String.fromCharCode(34));',
+  // Lines are matched as bytes before any decoding: most of a transcript is
+  // tool traffic that is rejected here, and decoding it to a string would cost
+  // more than the read itself.
+  "function hit(d,pat,s,e){var at=d.indexOf(pat,s);return at>=0&&at<e;}",
+  "function take(d,s,e){",
+  "if(e<=s||e-s>2000000)return;",
+  "var line,r,m,t;",
+  "if(!found){",
+  "if(!hit(d,B_CCB,s,e))return;",
+  'line=d.toString("utf8",s,e);',
+  "try{r=JSON.parse(line);}catch(x){return;}",
+  'if(r&&r.type==="system"&&r.subtype==="compact_boundary")found=true;',
+  "return;}",
+  "if(!hit(d,B_USR,s,e)&&!hit(d,B_AST,s,e))return;",
+  'line=d.toString("utf8",s,e);',
+  "try{m=JSON.parse(line);}catch(x){return;}",
+  "if(!m||m.isSidechain||m.isCompactSummary)return;",
+  'if(m.type!=="user"&&m.type!=="assistant")return;',
+  "t=ccHistText(m.message&&m.message.content);",
+  "if(!t.trim())return;",
+  // Slash-command expansions, hook output and tool results all carry the user
+  // role on disk; only origin.kind==="human" is something the person typed.
+  'if(m.type==="user"&&!(m.origin&&m.origin.kind==="human"))return;',
+  "preCount++;",
+  "if(stopped)return;",
+  "if(kept.length>=MAX_MSGS){stopped=true;return;}",
+  "chars+=t.length;if(chars>MAX_CHARS){stopped=true;preCount--;return;}",
+  'kept.push({role:m.type,text:t,ts:m.timestamp||null,raw:m});',
+  "}",
+  "var fh=null;",
+  'try{fh=await fsp.open(file,"r");}catch(e){return out;}',
+  "try{",
+  "var pos=st.size,carry=Buffer.alloc(0);",
+  "while(pos>0&&!stopped){",
+  "if(scanned>=MAX_SCAN){break;}",
+  "var len=Math.min(CHUNK,pos);pos-=len;",
+  "var buf=Buffer.allocUnsafe(len);",
+  "var rd=await fh.read(buf,0,len,pos);",
+  'var n=rd&&typeof rd.bytesRead==="number"?rd.bytesRead:len;',
+  "var chunk=buf.subarray(0,n),data=carry.length?Buffer.concat([chunk,carry]):chunk;",
+  "scanned+=len;",
+  "var idx=data.length,cut=0,line;",
+  "while(idx>0){var nl=data.lastIndexOf(10,idx-1);if(nl<0)break;",
+  "take(data,nl+1,idx);if(stopped)break;idx=nl;}",
+  "cut=idx;carry=Buffer.from(data.subarray(0,cut));",
+  "if(carry.length>2097152)carry=Buffer.alloc(0);",
+  "}",
+  "if(!stopped&&pos===0&&carry.length)take(carry,0,carry.length);",
+  "}catch(e){return out;}",
+  "finally{try{await fh.close();}catch(e){}}",
+  "if(!found){ccHistCache[file]={m:st.mtimeMs,s:st.size,r:out};return out;}",
+  "kept.reverse();",
+  "out.records=[];",
+  "for(i=0;i<kept.length;i++){var rec=ccHistRecord(kept[i].raw);if(rec)out.records.push(rec);}",
+  "out.boundary={count:preCount,truncated:stopped||scanned>=MAX_SCAN};",
+  "ccHistCache[file]={m:st.mtimeMs,s:st.size,r:out};return out;",
   "}",
 ].join("");
 const HOST_REPLACE_FN = HOST_MARKER_FN + HOST_FN + HOST_FN_ANCHOR;
@@ -343,18 +493,34 @@ function countOccurrences(s: string, sub: string): number {
 
 function unpatchSurgical(src: string): string {
   let out = src;
+  // The requestInit insertion is "hooks, then the bridges", and the hook bodies
+  // change between builds. Collapse everything between the marker and the first
+  // bridge line so the hook changes do not need to be enumerated below.
+  for (;;) {
+    const at = out.indexOf(MARKER_D);
+    if (at < 0) break;
+    const to = out.indexOf(OPEN_HEAD, at + MARKER_D.length);
+    if (to < 0 || to === at + MARKER_D.length) break;
+    out = out.slice(0, at) + MARKER_D + out.slice(to);
+  }
   // Longest first: a generation without the review bridge must not leave the
   // review snippet behind when only its shorter prefix is stripped.
   for (const snip of [
-    MARKER_A + OPEN_SNIPPET + REVIEW_SNIPPET,
-    MARKER_A + OPEN_SNIPPET + REVIEW_V1_SNIPPET,
+    MARKER_A + BRIDGE,
+    MARKER_A + BRIDGE_V2,
+    MARKER_A + BRIDGE_V1,
     MARKER_A + OPEN_SNIPPET,
-    MARKER_B + OPEN_SNIPPET + REVIEW_SNIPPET,
-    MARKER_B + OPEN_SNIPPET + REVIEW_V1_SNIPPET,
+    MARKER_B + BRIDGE,
+    MARKER_B + BRIDGE_V2,
+    MARKER_B + BRIDGE_V1,
     MARKER_B + OPEN_SNIPPET,
+    MARKER_C + BRIDGE,
+    MARKER_C + BRIDGE_V2,
+    MARKER_C + BRIDGE_V1,
     MARKER_C + OPEN_SNIPPET,
-    MARKER_D + OPEN_SNIPPET + REVIEW_SNIPPET,
-    MARKER_D + OPEN_SNIPPET + REVIEW_V1_SNIPPET,
+    MARKER_D + BRIDGE,
+    MARKER_D + BRIDGE_V2,
+    MARKER_D + BRIDGE_V1,
     MARKER_D + OPEN_SNIPPET,
     MARKER_A + OLD_OPEN_SNIPPET + OLD_REVIEW_SNIPPET,
     MARKER_A + OLD_OPEN_SNIPPET,
@@ -367,6 +533,11 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen8*/",
+    "\n;/*cc-changed-files-card-gen7*/",
+    "\n;/*cc-changed-files-card-gen6*/",
+    "\n;/*cc-changed-files-card-gen5*/",
+    "\n;/*cc-changed-files-card-gen4*/",
     "\n;/*cc-changed-files-card-gen3*/",
     "\n;/*cc-changed-files-card-gen2*/",
   ]) {
@@ -422,6 +593,11 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_C) ||
     src.includes(MARKER_D) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen8*/") ||
+    src.includes("/*cc-changed-files-card-gen7*/") ||
+    src.includes("/*cc-changed-files-card-gen6*/") ||
+    src.includes("/*cc-changed-files-card-gen5*/") ||
+    src.includes("/*cc-changed-files-card-gen4*/") ||
     src.includes("/*cc-changed-files-card-gen3*/") ||
     src.includes("/*cc-changed-files-card-gen2*/") ||
     src.includes(CARD_OPEN) ||
@@ -989,7 +1165,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   removeLegacyPlugin(log);
   await migrateSettingsNamespace();
-
   const cfg = vscode.workspace.getConfiguration(CFG);
   if (cfg.get<boolean>(ENABLED, true)) {
     installAll(context);

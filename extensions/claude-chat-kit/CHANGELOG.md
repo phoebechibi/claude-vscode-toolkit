@@ -7,6 +7,70 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-10-26
+
+### Added
+
+- **Compaction no longer loses the transcript.** For a session file over 5 MB
+  the host returns only the post-compaction tail to the view, which is why a
+  long session reopened with its earlier half missing. The webview now wraps
+  `getSession` and splices the missing pre-compaction turns in front of the
+  returned messages, so React renders them as ordinary messages with their own
+  timestamps. Turns already present are matched by uuid and never duplicated,
+  and a short session is untouched.
+- **Earlier conversation** (fallback): if rows are still missing, a collapsed
+  block above the first visible turn lists what is left — speaker, timestamp,
+  text, fenced code kept as code — read back from the same file. It hides
+  itself as soon as the view has everything. Display-only: the model still
+  works from the compaction summary.
+- New host RPC `cc_history` resolves the current channel's session id and
+  parses `~/.claude/projects/<project>/<session>.jsonl`: subagent sidechains,
+  the compaction summary and tool results are skipped, and user lines are kept
+  only when `origin.kind` is `human`, so slash-command expansions and hook
+  output never show up as things you said. Parsed once per file revision
+  (mtime + size) and capped at 300 messages / ~120 KB, newest first.
+- `claudeChatKit.history` (default on) turns the whole recovery off; it is read
+  per request, so no repatch or reload is needed. Below the official 5 MB line
+  the host skips the work entirely, because the view already has everything.
+
+### Performance
+
+- Recovery reads backwards from the end of the transcript in 256 KB chunks and
+  matches lines as bytes before decoding them, stopping once the whole lost half
+  is collected or 600 messages / ~400 KB are (the transcript's own row ceiling).
+  A 17 MB session costs ~180 ms of async I/O on the first open (vs ~270 ms of
+  blocking read + full parse before) and ~0.5 ms from the size + mtime cache
+  afterwards. Nothing is parsed per render.
+- The response carries the transcript records only; the fallback block builds
+  its rows from them instead of a second copy of the text (68 KB instead of
+  129 KB for the same session).
+- The rail repaints only the bars whose length or colour changed, so pointer
+  movement over a 600-turn session rewrites five elements instead of 600.
+
+- **Turn rail**: one short bar per prompt on a lane down the left edge of the
+  transcript. Bars share their left edge and vary in length, and the pointer
+  raises a wave across the two bars next to it, so the column reads as a
+  stair-step ramp you can scan rather than a uniform stack of dashes. The lit
+  bar is the turn at the top of the view and follows your scroll; clicking a
+  bar scrolls that turn to the top; hovering (or tabbing to) a bar opens a
+  brief card — `Turn N of M`, the prompt's first line as a title, the rest as a
+  three-line excerpt. The rail is centred in the panel and capped at 64% of its
+  height, and a session with more turns than that band holds scrolls the lane
+  inside it (no scrollbar) while keeping the current turn in view. Lane width,
+  bar length and wave peak are picked from the room the panel actually has
+  (full / compact / edge), so a narrow sidebar keeps a usable hit area. It
+  appears only when the transcript has two or more turns, follows React
+  re-renders, and is removed with the transcript.
+
+### Changed
+
+- The webview gained `window.__ccHistory`, a `getSession` wrapper that splices
+  recovered records into the transcript, and a channel-id capture in
+  `requestInit` so a history request can name its session. Patch generation is
+  `gen6`; existing installs upgrade in place.
+- The standalone cleaner knows the gen6 marker and both early hooks, so a
+  bundle patched by this version strips back to pristine.
+
 ## [0.8.0] - 2026-10-26
 
 ### Changed

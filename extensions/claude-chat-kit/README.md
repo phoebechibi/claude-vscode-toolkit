@@ -14,7 +14,7 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 
 ## What it does
 
-Two independent chat-webview enhancements for the Claude Code native UI:
+Four independent chat-webview enhancements for the Claude Code native UI:
 
 1. **Changed-files card** — a collapsible **本轮修改文件（N）** card at the end
    of each turn. It lists the files Claude edited since the previous card,
@@ -33,7 +33,42 @@ Two independent chat-webview enhancements for the Claude Code native UI:
    turns in the same file are included, and files outside a repository appear
    as additions. Binary files and files over 2 MB open as plain files instead
    of diffs.
-2. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
+2. **Compaction no longer loses the transcript** (0.9.0+, on by default) — a
+   long session used to reopen with only the turns after its last compaction.
+   The transcript the view paints comes from a single call
+   (`get_session_request`), and for a session file over 5 MB the host
+   deliberately returns only the post-compaction tail. The webview patch wraps
+   that call: the missing pre-compaction turns are read back from the same
+   session file and spliced in front of the returned messages, so React renders
+   them as **ordinary messages** — their own bubbles, timestamps and scroll
+   positions, not a widget standing in for them. Turns the view already has are
+   matched by message id and never added twice, so a short session is untouched.
+   Tool calls from those old turns are skipped (a restored tool call with no
+   result would read as one that never finished); their text and thinking are
+   kept.
+   - **Fallback block**: if rows are still missing — the recovery read fails,
+     or a future build trims somewhere else — a collapsed
+     **Earlier conversation · N messages before compaction** block sits above
+     the first visible turn and lists what is left. It hides itself the moment
+     the view has everything, so the two never show the same turn twice.
+   - Setting: `claudeChatKit.history` (default on) covers both halves.
+   - Neither path sends anything back to the model: Claude still works from the
+     compaction summary, so this restores what *you* can see, not what it
+     remembers.
+3. **Turn rail** (0.9.0+, on by default) — one short bar per prompt on a lane
+   down the left edge of the transcript. The bars share their left edge and
+   differ in length, and the pointer raises a wave across the two bars beside
+   it, so the column reads as a stair-step ramp you can scan rather than a
+   uniform stack: the lit bar is the turn at the top of the view and follows
+   your scroll, clicking a bar jumps to that turn, and hovering one opens a
+   brief card — `Turn N of M`, the prompt's first line as a title, the rest as
+   a three-line excerpt. The rail is centred in the panel and capped at 64% of
+   its height; a longer session scrolls the lane inside that band (no
+   scrollbar) and keeps the current turn in view, and a narrow sidebar drops to
+   shorter bars so the hit area stays usable. It appears once a session has two
+   or more turns, follows the transcript through re-renders, and disappears
+   with it. Nothing is sent to the model and no state is stored.
+4. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
    messages:
    - **Real syntax highlighting**: highlight.js v11 (BSD-3-Clause; bundled
      core + ~25 common grammars — TS/JS, Python, JSON, Bash, XML/HTML, CSS,
@@ -70,7 +105,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.8.0.vsix
+  code --install-extension claude-chat-kit-0.9.0.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -111,6 +146,15 @@ variable is set):
   was disabled or uninstalled in Claude's own plugin UI.
 - **Installs a cleanup helper** at
   `~/.claude/hooks/chat-kit-cleanup.cjs`.
+- **Reads the session transcript, read-only.** When the chat has dropped
+  turns at a compaction boundary, the host patch reads
+  `~/.claude/projects/<project>/<session-id>.jsonl` (the same file Claude Code
+  writes) to recover them for the **Earlier conversation** block. Only lines
+  that are part of the conversation are used: subagent sidechains, the
+  compaction summary itself, and tool results are skipped, and user lines are
+  kept only when they came from a real prompt. The file is never written to,
+  the result is held in memory per session, and nothing is sent anywhere.
+  `claudeChatKit.history: false` disables it.
 - **Maintains a live-host marker** at
   `~/.claude/hooks/.changed-files-state/hosts.json`, containing the PIDs of
   VS Code extension hosts running this extension (refreshed every 30
@@ -209,6 +253,11 @@ independent `chatPolish` setting only adds/removes the polish segment; it
 never touches hooks, plugins, or the card. Toggling either setting repatches
 the bundle and prompts for a window reload. Pre-0.2 direct settings.json hook
 registrations are migrated away automatically.
+
+`history` (default on) covers the whole recovery: the turns spliced into the
+transcript and the fallback **Earlier conversation** block. It is read per
+transcript load, so it takes effect on the next session you open — no repatch
+and no window reload.
 
 `reviewFileList` (default on) controls only VS Code's multi-diff file
 navigator: when it is on and you have not configured
@@ -320,6 +369,22 @@ official Rewind feature uses.
 - If a future official build reshapes all three bundle anchors, that version
   is left unpatched (a one-time warning is shown) and fences appear as plain
   JSON blocks until the extension's anchors are updated.
+- **Recovered history is display-only**: it restores what the *reader* lost,
+  not what the model lost. Claude still works from the compaction summary, so
+  referring to it ("as we discussed above") does not feed those turns back into
+  the context; resuming the session is what does that.
+- **Recovered turns are simplified**: text and thinking only, so code, tables
+  and prose come back exactly as written but without live syntax-highlight
+  decoration from the original turn, and the tool calls that produced the
+  changed files are not replayed. Tool rows in later turns are untouched.
+- **Recovery is bounded, not sampled**: everything before the most recent
+  compaction boundary is recovered, up to 600 messages / ~400 KB (the same
+  600-row ceiling the transcript itself keeps) with each message clamped to
+  16 KB. The file is walked backwards from its end in 256 KB chunks and matched
+  as bytes before anything is decoded, so the cost is the tail read rather than
+  a whole-file parse: ~60–180 ms of async I/O for a 17 MB session and ~0.5 ms
+  afterwards (cached by size + mtime, re-read only when the file grows). The
+  scan stops at 64 MB or once it has 600 messages.
 - **Chat Polish scope**: it styles assistant markdown only — user bubbles and
   tool rows stay untouched — and it does not render Mermaid diagrams. Blocks
   over 50 KB stay plain, and unknown fences keep their label but are never

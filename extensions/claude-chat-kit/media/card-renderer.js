@@ -558,6 +558,684 @@
     for (var i = 0; i < nodes.length; i++) upgradeOne(nodes[i]);
   }
 
+  // ---- pre-compaction history -------------------------------------------
+  // Normally the recovered turns are spliced into the transcript itself (see
+  // the getSession wrapper), which is where they belong. This block is the
+  // fallback for when that splice could not run: it lists the same turns above
+  // the first visible one so the session is never silently truncated.
+  var HIST_ATTR = "data-ccf-history";
+  var HIST = { channel: undefined, busy: false, tried: 0, done: false, data: null, open: false };
+
+  function messagesBox() {
+    try {
+      return document.querySelector('[class*="messagesContainer_"]');
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function timeLabel(ts) {
+    if (!ts) return "";
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return "";
+    try {
+      return d.toLocaleString(undefined, {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch (e) {
+      return "";
+    }
+  }
+
+  // Pasted text and fenced blocks are the bulk of a lost turn; keep both
+  // readable without a markdown renderer.
+  function appendRich(parent, text) {
+    var parts = String(text).split("```");
+    for (var i = 0; i < parts.length; i++) {
+      var chunk = parts[i];
+      if (!chunk) continue;
+      if (i % 2 === 1) {
+        var nl = chunk.indexOf("\n");
+        if (nl >= 0) chunk = chunk.slice(nl + 1); // drop the info string
+        var pre = el("pre", {
+          margin: "6px 0",
+          padding: "8px 10px",
+          borderRadius: "6px",
+          background: "var(--app-input-background,rgba(128,128,128,.1))",
+          overflowX: "auto",
+          fontFamily: MONO,
+          fontSize: "11.5px",
+          lineHeight: "1.5",
+        });
+        var code = el("code");
+        code.textContent = chunk.replace(/\s+$/, "");
+        pre.appendChild(code);
+        parent.appendChild(pre);
+      } else {
+        var body = chunk.replace(/^\n+/, "").replace(/\n+$/, "");
+        if (!body) continue;
+        var p = el("div", { whiteSpace: "pre-wrap", wordBreak: "break-word" });
+        p.textContent = body;
+        parent.appendChild(p);
+      }
+    }
+  }
+
+  // The host sends transcript records (the same shape the injection uses), so
+  // the fallback block reads them instead of carrying a second copy of the text.
+  function recordRow(rec) {
+    var m = { role: (rec && rec.message && rec.message.role) || "user", ts: rec && rec.timestamp, text: "" };
+    var blocks = (rec && rec.message && rec.message.content) || [];
+    var parts = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      if (b && b.type === "text" && typeof b.text === "string") parts.push(b.text);
+    }
+    m.text = parts.join("\n\n");
+    return m;
+  }
+
+  function historyRow(m) {
+    var row = el("div", {
+      padding: "8px 12px",
+      borderTop: "1px solid var(--app-input-border,rgba(128,128,128,.16))",
+    });
+    var meta = el("div", {
+      display: "flex",
+      alignItems: "baseline",
+      gap: "8px",
+      fontSize: "10.5px",
+      opacity: ".6",
+      marginBottom: "3px",
+    });
+    var who = el("span", {
+      fontWeight: "700",
+      letterSpacing: ".03em",
+      color:
+        m.role === "user"
+          ? "var(--app-claude-orange,var(--app-accent-color,#d29922))"
+          : "",
+    });
+    who.textContent = m.role === "user" ? "You" : "Claude";
+    meta.appendChild(who);
+    var when = timeLabel(m.ts);
+    if (when) {
+      var t = el("span");
+      t.textContent = when;
+      meta.appendChild(t);
+    }
+    row.appendChild(meta);
+
+    var body = el("div", {
+      fontSize: "12.5px",
+      lineHeight: "1.55",
+      color: "var(--app-primary-foreground,var(--vscode-foreground))",
+    });
+    appendRich(body, m.text);
+    row.appendChild(body);
+    return row;
+  }
+
+  function buildHistory(res) {
+    var boundary = res.boundary || {};
+    var rows = [];
+    for (var r0 = 0; r0 < (res.records || []).length; r0++) rows.push(recordRow(res.records[r0]));
+    var total = boundary.count || rows.length;
+
+    var block = el("div", {
+      border: "1px solid var(--app-input-border,rgba(128,128,128,.28))",
+      borderRadius: "8px",
+      margin: "10px 0 6px",
+      overflow: "hidden",
+      background: "var(--app-badge-background,transparent)",
+    });
+    block.setAttribute(HIST_ATTR, "1");
+
+    var header = el("div", {
+      display: "flex",
+      alignItems: "center",
+      gap: "7px",
+      padding: "7px 12px",
+      fontSize: "12.5px",
+      fontWeight: "600",
+      cursor: "pointer",
+      userSelect: "none",
+      color: "var(--app-secondary-foreground,var(--vscode-foreground))",
+    });
+    header.setAttribute("role", "button");
+    header.setAttribute("aria-expanded", "false");
+    header.tabIndex = 0;
+
+    var chev = icon(ICON_CHEVRON, 12);
+    chev.style.transition = "transform .12s ease";
+    chev.style.flex = "0 0 auto";
+    chev.style.opacity = ".7";
+    header.appendChild(chev);
+
+    var label = el("span", {
+      flex: "1 1 auto",
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+      whiteSpace: "nowrap",
+    });
+    label.textContent =
+      "Earlier conversation · " +
+      total +
+      " message" +
+      (total === 1 ? "" : "s") +
+      " before compaction" +
+      (boundary.truncated ? " (showing " + rows.length + ")" : "");
+    header.appendChild(label);
+
+    var body = el("div", {
+      display: "none",
+      maxHeight: "60vh",
+      overflowY: "auto",
+      borderTop: "1px solid var(--app-input-border,rgba(128,128,128,.2))",
+    });
+    for (var i = 0; i < rows.length; i++) {
+      body.appendChild(historyRow(rows[i]));
+    }
+    if (rows.length) body.firstChild.style.borderTop = "0";
+
+    function setOpen(open) {
+      HIST.open = open;
+      body.style.display = open ? "block" : "none";
+      chev.style.transform = open ? "rotate(90deg)" : "";
+      header.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    header.addEventListener("click", function () {
+      setOpen(body.style.display === "none");
+    });
+    header.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        setOpen(body.style.display === "none");
+      }
+    });
+    header.addEventListener("mouseenter", function () {
+      header.style.background = "var(--app-list-hover-background,rgba(128,128,128,.12))";
+    });
+    header.addEventListener("mouseleave", function () {
+      header.style.background = "";
+    });
+
+    block.appendChild(header);
+    block.appendChild(body);
+    setOpen(HIST.open);
+    return block;
+  }
+
+  function mountHistory() {
+    var res = HIST.data;
+    if (!res || !res.records || !res.records.length) return false;
+    // The transcript splice reports what it did. "injected" and "none" both
+    // mean the view is complete; this block only stands in for a splice that
+    // could not run.
+    if (window.__ccHistState !== "error") return false;
+    if (document.querySelector("[" + HIST_ATTR + "]")) return true; // still mounted
+    var box = messagesBox();
+    if (!box) return false;
+    // Inserting above the transcript pushes it down; a reader who was pinned to
+    // the newest turn should stay there rather than drift by the block height.
+    var pinned = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    box.insertBefore(buildHistory(res), box.firstChild);
+    if (pinned) box.scrollTop = box.scrollHeight;
+    return true;
+  }
+
+  function requestHistory() {
+    if (HIST.done || HIST.busy) return;
+    if (typeof window.__ccHistory !== "function") return;
+    HIST.busy = true;
+    HIST.tried++;
+    var pending;
+    try {
+      pending = window.__ccHistory();
+    } catch (e) {
+      HIST.busy = false;
+      return;
+    }
+    if (!pending || typeof pending.then !== "function") {
+      HIST.busy = false;
+      return;
+    }
+    pending.then(
+      function (res) {
+        HIST.busy = false;
+        if (!res) return;
+        if (res.ready !== true) {
+          // No channel id yet: the view has not sent anything for this
+          // session. Retry while the session is still settling.
+          if (HIST.tried < 20) setTimeout(requestHistory, 2000);
+          return;
+        }
+        HIST.done = true;
+        HIST.data = res;
+        mountHistory();
+      },
+      function () {
+        HIST.busy = false;
+      }
+    );
+  }
+
+  // A new session is a new channel; the old transcript must not linger.
+  function syncChannel() {
+    var id = window.__ccChannelId;
+    if (typeof id !== "string" || !id || HIST.channel === id) return;
+    var switched = HIST.channel !== undefined;
+    HIST.channel = id;
+    if (switched) {
+      HIST.done = false;
+      HIST.tried = 0;
+      HIST.data = null;
+      var old = document.querySelector("[" + HIST_ATTR + "]");
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+    }
+    if (!HIST.done) requestHistory();
+  }
+
+  // ---- turn rail ---------------------------------------------------------
+  // Ported from cc-haha's ConversationNavigator: one short bar per prompt on a
+  // vertically centred lane at the left edge. Bars share one edge and vary in
+  // length, and the pointer raises a wave across its two neighbours, so the
+  // column reads as a stair-step ramp instead of a uniform stack. The lit bar
+  // is the turn at the top of the view; clicking jumps, hovering opens a brief.
+  var RAIL_ATTR = "data-ccf-rail";
+  var RAIL_ITEM_H = 12;
+  var RAIL_ITEM_GAP = 1;
+  var RAIL_PAD = 6;
+  var RAIL_WAVE_RADIUS = 2;
+  // full / compact / edge, chosen by the width the transcript actually gets.
+  var RAIL_MODES = {
+    full: { lane: 30, resting: 8, active: 16, expanded: 24 },
+    compact: { lane: 24, resting: 6, active: 12, expanded: 18 },
+    edge: { lane: 18, resting: 4, active: 10, expanded: 14 },
+  };
+  var RAIL = {
+    node: null,
+    items: [],   // { row, bar }
+    rows: [],
+    count: -1,
+    active: -1,
+    pointer: null,
+    styled: false,
+    tip: null,
+    mode: "full",
+    box: null,
+  };
+
+  function railStyles() {
+    if (RAIL.styled) return;
+    RAIL.styled = true;
+    if (!document || !document.head || !document.createElement) return;
+    var style = document.createElement("style");
+    style.id = "ccf-rail-style";
+    style.textContent =
+      "[data-ccf-rail]{display:flex;flex-direction:column;align-items:flex-start;overflow-y:auto;" +
+      "overflow-x:hidden;padding:6px 0;box-sizing:border-box;scrollbar-width:none}" +
+      "[data-ccf-rail]::-webkit-scrollbar{width:0;height:0}" +
+      "[data-ccf-item]{display:flex;align-items:center;justify-content:flex-start;width:100%;" +
+      "cursor:pointer;flex:0 0 auto;outline:none}" +
+      "[data-ccf-tick]{display:block;height:1px;border-radius:999px;transform-origin:left center;" +
+      "transition:transform .18s cubic-bezier(.22,1,.36,1),background-color .18s ease,opacity .18s ease," +
+      "height .18s ease}" +
+      "[data-ccf-item]:focus-visible [data-ccf-tick]{box-shadow:0 0 0 1px var(--vscode-focusBorder,#4daafc)}" +
+      "[data-ccf-item][data-ccf-near='1']{animation:ccf-rail-pulse 1.6s ease-in-out infinite}" +
+      "@keyframes ccf-rail-pulse{0%,100%{opacity:.85}50%{opacity:1}}" +
+      "[data-ccf-tip]{position:fixed;z-index:6;pointer-events:none;" +
+      "width:min(320px,calc(100vw - 88px));padding:10px 14px;border-radius:10px;" +
+      "font-size:13px;line-height:1.5;white-space:normal;text-align:left;transform:translateY(-50%);" +
+      "background:var(--app-input-background,var(--vscode-editorWidget-background,#252526));" +
+      "color:var(--app-primary-foreground,var(--vscode-foreground,#ddd));" +
+      "border:1px solid var(--app-input-border,var(--vscode-editorWidget-border,rgba(128,128,128,.35)));" +
+      "box-shadow:0 8px 24px rgba(0,0,0,.32)}" +
+      "[data-ccf-tip] .ccf-tip-turn{font-size:11px;font-weight:600;letter-spacing:.02em;opacity:.55;" +
+      "margin-bottom:4px}" +
+      "[data-ccf-tip] .ccf-tip-title{font-size:12.5px;font-weight:600;margin-bottom:5px}" +
+      "[data-ccf-tip] .ccf-tip-body{opacity:.78;display:-webkit-box;-webkit-line-clamp:3;" +
+      "-webkit-box-orient:vertical;overflow:hidden}";
+    document.head.appendChild(style);
+  }
+
+  function railModeName(width) {
+    if (!width || width >= 470) return "full";
+    if (width >= 330) return "compact";
+    return "edge";
+  }
+
+  function turnRows() {
+    var out = [];
+    try {
+      var all = document.querySelectorAll("[data-transcript-message]");
+      for (var i = 0; i < all.length; i++) {
+        var n = all[i];
+        if (n.getAttribute("data-testid") === "assistant-message") continue;
+        out.push(n);
+      }
+    } catch (e) {
+      /* no transcript yet */
+    }
+    return out;
+  }
+
+  // The brief reads like a conversation entry: the prompt's first line as a
+  // title, the rest as a clamped excerpt.
+  function turnParts(row) {
+    var lines = String(row.textContent || "").replace(/\r/g, "").split("\n");
+    var title = "";
+    var i = 0;
+    while (i < lines.length && !title) {
+      title = lines[i].replace(/\s+/g, " ").trim();
+      i++;
+    }
+    var rest = lines.slice(i).join(" ").replace(/\s+/g, " ").trim();
+    if (!title) title = "Turn";
+    if (title.length > 60) {
+      rest = (title.slice(60) + " " + rest).trim();
+      title = title.slice(0, 60) + "…";
+    }
+    if (rest.length > 240) rest = rest.slice(0, 240) + "…";
+    return { title: title, body: rest };
+  }
+
+  function turnLabel(row) {
+    var p = turnParts(row);
+    return p.body ? p.title + " — " + p.body : p.title;
+  }
+
+  function railNode() {
+    var rail = RAIL.node;
+    if (rail && rail.parentNode === document.body) return rail;
+    rail = el("div", {
+      position: "fixed",
+      zIndex: "5",
+      pointerEvents: "auto",
+      boxSizing: "border-box",
+    });
+    rail.setAttribute(RAIL_ATTR, "1");
+    rail.addEventListener("mousemove", onRailMove);
+    rail.addEventListener("mouseleave", function () {
+      RAIL.pointer = null;
+      paintBars();
+      hideTip();
+    });
+    document.body.appendChild(rail);
+    RAIL.node = rail;
+    RAIL.items = [];
+    RAIL.rows = [];
+    RAIL.count = -1;
+    RAIL.active = -1;
+    RAIL.pointer = null;
+    return rail;
+  }
+
+  function placeRail(box) {
+    var rail = RAIL.node;
+    if (!rail || !box.getBoundingClientRect) return;
+    var r = box.getBoundingClientRect();
+    if (!r || !r.height) return;
+    RAIL.mode = railModeName(r.width);
+    var mode = RAIL_MODES[RAIL.mode];
+    var want = RAIL.rows.length * (RAIL_ITEM_H + RAIL_ITEM_GAP) + RAIL_PAD * 2;
+    var maxH = Math.max(120, Math.round(r.height * 0.64));
+    var h = Math.min(want, maxH);
+    // Sits on the transcript's left gutter, mirroring cc-haha's navigator, so
+    // it never fights the scrollbar or the message actions on the right.
+    rail.style.top = Math.round(r.top + (r.height - h) / 2) + "px";
+    rail.style.left = Math.round(r.left + 4) + "px";
+    rail.style.right = "auto";
+    rail.style.height = Math.round(h) + "px";
+    rail.style.width = mode.lane + "px";
+    rail.setAttribute("data-ccf-mode", RAIL.mode);
+  }
+
+  function tipNode() {
+    if (RAIL.tip && RAIL.tip.parentNode === document.body) return RAIL.tip;
+    var tip = el("div", { display: "none" });
+    tip.setAttribute("data-ccf-tip", "1");
+    document.body.appendChild(tip);
+    RAIL.tip = tip;
+    return tip;
+  }
+
+  function showTip(item, index) {
+    var tip = tipNode();
+    var parts = turnParts(RAIL.rows[index]);
+    tip.textContent = "";
+    var turn = el("div", {});
+    turn.className = "ccf-tip-turn";
+    turn.textContent = "Turn " + (index + 1) + " of " + RAIL.rows.length;
+    tip.appendChild(turn);
+    var title = el("div", {});
+    title.className = "ccf-tip-title";
+    title.textContent = parts.title;
+    tip.appendChild(title);
+    if (parts.body) {
+      var body = el("div", {});
+      body.className = "ccf-tip-body";
+      body.textContent = parts.body;
+      tip.appendChild(body);
+    }
+    tip.style.display = "block";
+    if (item.getBoundingClientRect) {
+      var r = item.getBoundingClientRect();
+      var half = 60;
+      var top = Math.min((window.innerHeight || 800) - half, Math.max(half, r.top + r.height / 2));
+      tip.style.top = Math.round(top) + "px";
+      tip.style.left = Math.round((r.right || 0) + 8) + "px";
+      tip.style.right = "auto";
+    }
+  }
+
+  function hideTip() {
+    if (RAIL.tip) RAIL.tip.style.display = "none";
+  }
+
+  // Bars share the left edge and scale from it, so a longer bar reaches further
+  // into the transcript: the wave below turns that into a stair-step ramp.
+  function waveFactor(index) {
+    var mode = RAIL_MODES[RAIL.mode];
+    if (RAIL.pointer === null) return 1;
+    var distance = Math.abs(index - RAIL.pointer);
+    if (distance >= RAIL_WAVE_RADIUS) return 1;
+    var proximity = 1 - distance / RAIL_WAVE_RADIUS;
+    var eased = Math.pow(Math.sin((proximity * Math.PI) / 2), 2);
+    return 1 + (mode.expanded / mode.resting - 1) * eased;
+  }
+
+  // Only touch bars whose shape or colour actually changed: this runs on every
+  // pointer move and every scroll tick, and a long session has 600 of them.
+  function paintBars() {
+    var mode = RAIL_MODES[RAIL.mode];
+    var near = RAIL.pointer === null ? -1 : Math.round(RAIL.pointer);
+    for (var i = 0; i < RAIL.items.length; i++) {
+      var item = RAIL.items[i];
+      var bar = item.bar;
+      var active = i === RAIL.active;
+      var factor = active ? mode.active / mode.resting : waveFactor(i);
+      var bg = active
+        ? "var(--app-claude-orange,var(--app-accent-color,#d29922))"
+        : i === near
+          ? "var(--app-primary-foreground,var(--vscode-foreground,#ddd))"
+          : "var(--app-secondary-foreground,#8b949e)";
+      var opacity = active || i === near ? "1" : ".65";
+      var key = factor + "|" + active + "|" + bg + "|" + opacity + "|" + mode.resting;
+      if (item.key === key) continue;
+      item.key = key;
+      bar.style.width = mode.resting + "px";
+      bar.style.transform = "scaleX(" + factor.toFixed(3) + ")";
+      bar.style.height = active ? "2px" : "1px";
+      bar.style.background = bg;
+      bar.style.opacity = opacity;
+      item.node.setAttribute("data-ccf-active", active ? "1" : "0");
+      var nearNow = i === near ? "1" : "0";
+      if (item.near !== nearNow) {
+        item.near = nearNow;
+        item.node.setAttribute("data-ccf-near", nearNow);
+      }
+    }
+  }
+
+  function onRailMove(ev) {
+    var rail = RAIL.node;
+    if (!rail || !rail.getBoundingClientRect || RAIL.rows.length === 0) return;
+    var r = rail.getBoundingClientRect();
+    var offset = (ev.clientY || 0) - r.top + (rail.scrollTop || 0);
+    var first = RAIL_PAD + RAIL_ITEM_H / 2;
+    var index = (offset - first) / (RAIL_ITEM_H + RAIL_ITEM_GAP);
+    if (!isFinite(index)) return;
+    var next = Math.min(RAIL.rows.length - 1, Math.max(0, index));
+    if (next === RAIL.pointer) return;
+    RAIL.pointer = next;
+    paintBars();
+  }
+
+  // Centre the current turn in the band when it falls outside, so the turns
+  // around it stay reachable instead of the marker pinning itself to an edge.
+  function ensureActiveVisible() {
+    var rail = RAIL.node;
+    if (!rail || RAIL.active < 0) return;
+    var height = rail.clientHeight || 0;
+    if (!height) return;
+    var top = RAIL_PAD + RAIL.active * (RAIL_ITEM_H + RAIL_ITEM_GAP);
+    var seen = rail.scrollTop || 0;
+    if (top >= seen && top + RAIL_ITEM_H <= seen + height) return;
+    rail.scrollTop = Math.max(0, top + RAIL_ITEM_H / 2 - height / 2);
+  }
+
+  function setRailActive(i) {
+    if (RAIL.active === i) return;
+    RAIL.active = i;
+    paintBars();
+    ensureActiveVisible();
+  }
+
+  function jumpToTurn(i) {
+    var row = RAIL.rows[i];
+    var box = messagesBox();
+    if (!row || !box) return;
+    hideTip();
+    if (row.getBoundingClientRect && box.getBoundingClientRect) {
+      // Scroll the transcript, not the page: scrollIntoView would move the
+      // panel's own ancestors too.
+      box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+    } else if (row.scrollIntoView) {
+      row.scrollIntoView();
+    }
+    setRailActive(i);
+  }
+
+  function markCurrentTurn() {
+    var box = messagesBox();
+    if (!box || !RAIL.rows.length || !box.getBoundingClientRect) return;
+    var top = box.getBoundingClientRect().top + 12;
+    var active = 0;
+    for (var i = 0; i < RAIL.rows.length; i++) {
+      var row = RAIL.rows[i];
+      var r = row.getBoundingClientRect ? row.getBoundingClientRect() : null;
+      if (!r) break;
+      if (r.top <= top) active = i;
+      else break;
+    }
+    // Never let the rail scroll itself while scrolling the transcript.
+    if (active !== RAIL.active) {
+      RAIL.active = active;
+      paintBars();
+      ensureActiveVisible();
+    }
+  }
+
+  function clearRail() {
+    var node = RAIL.node;
+    if (node && node.parentNode) node.parentNode.removeChild(node);
+    RAIL.node = null;
+    RAIL.items = [];
+    RAIL.rows = [];
+    RAIL.count = -1;
+    RAIL.active = -1;
+    RAIL.pointer = null;
+    hideTip();
+  }
+
+  function syncRail() {
+    if (!document || !document.body) return;
+    var box = messagesBox();
+    if (!box) return clearRail();
+    var rows = turnRows();
+    // A single prompt has nothing to navigate.
+    if (rows.length < 2) return clearRail();
+
+    railStyles();
+    var rail = railNode();
+    if (!box.__ccfScrollHooked) {
+      box.__ccfScrollHooked = 1;
+      box.addEventListener("scroll", markCurrentTurn, { passive: true });
+    }
+    if (rows.length !== RAIL.count || RAIL.items.length !== rows.length) {
+      while (rail.firstChild) rail.removeChild(rail.firstChild);
+      RAIL.items = [];
+      RAIL.rows = rows;
+      RAIL.count = rows.length;
+      RAIL.active = -1;
+      RAIL.pointer = null;
+      var mode = RAIL_MODES[RAIL.mode];
+      for (var i = 0; i < rows.length; i++) {
+        (function (idx) {
+          var item = el("div", {
+            height: RAIL_ITEM_H + "px",
+            marginBottom: RAIL_ITEM_GAP + "px",
+            flex: "0 0 auto",
+          });
+          item.setAttribute("data-ccf-item", "1");
+          item.setAttribute("aria-label", turnLabel(rows[idx]));
+          item.tabIndex = 0;
+          var bar = el("span", {
+            width: mode.resting + "px",
+            height: "1px",
+            borderRadius: "999px",
+            transformOrigin: "left center",
+            background: "var(--app-secondary-foreground,#8b949e)",
+            opacity: ".65",
+            pointerEvents: "none",
+          });
+          bar.setAttribute("data-ccf-tick", "1");
+          item.appendChild(bar);
+          item.addEventListener("mouseenter", function () {
+            showTip(item, idx);
+          });
+          item.addEventListener("mouseleave", hideTip);
+          item.addEventListener("focus", function () {
+            showTip(item, idx);
+          });
+          item.addEventListener("blur", hideTip);
+          item.addEventListener("click", function (ev) {
+            if (ev) {
+              if (ev.preventDefault) ev.preventDefault();
+              if (ev.stopPropagation) ev.stopPropagation();
+            }
+            jumpToTurn(idx);
+          });
+          item.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter" || ev.key === " ") {
+              if (ev.preventDefault) ev.preventDefault();
+              jumpToTurn(idx);
+            }
+          });
+          rail.appendChild(item);
+          RAIL.items.push({ node: item, bar: bar });
+        })(i);
+      }
+    }
+    placeRail(box);
+    paintBars();
+    markCurrentTurn();
+  }
+
   function start() {
     if (!document || !document.body) return;
     scan(document);
@@ -583,7 +1261,21 @@
     // Safety net for partial-fence finalization and virtualised re-renders.
     setInterval(function () {
       scan(document);
+      syncChannel();
+      // React can drop the block while re-rendering the transcript.
+      if (HIST.data && !document.querySelector("[" + HIST_ATTR + "]")) mountHistory();
+      syncRail();
     }, 1500);
+
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("resize", function () {
+        var box = messagesBox();
+        if (box) placeRail(box);
+      });
+    }
+
+    requestHistory();
+    syncRail();
   }
 
   if (document.readyState === "loading") {
