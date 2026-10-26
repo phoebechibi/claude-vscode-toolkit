@@ -178,20 +178,26 @@ fs.writeFileSync(file, lines.join('\n'));
 
   const mres = await ccSessionHistory(multi);
   const calls = mres.records.flatMap((r) => (r.message.content || []).filter((b) => b.type === 'tool_use'));
-  check('the row budget keeps the whole restore inside the view ceiling',
-    mres.records.length <= 700, String(mres.records.length));
-  const newestCalls = calls.filter((c) => c.id.startsWith('t-2-')).length;
-  const oldestCalls = calls.filter((c) => c.id.startsWith('t-0-')).length;
-  check('the newest segment before compaction gets the larger share',
-    newestCalls > oldestCalls && oldestCalls > 0,
-    newestCalls + ' vs ' + oldestCalls);
-  check('every compaction still shows tool calls',
-    [0, 1, 2].every((seg) => calls.some((c) => c.id.startsWith('t-' + seg + '-'))),
-    JSON.stringify(calls.map((c) => c.id).slice(0, 6)));
-  check('the text of every segment survives',
-    [0, 1, 2].every((seg) => textOf({ message: { content: mres.records.flatMap((r) => r.message.content || []) } }).includes(`seg${seg} ask`)),
-    String(mres.records.length));
-  const thoughtRow = mres.records.find((r) => (r.message.content || []).some((b) => b.type === 'thinking' && /seg0 thought/.test(b.thinking || '')));
+  // A turn adds its companion row and its own row together, so the window can
+  // overshoot its stop by one pair.
+  check('one page is a bounded window of rows',
+    mres.records.length <= 205, String(mres.records.length));
+  check('the window starts at the seam, next to the compaction',
+    calls.some((c) => c.id.startsWith('t-2-')) && mres.boundary.more === true,
+    JSON.stringify(mres.boundary));
+  check('the seam keeps the newest segment.s calls',
+    calls.filter((c) => c.id.startsWith('t-2-')).length === 48,
+    String(calls.filter((c) => c.id.startsWith('t-2-')).length));
+
+  const far = await ccSessionHistory(multi, 3);
+  const farCalls = far.records.flatMap((r) => (r.message.content || []).filter((b) => b.type === 'tool_use'));
+  check('a deeper page reaches the older compactions',
+    [0, 1, 2].every((seg) => farCalls.some((c) => c.id.startsWith('t-' + seg + '-'))),
+    String(farCalls.length));
+  check('the text of every segment survives to that page',
+    [0, 1, 2].every((seg) => textOf({ message: { content: far.records.flatMap((r) => r.message.content || []) } }).includes(`seg${seg} ask`)),
+    String(far.records.length));
+  const thoughtRow = far.records.find((r) => (r.message.content || []).some((b) => b.type === 'thinking' && /seg0 thought/.test(b.thinking || '')));
   check('a thought of the oldest segment survives as its own row',
     thoughtRow && thoughtRow.message.content.length === 1,
     thoughtRow && JSON.stringify(thoughtRow.message.content.map((b) => b.type)));

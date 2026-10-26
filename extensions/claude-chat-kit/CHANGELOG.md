@@ -7,6 +7,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.26] - 2026-10-27
+
+### Changed
+
+- **A page is now a window of rows, not of messages.** The scan used to stop
+  after 260 messages, and one turn of a dense autonomous run can be fifty rows
+  — so on a session whose pre-compaction segment held 982 rows, page one was
+  spent entirely on the newest half hour and "load earlier" only added detail
+  to that same window instead of reaching further back. Each page now covers
+  the last 200×page rows, in full: page one is the seam next to the
+  compaction (about half an hour here), and every click walks one screenful
+  further upstream.
+
+### Removed
+
+- **The per-segment tool/thought quotas.** They existed to fit a fixed row
+  budget and cost a class of bugs each release. The window is the budget now,
+  so nothing inside a page is dropped to make room for something else.
+
 ## [0.11.25] - 2026-10-27
 
 ### Fixed

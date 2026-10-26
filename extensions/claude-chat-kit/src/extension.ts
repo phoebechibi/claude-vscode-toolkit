@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen32*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen33*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -274,7 +274,13 @@ const HOST_CASE_SNIPPET =
   'const g=$.channelId||$.request.channelId,' +
   'ch=g&&typeof this.channels.get==="function"?this.channels.get(g):void 0,' +
   'sid=ch&&ch.sessionId||$.request.sessionId;' +
-  'return Object.assign({type:"cc_history_response"},await ccSessionHistory(sid,$.request.page));}' +
+  'const hr=await ccSessionHistory(sid,$.request.page);' +
+  // One line per page in the host log. When the view looks empty the first
+  // question is always whether the splice had anything to splice, and this
+  // answers it without a round trip through devtools.
+  'try{console.log("[claude-chat-kit] history page "+($.request.page||1)+": "+' +
+  '((hr&&hr.records&&hr.records.length)||0)+" records, boundary "+JSON.stringify((hr&&hr.boundary)||null));}catch(e){}' +
+  'return Object.assign({type:"cc_history_response"},hr);}' +
   // In-place rewind: the official fork branches into a new session, which is
   // not what "edit the prompt I already sent" wants. Cut this session's
   // transcript back to the message before the prompt, stop the process (it
@@ -386,17 +392,6 @@ const HOST_FN = [
   // JSONL on disk still has them. Parsed once per file revision (mtime+size),
   // because a compaction-prone session is long and this runs on demand.
   "var ccHistCache=Object.create(null);",
-  // How many rows the transcript view will paint before it starts deleting
-  // them: the official 600, or whatever our own patch raised it to. The
-  // restored half has to fit inside what is left.
-  "var ccCapCache=-1;",
-  "function ccRowCap(){",
-  "if(ccCapCache>=0)return ccCapCache;ccCapCache=0;",
-  'try{var fs4=require("fs"),p4=require("path");',
-  'var t4=fs4.readFileSync(p4.join(__dirname,"webview","index.js"),"utf8");',
-  "var m4=/\\/\\*cc-cf-rowcap\\*\\/var [A-Za-z_$][A-Za-z0-9_$]*=(\\d+)/.exec(t4);",
-  "if(m4)ccCapCache=parseInt(m4[1],10)||0;}catch(e){}",
-  "return ccCapCache;}",
   // Session bookkeeping the renderer never reads (measured against the view
   // bundle). A long history is mostly envelope otherwise: a dozen inert fields
   // per line cost more than the text of the conversation itself.
@@ -512,27 +507,19 @@ const HOST_FN = [
   // back until the budgets are spent. A 16 MB transcript costs a few hundred
   // KB of reads and a bounded number of JSON.parse calls, all asynchronously —
   // the extension host never blocks on a whole-file parse.
-  // The transcript the view paints has a hard ceiling: past 600 messages it
-  // evicts whole classes of rows, oldest first, and standalone thought rows and
-  // tool rows go before anything else. So the restored half has to leave room
-  // under that ceiling — restoring everything (thousands of rows) makes the
-  // view throw away exactly the turns this feature exists to bring back.
-  "var MAX_SCAN=67108864,CHUNK=262144,MAX_MSGS=260,MAX_CHARS=400000,",
-  // Collection is deliberately loose: the per-segment share below is what
-  // decides, and it has to see every segment before it can. A cap here would
-  // be spent entirely by the newest segment, which is the bug this replaced.
-  "MAX_TOOLS=4000,MAX_TOOL_CHARS=2000000,MAX_THINK=2000000,THINK_CAP=400,",
-  // Rows the view will keep before it starts deleting them, split across the
-  // compactions in this file so every segment of the history shows its work
-  // instead of the newest one taking the whole budget.
-  // Each page adds a screenful of detail: the first paint carries the newest
-  // tool work and reasoning, and "load earlier" asks for the next page.
-  "capV=ccRowCap(),capExtra=capV>600?Math.min(2400,capV-500):420,",
-  "extra=Math.min(capExtra,300*page),",
-  "TOOL_ROWS=Math.round(extra*0.75),THINK_ROWS=Math.round(extra*0.25);",
+  // A page is a window of *rows*, not of messages: one turn of an autonomous
+  // run can be fifty rows, so counting messages sized the window by whatever
+  // the densest segment happened to contain — and paging then only added
+  // detail to the same window instead of reaching further back. Each page now
+  // covers the last ROWPAGE*page rows before the boundary, in full.
+  "var ROWPAGE=200,MAX_SCAN=67108864,CHUNK=262144,MAX_ROWS=ROWPAGE*page,",
+  "MAX_CHARS=300000*page,",
+  // Payload guards only: a page is meant to be read, so nothing inside the
+  // window is dropped for budget reasons any more.
+  "MAX_TOOLS=4000,MAX_TOOL_CHARS=2000000,MAX_THINK=2000000,THINK_CAP=400;",
   "var kept=[],chars=0,preCount=0,found=false,scanned=0,stopped=false,",
-  "pendingResults=Object.create(null),pendingCount=0,msgCount=0,toolCount=0,",
-  "toolChars=0,thinkChars=0,prevEntry=null,seg=0,pairId=0;",
+  "pendingResults=Object.create(null),pendingCount=0,toolCount=0,",
+  "toolChars=0,thinkChars=0,prevEntry=null;",
   'var B_CCB=Buffer.from(String.fromCharCode(34)+"compact_boundary"+String.fromCharCode(34)),',
   'B_USR=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"user"+String.fromCharCode(34)),',
   'B_AST=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"assistant"+String.fromCharCode(34));',
@@ -549,11 +536,8 @@ const HOST_FN = [
   "try{r=JSON.parse(line);}catch(x){return;}",
   'if(r&&r.type==="system"&&r.subtype==="compact_boundary")found=true;',
   "return;}",
-  // Every compaction crossed on the way back starts a new segment; the rows
-  // are later shared out per segment, so the count has to be tracked here.
-  "if(found&&hit(d,B_CCB,s,e)){",
-  'var bl=d.toString("utf8",s,e),bo;try{bo=JSON.parse(bl);}catch(x){bo=null;}',
-  'if(bo&&bo.type==="system"&&bo.subtype==="compact_boundary"){seg++;return;}}',
+  // Another compaction on the way back is a divider, not conversation.
+  "if(found&&hit(d,B_CCB,s,e))return;",
   "if(!hit(d,B_USR,s,e)&&!hit(d,B_AST,s,e))return;",
   'line=d.toString("utf8",s,e);',
   "try{m=JSON.parse(line);}catch(x){return;}",
@@ -585,23 +569,20 @@ const HOST_FN = [
   // Slash-command expansions, hook output and tool results all carry the user
   // role on disk; only origin.kind==="human" is something the person typed.
   'if(m.type==="user"&&!(m.origin&&m.origin.kind==="human"))return;',
-  "preCount++;",
   "if(stopped)return;",
-  // Only turns with text count against the message budget: the tool rows
-  // annotate the conversation and would otherwise crowd it out.
-  "if(t.trim()&&msgCount>=MAX_MSGS){stopped=true;return;}",
+  // The page's reach, in rows that will actually be painted.
+  "if(kept.length>=MAX_ROWS){stopped=true;return;}",
+  "preCount++;",
   "chars+=t.length;if(chars>MAX_CHARS){stopped=true;preCount--;return;}",
-  "if(t.trim())msgCount++;",
   // Emit the companion first: `kept` is reversed at the end, so this lands
   // right after the assistant message that owns the calls.
-  "var pid=tbl.length&&!stripTools?++pairId:0;",
+  "var pid=tbl.length&&!stripTools?1:0;",
   // No result row without its call: a stripped call would leave the view an
   // orphan "tool result" bubble that belongs to nothing.
   "if(pid){toolChars+=tc;toolCount+=tbl.length;",
-  "kept.push({role:'tool',text:'',ts:m.timestamp||null,raw:m,results:tbl,seg:seg,pair:pid});}",
+  "kept.push({role:'tool',text:'',ts:m.timestamp||null,raw:m,results:tbl});}",
   "if(th)thinkChars+=th.length;",
-  'prevEntry={role:m.type,text:t,ts:m.timestamp||null,raw:m,noTools:stripTools,noThink:stripThink,',
-  "nTools:stripTools?0:tbl.length,nThink:th?1:0,seg:seg,pair:pid};",
+  'prevEntry={role:m.type,text:t,ts:m.timestamp||null,raw:m,noTools:stripTools,noThink:stripThink};',
   "kept.push(prevEntry);",
   "}",
   "var fh=null;",
@@ -626,45 +607,11 @@ const HOST_FN = [
   "}catch(e){return out;}",
   "finally{try{await fh.close();}catch(e){}}",
   "if(!found){ccHistCache[ckey]={m:st.mtimeMs,s:st.size,r:out};return out;}",
-  // One compaction's worth of detail can be enough; seven of them is what the
-  // view's 600-row ceiling cannot hold. Rows are shared out per segment
-  // instead, newest turn of each segment first, so no segment of the history
-  // ends up as bare text while another keeps everything.
-  "var segs={},si2,se;",
-  "for(si2=0;si2<kept.length;si2++)segs[kept[si2].seg||0]=1;",
-  "var nSeg=0;for(si2 in segs)nSeg++;if(nSeg<1)nSeg=1;",
-  // The segment right before the last compaction is the one a reader opens the
-  // history for, so it takes half the budget; the older ones share the rest,
-  // which still leaves each of them with a floor of its own.
-  "var pairsTotal=Math.floor(TOOL_ROWS/2),",
-  "pairNew=nSeg>1?Math.ceil(pairsTotal/2):pairsTotal,",
-  "pairOld=nSeg>1?Math.floor((pairsTotal-pairNew)/(nSeg-1)):pairsTotal,",
-  "thinkNew=nSeg>1?Math.ceil(THINK_ROWS/2):THINK_ROWS,",
-  "thinkOld=nSeg>1?Math.floor((THINK_ROWS-thinkNew)/(nSeg-1)):THINK_ROWS;",
-  "if(pairOld<4)pairOld=4;if(thinkOld<3)thinkOld=3;",
-  "var usedT=Object.create(null),usedH=Object.create(null),gone=Object.create(null);",
-  "for(si2=0;si2<kept.length;si2++){var ek=kept[si2],sg=ek.seg||0;",
-  "if(ek.nTools){usedT[sg]=(usedT[sg]||0)+ek.nTools;",
-  "if(usedT[sg]>(sg===0?pairNew:pairOld))gone[ek.pair]=1;}}",
-  // A result row sits *before* its call in the walk, so whether the pair
-  // survives is only known once the whole list has been counted.
-  "for(si2=0;si2<kept.length;si2++){var ek2=kept[si2];",
-  "if(ek2.pair&&gone[ek2.pair]){ek2.noTools=true;if(ek2.results)ek2.skip=true;}}",
-  // A thought that rides inside a message which already has a row is free,
-  // so only a thought that would need a row of its own is counted — including
-  // one whose tool row was just dropped, since that is all it has left.
-  "for(si2=0;si2<kept.length;si2++){var ek3=kept[si2],sg3=ek3.seg||0;",
-  "if(!ek3.nThink||ek3.text.trim()||(!ek3.noTools&&ek3.nTools))continue;",
-  "usedH[sg3]=(usedH[sg3]||0)+1;if(usedH[sg3]>(sg3===0?thinkNew:thinkOld))ek3.noThink=true;}",
-  // Anything the budgets cut can be asked for with the next page.
-  "var trimmed=false;for(si2=0;si2<kept.length;si2++){",
-  "if(kept[si2].noThink||(kept[si2].pair&&gone[kept[si2].pair])){trimmed=true;break;}}",
-  // At the ceiling there is nothing left to ask for, whatever was trimmed.
-  "var more=extra<capExtra&&(trimmed||stopped||scanned>=MAX_SCAN);",
+  // The window is already bounded, so nothing inside it is sacrificed.
+  "var more=(stopped||scanned>=MAX_SCAN)&&page<40;",
   "kept.reverse();",
   "out.records=[];",
   "for(i=0;i<kept.length;i++){var kk=kept[i],rec;",
-  "if(kk.skip)continue;",
   "if(kk.results){out.records.push(ccHistResults(kk.raw,kk.results));continue;}",
   "rec=ccHistRecord(kk.raw,kk.noTools===true,kk.noThink===true);if(rec)out.records.push(rec);}",
   "out.boundary={count:preCount,truncated:stopped||scanned>=MAX_SCAN,more:more};",
@@ -953,6 +900,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen32*/",
     "\n;/*cc-changed-files-card-gen31*/",
     "\n;/*cc-changed-files-card-gen30*/",
     "\n;/*cc-changed-files-card-gen29*/",
@@ -1398,7 +1346,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +

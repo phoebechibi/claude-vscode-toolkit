@@ -22,8 +22,8 @@ const check = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' â€
 const mod = new Module(require('./helpers').ART + '/cc-host-fn.js');
 mod.filename = require('./helpers').ART + '/cc-host-fn.js';
 mod.paths = Module._nodeModulePaths('/tmp');
-mod._compile(HOST_FN + '\nmodule.exports={ccReviewDiffs,ccFileStats,ccReviewMarkers,ccHunkMarkers,ccHistRecord,ccTruncateSession,ccRowCap};\n', require('./helpers').ART + '/cc-host-fn.js');
-const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession, ccRowCap } = mod.exports;
+mod._compile(HOST_FN + '\nmodule.exports={ccReviewDiffs,ccFileStats,ccReviewMarkers,ccHunkMarkers,ccHistRecord,ccTruncateSession};\n', require('./helpers').ART + '/cc-host-fn.js');
+const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession } = mod.exports;
 
 (async () => {
   // ---- temp repo -----------------------------------------------------------
@@ -54,14 +54,6 @@ const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession, ccRowCap 
   const s2 = await ccFileStats([outside]);
   check('outside a repo counts as added', JSON.stringify(s2[outside]) === '[3,0]', JSON.stringify(s2[outside]));
   fs.unlinkSync(outside);
-
-  // ---- the row cap the view will honour ------------------------------------
-  const capDir = require('./helpers').ART;
-  fs.mkdirSync(path.join(capDir, 'webview'), { recursive: true });
-  const capFile = path.join(capDir, 'webview', 'index.js');
-  // ccRowCap() caches on first call, so the file has to exist before it runs.
-  fs.writeFileSync(capFile, 'var x=1;/*cc-cf-rowcap*/var $a=1200,Et0=300,od=100,bt0=10;');
-  check('the raised row cap is read from the patched webview bundle', ccRowCap() === 1200, String(ccRowCap()));
 
   // ---- restored records carry their tool calls -----------------------------
   const rec = ccHistRecord({
