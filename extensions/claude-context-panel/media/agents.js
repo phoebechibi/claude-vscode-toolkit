@@ -44,6 +44,11 @@
   // this the tabs wrap under the field, which is the second row the pill is
   // there to prevent.
   var INLINE_SEARCH_MIN_WIDTH = 1040;
+  // Typing filters after a pause instead of on every key: one render per
+  // keystroke rebuilt the panel around the field being typed into, so the
+  // list jumped while the query was still being written.
+  var FILTER_DELAY = 180;
+  var filterTimer = null;
   var state = {
     mode: "agents", // "agents" | "skills" | "mcp" | "hooks" | "commands"
     cwd: "",
@@ -572,6 +577,25 @@
     return slot;
   }
 
+  /** Re-render for the filter once typing pauses. */
+  function scheduleFilterRender() {
+    if (filterTimer) {
+      clearTimeout(filterTimer);
+    }
+    filterTimer = setTimeout(function () {
+      filterTimer = null;
+      // Never rebuild the field out from under an IME composition: the
+      // replacement input would arrive mid-word with the candidate panel
+      // still attached to the old one.
+      var field = app.querySelector(".search");
+      if (field && field.isComposing) {
+        scheduleFilterRender();
+        return;
+      }
+      render();
+    }, FILTER_DELAY);
+  }
+
   function makeSearchInput(placeholder) {
     var input = document.createElement("input");
     input.type = "text";
@@ -581,8 +605,14 @@
     input.setAttribute("aria-label", placeholder);
     input.addEventListener("input", function () {
       state.filter = input.value;
-      render();
+      // Composition fires `input` for every interim keystroke; filter on the
+      // committed text instead.
+      if (input.isComposing) {
+        return;
+      }
+      scheduleFilterRender();
     });
+    input.addEventListener("compositionend", scheduleFilterRender);
     return input;
   }
 
@@ -3460,6 +3490,12 @@
   // ---------- render ----------
 
   function render() {
+    // This render already reflects state.filter, so a queued filter render
+    // would only rebuild the same DOM a moment later.
+    if (filterTimer) {
+      clearTimeout(filterTimer);
+      filterTimer = null;
+    }
     // A skill toggle triggers a host -> state -> full re-render. Rebuilding
     // the whole DOM resets the scroll position and the search focus, which
     // makes the page "jump" after every click and stops rapid toggling. Save

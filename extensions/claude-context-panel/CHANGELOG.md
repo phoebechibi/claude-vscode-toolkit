@@ -4,6 +4,18 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.4] - 2026-10-27
+
+### Changed
+
+- **Typing filters after a 180ms pause**, not on every keystroke. Each key
+  used to rebuild the whole panel around the field being typed into — the
+  list changed height on the first character, then again on the second — so
+  the page jittered while a query was still being written. The field itself
+  now stays put until the pause, the first render lands on the finished
+  query, and an in-progress IME composition is never rebuilt out from under
+  the candidate panel.
+
 ## [0.20.3] - 2026-10-27
 
 ### Fixed
