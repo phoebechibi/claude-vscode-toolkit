@@ -4,6 +4,15 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.3] - 2026-10-27
+
+### Fixed
+
+- The magnifier sat about a pixel below the text beside it, so the `Search`
+  pill and the field's placeholder read as misaligned. The glyph is now
+  centred in its 20×20 viewBox instead of being drawn flush to the
+  bottom-right corner.
+
 ## [0.20.2] - 2026-10-27
 
 ### Changed

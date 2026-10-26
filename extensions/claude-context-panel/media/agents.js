@@ -239,8 +239,11 @@
   // document. These are built with createElementNS and never touch the network.
   var NS = "http://www.w3.org/2000/svg";
   var PATHS = {
+    // Centred in the viewBox: drawn flush to the bottom-right corner, as the
+    // original Lucide path is, the glyph's visual mass sits about a pixel low
+    // beside a text label at 14px.
     search:
-      '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+      '<circle cx="8.4" cy="8.4" r="6.4"/><path d="m12.9 12.9 4.9 4.9"/>',
     scope:
       '<rect width="16" height="11" x="4" y="4" rx="2"/><path d="M8 19h8"/><path d="M12 15v4"/>',
     // A bot head: the natural mark for agents, and what VS Code's own
