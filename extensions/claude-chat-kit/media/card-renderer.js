@@ -1025,6 +1025,12 @@
   }
 
   function requestHistory() {
+    // The splice is the primary path; polling for the fallback block only
+    // asks the host to re-read the transcript for nothing.
+    if (window.__ccHistState === "injected") {
+      HIST.done = true;
+      return;
+    }
     if (HIST.done || HIST.busy) return;
     if (typeof window.__ccHistory !== "function") return;
     HIST.busy = true;

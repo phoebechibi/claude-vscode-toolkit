@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.29] - 2026-10-27
+
+### Fixed
+
+- **The row-cap headroom never applied.** The patch decided whether it had
+  already run by looking for the string `__ccRowExtra`, which the injected
+  bridge itself contains — so the view's gate stayed at the plain cap in every
+  bundle. Rows above it were trimmed by class, oldest first, which is exactly
+  the restored tool calls. The marker is now the guarded form itself, with a
+  test that covers a bundle already carrying the bridge.
+
+### Changed
+
+- **The fallback history block stops polling once the splice worked.** It was
+  asking the host to re-read the transcript every couple of seconds for a
+  block that can never be needed on that path.
+
 ## [0.11.28] - 2026-10-27
 
 ### Changed

@@ -62,6 +62,9 @@ check('the row cap is raised in the official constant',
   raised.slice(0, 90));
 check('spliced rows get their own headroom above the cap',
   raised.includes('if($.length<=$a+(window.__ccRowExtra|0))return{'));
+check('the gate is widened even when the bundle already names the variable',
+  X.applyRowCap(CAP_SAMPLE + ';window.__ccRowExtra=0;', 1200)
+    .includes('if($.length<=$a+(window.__ccRowExtra|0))return{'));
 check('raising it twice changes nothing', X.applyRowCap(raised, 1200) === raised);
 check('the official value is left alone', X.applyRowCap(CAP_SAMPLE, 600) === CAP_SAMPLE);
 check('an unfamiliar bundle is not touched',
