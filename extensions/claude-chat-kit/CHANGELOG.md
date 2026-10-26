@@ -7,6 +7,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.8] - 2026-10-26
+
+### Fixed
+
+- **Edit & rewind left the panel blank.** It reloaded the webview after cutting
+  the transcript, and a reloaded VS Code webview never boots its bundle again —
+  the cut had worked (the turn was gone after reopening the window), but the
+  view sat empty. It now asks the live session to restart instead: same session
+  id, same tab, and the history is re-read from the shortened file. If the
+  session handle cannot be found it says so instead of failing silently.
+
+### Added
+
+- **A confirmation before the cut.** The entry opens a small dialog that spells
+  out what happens — the prompt and everything after it leave the conversation,
+  the prompt returns to the input box, the transcript is backed up, files are
+  not rolled back — with Cancel and **Rewind & edit**. Escape or a click on the
+  backdrop cancels.
+
 ## [0.11.7] - 2026-10-26
 
 ### Fixed

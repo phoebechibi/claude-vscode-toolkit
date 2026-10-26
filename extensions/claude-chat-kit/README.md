@@ -94,7 +94,8 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    additive: nothing is sent to the model.
 5. **Edit & rewind this turn** (0.11.5+, on by default) — hover a prompt, open
    its `↰` message actions and pick **Edit & rewind this turn** (above the
-   official *Fork conversation from here*). Unlike the fork, which branches
+   official *Fork conversation from here*). It asks once, then — unlike the
+   fork, which branches
    into a new session, this stays here: the session's transcript is cut back to
    the reply before that prompt, the CLI is stopped and the view reloads so it
    resumes from the shortened file, and the prompt comes back in the composer
@@ -154,7 +155,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.7.vsix
+  code --install-extension claude-chat-kit-0.11.8.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension

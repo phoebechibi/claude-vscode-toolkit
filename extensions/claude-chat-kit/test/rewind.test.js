@@ -168,7 +168,7 @@ function transcript(opts) {
   body.appendChild(composer);
 
   const store = new Map();
-  const calls = { rewind: [], reload: 0, toast: [] };
+  const calls = { rewind: [], reload: 0, restart: 0, toast: [] };
   const document = {
     readyState: 'complete',
     body,
@@ -204,7 +204,14 @@ function transcript(opts) {
         : Promise.resolve({ ok: true, droppedBytes: 10 });
     };
   }
+  window.__ccSession = {
+    restartClaude() {
+      calls.restart++;
+      return Promise.resolve();
+    },
+  };
   if (o.disabled) window.__ccfRewind = false;
+  if (o.noSession) delete window.__ccSession;
   const location = { reload: () => { calls.reload++; } };
   const sandbox = {
     window, document, location, console,
@@ -235,27 +242,57 @@ const labelOf = (node) => (node ? node.children[0].textContent : '');
   check('the injected entry keeps the official look',
     ours(ctx).className === 'popupOption_abc', ours(ctx).className);
 
-  // ---- clicking rewinds the turn -----------------------------------------
+  // ---- clicking asks before it does anything ------------------------------
+  const dialogOf = (c) => c.body.children.find((n) => n.getAttribute('data-ccf-confirm') === '1');
   ours(ctx).dispatch('click');
+  check('clicking asks for confirmation first',
+    !!dialogOf(ctx) && ctx.calls.rewind.length === 0,
+    dialogOf(ctx) ? 'dialog shown' : 'no dialog');
+  const words = dialogOf(ctx) ? dialogOf(ctx).textContent : '';
+  check('the dialog says what it will do',
+    /leave the conversation/.test(words) && /not rolled back/.test(words), words.slice(0, 70) + '…');
+
+  // ---- cancel leaves everything alone ------------------------------------
+  const cancel = dialogOf(ctx).querySelectorAll('button').find((b) => b.textContent === 'Cancel');
+  cancel.dispatch('click');
+  await new Promise((r) => setImmediate(r));
+  check('cancel closes it and touches nothing',
+    !dialogOf(ctx) && ctx.calls.rewind.length === 0 && ctx.composer.textContent === '',
+    String(ctx.calls.rewind.length));
+
+  // ---- confirming performs the rewind ------------------------------------
+  ours(ctx).dispatch('click');
+  dialogOf(ctx).querySelector('[data-ccf-confirm-ok]').dispatch('click');
   await new Promise((r) => setImmediate(r));
   const call = ctx.calls.rewind[0];
   check('it asks the host to cut at the reply before the prompt',
     call && call.at === 'anchor-uuid' && call.session === 'channel-1', JSON.stringify(call));
-  check('the view reloads so the session resumes from the cut file',
-    ctx.calls.reload === 1, String(ctx.calls.reload));
-  const saved = JSON.parse(ctx.store.get('ccf.rewindDraft') || 'null');
-  check('the prompt is stashed for the reload', saved && saved.text === 'please explian this',
-    saved && saved.text);
+  check('the session restarts instead of reloading a blank page',
+    ctx.calls.restart === 1 && ctx.calls.reload === 0,
+    'restart=' + ctx.calls.restart + ' reload=' + ctx.calls.reload);
+  check('the prompt is waiting in the composer afterwards',
+    ctx.composer.textContent === 'please explian this' && !ctx.store.has('ccf.rewindDraft'),
+    JSON.stringify(ctx.composer.textContent));
 
   // ---- a refused rewind says so and keeps the draft cleared ---------------
   ctx = transcript({ result: 'fail' });
   ours(ctx).dispatch('click');
+  dialogOf(ctx).querySelector('[data-ccf-confirm-ok]').dispatch('click');
   await new Promise((r) => setImmediate(r));
   const toast = ctx.body.children.find((c) => c.getAttribute('data-ccf-toast') === '1');
   check('a refused rewind surfaces the reason',
     toast && /no longer in the transcript/.test(toast.textContent), toast && toast.textContent);
-  check('and does not reload or keep a stale draft',
-    ctx.calls.reload === 0 && !ctx.store.has('ccf.rewindDraft'), String(ctx.calls.reload));
+  check('and does not restart or keep a stale draft',
+    ctx.calls.restart === 0 && !ctx.store.has('ccf.rewindDraft'), String(ctx.calls.restart));
+
+  // ---- without a session handle the cut is reported, not swallowed --------
+  ctx = transcript({ noSession: true });
+  ours(ctx).dispatch('click');
+  dialogOf(ctx).querySelector('[data-ccf-confirm-ok]').dispatch('click');
+  await new Promise((r) => setImmediate(r));
+  const t2 = ctx.body.children.find((c) => c.getAttribute('data-ccf-toast') === '1');
+  check('a missing session handle tells the reader to reload',
+    t2 && /Reload the window/.test(t2.textContent), t2 && t2.textContent);
 
   // ---- the draft comes back into the composer -----------------------------
   ctx = transcript({ draft: { t: Date.now(), text: 'please explain this' } });

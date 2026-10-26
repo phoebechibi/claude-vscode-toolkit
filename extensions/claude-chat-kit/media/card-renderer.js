@@ -1849,6 +1849,120 @@
     return String((box || row).textContent || "").replace(/ /g, " ").trim();
   }
 
+  // Rewinding throws away a turn, so it asks first — one small panel in the
+  // same chrome the host uses, no native confirm (which the webview drops).
+  function askRewind(onOk) {
+    if (!document || !document.body) return;
+    var overlay = el("div", {
+      position: "fixed",
+      inset: "0",
+      zIndex: "9",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      background: "rgba(0,0,0,.35)",
+    });
+    overlay.setAttribute("data-ccf-confirm", "1");
+    var box = el("div", {
+      width: "min(380px,86vw)",
+      padding: "16px 18px 14px",
+      borderRadius: "10px",
+      background: "var(--app-input-background,var(--vscode-editorWidget-background,#252526))",
+      color: "var(--app-primary-foreground,var(--vscode-foreground,#ddd))",
+      border: "1px solid var(--app-input-border,var(--vscode-editorWidget-border,rgba(128,128,128,.35)))",
+      boxShadow: "0 12px 40px rgba(0,0,0,.4)",
+      fontSize: "13px",
+      lineHeight: "1.5",
+    });
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-label", "Rewind this turn");
+    var title = el("div", { fontSize: "13.5px", fontWeight: "600", marginBottom: "6px" });
+    title.textContent = "Rewind this turn?";
+    var body = el("div", { fontSize: "12.5px", opacity: ".82", marginBottom: "14px" });
+    body.textContent =
+      "This prompt and everything after it leave the conversation — the session " +
+      "restarts from the reply before it, and the prompt goes back to the input " +
+      "box. A copy of the transcript is kept beside it. Files this turn changed " +
+      "are not rolled back.";
+    var buttons = el("div", { display: "flex", justifyContent: "flex-end", gap: "8px" });
+    function button(label, primary) {
+      var b = el("button", {
+        padding: "5px 12px",
+        borderRadius: "6px",
+        fontSize: "12.5px",
+        cursor: "pointer",
+        fontFamily: "inherit",
+        color: primary ? "#fff" : "inherit",
+        background: primary
+          ? "var(--app-claude-orange,var(--app-accent-color,#d29922))"
+          : "transparent",
+        border: primary
+          ? "1px solid transparent"
+          : "1px solid var(--app-input-border,var(--vscode-editorWidget-border,rgba(128,128,128,.45)))",
+      });
+      b.textContent = label;
+      return b;
+    }
+    var cancel = button("Cancel", false);
+    var ok = button("Rewind & edit", true);
+    ok.setAttribute("data-ccf-confirm-ok", "1");
+    function close() {
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      if (document.removeEventListener) document.removeEventListener("keydown", onKey);
+    }
+    function onKey(ev) {
+      if (ev && ev.key === "Escape") close();
+    }
+    cancel.addEventListener("click", close);
+    ok.addEventListener("click", function (ev) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      close();
+      onOk();
+    });
+    overlay.addEventListener("click", function (ev) {
+      if (ev && ev.target === overlay) close();
+    });
+    if (document.addEventListener) document.addEventListener("keydown", onKey);
+    buttons.appendChild(cancel);
+    buttons.appendChild(ok);
+    box.appendChild(title);
+    box.appendChild(body);
+    box.appendChild(buttons);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    try {
+      ok.focus();
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  // The transcript under the view has been rewritten; the CLI is gone, so the
+  // session must launch again to pick it up. Restarting keeps the same session
+  // id and re-reads the shortened history — reloading the page instead leaves
+  // a blank webview.
+  function restartSession() {
+    var session = window.__ccSession;
+    if (!session || typeof session.restartClaude !== "function") {
+      toast("Transcript cut. Reload the window to continue.");
+      return;
+    }
+    var done = false;
+    function after() {
+      if (done) return;
+      done = true;
+      setTimeout(restoreDraft, 600);
+    }
+    try {
+      var pending = session.restartClaude();
+      if (pending && typeof pending.then === "function") pending.then(after, after);
+      else after();
+    } catch (e) {
+      after();
+    }
+  }
+
   function rewindRow(row) {
     var rows = messageRows();
     var at = null;
@@ -1865,21 +1979,23 @@
     if (typeof window.__ccRewind !== "function") return toast("Rewind is not available in this build.");
     var text = promptText(row);
     if (!text) return toast("Could not read that prompt.");
-    stashDraft(text);
-    window.__ccRewind(window.__ccChannelId, at).then(
-      function (res) {
-        if (!res || res.ok !== true) {
+    askRewind(function () {
+      stashDraft(text);
+      window.__ccRewind(window.__ccChannelId, at).then(
+        function (res) {
+          if (!res || res.ok !== true) {
+            clearDraft();
+            toast((res && res.error) || "Rewind failed.");
+            return;
+          }
+          restartSession();
+        },
+        function () {
           clearDraft();
-          toast((res && res.error) || "Rewind failed.");
-          return;
-        }
-        location.reload();
-      },
-      function () {
-        clearDraft();
-        toast("Rewind failed.");
-      },
-    );
+          toast("Rewind failed.");
+        },
+      );
+    });
   }
 
   // The official menu is the natural home for this: same place as Fork, same

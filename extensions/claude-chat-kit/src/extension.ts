@@ -50,8 +50,14 @@ const MARKER_A = "/*cc-cf-open-a*/";
 const MARKER_B = "/*cc-cf-open-b*/";
 const MARKER_C = "/*cc-cf-open-c*/";
 const MARKER_D = "/*cc-cf-open-d*/";
+// The chat session object itself, captured at render time so the view can ask
+// it to restart after the transcript under it was rewritten.
+const MARKER_E = "/*cc-cf-session*/";
+const ANCHOR_E = "onRestartClaude:async()=>{await J.restartClaude()}";
+const REPLACE_E =
+  MARKER_E + "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen18*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen19*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -660,6 +666,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen18*/",
     "\n;/*cc-changed-files-card-gen17*/",
     "\n;/*cc-changed-files-card-gen16*/",
     "\n;/*cc-changed-files-card-gen15*/",
@@ -679,6 +686,7 @@ function unpatchSurgical(src: string): string {
   ]) {
     out = out.split(snip).join("");
   }
+  out = out.split(REPLACE_E).join(ANCHOR_E);
   out = out.split(V1_ANCHOR).join('sendInput($,J,Z,X){');
   for (const [open, close] of [
     [CARD_OPEN, CARD_CLOSE],
@@ -728,7 +736,9 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_B) ||
     src.includes(MARKER_C) ||
     src.includes(MARKER_D) ||
+    src.includes(MARKER_E) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen18*/") ||
     src.includes("/*cc-changed-files-card-gen17*/") ||
     src.includes("/*cc-changed-files-card-gen16*/") ||
     src.includes("/*cc-changed-files-card-gen15*/") ||
@@ -807,6 +817,7 @@ function patchBundles(renderer: string, polish: string | null, force = false): {
       [ANCHOR_A, REPLACE_A, MARKER_A],
       [ANCHOR_B, REPLACE_B, MARKER_B],
       [ANCHOR_D, REPLACE_D, MARKER_D],
+      [ANCHOR_E, REPLACE_E, MARKER_E],
     ] as const) {
       if (countOccurrences(out, anchor) === 1) {
         out = out.replace(anchor, replacement);
@@ -1037,8 +1048,9 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
         onDisk.includes(MARKER_A) ||
         onDisk.includes(MARKER_B) ||
         onDisk.includes(MARKER_C) ||
-        onDisk.includes(MARKER_D);
-      const anchorCounts = [ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D].map((a) =>
+        onDisk.includes(MARKER_D) ||
+        onDisk.includes(MARKER_E);
+      const anchorCounts = [ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D, ANCHOR_E].map((a) =>
         countOccurrences(baseline, a),
       );
       const patchable = anchorCounts.some((n) => n === 1);
@@ -1053,7 +1065,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
