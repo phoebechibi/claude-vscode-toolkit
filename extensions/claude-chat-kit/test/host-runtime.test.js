@@ -184,8 +184,15 @@ const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession } = mod.ex
   check('the transcript is cut right after the anchor', cut.ok === true && fs.readFileSync(file, 'utf8') === lines.slice(0, 3).join('\n') + '\n',
     JSON.stringify({ ok: cut.ok, kept: cut.keptBytes, dropped: cut.droppedBytes }));
   check('the dropped bytes are reported', cut.droppedBytes > 0, String(cut.droppedBytes));
-  check('a full copy is kept beside it',
-    typeof cut.backup === 'string' && fs.readFileSync(cut.backup, 'utf8') === whole, cut.backup && path.basename(cut.backup));
+  const dropped = lines.slice(3).join('\n') + '\n';
+  check('only the removed turns are kept beside it',
+    typeof cut.backup === 'string' && fs.readFileSync(cut.backup, 'utf8') === dropped,
+    cut.backup && path.basename(cut.backup));
+  check('appending that file back restores the transcript exactly',
+    fs.readFileSync(file, 'utf8') + fs.readFileSync(cut.backup, 'utf8') === whole);
+  check('the saved tail is the dropped bytes, not a copy of the session',
+    cut.tailBytes === dropped.length && cut.tailBytes < whole.length,
+    cut.tailBytes + ' of ' + whole.length);
 
   const again = await ccTruncateSession(SID, ANCHOR);
   check('rewinding twice at the same anchor is harmless', again.ok === true && again.droppedBytes === 0,

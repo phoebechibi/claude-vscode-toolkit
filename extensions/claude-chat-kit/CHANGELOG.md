@@ -7,6 +7,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.12] - 2026-10-27
+
+### Changed
+
+- **A rewind no longer copies the whole transcript.** Every rewind used to leave
+  a full `<session>.jsonl.bak-<timestamp>` beside the transcript — invisible to
+  Claude, never deleted, and as large as the session itself (29 MB in the
+  session this was written in). What it keeps now is only the removed turns
+  (`<session>.jsonl.rewound-<timestamp>`); the cut ends on a line boundary, so
+  appending that file back restores the transcript exactly.
+- **Find opens what it jumps into.** A hit inside collapsed content — tool
+  output, a folded code block, a thinking block, an official *Show more* — used
+  to scroll to a row whose text is not rendered, so the jump appeared to do
+  nothing. The match is now revealed first (the box is opened, then measured),
+  and anything still unrendered is skipped rather than advertised.
+
+### Added
+
+- Rewind leftovers are pruned on activation (scratch files after 1 day,
+  pre-0.11.12 full copies after 3, removed turns after 7) and
+  `Chat Kit: Doctor` reports how many are left and how much space they take.
+
 ## [0.11.11] - 2026-10-27
 
 ### Fixed

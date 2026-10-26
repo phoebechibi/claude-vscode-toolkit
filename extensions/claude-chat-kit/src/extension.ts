@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen22*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen23*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -452,8 +452,10 @@ const HOST_FN = [
   "}",
   // Cuts a session transcript back to (and including) the line carrying
   // `at`. The file is append-only JSON lines linked by parentUuid, so keeping
-  // the prefix is a valid conversation; a copy of the whole file is kept
-  // beside it before anything is rewritten.
+  // the prefix is a valid conversation. Only the removed tail is kept, in its
+  // own file: the cut ends on a line boundary, so appending it back restores
+  // the transcript — a whole-file copy per rewind would cost as much as the
+  // session itself, every time.
   "async function ccTruncateSession(id,at,dry){",
   'var fs=require("fs"),os=require("os"),path=require("path"),out={ok:false,error:"bad input"};',
   'if(typeof id!=="string"||!/^[A-Za-z0-9_-]{8,64}$/.test(id))return out;',
@@ -473,12 +475,13 @@ const HOST_FN = [
   'if(end<0){out.error="that message is no longer in the transcript";return out;}',
   'out.keptBytes=end;out.droppedBytes=buf.length-end;',
   'if(end>=buf.length||dry){out.ok=true;out.backup=null;return out;}',
-  'var bak=file+".bak-"+new Date().toISOString().replace(/[:.]/g,"-");',
-  'try{fs.copyFileSync(file,bak);}catch(e){out.error="could not back up the transcript";return out;}',
+  'var tail=buf.slice(end),',
+  'bak=file+".rewound-"+new Date().toISOString().replace(/[:.]/g,"-");',
+  'try{fs.writeFileSync(bak,tail);}catch(e){out.error="could not save the removed turns";return out;}',
   'var tmp=file+".tmp-"+process.pid;',
   'try{fs.writeFileSync(tmp,buf.slice(0,end));fs.renameSync(tmp,file);}',
-  'catch(e){try{fs.unlinkSync(tmp);}catch(e2){}out.error="could not rewrite the transcript";return out;}',
-  'out.ok=true;out.backup=bak;return out;}',
+  'catch(e){try{fs.unlinkSync(tmp);}catch(e2){}try{fs.unlinkSync(bak);}catch(e3){}out.error="could not rewrite the transcript";return out;}',
+  'out.ok=true;out.backup=bak;out.tailBytes=tail.length;return out;}',
 ].join("");
 const HOST_REPLACE_FN = HOST_MARKER_FN + HOST_FN + HOST_FN_ANCHOR;
 
@@ -490,6 +493,62 @@ function log(m: string): void {
 
 function hooksDir(): string {
   return path.join(claudeHome(), "hooks");
+}
+
+// What a rewind leaves in the session directory: the removed turns, plus the
+// scratch file of an interrupted rewrite, and — from builds before 0.11.12 —
+// a whole-file copy per rewind. Nothing reads any of them, so they would
+// accumulate forever. Each kind gets its own age before it goes.
+const REWIND_LEFTOVERS: Array<[RegExp, number]> = [
+  [/\.jsonl\.tmp-\d+$/, 1],
+  [/\.jsonl\.bak-[\dTZ:.-]+$/, 3],
+  [/\.jsonl\.rewound-[\dTZ:.-]+$/, 7],
+];
+
+function rewindLeftovers(remove: boolean): { count: number; bytes: number } {
+  const base = path.join(claudeHome(), "projects");
+  const found = { count: 0, bytes: 0 };
+  let dirs: string[];
+  try {
+    dirs = fs.readdirSync(base);
+  } catch {
+    return found;
+  }
+  const now = Date.now();
+  for (const dir of dirs) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(path.join(base, dir));
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const rule = REWIND_LEFTOVERS.find(([re]) => re.test(name));
+      if (!rule) continue;
+      const file = path.join(base, dir, name);
+      let st: fs.Stats;
+      try {
+        st = fs.statSync(file);
+      } catch {
+        continue;
+      }
+      if (!st.isFile()) continue;
+      if (!remove) {
+        found.count += 1;
+        found.bytes += st.size;
+        continue;
+      }
+      if (now - st.mtimeMs < rule[1] * 86_400_000) continue;
+      try {
+        fs.unlinkSync(file);
+        found.count += 1;
+        found.bytes += st.size;
+      } catch {
+        /* in use, or already gone */
+      }
+    }
+  }
+  return found;
 }
 
 // ---------------------------------------------------------------------------
@@ -674,6 +733,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen22*/",
     "\n;/*cc-changed-files-card-gen21*/",
     "\n;/*cc-changed-files-card-gen20*/",
     "\n;/*cc-changed-files-card-gen19*/",
@@ -750,6 +810,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen22*/") ||
     src.includes("/*cc-changed-files-card-gen21*/") ||
     src.includes("/*cc-changed-files-card-gen20*/") ||
     src.includes("/*cc-changed-files-card-gen19*/") ||
@@ -1080,7 +1141,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
@@ -1095,6 +1156,11 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `backup: ${isPatched(pristine) ? "NOT pristine (patched copy)" : "pristine"}`,
         );
       }
+      const leftovers = rewindLeftovers(false);
+      lines.push(
+        `rewind leftovers: ${leftovers.count} file(s), ` +
+          `${Math.round(leftovers.bytes / 1024)} KB (pruned after 1–7 days)`,
+      );
       const settings = vscode.workspace.getConfiguration(CFG);
       lines.push(
         "settings: " +
@@ -1480,6 +1546,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(output);
 
   removeLegacyPlugin(log);
+  const pruned = rewindLeftovers(true);
+  if (pruned.count) {
+    log(`pruned ${pruned.count} rewind leftovers (${Math.round(pruned.bytes / 1024)} KB)`);
+  }
   await migrateSettingsNamespace();
   const cfg = vscode.workspace.getConfiguration(CFG);
   if (cfg.get<boolean>(ENABLED, true)) {

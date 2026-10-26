@@ -1883,8 +1883,8 @@
     body.textContent =
       "This prompt and everything after it leave the conversation — the session " +
       "restarts from the reply before it, and the prompt goes back to the input " +
-      "box. A copy of the transcript is kept beside it. Files this turn changed " +
-      "are not rolled back.";
+      "box. The removed turns are saved beside the transcript. Files this turn " +
+      "changed are not rolled back.";
     var buttons = el("div", { display: "flex", justifyContent: "flex-end", gap: "8px" });
     function button(label, primary) {
       var b = el("button", {
@@ -2217,12 +2217,91 @@
     FIND.count.textContent = total ? FIND.index + 1 + "/" + total : "0/0";
   }
 
+  // A hit can sit inside something the reader has collapsed — a tool row body,
+  // a folded code block, a closed <details> (the official thinking block) or
+  // an official "Show more" — where the text is in the DOM but not rendered,
+  // so scrolling to it shows nothing. Open those boxes before measuring.
+  function expandToolRowAt(root) {
+    if (!root || !root.querySelector) return false;
+    var summary = root.querySelector("[class*='toolSummary_']");
+    var body = summary && summary.nextElementSibling;
+    if (!body || String(body.className || "").indexOf("toolBody_") < 0) return false;
+    setToolOpen(root, summary, toolSignature(summary, body), true);
+    return true;
+  }
+
+  function expandFoldedCode(node) {
+    var wrap = null;
+    try {
+      wrap = node && node.closest ? node.closest(".cc-foldable.cc-folded") : null;
+    } catch (e) {
+      wrap = null;
+    }
+    if (!wrap) return false;
+    var kids = wrap.children || [];
+    for (var i = 0; i < kids.length; i++) {
+      var cls = String(kids[i].className || "");
+      if (cls.indexOf("cc-codelabel") < 0) continue;
+      // The fold handler lives in the polish bundle; clicking its header is
+      // the one coupling-free way to reach it.
+      if (typeof kids[i].click === "function") kids[i].click();
+      else if (kids[i].dispatchEvent && typeof Event === "function") {
+        kids[i].dispatchEvent(new Event("click", { bubbles: true }));
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function expandShowMore(node) {
+    var row = null;
+    try {
+      row = node && node.closest ? node.closest("[data-transcript-message]") : null;
+    } catch (e) {
+      row = null;
+    }
+    var button = row && row.querySelector ? row.querySelector('[class*="expandButton"]') : null;
+    if (!button) return false;
+    if (typeof button.click === "function") button.click();
+    else if (button.dispatchEvent && typeof Event === "function") {
+      button.dispatchEvent(new Event("click", { bubbles: true }));
+    }
+    return true;
+  }
+
+  function expandAround(node) {
+    var el = node && node.nodeType === 3 ? node.parentNode : node;
+    if (!el) return;
+    var details = null;
+    try {
+      details = el.closest ? el.closest("details") : null;
+    } catch (e) {
+      details = null;
+    }
+    if (details && !details.open) details.open = true;
+    var root = null;
+    try {
+      root = el.closest ? el.closest("[" + TOOL_ATTR + "='0']") : null;
+    } catch (e) {
+      root = null;
+    }
+    if (root) expandToolRowAt(root);
+    expandFoldedCode(el);
+  }
+
   function revealMatch() {
     var match = FIND.matches[FIND.index];
     var box = messagesBox();
     if (!match || !box || !box.getBoundingClientRect) return;
+    expandAround(match.node);
     var range = findRange(match);
     if (!range || !range.getBoundingClientRect) return;
+    // Anything still unrendered after that (an official Show more, say) gets
+    // one generic attempt before giving up on the scroll.
+    if (typeof range.getClientRects === "function" && !range.getClientRects().length) {
+      if (expandShowMore(match.node)) range = findRange(match);
+      if (!range || (typeof range.getClientRects === "function" && !range.getClientRects().length)) return;
+    }
     var r = range.getBoundingClientRect();
     var br = box.getBoundingClientRect();
     if (!r || !br) return;

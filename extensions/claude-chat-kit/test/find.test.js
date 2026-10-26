@@ -59,6 +59,12 @@ class Elem {
   }
   focus() { this.focused = true; }
   select() {}
+  click() { this.dispatch('click', {}); }
+  get nextElementSibling() {
+    if (!this.parentNode) return null;
+    const sibs = this.parentNode.childNodes.filter((c) => c.nodeType === 1);
+    return sibs[sibs.indexOf(this) + 1] || null;
+  }
   getBoundingClientRect() {
     return { top: this.top || 0, left: this.left || 0, width: this.w || 500, height: this.h || 600,
       bottom: (this.top || 0) + (this.h || 600), right: (this.left || 0) + (this.w || 500) };
@@ -282,6 +288,51 @@ function type(ctx, text) {
   type(ctx, 'fox');
   check('reopening and searching works', ctx.find.state.matches.length === 2 && countOf(ctx) === '1/2',
     countOf(ctx));
+
+  // ---- a hit inside collapsed content is opened on the way to it ----------
+  // Otherwise the jump lands on a row whose text is not rendered: the mark is
+  // painted, the reader sees nothing.
+  const details = new Elem('details');
+  details.open = false;
+  const summary = new Elem('summary');
+  summary.appendChild(new Text('Thought for 3s'));
+  const thinking = new Elem('div', 'thinkingContent_abc');
+  thinking.appendChild(new Text('deepthought marker'));
+  details.appendChild(summary);
+  details.appendChild(thinking);
+  ctx.box.appendChild(details);
+
+  const toolRoot = new Elem('div', 'root_abc');
+  toolRoot.setAttribute('data-ccf-tool', '0');
+  const toolSummary = new Elem('div', 'toolSummary_abc');
+  toolSummary.appendChild(new Text('Read'));
+  const toolBody = new Elem('div', 'toolBody_abc');
+  toolBody.appendChild(new Text('toolmarker inside the output'));
+  toolRoot.appendChild(toolSummary);
+  toolRoot.appendChild(toolBody);
+  ctx.box.appendChild(toolRoot);
+
+  const wrapper = new Elem('div', 'codeBlockWrapper_abc cc-foldable cc-folded');
+  const codeLabel = new Elem('span', 'cc-codelabel cc-foldable');
+  codeLabel.addEventListener('click', () => {
+    wrapper.className = wrapper.className.replace(/\bcc-folded\b/, '').trim();
+  });
+  wrapper.appendChild(codeLabel);
+  const pre = new Elem('pre');
+  pre.appendChild(new Text('foldmarker line'));
+  wrapper.appendChild(pre);
+  ctx.box.appendChild(wrapper);
+
+  type(ctx, 'deepthought');
+  check('a closed thinking block is opened, not jumped into blind',
+    details.open === true && countOf(ctx) === '1/1', countOf(ctx));
+  type(ctx, 'toolmarker');
+  check('a collapsed tool row is expanded',
+    toolRoot.getAttribute('data-ccf-tool') === '1' && countOf(ctx) === '1/1',
+    toolRoot.getAttribute('data-ccf-tool') + ' ' + countOf(ctx));
+  type(ctx, 'foldmarker');
+  check('a folded code block is unfolded',
+    wrapper.className.indexOf('cc-folded') < 0 && countOf(ctx) === '1/1', countOf(ctx));
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);
