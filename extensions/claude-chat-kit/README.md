@@ -178,7 +178,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.21.vsix
+  code --install-extension claude-chat-kit-0.11.22.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -464,10 +464,12 @@ after the card appears.
   because this is spliced into the transcript on every load, and the view caps
   what it paints at 600 rows: past that it deletes whole classes of rows —
   thoughts first, then tool rows — so restoring more than the ceiling makes the
-  reader see *less*. The budget is therefore shared out per compaction: every
-  segment of the history keeps the newest of its tool calls and thoughts (about
-  200 and 70 rows in total across segments), while conversation text reaches
-  the whole session. Arguments are trimmed to 500 characters, results to 240
+  reader see *less*. The ceiling itself is a single constant in that bundle, so
+  the patch raises it (`claudeChatKit.historyRows`, 1 200 by default, 600 to
+  leave it alone) and the budget is shared out per compaction: every segment of
+  the history keeps the newest of its tool calls and thoughts — around 260 calls
+  and 440 thoughts in total at the default — while conversation text reaches the
+  whole session. Arguments are trimmed to 500 characters, results to 240
   and a single thought to 400. Beyond those budgets the turn keeps its text and
   drops the rest, so nothing is painted half-finished.
   Deeper than that, session bookkeeping the view never reads (`requestRef`,

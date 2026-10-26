@@ -16,7 +16,8 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D,
   REPLACE_A, REPLACE_B, REPLACE_D,
   CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D,
-  hostPatchCurrent, HOST_REPLACE_CASE, HOST_REPLACE_FN, HOST_MARKER_FN, HOST_FN_ANCHOR, HOST_MARKER_CASE
+  hostPatchCurrent, HOST_REPLACE_CASE, HOST_REPLACE_FN, HOST_MARKER_FN, HOST_FN_ANCHOR, HOST_MARKER_CASE,
+  applyRowCap, stripRowCap, ROWCAP_MARK
 };`;
 
 class EventEmitter {
@@ -46,6 +47,21 @@ sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(compiled, sandbox, { filename: 'extension.js' });
 const X = sandbox.__X;
+
+// ---- the transcript row cap ----------------------------------------------
+const CAP_SAMPLE =
+  'function f(){return 1}var $a=600,Et0=300,od=100,bt0=10;function g(){return Math.max(Et0,$a-$)}';
+const raised = X.applyRowCap(CAP_SAMPLE, 1200);
+check('the row cap is raised in the official constant',
+  raised ===
+    `function f(){return 1}${X.ROWCAP_MARK}var $a=1200,Et0=300,od=100,bt0=10;function g(){return Math.max(Et0,$a-$)}`,
+  raised.slice(0, 90));
+check('raising it twice changes nothing', X.applyRowCap(raised, 1200) === raised);
+check('the official value is left alone', X.applyRowCap(CAP_SAMPLE, 600) === CAP_SAMPLE);
+check('an unfamiliar bundle is not touched',
+  X.applyRowCap('var a=600;', 1200) === 'var a=600;' && X.applyRowCap(CAP_SAMPLE, 4000).includes(`${X.ROWCAP_MARK}var $a=4000,`));
+const restored = X.stripRowCap(raised);
+check('stripping puts the official value back', restored === CAP_SAMPLE, restored.slice(0, 80));
 
 check('the patch carries a generation marker', /^\/\*cc-changed-files-card-gen\d+\*\/$/.test(X.PATCH_GEN), X.PATCH_GEN);
 

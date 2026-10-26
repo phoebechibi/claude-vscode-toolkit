@@ -68,6 +68,32 @@ const LEGACY_E_BODY =
 const PATCH_GEN = "/*cc-changed-files-card-gen30*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
+/**
+ * The transcript the view paints is capped by one constant in its bundle
+ * (`var $a=600,Et0=300,od=100,bt0=10;` — names are minified, the shape is not).
+ * Above it the view deletes rows by class, oldest first, which is why the
+ * restored history has to share the budget instead of taking all of it.
+ */
+const ROWCAP_MARK = "/*cc-cf-rowcap*/";
+const ROWCAP_OFFICIAL = 600;
+const ROWCAP_SHAPE =
+  /var ([A-Za-z_$][\w$]*)=600,([A-Za-z_$][\w$]*)=300,([A-Za-z_$][\w$]*)=100,([A-Za-z_$][\w$]*)=10;/;
+const ROWCAP_NOW = /\/\*cc-cf-rowcap\*\/var [A-Za-z_$][\w$]*=(\d+)/;
+
+function applyRowCap(src: string, cap: number): string {
+  if (cap <= ROWCAP_OFFICIAL || src.includes(ROWCAP_MARK)) return src;
+  return src.replace(ROWCAP_SHAPE, `${ROWCAP_MARK}var $1=${cap},$2=300,$3=100,$4=10;`);
+}
+
+function stripRowCap(src: string): string {
+  const at = src.indexOf(ROWCAP_MARK);
+  if (at < 0) return src;
+  const rest = src.slice(at + ROWCAP_MARK.length);
+  const hit = /^var ([A-Za-z_$][\w$]*)=\d+/.exec(rest);
+  if (!hit) return src.slice(0, at) + rest;
+  return src.slice(0, at) + `var ${hit[1]}=${ROWCAP_OFFICIAL}` + rest.slice(hit[0].length);
+}
+
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
 const CARD_CLOSE = "/*cc-changed-files-card-end*/";
 const POLISH_OPEN = "/*cc-chat-polish-start*/";
@@ -335,6 +361,17 @@ const HOST_FN = [
   // JSONL on disk still has them. Parsed once per file revision (mtime+size),
   // because a compaction-prone session is long and this runs on demand.
   "var ccHistCache=Object.create(null);",
+  // How many rows the transcript view will paint before it starts deleting
+  // them: the official 600, or whatever our own patch raised it to. The
+  // restored half has to fit inside what is left.
+  "var ccCapCache=-1;",
+  "function ccRowCap(){",
+  "if(ccCapCache>=0)return ccCapCache;ccCapCache=0;",
+  'try{var fs4=require("fs"),p4=require("path");',
+  'var t4=fs4.readFileSync(p4.join(__dirname,"webview","index.js"),"utf8");',
+  "var m4=/\\/\\*cc-cf-rowcap\\*\\/var [A-Za-z_$][A-Za-z0-9_$]*=(\\d+)/.exec(t4);",
+  "if(m4)ccCapCache=parseInt(m4[1],10)||0;}catch(e){}",
+  "return ccCapCache;}",
   // Session bookkeeping the renderer never reads (measured against the view
   // bundle). A long history is mostly envelope otherwise: a dozen inert fields
   // per line cost more than the text of the conversation itself.
@@ -461,7 +498,8 @@ const HOST_FN = [
   // Rows the view will keep before it starts deleting them, split across the
   // compactions in this file so every segment of the history shows its work
   // instead of the newest one taking the whole budget.
-  "TOOL_ROWS=200,THINK_ROWS=70;",
+  "capV=ccRowCap(),extra=capV>600?Math.min(2400,capV-500):200,",
+  "TOOL_ROWS=Math.round(extra*0.75),THINK_ROWS=Math.round(extra*0.25);",
   "var kept=[],chars=0,preCount=0,found=false,scanned=0,stopped=false,",
   "pendingResults=Object.create(null),pendingCount=0,msgCount=0,toolCount=0,",
   "toolChars=0,thinkChars=0,prevEntry=null,seg=0,pairId=0;",
@@ -916,6 +954,7 @@ function unpatchSurgical(src: string): string {
   ]) {
     out = out.split(snip).join("");
   }
+  out = stripRowCap(out);
   out = out.split(REPLACE_E).join(ANCHOR_E);
   out = out.split(MARKER_E + LEGACY_E_BODY).join(LEGACY_E_ANCHOR);
   out = out.split(V1_ANCHOR).join('sendInput($,J,Z,X){');
@@ -968,6 +1007,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_C) ||
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
+    src.includes(ROWCAP_MARK) ||
     src.includes(PATCH_GEN) ||
     src.includes("/*cc-changed-files-card-gen29*/") ||
     src.includes("/*cc-changed-files-card-gen28*/") ||
@@ -1003,7 +1043,12 @@ function isPatched(src: string): boolean {
   );
 }
 
-function patchBundles(renderer: string, polish: string | null, force = false): {
+function patchBundles(
+  renderer: string,
+  polish: string | null,
+  rowCap: number,
+  force = false,
+): {
   patched: string[];
   skipped: string[];
 } {
@@ -1026,7 +1071,16 @@ function patchBundles(renderer: string, polish: string | null, force = false): {
     const polishOk = polishWanted
       ? onDisk.includes(polishWanted)
       : !onDisk.includes(POLISH_OPEN);
-    if (!force && onDisk.includes(PATCH_GEN) && onDisk.includes(wanted) && polishOk) {
+    const capNow = ROWCAP_NOW.exec(onDisk);
+    const capOk =
+      rowCap <= ROWCAP_OFFICIAL ? capNow === null : capNow !== null && Number(capNow[1]) === rowCap;
+    if (
+      !force &&
+      onDisk.includes(PATCH_GEN) &&
+      onDisk.includes(wanted) &&
+      polishOk &&
+      capOk
+    ) {
       continue;
     }
 
@@ -1094,6 +1148,7 @@ function patchBundles(renderer: string, polish: string | null, force = false): {
         out = out.replace(/\s*$/, "") + tail + "\n";
       }
     }
+    out = applyRowCap(out, rowCap);
     if (!fs.existsSync(backup)) {
       fs.writeFileSync(backup, src);
     }
@@ -1315,6 +1370,13 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
           `(this build writes ${PATCH_GEN_NAME})`,
+      );
+      const capNow = ROWCAP_NOW.exec(onDisk);
+      lines.push(
+        capNow
+          ? `transcript row cap: ${capNow[1]} (official ${ROWCAP_OFFICIAL})`
+          : `transcript row cap: official ${ROWCAP_OFFICIAL} ` +
+            `(raised cap not applied${ROWCAP_SHAPE.test(baseline) ? "" : " — the bundle's constant changed"})`,
       );
       const backup = file + ".ccbak";
       if (!fs.existsSync(backup)) {
@@ -1565,7 +1627,8 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
         "utf8",
       );
     }
-    const webviewPatch = patchBundles(renderer, polish, force);
+    const rowCap = vscode.workspace.getConfiguration(CFG).get<number>("historyRows", 1200);
+    const webviewPatch = patchBundles(renderer, polish, rowCap, force);
     const hostPatch = patchHost(force);
     const patched = [
       ...webviewPatch.patched.map((n) => `webview ${n}`),

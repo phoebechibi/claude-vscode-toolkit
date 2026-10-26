@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.22] - 2026-10-27
+
+### Added
+
+- **`claudeChatKit.historyRows`** (default `1200`, up to `4000`): how many rows
+  the transcript may hold before the official view starts deleting them. The
+  cap is a constant in the view bundle (`var $a=600,…`); the patch raises it, so
+  the restored history has room for several times more tool calls and thoughts.
+  `600` leaves the official limit untouched. Set it back if a very long session
+  feels slow — the view paints every row, it does not virtualise.
+
+- **Each compaction's history now scales with that budget**: the restored half
+  takes a share of the raised ceiling (about 75% tools, 25% thoughts), shared
+  evenly across the compactions in the session, and falls back to the small
+  budget when the cap could not be raised (an official bundle whose constant
+  changed shape), so the view's own eviction never eats the restore again.
+
 ## [0.11.21] - 2026-10-27
 
 ### Fixed

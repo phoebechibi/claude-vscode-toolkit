@@ -153,6 +153,13 @@ function stripBundle(src) {
     '\n;/*cc-changed-files-card-gen3*/',
     '\n;/*cc-changed-files-card-gen2*/',
   );
+  // Our transcript row cap: put the official number back and drop the marker.
+  const capAt = out.indexOf('/*cc-cf-rowcap*/');
+  if (capAt >= 0) {
+    const rest = out.slice(capAt + '/*cc-cf-rowcap*/'.length);
+    const hit = /^var ([A-Za-z_$][\w$]*)=\d+/.exec(rest);
+    out = out.slice(0, capAt) + (hit ? 'var ' + hit[1] + '=600' + rest.slice(hit[0].length) : rest);
+  }
   for (const snip of anchored) out = out.split(snip).join('');
   out = out.split('sendInput($,J,Z,X){/*cc-cf-open*/').join('sendInput($,J,Z,X){');
   for (const [open, close] of [
@@ -226,7 +233,7 @@ function restoreBundles() {
       restoreOne(
         path.join(dir, 'webview', 'index.js'),
         stripBundle,
-        /cc-cf-open|cc-cf-diffs|cc-changed-files-card|cc-chat-polish/,
+        /cc-cf-open|cc-cf-diffs|cc-changed-files-card|cc-chat-polish|cc-cf-rowcap/,
         short + ' webview',
         '/*cc-session-tweaks-start*/',
       );
