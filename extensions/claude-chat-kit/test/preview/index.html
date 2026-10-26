@@ -51,6 +51,21 @@
     post("user", prompts[k % prompts.length], 40);
     post("assistant", "好，先看清楚现状再动手。第 " + (k + 1) + " 轮的回答内容，用来把转录撑高一些，让滚动条真的存在。", 150);
   }
+  // ?pill=3 previews the "back to latest" pill: scroll away, then let three
+  // replies arrive while the reader is up the transcript.
+  if (q.get("pill")) {
+    setTimeout(() => {
+      box.scrollTop = 0;
+      for (let k = 0; k < Number(q.get("pill")); k++) {
+        post("assistant", "离开底部之后到达的第 " + (k + 1) + " 条回答。", 120);
+      }
+    }, 400);
+  } else {
+    // A live session sits at the bottom; keep the rail shots as they were.
+    // Late, because the tool rows below still add height.
+    setTimeout(() => { box.scrollTop = box.scrollHeight; }, 600);
+  }
+
   // Stand-in for the official tool rows: same class prefixes, same structure
   // (<summary> header + <div toolBody>), so the compaction pass has something
   // to work on when previewing.

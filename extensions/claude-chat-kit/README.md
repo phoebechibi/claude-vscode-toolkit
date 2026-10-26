@@ -82,7 +82,16 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    to the ends. It appears once a session has two or more turns, follows the
    transcript through re-renders, and disappears with it. Nothing is sent to
    the model and nothing is stored beyond the session.
-4. **Tool rows stay one line tall** (0.11.0+, on by default) — the official
+4. **Back to latest** (0.11.2+, on by default) — the transcript follows new
+   output on its own but offers no way back once you scroll away, which in a
+   narrow panel means losing your place for good. Scrolling up by about a
+   screen raises a small pill over the bottom of the message area; it counts
+   the messages that arrived while you were away (`3 new messages`, or
+   `Jump to latest` when nothing new), and a click — or Enter/Space while it
+   has focus — glides back to the end. The official build has neither the pill
+   nor any new-message marker, so this is purely additive: nothing is sent to
+   the model.
+5. **Tool rows stay one line tall** (0.11.0+, on by default) — the official
    transcript keeps every tool call's input grid and output preview open, so a
    turn with ten calls fills the panel before the answer begins. Each call now
    shows its header (the tool name plus the argument the official header already
@@ -91,7 +100,7 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    left alone, and what you opened survives React re-renders. Text only: no
    timings, because the webview does not expose per-step durations (see
    `claudeChatKit.compactToolRows`).
-5. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
+6. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
    messages:
    - **Real syntax highlighting**: highlight.js v11 (BSD-3-Clause; bundled
      core + ~25 common grammars — TS/JS, Python, JSON, Bash, XML/HTML, CSS,
@@ -128,7 +137,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.1.vsix
+  code --install-extension claude-chat-kit-0.11.2.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension

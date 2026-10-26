@@ -888,6 +888,11 @@
       HIST.done = false;
       HIST.tried = 0;
       HIST.data = null;
+      // Another session has its own rows; the old anchor means nothing there.
+      PILL.armed = false;
+      PILL.from = null;
+      PILL.base = 0;
+      paintPill(false, "");
       var old = document.querySelector("[" + HIST_ATTR + "]");
       if (old && old.parentNode) old.parentNode.removeChild(old);
     }
@@ -1480,6 +1485,179 @@
     markCurrentTurn();
   }
 
+  // ---- back to latest ----------------------------------------------------
+  // The official transcript follows new output on its own but gives you no way
+  // back once you scroll away. A pill appears after you have left the bottom
+  // by about a screen, counts the messages that arrived meanwhile, and jumps
+  // back on click (or Enter/Space while focused).
+  var PILL_ATTR = "data-ccf-pill";
+  var PILL = {
+    node: null,
+    label: null,
+    styled: false,
+    armed: false,
+    from: null, // last message row when the reader left the bottom
+    base: 0,    // row count at that moment, for when that row is gone
+    text: "",
+    box: null,
+  };
+
+  function pillStyles() {
+    if (PILL.styled) return;
+    PILL.styled = true;
+    if (!document || !document.head || !document.createElement) return;
+    var style = document.createElement("style");
+    style.id = "ccf-pill-style";
+    style.textContent =
+      "[data-ccf-pill]{position:fixed;z-index:6;display:none;align-items:center;gap:6px;" +
+      "height:26px;padding:0 12px;border-radius:999px;cursor:pointer;user-select:none;" +
+      "font-size:11.5px;font-weight:600;white-space:nowrap;transform:translateX(-50%);outline:none;" +
+      "background:var(--app-input-background,var(--vscode-editorWidget-background,#252526));" +
+      "color:var(--app-primary-foreground,var(--vscode-foreground,#ddd));" +
+      "border:1px solid var(--app-input-border,var(--vscode-editorWidget-border,rgba(128,128,128,.35)));" +
+      "box-shadow:0 6px 20px rgba(0,0,0,.28)}" +
+      "[data-ccf-pill][data-ccf-on='1']{display:flex}" +
+      "[data-ccf-pill]:hover{border-color:var(--vscode-focusBorder,#4daafc)}" +
+      "[data-ccf-pill]:focus-visible{box-shadow:0 0 0 1px var(--vscode-focusBorder,#4daafc)," +
+      "0 6px 20px rgba(0,0,0,.28)}" +
+      "[data-ccf-pill] svg{flex:0 0 auto;opacity:.7}" +
+      "[data-ccf-pill][data-ccf-new='1'] svg{opacity:1;" +
+      "color:var(--app-claude-orange,var(--app-accent-color,#d29922))}";
+    document.head.appendChild(style);
+  }
+
+  // Every message row, answers included — the rail deliberately keeps only the
+  // prompts, but "what arrived while I was away" includes replies.
+  function messageRows() {
+    var out = [];
+    try {
+      var all = document.querySelectorAll("[data-transcript-message]");
+      for (var i = 0; i < all.length; i++) out.push(all[i]);
+    } catch (e) {
+      /* no transcript yet */
+    }
+    return out;
+  }
+
+  function paintPill(show, text) {
+    var node = PILL.node;
+    if (!node) return;
+    var on = show ? "1" : "0";
+    if (node.getAttribute("data-ccf-on") !== on) node.setAttribute("data-ccf-on", on);
+    if (text !== PILL.text) {
+      PILL.text = text;
+      if (PILL.label) PILL.label.textContent = text;
+      node.setAttribute("aria-label", text);
+      node.setAttribute("title", text);
+    }
+  }
+
+  function pillNode() {
+    if (PILL.node && PILL.node.parentNode === document.body) return PILL.node;
+    pillStyles();
+    var node = el("div");
+    node.setAttribute(PILL_ATTR, "1");
+    node.setAttribute("role", "button");
+    node.tabIndex = 0;
+    node.appendChild(icon("M4 6l4 4 4-4", 12));
+    PILL.label = el("span");
+    node.appendChild(PILL.label);
+    node.addEventListener("click", function (ev) {
+      if (ev) {
+        if (ev.preventDefault) ev.preventDefault();
+        if (ev.stopPropagation) ev.stopPropagation();
+      }
+      toLatest();
+    });
+    node.addEventListener("keydown", function (ev) {
+      if (ev && (ev.key === "Enter" || ev.key === " ")) {
+        if (ev.preventDefault) ev.preventDefault();
+        toLatest();
+      }
+    });
+    document.body.appendChild(node);
+    PILL.node = node;
+    PILL.text = "";
+    return node;
+  }
+
+  function toLatest() {
+    var box = PILL.box || messagesBox();
+    PILL.armed = false;
+    PILL.from = null;
+    paintPill(false, "");
+    if (!box) return;
+    if (box.scrollTo) {
+      try {
+        box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+        return;
+      } catch (e) {
+        /* fall through to the assignment below */
+      }
+    }
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function placePill(box) {
+    var node = PILL.node;
+    if (!node || !box.getBoundingClientRect) return;
+    var r = box.getBoundingClientRect();
+    if (!r || !r.height) return;
+    node.style.top = Math.round(r.top + r.height - 40) + "px";
+    node.style.left = Math.round(r.left + r.width / 2) + "px";
+  }
+
+  // Rows appended after the reader left the bottom. React can unmount the row
+  // that was on screen (the transcript virtualises), so fall back to the count
+  // taken at departure instead of giving up.
+  function arrivedSince() {
+    var rows = messageRows();
+    if (PILL.from) {
+      for (var i = rows.length - 1; i >= 0; i--) {
+        if (rows[i] === PILL.from) return rows.length - 1 - i;
+      }
+    }
+    return Math.max(0, rows.length - PILL.base);
+  }
+
+  function syncPill() {
+    if (!document || !document.body) return;
+    var box = messagesBox();
+    if (!box) return paintPill(false, "");
+    PILL.box = box;
+    if (!box.__ccfPillHooked) {
+      box.__ccfPillHooked = 1;
+      if (box.addEventListener) box.addEventListener("scroll", syncPill, { passive: true });
+    }
+    var height = box.clientHeight || 0;
+    var total = box.scrollHeight || 0;
+    var away = total - (box.scrollTop || 0) - height;
+    // Nothing scrolls in a short transcript, and a NaN from a box mid-layout
+    // must not park a pill over the messages.
+    if (!height || !isFinite(away) || away < 24 || total <= height + 40) {
+      PILL.armed = false;
+      PILL.from = null;
+      return paintPill(false, "");
+    }
+    if (away > Math.max(200, height)) {
+      if (!PILL.armed) {
+        PILL.armed = true;
+        var rows = messageRows();
+        PILL.from = rows.length ? rows[rows.length - 1] : null;
+        PILL.base = rows.length;
+      }
+      var n = arrivedSince();
+      pillNode();
+      placePill(box);
+      if (PILL.node) PILL.node.setAttribute("data-ccf-new", n > 0 ? "1" : "0");
+      return paintPill(true, n > 0 ? (n === 1 ? "1 new message" : n + " new messages") : "Jump to latest");
+    }
+    // Between the two thresholds: keep whatever was showing, so a small nudge
+    // does not make the pill flicker.
+    if (!PILL.armed) paintPill(false, "");
+    else placePill(box);
+  }
+
   function start() {
     if (!document || !document.body) return;
     scan(document);
@@ -1498,6 +1676,8 @@
             }
           }
         }
+        // Only worth recounting while the reader is away from the bottom.
+        if (PILL.armed) syncPill();
       });
       mo.observe(document.body, { childList: true, subtree: true });
     }
@@ -1510,18 +1690,21 @@
       // React can drop the block while re-rendering the transcript.
       if (HIST.data && !document.querySelector("[" + HIST_ATTR + "]")) mountHistory();
       syncRail();
+      syncPill();
     }, 1500);
 
     if (typeof window.addEventListener === "function") {
       window.addEventListener("resize", function () {
         var box = messagesBox();
         if (box) placeRail(box);
+        syncPill();
       });
     }
 
     requestHistory();
     syncToolRows();
     syncRail();
+    syncPill();
   }
 
   if (document.readyState === "loading") {

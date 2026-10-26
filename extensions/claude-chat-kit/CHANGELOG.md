@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.2] - 2026-10-26
+
+### Added
+
+- **Back to latest.** The official transcript follows new output on its own
+  but gives you no way back once you scroll up. Leaving the bottom by about a
+  screen now raises a small pill over the bottom of the message area; it counts
+  the replies that arrived meanwhile (`3 new messages`, or `Jump to latest`
+  when nothing new) and glides to the end on click, Enter or Space. The count is
+  taken relative to the row that was on screen when you left, falling back to
+  the departure row count if React unmounts that row; a transcript too short to
+  scroll never shows it, and it stays out of the way until you are a full screen
+  away, so a small nudge does not make it flicker.
+
 ## [0.11.1] - 2026-10-26
 
 ### Fixed
