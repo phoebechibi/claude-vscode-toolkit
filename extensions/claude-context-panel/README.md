@@ -26,6 +26,9 @@ The two data views follow the active Claude Code tab, so switching tabs switches
 the data. They are separate views with separate providers and timers: either can
 be open or closed without affecting the other.
 
+A status-bar item at the right shows today's token usage across every project on
+the machine; clicking it opens the full [Token Usage page](#token-usage).
+
 ### The Context view
 
 | Section | What it shows |
@@ -51,6 +54,30 @@ cache hit rate, median TTFT), using VS Code's theme chart palette so they adapt
 to light/dark and any installed theme. Durations, token totals, cost and request
 counts stay neutral, and a value that is not present renders as an em dash
 rather than a confident `0`.
+
+### Token usage
+
+The status bar carries a brief of **today**: total tokens and, when a price is
+known, the estimated cost. Its tooltip adds the input/output/cache split,
+requests, sessions, models and cache hit rate. Clicking it — or running
+`Claude Context Panel: Open Token Usage` from the Command Palette — opens an
+editor page:
+
+| Block | What it shows |
+|---|---|
+| **Today** | Today's tokens split into input, output, cache writes and cache reads, with cost, requests, sessions, models, cache hit rate and tool calls |
+| **Daily tokens** | The last 90 days as one column per day stacked by model; toggle **Total** / **Fresh** (fresh excludes cache reads), hover a day for its breakdown, click to pin the detail card |
+| **Token activity** | A 12-month heatmap with **Daily**, **Weekly** and **Cumulative** modes: per-day cells, one bar per week, or a running total through each week |
+| **Models** | All-time tokens, share and estimated cost per model; the four largest get their own color and the rest fold into **Other** |
+| **Most used plugins & skills** | Installed skills and MCP servers by invocation count, matching the reference page |
+
+The page reads every transcript under `~/.claude/projects`, including subagent
+transcripts, so the figure covers the whole machine rather than the current
+workspace. The first scan reads the full history (a few seconds on a large
+archive); later scans reopen only transcripts whose size or mtime changed, using
+a cache in the extension's global storage. Costs are estimates from the same
+price table the panel uses; a model with no known price is shown as `—` instead
+of an invented number. Nothing is uploaded.
 
 ### Which session it shows
 
@@ -138,7 +165,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.18.0.vsix
+npm run package        # produces claude-context-panel-0.19.0.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,
@@ -178,8 +205,9 @@ Everything is read from local files. The extension reads:
 
 Configuration is written only when you use the editors: the agent, skill, MCP
 and plugin settings files listed above, including deletion of an agent or skill
-file. Besides that, the only thing written is its own cached model-price list in
-the extension's global storage. The usage and knowledge views are read-only.
+file. Besides that, the only things written are its own cached model-price list
+and token-usage cache in the extension's global storage. The usage, token-usage
+and knowledge pages are read-only.
 
 Its only network call is one HTTPS GET to `openrouter.ai` for public model
 prices when `claudeContextPanel.pricingFetch` is on; it sends no session data

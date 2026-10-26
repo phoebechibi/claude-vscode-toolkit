@@ -18,6 +18,36 @@ enabled plugins contribute), MCP servers from user/project config and enabled
 plugins, and how many plugins are enabled out of installed.
 
 
+## Token Usage page
+
+The status-bar item and the editor page are a machine-wide aggregate, not a
+session view. They scan every `.jsonl` under `~/.claude/projects` — main session
+transcripts plus direct and workflow subagent transcripts — and group unique
+assistant requests by the local date of their record timestamp.
+
+Each request contributes input, output, cache-read and cache-write tokens. A
+request is priced at the model that actually served it, using the same table as
+the Context view. The page's **Fresh** chart mode excludes cache reads, which
+dominate a heavy agentic workload and make the raw total hard to compare by eye.
+A model with no price still counts toward tokens but adds no cost, and the page
+says so rather than presenting a partial total as complete.
+
+The heatmap has three modes, matching the reference page: **Daily** shades each
+cell by that day's tokens; **Weekly** makes each column a bar whose height is
+the week's total; **Cumulative** makes each column a bar whose height is the
+running total through that week. Weekly and cumulative bars are drawn with the
+same seven-row grid, so the busiest week is always seven cells tall.
+
+A transcript's contribution is cached with the file's size and mtime. A file
+that has not changed is not reopened; one that grew during this process is read
+from its last complete line; one that changed while VS Code was closed is read
+whole, because the cache stores totals rather than the message ids append
+parsing needs. Only token counts are cached, so a price change reprices the same
+counts. Tool calls are deduplicated by `tool_use` id, and a streamed message
+that appears more than once replaces its earlier contribution instead of adding
+a second one. A day's session count is the union of record `sessionId` values
+across the main and subagent transcripts.
+
 ## Subagents (Context view)
 
 A Task agent writes its own transcript under

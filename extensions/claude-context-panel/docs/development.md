@@ -9,14 +9,14 @@ From the extension directory (`extensions/claude-context-panel`):
 ```bash
 npm ci
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.18.0.vsix
+npm run package        # produces claude-context-panel-0.19.0.vsix
 ```
 
 Then either:
 
 ```bash
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
-  --install-extension claude-context-panel-0.18.0.vsix
+  --install-extension claude-context-panel-0.19.0.vsix
 ```
 
 or open the project folder in VS Code and press `F5` to launch an Extension
@@ -32,6 +32,9 @@ src/
   extension.ts   activation, both views' lifecycle, refresh loops, config editors
   tabTracker.ts  active-tab resolution, workspace state access
   scanner.ts     incremental transcript parsing and metric aggregation
+  usage-parse.ts per-transcript daily/model token counts and cache shape
+  token-usage.ts machine-wide usage service, disk cache and snapshot builder
+  token-usage-view.ts  status-bar brief and the Token Usage editor page
   estimate.ts    category estimation, skill/MCP enumeration
   pricing.ts     per-model token pricing
   knowledge.ts   task list, plan file and memory file readers (Knowledge view)
@@ -46,6 +49,8 @@ media/
   knowledge-section.js   Workflow/Background renderers, published on `window`
   knowledge.css    Knowledge view styles
   knowledge.js     Knowledge view renderer
+  token-usage.css  Token Usage page styles (editor area)
+  token-usage.js   Token Usage page renderer
   icon.svg             Context view icon
   knowledge-icon.svg   Knowledge view icon
 ```

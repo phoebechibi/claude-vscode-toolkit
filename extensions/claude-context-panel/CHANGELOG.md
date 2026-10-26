@@ -4,6 +4,25 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-10-26
+
+### Added
+
+- **Token Usage status bar and page.** A status-bar item at the right shows
+  today's token total — and the estimated cost when a price is known — across
+  every Claude Code project on the machine. Clicking it opens an editor page
+  with today's input/output/cache split, a 90-day model-stacked chart with
+  hover previews and a pinned day card, a 12-month activity heatmap with
+  Daily / Weekly / Cumulative modes, all-time model totals with estimated
+  cost, and the most-used skills and MCP servers.
+- The status-bar brief uses Claude Code's own `✻` mark; the status-bar API
+  cannot load an SVG, so the branded starburst glyph is used instead.
+- Transcripts are aggregated once into a cache keyed by file size and mtime;
+  later refreshes only reopen transcripts that changed, and running sessions
+  are read from their last complete line. Costs are computed from the current
+  price table, so a price change reprices the same counts.
+- `Open Token Usage` in the Command Palette.
+
 ## [0.18.0] - 2026-10-26
 
 ### Added

@@ -10,7 +10,7 @@ A monorepo of three independent, unofficial VS Code extensions that extend the C
 
 | Extension | What it does | Status |
 | --- | --- | --- |
-| [`extensions/claude-context-panel`](extensions/claude-context-panel) | Context window breakdown, turn timing, cost, and editors for subagents/skills/MCP/plugins. | Intended first public release. |
+| [`extensions/claude-context-panel`](extensions/claude-context-panel) | Context window breakdown, turn timing, cost, a status-bar brief and Token Usage page, and editors for subagents/skills/MCP/plugins. | Intended first public release. |
 | [`extensions/claude-changed-files-card`](extensions/claude-changed-files-card) | Collapsible changed-files card with one-click multi-diff review at the end of each Claude Code turn, plus chat syntax highlighting and typography. | Pre-release. |
 | [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | Session manager tweaks: full-width Search button, date grouping, aligned session rows. | Pre-release. |
 
@@ -19,7 +19,7 @@ A monorepo of three independent, unofficial VS Code extensions that extend the C
 These extensions work by integrating with parts of VS Code and Claude Code that are not public extension APIs:
 
 - Two of them (`claude-changed-files-card` and `claude-ui-tweaks`) patch the official `anthropic.claude-code` webview bundle append-only, between marker comments, so the original bundle content is preserved and the added code is clearly delimited.
-- One (`claude-context-panel`) reads Claude Code's local transcript files to compute its context, timing, and cost figures.
+- One (`claude-context-panel`) reads Claude Code's local transcript files to compute its context, timing, cost and daily token-usage figures.
 - `claude-ui-tweaks` can also append a marked block to VS Code's own workbench stylesheet (flat panel borders, hidden seams) and update the matching `product.json` checksum so the modified workbench still loads. That part writes to the VS Code installation, is on by default, and can be switched off independently.
 
 Because these approaches depend on the exact contents and layout of files shipped by other projects, the extensions are version-fragile: a Claude Code or VS Code update can change the files they target and break or degrade the extensions until they are updated.

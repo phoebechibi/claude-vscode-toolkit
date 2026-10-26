@@ -84,6 +84,12 @@ import { KnowledgeReader, readAgentTranscript, readWorkflows, type AgentTranscri
 // every tick for data this view never shows.
 import { IncrementalTranscript } from "./knowledge-parse";
 import { canMatchProcesses, killProcessGroup, matchBackgroundProcess, processTree } from "./processes";
+import { TokenUsageService } from "./token-usage";
+import {
+  TOKEN_USAGE_COMMAND,
+  TokenUsagePanel,
+  TokenUsageStatusBar,
+} from "./token-usage-view";
 
 const VIEW_ID = "claudeContextPanelView";
 const CUSTOMIZE_VIEW_ID = "claudeCustomizePanelView";
@@ -98,6 +104,10 @@ let outputChannel: vscode.OutputChannel | null = null;
 
 /** The one panel provider, held for deactivate-time disposal. */
 let panelProvider: PanelViewProvider | null = null;
+
+/** Cross-project token history and its status-bar brief. */
+let tokenUsageService: TokenUsageService | null = null;
+let tokenUsageStatusBar: TokenUsageStatusBar | null = null;
 
 /** Log from module-level helpers, which have no `this.log` to call. */
 function logToChannel(m: string): void {
@@ -204,6 +214,24 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const provider = new PanelViewProvider(context, log);
   panelProvider = provider;
+
+  // Today's token usage is a machine-wide figure, not a per-session one, so it
+  // has its own scanner and cache rather than riding the panel's session
+  // parser. The status-bar item is its always-visible surface; the editor page
+  // is the detail view behind a click.
+  const tokenUsage = new TokenUsageService(context, log, provider.pricingForShare());
+  tokenUsageService = tokenUsage;
+  const tokenStatus = new TokenUsageStatusBar(tokenUsage);
+  tokenUsageStatusBar = tokenStatus;
+  context.subscriptions.push(
+    tokenUsage,
+    tokenStatus,
+    vscode.commands.registerCommand(TOKEN_USAGE_COMMAND, () => {
+      TokenUsagePanel.open(context, tokenUsage);
+      void tokenUsage.refresh();
+    }),
+  );
+  tokenStatus.start();
   // The knowledge view shares the usage panel's TabTracker rather than building
   // its own: both views must resolve to the same session, and a second tracker
   // would race the first on the same workspace state databases.
@@ -1563,6 +1591,11 @@ export function deactivate(): void {
   // the view's own onDidDispose when the extension itself goes away.
   panelProvider?.dispose();
   panelProvider = null;
+  TokenUsagePanel.disposeCurrent();
+  tokenUsageStatusBar?.dispose();
+  tokenUsageStatusBar = null;
+  tokenUsageService?.dispose();
+  tokenUsageService = null;
 }
 
 /**
@@ -1750,6 +1783,15 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
    */
   trackerForShare(): TabTracker {
     return this.tracker;
+  }
+
+  /**
+   * The price table, for the machine-wide token-history scanner. Both read the
+   * same overrides and share one cache, so sharing the source also avoids a
+   * second fetch of the public model list.
+   */
+  pricingForShare(): PricingSource {
+    return this.pricing;
   }
 
   resolveWebviewView(

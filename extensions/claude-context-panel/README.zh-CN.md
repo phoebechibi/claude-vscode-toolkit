@@ -22,6 +22,8 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 
 两个数据视图都跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。它们是彼此独立的视图，各自拥有独立的数据提供器和定时器：打开或关闭其中一个不会影响另一个。
 
+右侧状态栏会显示今天在本机所有项目中的 token 用量；点击即可打开完整的 [Token usage 页面](#token-usage)。
+
 ### Context 视图
 
 | 区块 | 显示内容 |
@@ -37,6 +39,20 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 轮次统计的拆分刻意保持互斥：模型时间是生成，工具时间是执行，其余都算你的时间；这样长会话的耗时总能找到明确的归属，而不会被笼统归到工具上。TTFT 只统计由工具触发的轮次，因为你手动发起的轮次衡量的是你写提示词花了多久。Token 是会话的消耗量，不是上下文大小。完整方法（包括哪些数字是精确的、哪些是重建的）见 [measurement.md](docs/measurement.md)。
 
 只有本身具有明确好→坏方向的指标才会着色（上下文用量、缓存命中率、TTFT 中位数），配色使用 VS Code 主题的图表色板，因此能适配浅色/深色以及任何已安装主题。耗时、token 总量、成本和请求数保持中性色；缺省的值会显示为破折号，而不是一个笃定的 `0`。
+
+### Token usage
+
+状态栏会显示**今日**用量简讯：token 总量，以及有价格时的预估成本。悬停提示还会给出输入/输出/缓存拆分、请求数、会话数、模型数和缓存命中率。点击状态栏项（或在命令面板运行 `Claude Context Panel: Open Token Usage`）会打开一个编辑器页面：
+
+| 区块 | 显示内容 |
+|---|---|
+| **Today** | 今日 token 按输入、输出、缓存写入和缓存读取拆分，并显示成本、请求数、会话数、模型数、缓存命中率和工具调用次数 |
+| **Daily tokens** | 最近 90 天，每天一列、按模型堆叠；可切换 **Total** / **Fresh**（Fresh 不含缓存读取），悬停查看当天拆分，点击固定详情卡片 |
+| **Token activity** | 12 个月热力图，支持 **Daily**、**Weekly**、**Cumulative** 三种模式：按天着色、每周一根柱、或显示截至该周的累计量 |
+| **Models** | 各模型的历史总 token、占比和预估成本；最大的四个模型各有颜色，其余合并为 **Other** |
+| **Most used plugins & skills** | 按调用次数排序的已安装技能和 MCP 服务器，与参考页一致 |
+
+页面读取 `~/.claude/projects` 下的全部 transcript（包括子代理 transcript），因此统计覆盖整台机器，而不是当前工作区。首次扫描会读取完整历史（历史很多时需要几秒）；之后的扫描只重新打开大小或 mtime 发生变化的 transcript，并复用扩展全局存储中的缓存。成本与面板使用同一张价格表估算；没有价格的模型显示为 `—`，而不是编造一个数字。不会上传任何内容。
 
 ### 显示哪个会话
 
@@ -86,7 +102,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.18.0.vsix
+npm run package        # produces claude-context-panel-0.19.0.vsix
 ```
 
 然后用 `code --install-extension <file>.vsix` 安装生成的 `.vsix`，或者在 VS Code 中打开扩展目录并按 `F5` 启动 Extension Development Host。面板会以 **Claude Ctx** 出现在活动栏中。
@@ -108,7 +124,7 @@ transcript 必须已存在：至少要启动过一个 Claude Code 会话，才�
 - `~/.claude.json`，以及代理、技能、MCP 和插件配置文件——包括 `~/.claude/settings.json`、`.claude/settings.json`、`.claude/settings.local.json`、`.mcp.json`、`~/.claude/agents`、`~/.claude/skills`、`~/.claude/plugins/installed_plugins.json` 和 `~/.claude/plugins/known_marketplaces.json`；
 - 每个 VS Code `workspaceStorage` 的 `state.vscdb`——每个数据库都以只读方式就地打开且从不修改；编辑器短暂的写入锁会通过重试来容忍——用于建立标签页到会话的映射。
 
-只有在你使用编辑器时才会写入配置：即上面列出的代理、技能、MCP 和插件设置文件，包括删除某个代理或技能文件。除此之外，唯一会写入的是它自己缓存的模型价格列表，存放在扩展的全局存储中。用量视图和知识视图是只读的。
+只有在你使用编辑器时才会写入配置：即上面列出的代理、技能、MCP 和插件设置文件，包括删除某个代理或技能文件。除此之外，只会写入它自己缓存的模型价格列表和 token 用量缓存，存放在扩展的全局存储中。用量视图、Token usage 页面和知识视图都是只读的。
 
 它唯一的网络请求是在 `claudeContextPanel.pricingFetch` 开启时，向 `openrouter.ai` 发起一次 HTTPS GET 以获取公开的模型价格；该请求不发送任何会话数据，且可以关闭。除此之外没有任何数据离开本机。
 
