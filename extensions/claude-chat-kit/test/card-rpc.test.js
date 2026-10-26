@@ -1,0 +1,275 @@
+// Cards and tool durations arriving over RPC instead of through the model.
+const fs = require('fs');
+const path = require('path');
+
+const RENDERER = path.join(__dirname, '..', 'media', 'card-renderer.js');
+const code = fs.readFileSync(RENDERER, 'utf8');
+
+let fails = 0;
+const check = (n, c, x) => {
+  console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : ''));
+  if (!c) fails++;
+};
+
+class Node {
+  constructor(tag, cls) {
+    this.tagName = String(tag).toUpperCase();
+    this.nodeType = 1;
+    this.children = [];
+    this.parentNode = null;
+    this.className = cls || '';
+    this.attrs = {};
+    this.style = {};
+    this.dataset = {};
+    this.handlers = {};
+    this._text = '';
+  }
+  get childNodes() { return this.children; }
+  get firstChild() { return this.children[0] || null; }
+  get nextElementSibling() {
+    if (!this.parentNode) return null;
+    const sibs = this.parentNode.children;
+    return sibs[sibs.indexOf(this) + 1] || null;
+  }
+  get nextSibling() { return this.nextElementSibling; }
+  appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
+  insertBefore(c, ref) {
+    c.parentNode = this;
+    const i = ref ? this.children.indexOf(ref) : -1;
+    if (i < 0) this.children.push(c); else this.children.splice(i, 0, c);
+    return c;
+  }
+  removeChild(c) {
+    const i = this.children.indexOf(c);
+    if (i >= 0) this.children.splice(i, 1);
+    c.parentNode = null;
+  }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'class') this.className = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  hasAttribute(k) { return k in this.attrs; }
+  addEventListener(t, f) { (this.handlers[t] = this.handlers[t] || []).push(f); }
+  dispatch(t, ev) {
+    const e = ev || {};
+    e.preventDefault = () => {};
+    e.stopPropagation = () => {};
+    for (const f of (this.handlers[t] || []).slice()) f(e);
+  }
+  getBoundingClientRect() { return { top: 0, left: 0, width: 600, height: 400, bottom: 400, right: 600 }; }
+  set textContent(v) { this._text = String(v); this.children = []; }
+  get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
+
+  matches(sel) { return match(this, sel); }
+  querySelectorAll(sel) {
+    const out = [];
+    const walk = (n) => {
+      for (const c of n.children) {
+        if (match(c, sel)) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  closest(sel) {
+    for (let n = this; n; n = n.parentNode) if (match(n, sel)) return n;
+    return null;
+  }
+}
+
+function match(n, sel) {
+  if (!n || n.nodeType !== 1) return false;
+  if (sel === '[data-transcript-message]') return n.hasAttribute('data-transcript-message');
+  if (sel === '[data-ccf-tool]') return n.hasAttribute('data-ccf-tool');
+  let m = /^\[data-ccf-card-ts="(\d+)"\]$/.exec(sel);
+  if (m) return n.getAttribute('data-ccf-card-ts') === m[1];
+  m = /^\[data-bookmark-uuid="([\w-]+)"\]$/.exec(sel);
+  if (m) return n.getAttribute('data-bookmark-uuid') === m[1];
+  m = /^\[class\*='([\w-]+)'\]$/.exec(sel);
+  if (m) return n.className.indexOf(m[1]) >= 0;
+  return false;
+}
+
+function scenario() {
+  const body = new Node('body');
+  const box = new Node('div', 'messagesContainer_x');
+  box.clientHeight = 600;
+  box.scrollTop = 0;
+  body.appendChild(box);
+
+  const row = (cls, uuid) => {
+    const d = new Node('div', cls || 'message_x');
+    d.setAttribute('data-transcript-message', '1');
+    if (uuid) d.setAttribute('data-bookmark-uuid', uuid);
+    box.appendChild(d);
+    return d;
+  };
+  row();
+  row();
+
+  // Tool rows live inside a message row, the way the official view renders
+  // them; the card is expected to land after the last message, not among them.
+  const toolRow = (name) => {
+    const root = new Node('div', 'root_x');
+    root.setAttribute('data-ccf-tool', '0');
+    const summary = new Node('div', 'toolSummary_x');
+    const nm = new Node('span', 'toolNameText_x');
+    nm.textContent = name;
+    summary.appendChild(nm);
+    root.appendChild(summary);
+    const bodyEl = new Node('div', 'toolBody_x');
+    bodyEl.textContent = 'output of ' + name;
+    root.appendChild(bodyEl);
+    if (!holder) holder = row();
+    holder.appendChild(root);
+    return root;
+  };
+  let holder = null;
+
+  const doc = {
+    readyState: 'complete',
+    body,
+    head: new Node('head'),
+    documentElement: new Node('html'),
+    createElement: (t) => new Node(t),
+    createElementNS: (ns, t) => new Node(t),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    querySelector: (sel) => body.querySelector(sel),
+    querySelectorAll: (sel) => body.querySelectorAll(sel),
+  };
+  const intervals = [];
+  const window = {
+    __ccCfCardInstalled: false,
+    __ccSessionId: 'sid-12345678',
+    addEventListener: () => {},
+    getComputedStyle: () => ({ display: 'block' }),
+    CSS: { highlights: { set: () => {}, delete: () => {} } },
+  };
+  const sandbox = {
+    window,
+    document: doc,
+    console,
+    setTimeout: (f) => { f(); return 1; },
+    clearTimeout: () => {},
+    setInterval: (f) => { intervals.push(f); return intervals.length; },
+    MutationObserver: class { observe() {} },
+    Highlight: class { add() {} },
+    Date, JSON, Math, Object, Array, String, Number, RegExp, Promise, parseInt, isNaN, isFinite,
+  };
+  sandbox.globalThis = sandbox;
+  require('vm').createContext(sandbox);
+  require('vm').runInContext(code, sandbox);
+  return { box, row, toolRow, window, doc, cards: window.__ccfCards };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+(async () => {
+  // ---- a card the hook wrote arrives over RPC ------------------------------
+  const ctx = scenario();
+  ctx.toolRow('Read');
+  const payload = { version: 2, cwd: '/w', files: [{ p: 'a.js', s: 'modified', e: true }] };
+  let asked = 0;
+  ctx.window.__ccCards = () => {
+    asked++;
+    return Promise.resolve({ cards: [{ ts: 1000, payload }] });
+  };
+  let announced = 0;
+  ctx.window.__ccCardCap = () => { announced++; };
+
+  ctx.cards.poll();
+  await tick();
+  const mounted = ctx.box.querySelector('[data-ccf-card-ts="1000"]');
+  check('the payload from the host becomes a card', !!mounted, String(!!mounted));
+  check('a card with no message uuid goes to the end of the transcript', mounted &&
+    mounted.parentNode === ctx.box && ctx.box.children.indexOf(mounted) === ctx.box.children.length - 1,
+    String(mounted && ctx.box.children.indexOf(mounted)));
+
+  // ---- a card that names its message lands under that message -------------
+  const pinned = scenario();
+  const first = pinned.box.children[0];
+  first.setAttribute('data-bookmark-uuid', 'aaaaaaaa-1111-2222-3333-444444444444');
+  pinned.window.__ccCards = () => Promise.resolve({
+    cards: [{ ts: 2000, uuid: 'aaaaaaaa-1111-2222-3333-444444444444', payload }],
+  });
+  pinned.cards.poll();
+  await tick();
+  const placed = pinned.box.querySelector('[data-ccf-card-ts="2000"]');
+  check('the card is attached to its own turn, not the bottom',
+    !!placed && pinned.box.children.indexOf(placed) === 1,
+    String(placed && pinned.box.children.indexOf(placed)));
+
+  // ---- an older card whose turn is gone must not pile up at the bottom ----
+  const stale = scenario();
+  stale.window.__ccCards = () => Promise.resolve({ cards: [
+    { ts: 3000, uuid: 'bbbbbbbb-1111-2222-3333-444444444444', payload },
+    { ts: 4000, uuid: 'cccccccc-1111-2222-3333-444444444444', payload },
+  ] });
+  stale.cards.poll();
+  await tick();
+  check('an unplaceable older card is skipped, the newest still shows',
+    !stale.box.querySelector('[data-ccf-card-ts="3000"]') &&
+      !!stale.box.querySelector('[data-ccf-card-ts="4000"]'),
+    String(stale.box.querySelectorAll('[data-ccf-card-ts]').length));
+  check('the page announces card support', announced === 1, String(announced));
+
+  // ---- re-mounting is idempotent, and survives React dropping the node ----
+  ctx.cards.state.at = 0;
+  ctx.cards.poll();
+  await tick();
+  check('polling again does not duplicate the card',
+    ctx.box.querySelectorAll('[data-ccf-card-ts="1000"]').length === 1,
+    String(ctx.box.querySelectorAll('[data-ccf-card-ts="1000"]').length));
+
+  ctx.box.removeChild(mounted);
+  ctx.cards.state.at = 0;
+  ctx.cards.poll();
+  await tick();
+  check('a dropped card is mounted again on the next poll',
+    ctx.box.querySelectorAll('[data-ccf-card-ts="1000"]').length === 1);
+
+  // ---- no session id yet: stay quiet, so the hook keeps the fence path ----
+  const early = scenario();
+  let earlyAsked = 0;
+  early.window.__ccSessionId = undefined;
+  early.window.__ccCards = () => { earlyAsked++; return Promise.resolve({ cards: [] }); };
+  early.cards.poll();
+  await tick();
+  check('without a session id nothing is asked or announced', earlyAsked === 0);
+
+  // ---- tool durations -----------------------------------------------------
+  const t = scenario();
+  const r1 = t.toolRow('Read');
+  const r2 = t.toolRow('Bash');
+  const r3 = t.toolRow('Read');
+  t.window.__ccToolTimes = () => Promise.resolve({
+    // newest first, the way the host answers
+    tools: [
+      { id: 'c', name: 'Read', ms: 420 },
+      { id: 'b', name: 'Bash', ms: 5200 },
+      { id: 'a', name: 'Read', ms: 900 },
+    ],
+  });
+  t.cards.fetch();
+  await tick();
+  const ms = (root) => {
+    const span = root.querySelector("[class*='ccf-tool-ms']");
+    return span ? span.textContent : '';
+  };
+  check('the newest row takes the newest call of the same name',
+    ms(r3) === '· 420ms', ms(r3));
+  check('a different tool in between keeps its own time',
+    ms(r2) === '· 5.2s', ms(r2));
+  check('the oldest row takes the remaining call',
+    ms(r1) === '· 900ms', ms(r1));
+
+  // ---- a re-render must not stack a second span ---------------------------
+  t.cards.annotate();
+  check('annotating twice does not add a second span',
+    r1.querySelectorAll("[class*='ccf-tool-ms']").length === 1,
+    String(r1.querySelectorAll("[class*='ccf-tool-ms']").length));
+
+  console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
+  process.exit(fails ? 1 : 0);
+})();

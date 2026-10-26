@@ -576,6 +576,104 @@
     for (var i = 0; i < nodes.length; i++) upgradeOne(nodes[i]);
   }
 
+  // ---- cards written by the hook -----------------------------------------
+  // The Stop hook writes the payload next to the session's edit state instead
+  // of asking the model to print it, so a turn that changed files no longer
+  // costs an extra model turn. The host cannot push, so the page asks for the
+  // tail and re-mounts whatever a React re-render dropped.
+  var ROW_SEL = "[data-transcript-message]";
+  var CARD_TS = "data-ccf-card-ts";
+  var CARDS = { last: 0, at: 0, fetching: false, announced: 0 };
+  var ANNOUNCE_MS = 60000;
+
+  function mountPayloadCard(rec, newest) {
+    if (!rec || typeof rec.ts !== "number" || !rec.payload) return;
+    if (rec.ts > CARDS.last) CARDS.last = rec.ts;
+    try {
+      if (document.querySelector("[" + CARD_TS + '="' + rec.ts + '"]')) return;
+    } catch (e) {
+      return;
+    }
+    var card = buildCard(rec.payload);
+    if (!card) return;
+    card.setAttribute(CARD_TS, String(rec.ts));
+    // The hook names the message the card belongs under. Attaching it there
+    // rather than at the end means a reload puts every card back under its own
+    // turn instead of stacking the recent ones at the bottom.
+    var row = null;
+    if (typeof rec.uuid === "string") {
+      try {
+        row = document.querySelector('[data-bookmark-uuid="' + rec.uuid + '"]');
+      } catch (e) {
+        row = null;
+      }
+    }
+    if (row && row.parentNode) {
+      row.parentNode.insertBefore(card, row.nextSibling);
+      return;
+    }
+    // Its turn is not on screen (trimmed away, or not painted yet). Only the
+    // newest card may go to the end; older ones would read as this turn's.
+    if (!newest) return;
+    var rows = document.querySelectorAll(ROW_SEL);
+    var last = rows.length ? rows[rows.length - 1] : null;
+    if (last && last.parentNode) {
+      last.parentNode.insertBefore(card, last.nextSibling);
+      return;
+    }
+    var box = messagesBox();
+    if (box) box.appendChild(card);
+  }
+
+  function pollCards() {
+    if (typeof window.__ccCards !== "function") return;
+    // No session id yet means getSession has not run: there is nothing to name
+    // and nothing to announce either.
+    if (!window.__ccSessionId) return;
+    if (document.hidden) return;
+    var now = new Date().getTime();
+    // Re-announce periodically: the hook only trusts a recent claim, so a
+    // single dropped request would otherwise send every later turn back
+    // through the model.
+    if (!CARDS.announced || now - CARDS.announced > ANNOUNCE_MS) {
+      CARDS.announced = now;
+      if (typeof window.__ccCardCap === "function") {
+        try {
+          window.__ccCardCap();
+        } catch (e) {
+          /* the fence path stays in place */
+        }
+      }
+    }
+    if (CARDS.fetching) return;
+    if (now - CARDS.at < 1200) return;
+    CARDS.at = now;
+    CARDS.fetching = true;
+    var pending;
+    try {
+      pending = window.__ccCards(0);
+    } catch (e) {
+      CARDS.fetching = false;
+      return;
+    }
+    if (!pending || typeof pending.then !== "function") {
+      CARDS.fetching = false;
+      return;
+    }
+    pending.then(
+      function (res) {
+        CARDS.fetching = false;
+        var list = (res && res.cards) || [];
+        for (var i = 0; i < list.length; i++) {
+          mountPayloadCard(list[i], i === list.length - 1);
+        }
+      },
+      function () {
+        CARDS.fetching = false;
+      }
+    );
+  }
+
   // ---- pre-compaction history -------------------------------------------
   // Normally the recovered turns are spliced into the transcript itself (see
   // the getSession wrapper), which is where they belong. This block is the
@@ -1144,7 +1242,9 @@
       "." + TOOL_PREVIEW + "{display:none;margin-left:8px;font-size:11px;opacity:.45;" +
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;max-width:70%}" +
-      "[" + TOOL_ATTR + "='0'] > [class*='toolBody_']:not([class*='toolBodyGrid_']){display:none!important}";
+      "[" + TOOL_ATTR + "='0'] > [class*='toolBody_']:not([class*='toolBodyGrid_']){display:none!important}" +
+      "." + TOOL_MS + "{margin-left:6px;font-size:10.5px;opacity:.45;" +
+      "font-variant-numeric:tabular-nums;white-space:nowrap}";
     document.head.appendChild(style);
   }
 
@@ -1201,6 +1301,89 @@
       }
     });
     setToolOpen(root, summary, sig, open);
+  }
+
+  // ---- how long each tool took -------------------------------------------
+  // The transcript knows (tool_use line → matching tool_result line), the DOM
+  // does not: no row carries the call id. Both lists are chronological, so the
+  // page walks them from the newest end — the tail is the part both are sure
+  // to share — and pairs row N with the Nth-from-last call of the same name.
+  var TOOL_MS = "ccf-tool-ms";
+  var TIMES = { cache: null, at: 0, fetching: false };
+
+  function fmtMs(ms) {
+    if (ms < 1000) return Math.round(ms) + "ms";
+    var s = ms / 1000;
+    return (s < 10 ? s.toFixed(1) : String(Math.round(s))) + "s";
+  }
+
+  function toolRowName(summary) {
+    var nm = summary.querySelector ? summary.querySelector("[class*='toolNameText_']") : null;
+    return nm ? String(nm.textContent || "").trim() : "";
+  }
+
+  function annotateToolTimes() {
+    if (!TIMES.cache || !TIMES.cache.length) return;
+    var rows;
+    try {
+      rows = document.querySelectorAll("[" + TOOL_ATTR + "]");
+    } catch (e) {
+      return;
+    }
+    // The host answers newest first, so both cursors start at the newest end.
+    var cur = 0;
+    var total = TIMES.cache.length;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      var root = rows[i];
+      var summary = root.querySelector ? root.querySelector("[class*='toolSummary_']") : null;
+      if (!summary) continue;
+      var name = toolRowName(summary);
+      if (!name) continue;
+      var k = cur;
+      while (k < total && TIMES.cache[k].name !== name) k++;
+      // A row with no matching call left (still running, or not from this
+      // session) stays unlabelled; it must not steal the alignment of the
+      // older rows below it.
+      if (k >= total) continue;
+      var hit = TIMES.cache[k];
+      cur = k + 1;
+      if (root.getAttribute("data-ccf-ms") === "1") continue;
+      root.setAttribute("data-ccf-ms", "1");
+      var span = document.createElement("span");
+      span.className = TOOL_MS;
+      span.textContent = "· " + fmtMs(hit.ms);
+      summary.appendChild(span);
+    }
+  }
+
+  function fetchToolTimes() {
+    if (typeof window.__ccToolTimes !== "function" || !window.__ccSessionId) return;
+    if (TIMES.fetching) return;
+    var now = new Date().getTime();
+    if (TIMES.cache && now - TIMES.at < 20000) return;
+    TIMES.fetching = true;
+    var pending;
+    try {
+      pending = window.__ccToolTimes(0);
+    } catch (e) {
+      TIMES.fetching = false;
+      return;
+    }
+    if (!pending || typeof pending.then !== "function") {
+      TIMES.fetching = false;
+      return;
+    }
+    pending.then(
+      function (res) {
+        TIMES.fetching = false;
+        TIMES.cache = res && Array.isArray(res.tools) ? res.tools : [];
+        TIMES.at = new Date().getTime();
+        annotateToolTimes();
+      },
+      function () {
+        TIMES.fetching = false;
+      }
+    );
   }
 
   function syncToolRows() {
@@ -3117,6 +3300,14 @@
   }
 
   window.__ccfFind = { open: openFind, close: closeFind, run: runFind, state: FIND, summaries: syncSummaryRows };
+  window.__ccfCards = {
+    poll: pollCards,
+    mount: mountPayloadCard,
+    fetch: fetchToolTimes,
+    annotate: annotateToolTimes,
+    state: CARDS,
+    times: TIMES,
+  };
 
   function start() {
     if (!document || !document.body) return;
@@ -3148,7 +3339,10 @@
     // Safety net for partial-fence finalization and virtualised re-renders.
     setInterval(function () {
       scan(document);
+      pollCards();
+      fetchToolTimes();
       syncToolRows();
+      if (TIMES.cache) annotateToolTimes();
       syncSummaryRows();
       syncChannel();
       // React can drop the block while re-rendering the transcript.
@@ -3179,6 +3373,8 @@
 
     requestHistory();
     mountEarlier();
+    pollCards();
+    fetchToolTimes();
     syncToolRows();
     syncSummaryRows();
     syncRail();

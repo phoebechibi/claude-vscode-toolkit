@@ -154,7 +154,10 @@ function pruneOldState() {
   try {
     const now = Date.now();
     for (const name of fs.readdirSync(STATE_DIR)) {
-      if (!name.endsWith('.json') || name === 'hosts.json') continue;
+      // capability.json is written by the page, not by a turn, so its mtime can
+      // be days old while the window is still open; pruning it would put the
+      // hook back on the model-echo path for no reason.
+      if (!name.endsWith('.json') || name === 'hosts.json' || name === 'capability.json') continue;
       const f = path.join(STATE_DIR, name);
       try {
         if (now - fs.statSync(f).mtimeMs > STATE_TTL_MS) fs.unlinkSync(f);
@@ -365,6 +368,105 @@ function buildPayload(fresh) {
   };
 }
 
+// The page writes this once its card renderer is running and has the RPC to
+// fetch payloads. Only then may the hook stop asking the model to echo the
+// fence; without it (old webview, renderer turned off) the echo is still the
+// only path that puts a card on screen.
+const CAP_TTL_MS = 5 * 60 * 1000;
+
+function cardsCapable(sessionId) {
+  try {
+    const cap = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'capability.json'), 'utf8'));
+    const at = cap && cap.sessions && cap.sessions[String(sessionId || '')];
+    // Fresh, and for THIS session: a window whose page cannot render cards
+    // must not silence the fence for another window's session, and a claim
+    // left behind by a page that is gone must not outlive it.
+    return typeof at === 'number' && Date.now() - at < CAP_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+// The row this card belongs under. The view marks every message with its
+// uuid, so the card can be attached to the exact turn instead of "wherever the
+// transcript ends" — which is what makes it survive a reload with the right
+// neighbours.
+function transcriptFile(sessionId) {
+  const base = path.join(claudeHome(), 'projects');
+  let dirs = [];
+  try {
+    dirs = fs.readdirSync(base);
+  } catch {
+    return null;
+  }
+  for (const d of dirs) {
+    const f = path.join(base, d, String(sessionId) + '.jsonl');
+    try {
+      if (fs.statSync(f).isFile()) return f;
+    } catch {
+      /* next directory */
+    }
+  }
+  return null;
+}
+
+function lastAssistantUuid(sessionId) {
+  const file = transcriptFile(sessionId);
+  if (!file) return null;
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+  } catch {
+    return null;
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, 131072);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    const lines = buf.toString('utf8').split('\n');
+    // With a partial first line, start at index 1: half a record parses as
+    // nothing and would only cost a JSON.parse.
+    for (let i = lines.length - 1; i >= (size > len ? 1 : 0); i--) {
+      const line = lines[i];
+      if (!line || line.indexOf('"type":"assistant"') < 0) continue;
+      try {
+        const o = JSON.parse(line);
+        if (o && o.type === 'assistant' && typeof o.uuid === 'string' && o.uuid) return o.uuid;
+      } catch {
+        /* torn line */
+      }
+    }
+  } catch {
+    /* unreadable: the card falls back to the end of the transcript */
+  } finally {
+    try {
+      fs.closeSync(fd);
+    } catch {
+      /* already closed */
+    }
+  }
+  return null;
+}
+
+function appendCard(sessionId, payload) {
+  const safe = String(sessionId || 'unknown').replace(makeSafeRegex(), '_');
+  const file = path.join(STATE_DIR, safe + '.cards.json');
+  let data = { cards: [] };
+  try {
+    const cur = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (cur && Array.isArray(cur.cards)) data = cur;
+  } catch {
+    /* first card, or a torn file: start over */
+  }
+  const entry = { ts: Date.now(), payload };
+  const uuid = lastAssistantUuid(sessionId);
+  if (uuid) entry.uuid = uuid;
+  data.cards.push(entry);
+  if (data.cards.length > 40) data.cards = data.cards.slice(-40);
+  atomicWrite(file, JSON.stringify(data));
+}
+
 function handleStop(input) {
   const file = statePath(input.session_id);
   let output = null;
@@ -383,9 +485,23 @@ function handleStop(input) {
     const payload = buildPayload(fresh);
     if (!payload.files.length) return;
 
+    // Preferred path: hand the payload over on disk. Nothing goes back to the
+    // model, so the turn ends where it ended. A failed write falls through to
+    // the fence rather than losing the card.
+    let onDisk = false;
+    if (cardsCapable(input.session_id)) {
+      try {
+        appendCard(input.session_id, payload);
+        onDisk = true;
+      } catch {
+        /* disk full or read-only: the fence below still delivers it */
+      }
+    }
+
     state.reported = state.entries.length;
     saveState(file, state);
     pruneOldState();
+    if (onDisk) return;
 
     // This runs at Stop, after the answer has already been delivered. Saying so
     // explicitly is what keeps the model from restating that answer: the only

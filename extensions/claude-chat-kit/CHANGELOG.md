@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.35] - 2026-10-27
+
+### Changed
+
+- **The changed-files card no longer costs an extra model turn.** It used to
+  travel back as `additionalContext` and the model printed it as a fence, which
+  woke the model again after the answer was already delivered — and made it
+  repeat itself. The Stop hook now writes the payload next to the session's
+  edit state and the page fetches it; nothing goes to the model. The fence path
+  stays as the fallback, gated by a `capability.json` the page writes once its
+  renderer is running, so an older webview or a disabled renderer still gets
+  its card.
+
+### Added
+
+- **Every tool row shows how long it took** (C-8). The transcript pairs
+  `tool_use` with the matching `tool_result` by id; the view matches rendered
+  rows to those calls by name, newest first, and appends `· 1.2s`. Calls that
+  never returned are left unlabelled rather than reported as instant.
+
 ## [0.11.34] - 2026-10-27
 
 ### Fixed

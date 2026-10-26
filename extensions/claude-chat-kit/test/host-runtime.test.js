@@ -22,8 +22,8 @@ const check = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' â€
 const mod = new Module(require('./helpers').ART + '/cc-host-fn.js');
 mod.filename = require('./helpers').ART + '/cc-host-fn.js';
 mod.paths = Module._nodeModulePaths('/tmp');
-mod._compile(HOST_FN + '\nmodule.exports={ccReviewDiffs,ccFileStats,ccReviewMarkers,ccHunkMarkers,ccHistRecord,ccTruncateSession};\n', require('./helpers').ART + '/cc-host-fn.js');
-const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession } = mod.exports;
+mod._compile(HOST_FN + '\nmodule.exports={ccReviewDiffs,ccFileStats,ccReviewMarkers,ccHunkMarkers,ccHistRecord,ccTruncateSession,ccReadCards,ccToolTimes,ccWriteCap,ccStateDir};\n', require('./helpers').ART + '/cc-host-fn.js');
+const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession, ccReadCards, ccToolTimes, ccWriteCap, ccStateDir } = mod.exports;
 
 (async () => {
   // ---- temp repo -----------------------------------------------------------
@@ -209,6 +209,68 @@ const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession } = mod.ex
   check('an unknown session is refused', noSession.ok === false && /not found/.test(noSession.error), noSession.error);
   const junk = await ccTruncateSession('../../etc/passwd', ANCHOR);
   check('a path is not a session id', junk.ok === false && junk.error === 'bad input', junk.error);
+
+  // ---- card payloads and tool durations ----------------------------------
+  const h2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ccf-cards-'));
+  const p2 = path.join(h2, 'projects', 'p1');
+  fs.mkdirSync(p2, { recursive: true });
+  const SID2 = '22222222-3333-4444-5555-666666666666';
+  const t0 = '2026-10-27T01:00:00.000Z';
+  const stamp = (s) => '2026-10-27T01:00:' + String(s).padStart(2, '0') + '.000Z';
+  fs.writeFileSync(path.join(p2, SID2 + '.jsonl'), [
+    JSON.stringify({ type: 'assistant', timestamp: t0, message: { content: [
+      { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: '/w/a.js' } },
+      { type: 'tool_use', id: 't2', name: 'Bash', input: { command: 'sleep 2' } },
+    ] } }),
+    JSON.stringify({ type: 'user', timestamp: stamp(1), message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } }),
+    JSON.stringify({ type: 'user', timestamp: stamp(3), message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: 'done' }] } }),
+    // A call whose result never arrived must be left out, not reported as 0.
+    JSON.stringify({ type: 'assistant', timestamp: stamp(4), message: { content: [
+      { type: 'tool_use', id: 't3', name: 'Grep', input: { pattern: 'x' } },
+    ] } }),
+  ].join('\n') + '\n');
+  process.env.CLAUDE_CONFIG_DIR = h2;
+
+  const times = ccToolTimes(SID2, 0);
+  check('tool durations are paired by id', JSON.stringify(times.tools) ===
+    JSON.stringify([{ id: 't2', name: 'Bash', ms: 3000 }, { id: 't1', name: 'Read', ms: 1000 }]),
+    JSON.stringify(times.tools));
+  check('an unanswered call is omitted', times.tools.every((t) => t.id !== 't3'));
+  check('an unknown session yields no tools', ccToolTimes('99999999-0000-0000-0000-000000000000', 0).tools.length === 0);
+
+  check('the state dir follows CLAUDE_CONFIG_DIR', ccStateDir() === path.join(h2, 'hooks', '.changed-files-state'));
+  fs.mkdirSync(ccStateDir(), { recursive: true });
+  fs.writeFileSync(path.join(ccStateDir(), SID2 + '.cards.json'), JSON.stringify({ cards: [
+    { ts: 100, uuid: 'aaaaaaaa-1111-2222-3333-444444444444', payload: { version: 2, cwd: '/w', files: [{ p: 'a.js', s: 'modified', e: true }] } },
+    { ts: 200, uuid: 'not a uuid"><img src=x>', payload: { version: 2, cwd: '/w', files: [{ p: 'b.js', s: 'written', e: true }] } },
+    { ts: 300, payload: { nope: true } },
+  ] }));
+  const cards = ccReadCards(SID2, 0);
+  check('cards come back newest-last and malformed entries are dropped',
+    cards.cards.length === 2 && cards.cards[1].ts === 200 && cards.cards[1].payload.files[0].p === 'b.js',
+    JSON.stringify(cards.cards.map((c) => c.ts)));
+  check('a valid message uuid is passed through', cards.cards[0].uuid === 'aaaaaaaa-1111-2222-3333-444444444444',
+    String(cards.cards[0].uuid));
+  check('an unsafe uuid is dropped, not forwarded', !('uuid' in cards.cards[1]));
+  check('after skips what the page already mounted',
+    ccReadCards(SID2, 100).cards.length === 1, JSON.stringify(ccReadCards(SID2, 100).cards.map((c) => c.ts)));
+  check('no cards for an unknown session', ccReadCards('99999999-0000-0000-0000-000000000000', 0).cards.length === 0);
+
+  ccWriteCap(SID2);
+  ccWriteCap('33333333-4444-5555-6666-777777777777');
+  const cap = JSON.parse(fs.readFileSync(path.join(ccStateDir(), 'capability.json'), 'utf8'));
+  check('the capability file names the sessions that can render cards',
+    cap.cards === true && typeof cap.ts === 'number' &&
+      typeof cap.sessions[SID2] === 'number' && Object.keys(cap.sessions).length === 2,
+    JSON.stringify(cap));
+  check('a torn capability file is rejected instead of throwing',
+    (() => { fs.writeFileSync(path.join(ccStateDir(), 'capability.json'), '{'); return true; })(),
+    'written');
+  ccWriteCap(SID2);
+  const cap2 = JSON.parse(fs.readFileSync(path.join(ccStateDir(), 'capability.json'), 'utf8'));
+  check('a corrupt file is replaced, not appended to',
+    Object.keys(cap2.sessions).length === 1 && cap2.sessions[SID2] > 0, JSON.stringify(cap2));
+  fs.rmSync(h2, { recursive: true, force: true });
 
   if (savedCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = savedCfg;

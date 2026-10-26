@@ -48,6 +48,10 @@ const REVIEW =
   'window.__ccReviewFiles=(f,t)=>this.sendRequest({type:"cc_review",files:f,title:t});' +
   'window.__ccFileStats=(f)=>this.sendRequest({type:"cc_stats",files:f});' +
   HISTORY;
+// Appended after the review bridge from 0.11.5 on. It carries no marker of its
+// own, so it has to be enumerated: the marker->OPEN cut stops before it.
+const REWIND =
+  'window.__ccRewind=(s,a)=>this.sendRequest({type:"cc_rewind",session:s,at:a},window.__ccChannelId);';
 // 0.7.x wrote the review bridge without the history bridge.
 const REVIEW_V2 =
   'window.__ccReviewFiles=(f,t)=>this.sendRequest({type:"cc_review",files:f,title:t});' +
@@ -106,7 +110,9 @@ function stripBundle(src) {
   const anchored = [];
   for (const marker of ['/*cc-cf-open-a*/', '/*cc-cf-open-b*/', '/*cc-cf-open-d*/']) {
     anchored.push(
+      marker + CHANNEL + SESSION + OPEN + REVIEW + REWIND,
       marker + CHANNEL + SESSION + OPEN + REVIEW,
+      marker + CHANNEL + OPEN + REVIEW + REWIND,
       marker + CHANNEL + OPEN + REVIEW,
       marker + OPEN + REVIEW,
       marker + OPEN + REVIEW_V2,
@@ -122,6 +128,7 @@ function stripBundle(src) {
     '/*cc-cf-diffs*/' + OLD_DIFFS,
     '/*cc-cf-diffs-live*/' + OLD_DIFFS,
     '/*cc-cf-open*/' + OLD_OPEN,
+    '\n;/*cc-changed-files-card-gen42*/',
     '\n;/*cc-changed-files-card-gen41*/',
     '\n;/*cc-changed-files-card-gen40*/',
     '\n;/*cc-changed-files-card-gen39*/',
@@ -176,6 +183,12 @@ function stripBundle(src) {
     '$1)return{messages:$,removedIndices:[]}',
   );
   for (const snip of anchored) out = out.split(snip).join('');
+  // Catch-all for a bridge this list does not spell out (the set grows every
+  // release, and a marker-less line is invisible to the checks above).
+  out = out.replace(
+    /window\.__(?:ccFileOpen|ccReviewFiles|ccFileStats|ccHistory|ccRewind)=[^;]*;/g,
+    '',
+  );
   out = out.split('sendInput($,J,Z,X){/*cc-cf-open*/').join('sendInput($,J,Z,X){');
   for (const [open, close] of [
     ['/*cc-changed-files-card-start*/', '/*cc-changed-files-card-end*/'],

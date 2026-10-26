@@ -103,6 +103,64 @@ check('the hook message is marked as automated and fence-only',
 // ---- the report is not repeated -------------------------------------------
 check('no further turn after the payload was delivered', run({ hook_event_name: 'Stop', session_id: 's1' }) === '');
 
+// ---- once the page can fetch cards, nothing goes back to the model -------
+// The page writes capability.json when its card renderer is running. From then
+// on the hook writes the payload beside the session state and stays silent,
+// so a changed turn no longer costs an extra model turn.
+fs.writeFileSync(path.join(stateDir, 'capability.json'),
+  JSON.stringify({ cards: true, ts: Date.now(), sessions: { s1: Date.now() } }));
+// The CLI has already written the turn by the time Stop runs, so the hook can
+// name the message the card belongs under.
+const projDir = path.join(home, 'projects', 'p1');
+fs.mkdirSync(projDir, { recursive: true });
+const LAST_UUID = 'aaaaaaaa-1111-2222-3333-444444444444';
+fs.writeFileSync(
+  path.join(projDir, 's1.jsonl'),
+  [
+    JSON.stringify({ type: 'user', uuid: 'u1', origin: { kind: 'human' }, message: { content: 'hi' } }),
+    JSON.stringify({ type: 'assistant', uuid: LAST_UUID, message: { content: [{ type: 'text', text: 'done' }] } }),
+  ].join('\n') + '\n',
+);
+post('Edit', { file_path: 'a.js', old_string: 'one\nTWO\nthree\n', new_string: 'one\nTWO\nTHREE\n' });
+const quiet = run({ hook_event_name: 'Stop', session_id: 's1' });
+check('a card-capable page gets no additionalContext', quiet === '', quiet.slice(0, 120));
+const cardsPath = path.join(stateDir, 's1.cards.json');
+let cards = null;
+try { cards = JSON.parse(fs.readFileSync(cardsPath, 'utf8')); } catch { /* below */ }
+check('the payload is written where the host reads it',
+  cards && cards.cards.length === 1 && cards.cards[0].payload.files[0].p === 'a.js',
+  cards ? JSON.stringify(cards.cards.map((c) => c.ts)) : 'missing');
+check('the written payload carries the turn\'s line count',
+  cards && cards.cards[0].payload.files[0].add === 1 && cards.cards[0].payload.files[0].del === 1,
+  cards && JSON.stringify(cards.cards[0].payload.files[0]));
+check('the card names the message it belongs under',
+  cards && cards.cards[0].uuid === LAST_UUID, cards && cards.cards[0].uuid);
+
+// A second turn appends rather than replacing, so a poll that started before
+// the turn finished still finds its card.
+post('Write', { file_path: 'b.js', content: 'a\nb\nc\n' });
+run({ hook_event_name: 'Stop', session_id: 's1' });
+cards = JSON.parse(fs.readFileSync(cardsPath, 'utf8'));
+check('later turns append to the same file', cards.cards.length === 2,
+  String(cards.cards.length));
+
+// ---- the claim must be fresh and for this session ------------------------
+const capPath = path.join(stateDir, 'capability.json');
+post('Edit', { file_path: 'a.js', old_string: 'one\nTWO\nTHREE\n', new_string: 'one\nTWO\nTHREE\nfour\n' });
+fs.writeFileSync(capPath, JSON.stringify({ cards: true, sessions: { s1: Date.now() - 10 * 60 * 1000 } }));
+const staleCtx = stopContext();
+check('an expired claim falls back to the fence', !!staleCtx && /```changed-files/.test(staleCtx),
+  String(staleCtx === null));
+post('Edit', { file_path: 'a.js', old_string: 'one\nTWO\nTHREE\nfour\n', new_string: 'one\nTWO\nTHREE\nfour\nfive\n' });
+fs.writeFileSync(capPath, JSON.stringify({ cards: true, sessions: { 'another-session': Date.now() } }));
+const foreignCtx = stopContext();
+check('another window\'s claim does not silence this session\'s fence',
+  !!foreignCtx && /```changed-files/.test(foreignCtx), String(foreignCtx === null));
+
+// ---- and the marker still advances, so switching back does not replay ----
+fs.unlinkSync(capPath);
+check('without the capability the fence comes back', stopContext() === null);
+
 fs.rmSync(home, { recursive: true, force: true });
 fs.rmSync(work, { recursive: true, force: true });
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');

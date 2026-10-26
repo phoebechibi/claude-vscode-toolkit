@@ -30,11 +30,16 @@ function check(name, cond, extra) {
 }
 
 // -- 1. strip the bundle that is actually installed today (0.5-era patch) ---
-const live = fs.readFileSync(path.join(os.homedir(), '.vscode/extensions/anthropic.claude-code-2.1.310-darwin-arm64/webview/index.js'), 'utf8');
+const LIVE_DIR = require('./helpers').liveExtension();
+if (!LIVE_DIR) throw new Error('no installed claude-code extension to test against');
+const live = fs.readFileSync(path.join(LIVE_DIR, 'webview/index.js'), 'utf8');
 const liveStripped = stripBundle(live);
 check('live has our markers before strip', OUR.test(live));
 check('live strips clean', !OUR.test(liveStripped),
   (liveStripped.match(/cc-cf-open|cc-cf-diffs|cc-changed-files-card|cc-chat-polish/g) || []).join(','));
+check('no bridge assignment survives the live strip',
+  !/window\.__(?:ccFileOpen|ccReviewFiles|ccFileStats|ccHistory|ccRewind)=/.test(liveStripped),
+  (liveStripped.match(/window\.__cc[A-Za-z]+=/g) || []).join(',') || 'clean');
 check('live keeps ui-tweaks', liveStripped.includes('cc-session-tweaks-end') && liveStripped.includes('__ccStweaksOpts'));
 check('live stripped ends with newline', /\n$/.test(liveStripped), JSON.stringify(liveStripped.slice(-6)));
 check('live stripped parses', (() => { try { new Function(liveStripped); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
@@ -53,19 +58,20 @@ const ANCHOR = {
 };
 const OPEN = konst('OPEN_SNIPPET');
 const REVIEW = konst('REVIEW_V1_SNIPPET') + konst('STATS_SNIPPET') + konst('HISTORY_SNIPPET');
+const REWIND = konst('REWIND_SNIPPET');
 const CH = konst('CHANNEL_SNIPPET') + konst('SESSION_SNIPPET');
 const GEN = konst('PATCH_GEN');
 const card = fs.readFileSync(path.join(EXT, 'media/card-renderer.js'), 'utf8').trim();
 const polish = fs.readFileSync(path.join(EXT, 'media/chat-polish.js'), 'utf8').trim();
 
-let base = fs.readFileSync(path.join(os.homedir(), '.vscode/extensions/anthropic.claude-code-2.1.310-darwin-arm64/webview/index.js.ccbak'), 'utf8');
+let base = fs.readFileSync(path.join(LIVE_DIR, 'webview/index.js.ccbak'), 'utf8');
 const pristine = base;
 let out = base;
 const rep = [
-  [ANCHOR.A, ANCHOR.A + M.A + OPEN + REVIEW],
-  [ANCHOR.B, ANCHOR.B + M.B + OPEN + REVIEW],
+  [ANCHOR.A, ANCHOR.A + M.A + OPEN + REVIEW + REWIND],
+  [ANCHOR.B, ANCHOR.B + M.B + OPEN + REVIEW + REWIND],
   [ANCHOR.C, ANCHOR.C + M.C + OPEN],
-  [ANCHOR.D, ANCHOR.D + M.D + CH + OPEN + REVIEW],
+  [ANCHOR.D, ANCHOR.D + M.D + CH + OPEN + REVIEW + REWIND],
 ];
 for (const [a, r] of rep) {
   const n = out.split(a).length - 1;

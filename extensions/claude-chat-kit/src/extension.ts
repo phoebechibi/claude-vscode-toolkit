@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen41*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen42*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -185,6 +185,13 @@ const SESSION_SNIPPET =
   '},2500);}catch(e){}};' +
   'this.getSession=function(sid,purpose){var p=_ccGs(sid,purpose);' +
   'if(!p||typeof p.then!=="function"||purpose==="diff_refresh")return p;' +
+  // The card no longer travels back through the model: the hook writes it and
+  // the page fetches it. These bridges carry the session id for that, and stay
+  // inside this snippet so an upgrade strips them with the rest of the hook.
+  'window.__ccSessionId=sid;' +
+  'window.__ccCards=function(a){return _ccSelf.sendRequest({type:"cc_cards",sessionId:sid,after:a||0});};' +
+  'window.__ccToolTimes=function(l){return _ccSelf.sendRequest({type:"cc_tool_times",sessionId:sid,limit:l||0});};' +
+  'window.__ccCardCap=function(){try{_ccSelf.sendRequest({type:"cc_cap",sessionId:sid});}catch(e){}};' +
   'window.__ccHistMore=false;window.__ccRowExtra=0;' +
   'return p.then(function(res){' +
   'if(!res||!Array.isArray(res.messages)||!res.messages.length){window.__ccHistState="none";_ccRp({why:"no-messages"});return res;}' +
@@ -302,6 +309,31 @@ const HOST_CASE_SNIPPET =
   'const fr=await ccFindHistory(sid3,$.request.query,$.request.limit);' +
   'ccLog("find "+JSON.stringify({q:$.request.query,hits:fr.matches.length,scanned:fr.scanned}));' +
   'return Object.assign({type:"cc_find_response"},fr);}' +
+  // The card the Stop hook just wrote for this turn. The view polls it rather
+  // than receiving a push because the hook runs in its own process, outside
+  // this one. `after` is 0 in practice: the page re-asks for the tail every
+  // couple of seconds so a React re-render that drops the node can be undone.
+  'case"cc_cards":{' +
+  'const g5=$.channelId||$.request.channelId,' +
+  'ch5=g5&&typeof this.channels.get==="function"?this.channels.get(g5):void 0,' +
+  'sid5=ch5&&ch5.sessionId||$.request.sessionId,' +
+  'cr=ccReadCards(sid5,$.request.after);' +
+  'if(cr.cards.length)ccLog("cards "+cr.cards.length+" sid "+String(sid5||"").slice(0,8));' +
+  'return Object.assign({type:"cc_cards_response"},cr);}' +
+  // Sent by the page once it is running. The hook only stops asking the model
+  // for the fence while this exists, so an old webview or a turned-off
+  // renderer keeps the echo path instead of silently losing the card.
+  'case"cc_cap":{' +
+  'const g7=$.channelId||$.request.channelId,' +
+  'ch7=g7&&typeof this.channels.get==="function"?this.channels.get(g7):void 0;' +
+  'ccWriteCap(ch7&&ch7.sessionId||$.request.sessionId);' +
+  'return {type:"cc_cap_response",ok:true};}' +
+  'case"cc_tool_times":{' +
+  'const g6=$.channelId||$.request.channelId,' +
+  'ch6=g6&&typeof this.channels.get==="function"?this.channels.get(g6):void 0,' +
+  'sid6=ch6&&ch6.sessionId||$.request.sessionId,' +
+  'tt=ccToolTimes(sid6,$.request.limit);' +
+  'return Object.assign({type:"cc_tool_times_response"},tt);}' +
   // The view knows its channel id; the channel knows its session id; the
   // session id names the transcript on disk. ready:false means "no channel yet",
   // which the webview retries rather than treating as "nothing to show".
@@ -427,7 +459,7 @@ const HOST_FN = [
   // The webview drops every turn before the last compaction; the transcript
   // JSONL on disk still has them. Parsed once per file revision (mtime+size),
   // because a compaction-prone session is long and this runs on demand.
-  "var ccHistCache=Object.create(null);",
+  "var ccHistCache=Object.create(null),ccToolCache={k:null,r:null};",
   // console.log from the official host goes nowhere readable, so the record
   // goes to a file both halves can append to.
   "function ccLog(msg){try{",
@@ -760,6 +792,94 @@ const HOST_FN = [
   'try{fs.writeFileSync(tmp,buf.slice(0,end));fs.renameSync(tmp,file);}',
   'catch(e){try{fs.unlinkSync(tmp);}catch(e2){}try{fs.unlinkSync(bak);}catch(e3){}out.error="could not rewrite the transcript";return out;}',
   'out.ok=true;out.backup=bak;out.tailBytes=tail.length;return out;}',
+  // ---- pending card payloads ---------------------------------------------
+  // The Stop hook used to return the payload through additionalContext and ask
+  // the model to print it, which burns an extra model turn on every response
+  // that changed a file. It now writes the payload next to the session's edit
+  // state and the view fetches it; the fence survives only as the fallback for
+  // a page that has not announced support.
+  "function ccStateDir(){",
+  'var os=require("os"),path=require("path"),cfg=process.env.CLAUDE_CONFIG_DIR;',
+  'return path.join(cfg&&cfg.trim()?cfg.trim():path.join(os.homedir(),".claude"),"hooks",".changed-files-state");}',
+  "function ccReadCards(id,after){",
+  'var fs=require("fs"),path=require("path");',
+  'if(typeof id!=="string"||!id)return {cards:[]};',
+  'var safe=id.replace(/[^a-zA-Z0-9_.-]/g,"_"),raw,data,list=[],out=[],i,c;',
+  'try{raw=fs.readFileSync(path.join(ccStateDir(),safe+".cards.json"),"utf8");}catch(e){return {cards:[]};}',
+  "try{data=JSON.parse(raw);}catch(e){return {cards:[]};}",
+  "if(data&&Array.isArray(data.cards))list=data.cards;",
+  "for(i=0;i<list.length;i++){c=list[i];",
+  'if(!c||typeof c.ts!=="number"||!c.payload||!Array.isArray(c.payload.files))continue;',
+  "if(after&&c.ts<=after)continue;",
+  // The uuid lets the page put the card under the turn it belongs to; an
+  // unvalidated string must not reach a selector, so only a plain id passes.
+  'if(typeof c.uuid==="string"&&/^[A-Za-z0-9_-]{8,64}$/.test(c.uuid))out.push({ts:c.ts,uuid:c.uuid,payload:c.payload});',
+  "else out.push({ts:c.ts,payload:c.payload});}",
+  "return {cards:out.slice(-6)};}",
+  // The page announces itself here. Its absence is what keeps the hook on the
+  // fence path: an older webview bundle, or a card renderer that was turned
+  // off, must never lose the card just because the host can serve one.
+  // Announced per session, not machine-wide: a window whose page cannot render
+  // cards must never suppress the fence for another window's session. The
+  // timestamp keeps a stale claim from outliving the page that made it.
+  "function ccWriteCap(id){",
+  'var fs=require("fs"),path=require("path"),dir=ccStateDir(),file=path.join(dir,"capability.json"),',
+  "data={cards:true,ts:Date.now(),sessions:Object.create(null)},cur=null,keys,i;",
+  'try{cur=JSON.parse(fs.readFileSync(file,"utf8"));}catch(e){}',
+  "if(cur&&cur.sessions&&typeof cur.sessions===\"object\"){",
+  "for(var k in cur.sessions){if(typeof cur.sessions[k]===\"number\")data.sessions[k]=cur.sessions[k];}}",
+  'if(typeof id==="string"&&/^[A-Za-z0-9_-]{8,64}$/.test(id))data.sessions[id]=Date.now();',
+  "keys=Object.keys(data.sessions).sort(function(a,b){return data.sessions[b]-data.sessions[a];});",
+  "for(i=40;i<keys.length;i++)delete data.sessions[keys[i]];",
+  "try{fs.mkdirSync(dir,{recursive:true});",
+  'var tmp=path.join(dir,"capability.json.tmp-"+process.pid);',
+  "fs.writeFileSync(tmp,JSON.stringify(data));",
+  'fs.renameSync(tmp,file);',
+  "}catch(e){}}",
+  // ---- per-tool durations -------------------------------------------------
+  // A tool call's cost is the gap between its tool_use line and the line that
+  // carries the matching tool_result. Neither id is in the view's DOM, so the
+  // host pairs them by id and the page matches rows by name, newest first.
+  "function ccToolTimes(id,limit){",
+  'var fs=require("fs"),os=require("os"),path=require("path"),out={tools:[]};',
+  'if(typeof id!=="string"||!/^[A-Za-z0-9_-]{8,64}$/.test(id))return out;',
+  'var cfg=process.env.CLAUDE_CONFIG_DIR,',
+  'base=path.join(cfg&&cfg.trim()?cfg.trim():path.join(os.homedir(),".claude"),"projects"),names,file=null,i;',
+  "try{names=fs.readdirSync(base);}catch(e){return out;}",
+  'for(i=0;i<names.length;i++){var f=path.join(base,names[i],id+".jsonl");try{if(fs.statSync(f).isFile()){file=f;break;}}catch(e){}}',
+  "if(!file)return out;",
+  "var st;try{st=fs.statSync(file);}catch(e){return out;}",
+  // The page asks again every 20 s; an unchanged file is answered from memory
+  // rather than re-parsed, and a 40 MB session is read by its tail only.
+  "var ckey=file+String.fromCharCode(35)+st.mtimeMs+String.fromCharCode(35)+st.size;",
+  "if(ccToolCache.k===ckey)return ccToolCache.r;",
+  "var MAXB=12582912,off=Math.max(0,st.size-MAXB),len=st.size-off,text,fd;",
+  'try{fd=fs.openSync(file,"r");var buf=Buffer.alloc(len);fs.readSync(fd,buf,0,len,off);fs.closeSync(fd);text=buf.toString("utf8");}',
+  "catch(e){try{fs.closeSync(fd);}catch(e2){}return out;}",
+  "var lines=text.split(String.fromCharCode(10)),first=off>0?1:0,",
+  "byId=Object.create(null),order=[],j,b,c,o,L,use,res=[],max;",
+  "for(i=first;i<lines.length;i++){L=lines[i];",
+  'if(!L||(L.indexOf("tool_use")<0&&L.indexOf("tool_result")<0))continue;',
+  "try{o=JSON.parse(L);}catch(e){continue;}",
+  // A subagent's calls are not the parent's rows; leaving them in would hand
+  // a child's duration to whichever parent row shares the tool name.
+  "if(o.isSidechain||o.isCompactSummary||o.isMeta||o.isVisibleInTranscriptOnly)continue;",
+  "c=o&&o.message&&o.message.content;if(!Array.isArray(c))continue;",
+  "for(j=0;j<c.length;j++){b=c[j];if(!b)continue;",
+  'if(b.type==="tool_use"&&typeof b.id==="string"&&b.id){',
+  "use=byId[b.id];",
+  'if(!use){use={id:b.id,name:String(b.name||"tool"),ts:o.timestamp||null,ms:null};byId[b.id]=use;order.push(b.id);}',
+  "else if(o.timestamp&&!use.ts)use.ts=o.timestamp;",
+  '}else if(b.type==="tool_result"&&typeof b.tool_use_id==="string"){',
+  "use=byId[b.tool_use_id];",
+  "if(use&&use.ms===null&&use.ts&&o.timestamp){",
+  "var el=new Date(o.timestamp)-new Date(use.ts);",
+  "if(el>=0&&el<3600000)use.ms=el;}}}",
+  "}",
+  "max=limit>0&&limit<5000?limit:600;",
+  "for(i=order.length-1;i>=0&&res.length<max;i--){use=byId[order[i]];",
+  "if(use.ms===null)continue;res.push({id:use.id,name:use.name,ms:use.ms});}",
+  "out.tools=res;ccToolCache={k:ckey,r:out};return out;}",
 ].join("");
 const HOST_REPLACE_FN = HOST_MARKER_FN + HOST_FN + HOST_FN_ANCHOR;
 
@@ -835,6 +955,15 @@ function rewindLeftovers(remove: boolean): { count: number; bytes: number } {
 
 function hostsFile(): string {
   return path.join(hooksDir(), ".changed-files-state", "hosts.json");
+}
+
+/**
+ * The page's announcement that it can fetch card payloads. Removing it while
+ * the feature is off is what matters: the hook keeps the model-echo path only
+ * while this file is absent, so a stale one would silently drop the card.
+ */
+function capabilityFile(): string {
+  return path.join(hooksDir(), ".changed-files-state", "capability.json");
 }
 
 /** Same tmp+rename idiom as plugin-sync: the hook treats an unparseable
@@ -1011,6 +1140,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen41*/",
     "\n;/*cc-changed-files-card-gen40*/",
     "\n;/*cc-changed-files-card-gen39*/",
     "\n;/*cc-changed-files-card-gen38*/",
@@ -1465,7 +1595,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen41", "gen40", "gen39", "gen38", "gen37", "gen36", "gen35", "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        PATCH_GEN_NAME, "gen41", "gen40", "gen39", "gen38", "gen37", "gen36", "gen35", "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
@@ -1610,7 +1740,16 @@ function readTurnFiles(): void {
   }
   const now = Date.now();
   for (const name of names) {
-    if (!name.endsWith(".json") || name === "hosts.json") continue;
+    // Only per-session edit state here: the capability claim and the pending
+    // card payloads share the directory but have no `entries` to read.
+    if (
+      !name.endsWith(".json") ||
+      name === "hosts.json" ||
+      name === "capability.json" ||
+      name.endsWith(".cards.json")
+    ) {
+      continue;
+    }
     let state: { entries?: unknown; reported?: unknown };
     try {
       state = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
@@ -1814,6 +1953,12 @@ function disableFeature(context: vscode.ExtensionContext): void {
     stopDecorations();
     const restored = [...restoreBundles(), ...restoreHost()];
     void restoreMultiDiffFileList(context);
+    // No renderer, no card: put the hook back on the fence path.
+    try {
+      fs.rmSync(capabilityFile(), { force: true });
+    } catch {
+      /* absent */
+    }
     setPluginDisabled();
     if (restored.length > 0) {
       offerReload("feature disabled, original bundles restored.");
