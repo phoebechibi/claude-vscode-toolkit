@@ -51,7 +51,7 @@ const MARKER_B = "/*cc-cf-open-b*/";
 const MARKER_C = "/*cc-cf-open-c*/";
 const MARKER_D = "/*cc-cf-open-d*/";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen10*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen11*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -71,6 +71,7 @@ const FOREIGN_TAIL = "/*cc-session-tweaks-start*/";
 
 const CHAT_POLISH = "chatPolish";
 const REVIEW_FILE_LIST = "reviewFileList";
+const COMPACT_ROWS = "compactToolRows";
 const VSCODE_MULTI_DIFF = "multiDiffEditor";
 const MULTI_DIFF_FILE_LIST = "experimental.fileList";
 const FILE_LIST_OWNED = "setMultiDiffFileList";
@@ -597,6 +598,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen10*/",
     "\n;/*cc-changed-files-card-gen9*/",
     "\n;/*cc-changed-files-card-gen8*/",
     "\n;/*cc-changed-files-card-gen7*/",
@@ -658,6 +660,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_C) ||
     src.includes(MARKER_D) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen10*/") ||
     src.includes("/*cc-changed-files-card-gen9*/") ||
     src.includes("/*cc-changed-files-card-gen8*/") ||
     src.includes("/*cc-changed-files-card-gen7*/") ||
@@ -974,7 +977,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
@@ -1205,10 +1208,15 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
     void ensureMultiDiffFileList(context);
     migrateLegacyHooks(log);
     syncPluginInstall(context, log, force);
-    const renderer = fs.readFileSync(
+    let renderer = fs.readFileSync(
       path.join(context.extensionPath, "media", "card-renderer.js"),
       "utf8",
     );
+    // The flag goes INSIDE our segment (right after its opening marker) so the
+    // strip path still removes the whole block in one piece.
+    if (!vscode.workspace.getConfiguration(CFG).get<boolean>(COMPACT_ROWS, true)) {
+      renderer = renderer.replace(CARD_OPEN, `${CARD_OPEN}\nwindow.__ccfToolRows=false;`);
+    }
     let polish: string | null = null;
     if (vscode.workspace.getConfiguration(CFG).get<boolean>(CHAT_POLISH, true)) {
       polish = fs.readFileSync(
@@ -1385,6 +1393,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           installAll(context, true); // explicit user toggle: force enable
         } else if (!restoring) {
           disableFeature(context);
+        }
+      } else if (e.affectsConfiguration(`${CFG}.${COMPACT_ROWS}`)) {
+        if (vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true)) {
+          installAll(context, false);
         }
       } else if (e.affectsConfiguration(`${CFG}.${CHAT_POLISH}`)) {
         // Polish is bundle-only; the plugin/hook half is untouched, and a

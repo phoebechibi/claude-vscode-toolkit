@@ -7,6 +7,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-10-26
+
+### Added
+
+- **Tool calls collapse to one line** (`claudeChatKit.compactToolRows`, default
+  on). The official renderer keeps every tool call's body — the input grid and
+  the output preview — open, so ten calls fill the panel before the answer
+  starts. Each call now shows its header (name plus the argument the official
+  header already carries) and a muted one-line excerpt of the output; a click,
+  Enter or Space opens the full record. Calls that are still running have no
+  body yet and stay as they are, the collapsed/expanded choice is remembered
+  per row across React re-renders (matched by content, capped at 300 entries),
+  and the whole pass is idempotent. Matching is by class prefix
+  (`toolSummary_`, `toolBody_`), so a per-build hash does not break it; if the
+  official markup changes shape the pass simply finds nothing and leaves the
+  transcript untouched. Requires a reload after changing the setting.
+
+### Changed
+
+- The node suites live under `test/` with a runner (`npm test`) and a preview
+  page that screenshots the rail and the tool rows against a stand-in
+  transcript; they used to sit in `/tmp` and would have been lost on reboot.
+
 ## [0.10.1] - 2026-10-26
 
 ### Fixed

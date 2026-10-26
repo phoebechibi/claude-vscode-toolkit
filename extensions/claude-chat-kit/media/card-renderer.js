@@ -876,6 +876,111 @@
     if (!HIST.done) requestHistory();
   }
 
+  // ---- tool rows ---------------------------------------------------------
+  // The official renderer draws every tool call as <summary>header</summary>
+  // plus a body (input grid + output preview) that is always open, so ten calls
+  // fill a screen before the answer even starts. Collapse the body behind the
+  // header, leave a one-line preview of what it did, and let a click open the
+  // full record. Rows still running have no body yet and stay as they are.
+  var TOOL_ATTR = "data-ccf-tool";
+  var TOOL_PREVIEW = "ccf-tool-preview";
+  var TOOL_CARET = "ccf-tool-caret";
+  var TOOL = { open: Object.create(null), order: [], styled: false };
+
+  function toolStyles() {
+    if (TOOL.styled) return;
+    TOOL.styled = true;
+    if (!document || !document.head || !document.createElement) return;
+    var style = document.createElement("style");
+    style.id = "ccf-tool-style";
+    style.textContent =
+      "[" + TOOL_ATTR + "] > [class*='toolSummary_']{cursor:pointer}" +
+      "." + TOOL_CARET + "{display:inline-flex;vertical-align:-1px;margin-right:5px;opacity:.5;" +
+      "transition:transform .12s ease}" +
+      "[" + TOOL_ATTR + "='1'] ." + TOOL_CARET + "{transform:rotate(90deg)}" +
+      "." + TOOL_PREVIEW + "{display:none;margin-left:8px;font-size:11px;opacity:.45;" +
+      "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+      "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;max-width:70%}" +
+      "[" + TOOL_ATTR + "='0'] > [class*='toolBody_']:not([class*='toolBodyGrid_']){display:none!important}";
+    document.head.appendChild(style);
+  }
+
+  function toolPreviewText(body) {
+    var t = String(body.textContent || "").replace(/\s+/g, " ").trim();
+    if (!t) return "";
+    return t.length > 90 ? t.slice(0, 90) + "…" : t;
+  }
+
+  // Rows are re-created on every React render, so "this one was open" has to be
+  // remembered by content rather than by node identity.
+  function toolSignature(summary, body) {
+    var name = "";
+    var nm = summary.querySelector ? summary.querySelector("[class*='toolNameText_']") : null;
+    if (nm) name = String(nm.textContent || "");
+    return (name + "|" + toolPreviewText(body)).slice(0, 200);
+  }
+
+  function setToolOpen(root, summary, sig, open) {
+    root.setAttribute(TOOL_ATTR, open ? "1" : "0");
+    if (summary.setAttribute) summary.setAttribute("aria-expanded", open ? "true" : "false");
+    TOOL.open[sig] = open;
+    TOOL.order.push(sig);
+    while (TOOL.order.length > 300) delete TOOL.open[TOOL.order.shift()];
+  }
+
+  function applyToolRow(root, summary, body) {
+    var sig = toolSignature(summary, body);
+    var open = TOOL.open[sig] === true;
+    var caret = icon(ICON_CHEVRON, 10);
+    caret.setAttribute("class", TOOL_CARET);
+    caret.setAttribute("aria-hidden", "true");
+    if (summary.insertBefore) summary.insertBefore(caret, summary.firstChild);
+    else summary.appendChild(caret);
+
+    var preview = document.createElement("span");
+    preview.className = TOOL_PREVIEW;
+    preview.textContent = toolPreviewText(body);
+    if (preview.textContent) summary.appendChild(preview);
+
+    summary.setAttribute("role", "button");
+    summary.tabIndex = 0;
+    summary.addEventListener("click", function (ev) {
+      // Let the row's own controls (a secondary line, a link) do their job.
+      var t = ev && ev.target;
+      if (t && t.closest && t.closest("a,[role='button']:not([class*='toolSummary_'])")) return;
+      if (ev && ev.preventDefault) ev.preventDefault();
+      setToolOpen(root, summary, sig, root.getAttribute(TOOL_ATTR) !== "1");
+    });
+    summary.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") {
+        if (ev.preventDefault) ev.preventDefault();
+        setToolOpen(root, summary, sig, root.getAttribute(TOOL_ATTR) !== "1");
+      }
+    });
+    setToolOpen(root, summary, sig, open);
+  }
+
+  function syncToolRows() {
+    if (window.__ccfToolRows === false) return;
+    if (!document || !document.body) return;
+    var rows;
+    try {
+      rows = document.querySelectorAll("[class*='toolSummary_']");
+    } catch (e) {
+      return;
+    }
+    for (var i = 0; i < rows.length; i++) {
+      var summary = rows[i];
+      var root = summary.parentNode;
+      if (!root || !root.getAttribute || root.getAttribute(TOOL_ATTR) !== null) continue;
+      var body = summary.nextElementSibling;
+      if (!body || typeof body.className !== "string") continue;
+      if (body.className.indexOf("toolBody_") < 0) continue;
+      toolStyles();
+      applyToolRow(root, summary, body);
+    }
+  }
+
   // ---- turn rail ---------------------------------------------------------
   // Ported from cc-haha's ConversationNavigator: one short bar per prompt on a
   // vertically centred lane at the left edge. Bars share one edge and vary in
@@ -1382,6 +1487,7 @@
     // Safety net for partial-fence finalization and virtualised re-renders.
     setInterval(function () {
       scan(document);
+      syncToolRows();
       syncChannel();
       // React can drop the block while re-rendering the transcript.
       if (HIST.data && !document.querySelector("[" + HIST_ATTR + "]")) mountHistory();
@@ -1396,6 +1502,7 @@
     }
 
     requestHistory();
+    syncToolRows();
     syncRail();
   }
 

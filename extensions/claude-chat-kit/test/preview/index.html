@@ -51,7 +51,52 @@
     post("user", prompts[k % prompts.length], 40);
     post("assistant", "好，先看清楚现状再动手。第 " + (k + 1) + " 轮的回答内容，用来把转录撑高一些，让滚动条真的存在。", 150);
   }
+  // Stand-in for the official tool rows: same class prefixes, same structure
+  // (<summary> header + <div toolBody>), so the compaction pass has something
+  // to work on when previewing.
+  function toolRow(name, arg, output) {
+    const root = document.createElement("div");
+    root.className = "root_ZUQaOA";
+    const summary = document.createElement("summary");
+    summary.className = "toolSummary_ZUQaOA";
+    const nameWrap = document.createElement("span");
+    nameWrap.className = "toolName_ZUQaOA";
+    const nameText = document.createElement("span");
+    nameText.className = "toolNameText_ZUQaOA";
+    nameText.textContent = name;
+    const argText = document.createElement("span");
+    argText.className = "toolNameTextSecondary_ZUQaOA";
+    argText.textContent = " " + arg;
+    nameWrap.appendChild(nameText);
+    nameWrap.appendChild(argText);
+    summary.appendChild(nameWrap);
+    root.appendChild(summary);
+    const body = document.createElement("div");
+    body.className = "toolBody_ZUQaOA";
+    const grid = document.createElement("div");
+    grid.className = "toolBodyGrid_ZUQaOA";
+    grid.textContent = output;
+    body.appendChild(grid);
+    root.appendChild(body);
+    return root;
+  }
+
   box.scrollTop = COUNT > 10 ? 40 * 200 - 62 : 260;
+
+  // A turn with five tool calls, hung under the third assistant message.
+  const host = box.querySelectorAll(".row.assistant")[2];
+  if (host) {
+    const wrap = document.createElement("div");
+    wrap.style.padding = "8px 14px 12px";
+    for (const t of [
+      ["Read", "src/a.ts", "src/a.ts · 120 lines · 4.2 KB"],
+      ["Grep", '"rail"', "7 matches in 3 files"],
+      ["Edit", "src/a.ts", "src/a.ts · 2 additions, 1 removal"],
+      ["Bash", "npm test", "ok 18 tests · 1.2 s"],
+      ["Read", "src/b.ts", "src/b.ts · 42 lines · 1.1 KB"],
+    ]) wrap.appendChild(toolRow(t[0], t[1], t[2]));
+    host.appendChild(wrap);
+  }
 
   setTimeout(() => {
     const rail = document.querySelector("[data-ccf-rail]");

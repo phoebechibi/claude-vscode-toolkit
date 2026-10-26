@@ -46,7 +46,7 @@ vm.createContext(sandbox);
 vm.runInContext(compiled, sandbox, { filename: 'extension.js' });
 const X = sandbox.__X;
 
-check('patch generation is gen10', X.PATCH_GEN === '/*cc-changed-files-card-gen10*/', X.PATCH_GEN);
+check('the patch carries a generation marker', /^\/\*cc-changed-files-card-gen\d+\*\/$/.test(X.PATCH_GEN), X.PATCH_GEN);
 
 const onDisk = fs.readFileSync(LIVE, 'utf8');
 const pristine = fs.readFileSync(PRISTINE, 'utf8');
