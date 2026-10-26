@@ -365,6 +365,23 @@ function type(ctx, text) {
   check('a folded code block is unfolded',
     wrapper.className.indexOf('cc-folded') < 0 && countOf(ctx) === '1/1', countOf(ctx));
 
+  // ---- the compaction summary is folded, and find can open it ----------
+  const summaryRow = new Elem('div', 'message_abc');
+  summaryRow.setAttribute('data-transcript-message', '1');
+  const summaryBubble = new Elem('div', 'userMessage_abc');
+  summaryBubble.appendChild(new Text(
+    'This session is being continued from a previous conversation that ran out of context. summar marker here'));
+  summaryRow.appendChild(summaryBubble);
+  ctx.box.appendChild(summaryRow);
+  ctx.window.__ccfFind.summaries();
+  check('the compaction summary is folded into a labelled row',
+    summaryRow.getAttribute('data-ccf-summary') === '0' &&
+    /Compacted summary/.test(summaryRow.querySelector('.ccf-summary-bar').textContent),
+    summaryRow.getAttribute('data-ccf-summary'));
+  type(ctx, 'summar marker');
+  check('a hit inside the folded summary opens it',
+    summaryRow.getAttribute('data-ccf-summary') === '1' && countOf(ctx) === '1/1', countOf(ctx));
+
   // ---- a hit inside the earlier-conversation block ----------------------
   const histblock = new Elem('div', 'historyblock_abc');
   histblock.setAttribute('data-ccf-history', '1');

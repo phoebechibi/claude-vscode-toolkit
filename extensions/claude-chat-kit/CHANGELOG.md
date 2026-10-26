@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.15] - 2026-10-27
+
+### Added
+
+- **The compaction summary is folded into one labelled row.** The CLI writes
+  the summary it hands the model into the transcript as a `user` line, and the
+  official view paints it as a prompt — ten thousand words "from you" that you
+  never typed (this is not our injection: the recovery path skips those lines,
+  verified against a compacted session). It now collapses to
+  `Compacted summary · Nk characters, written by Claude Code — show it`;
+  clicking, Enter or Space expands it, and find opens it like the other folded
+  boxes.
+
 ## [0.11.14] - 2026-10-27
 
 ### Fixed

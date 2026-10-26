@@ -1006,6 +1006,107 @@
     }
   }
 
+  // ---- compaction summary ------------------------------------------------
+  // The CLI writes the summary it hands the model into the transcript as a
+  // `user` line, and the official view paints it as a prompt — ten thousand
+  // words "from you" that you never typed. Fold it into a labelled row; the
+  // text is still there, one click away.
+  var SUMMARY_ATTR = "data-ccf-summary";
+  var SUMMARY_HEAD = "This session is being continued from a previous conversation";
+  var SUMMARY = { styled: false, count: 0 };
+
+  function summaryStyles() {
+    if (SUMMARY.styled) return;
+    SUMMARY.styled = true;
+    if (!document || !document.head || !document.createElement) return;
+    var style = document.createElement("style");
+    style.id = "ccf-summary-style";
+    style.textContent =
+      "[data-ccf-summary]{margin:6px 0}" +
+      "[data-ccf-summary='0'] [data-ccf-summary-body]{display:none!important}" +
+      ".ccf-summary-bar{display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:6px;" +
+      "cursor:pointer;user-select:none;font-size:11.5px;line-height:1.4;" +
+      "color:var(--app-secondary-foreground,inherit);" +
+      "background:var(--app-badge-background,rgba(128,128,128,.1));" +
+      "border:1px dashed var(--app-input-border,rgba(128,128,128,.35))}" +
+      "[data-ccf-summary='1'] > .ccf-summary-bar{border-style:solid}" +
+      ".ccf-summary-bar:hover{filter:brightness(1.08)}" +
+      ".ccf-summary-bar .ccf-chev{flex:0 0 auto;opacity:.65;transition:transform .12s ease}" +
+      "[data-ccf-summary='1'] > .ccf-summary-bar .ccf-chev{transform:rotate(90deg)}";
+    document.head.appendChild(style);
+  }
+
+  function decorateSummary(row, bubble, text) {
+    summaryStyles();
+    row.setAttribute(SUMMARY_ATTR, "0");
+    // Only the bubble, not whatever else the row might hold.
+    bubble.setAttribute("data-ccf-summary-body", "1");
+    var bar = el("div", {});
+    bar.className = "ccf-summary-bar";
+    bar.setAttribute("role", "button");
+    bar.setAttribute("aria-expanded", "false");
+    bar.tabIndex = 0;
+    var chev = icon(ICON_CHEVRON, 11);
+    chev.setAttribute("class", "ccf-chev");
+    bar.appendChild(chev);
+    var label = el("span", { flex: "1 1 auto" });
+    label.textContent =
+      "Compacted summary · " +
+      Math.max(1, Math.round(text.length / 1000)) +
+      "k characters, written by Claude Code — show it";
+    bar.appendChild(label);
+    function setOpen(open) {
+      row.setAttribute(SUMMARY_ATTR, open ? "1" : "0");
+      bar.setAttribute("aria-expanded", String(open));
+      label.textContent =
+        "Compacted summary · " +
+        Math.max(1, Math.round(text.length / 1000)) +
+        "k characters, written by Claude Code" +
+        (open ? " — hide it" : " — show it");
+    }
+    function toggle() {
+      setOpen(row.getAttribute(SUMMARY_ATTR) !== "1");
+    }
+    bar.addEventListener("click", toggle);
+    bar.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") {
+        if (ev.preventDefault) ev.preventDefault();
+        toggle();
+      }
+    });
+    // Find opens it the same way it opens the other folded boxes.
+    row.ccfOpen = setOpen;
+    if (row.insertBefore) row.insertBefore(bar, row.firstChild);
+    else row.appendChild(bar);
+    SUMMARY.count++;
+  }
+
+  function syncSummaryRows() {
+    var rows = messageRows();
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!row.getAttribute) continue;
+      var marked = row.getAttribute(SUMMARY_ATTR) !== null;
+      if (marked) {
+        var bar = row.querySelector ? row.querySelector(".ccf-summary-bar") : null;
+        var body = row.querySelector ? row.querySelector("[data-ccf-summary-body]") : null;
+        if (bar && body) continue;
+        if (typeof row.removeAttribute === "function") row.removeAttribute(SUMMARY_ATTR);
+        else continue;
+      }
+      var bubble = null;
+      try {
+        bubble = row.querySelector ? row.querySelector('[class*="userMessage_"]') : null;
+      } catch (e) {
+        bubble = null;
+      }
+      if (!bubble || !bubble.textContent) continue;
+      var text = String(bubble.textContent).replace(/^\s+/, "");
+      if (text.indexOf(SUMMARY_HEAD) !== 0) continue;
+      decorateSummary(row, bubble, text);
+    }
+  }
+
   // ---- turn rail ---------------------------------------------------------
   // Ported from cc-haha's ConversationNavigator: one short bar per prompt on a
   // vertically centred lane at the left edge. Bars share one edge and vary in
@@ -2162,6 +2263,7 @@
     if (node.hasAttribute && node.hasAttribute(HIST_ATTR)) return true;
     if (node.tagName === "DETAILS" && node.open === false) return true;
     if (node.className && String(node.className).indexOf("cc-folded") >= 0) return true;
+    if (node.getAttribute && node.getAttribute(SUMMARY_ATTR) === "0") return true;
     return false;
   }
 
@@ -2334,6 +2436,13 @@
       hist = null;
     }
     if (hist && typeof hist.ccfOpen === "function") hist.ccfOpen(true);
+    var summary = null;
+    try {
+      summary = el.closest ? el.closest("[" + SUMMARY_ATTR + "]") : null;
+    } catch (e) {
+      summary = null;
+    }
+    if (summary && typeof summary.ccfOpen === "function") summary.ccfOpen(true);
   }
 
   function hasBox(range) {
@@ -2571,7 +2680,7 @@
     }
   }
 
-  window.__ccfFind = { open: openFind, close: closeFind, run: runFind, state: FIND };
+  window.__ccfFind = { open: openFind, close: closeFind, run: runFind, state: FIND, summaries: syncSummaryRows };
 
   function start() {
     if (!document || !document.body) return;
@@ -2594,6 +2703,7 @@
         // Only worth recounting while the reader is away from the bottom.
         if (PILL.armed) syncPill();
         syncRewindMenu();
+        syncSummaryRows();
         if (FIND.open) scheduleFind();
       });
       mo.observe(document.body, { childList: true, subtree: true });
@@ -2603,6 +2713,7 @@
     setInterval(function () {
       scan(document);
       syncToolRows();
+      syncSummaryRows();
       syncChannel();
       // React can drop the block while re-rendering the transcript.
       if (HIST.data && !document.querySelector("[" + HIST_ATTR + "]")) mountHistory();
@@ -2631,6 +2742,7 @@
 
     requestHistory();
     syncToolRows();
+    syncSummaryRows();
     syncRail();
     syncPill();
     syncRewindMenu();

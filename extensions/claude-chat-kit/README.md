@@ -56,6 +56,13 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    fallback block lists them separately, one muted line per call
    (`Read src/a.ts`), because there they are clearly history rather than a
    running tool.
+   - **The compaction summary is folded**: the summary itself is a `user` line
+     on disk (`isCompactSummary`), and the official view paints it as a prompt —
+     thousands of words "from you" that you never typed. It now collapses to
+     `Compacted summary · Nk characters, written by Claude Code — show it`,
+     one click (or Enter/Space) to read; find expands it on the way to a hit.
+     The recovery path never injects those lines; this is our fold on top of
+     what the host serves.
    - **Fallback block**: if rows are still missing — the recovery read fails,
      or a future build trims somewhere else — a collapsed
      **Earlier conversation · N messages before compaction** block sits above
@@ -169,7 +176,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.14.vsix
+  code --install-extension claude-chat-kit-0.11.15.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
