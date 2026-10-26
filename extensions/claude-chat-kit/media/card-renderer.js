@@ -658,6 +658,9 @@
       if (b && b.type === "text" && typeof b.text === "string") parts.push(b.text);
     }
     m.text = parts.join("\n\n");
+    // Thought-only turns and the tool-result companions carry nothing this
+    // block can draw; they belong to the transcript, not to a history row.
+    if (!m.text.trim() && !m.tools.length) return null;
     return m;
   }
 
@@ -737,7 +740,10 @@
   function buildHistory(res) {
     var boundary = res.boundary || {};
     var rows = [];
-    for (var r0 = 0; r0 < (res.records || []).length; r0++) rows.push(recordRow(res.records[r0]));
+    for (var r0 = 0; r0 < (res.records || []).length; r0++) {
+      var row0 = recordRow(res.records[r0]);
+      if (row0) rows.push(row0);
+    }
     var total = boundary.count || rows.length;
 
     var block = el("div", {

@@ -7,6 +7,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.20] - 2026-10-27
+
+### Fixed
+
+- **Thinking was never restored.** Sessions whose model streams one block per
+  message write the reasoning as its own assistant line with no text at all,
+  and the scan skipped any line without text — so the whole thought stream was
+  missing from the restored half. Those lines are now kept as their own turns,
+  capped at 400 characters each so a long session stays one payload.
+
+- **Tool rows only reached the newest pre-compaction segment.** One 120-pair
+  count was spent walking backwards from the end, so every older turn lost its
+  calls. Tools and thoughts now have their own budgets (800 pairs, 700
+  thoughts) and the restored window reaches several compactions back.
+
+### Changed
+
+- A restored record no longer carries session bookkeeping the view never reads
+  (`requestRef`, `requestedModel`, `userType`, `apiBlockIndex`,
+  `thinkingDisplay`, `thinkingDurationMs`, `slug`, `entrypoint`, `gitBranch`,
+  `version`, `effort`) nor `message.usage`. Measured against a two-day
+  transcript these inert fields were 40% of the payload.
+- Tool results in a restored row keep a 240-character prefix instead of 800,
+  and tool arguments 500 instead of 1000: the row a reader scans is the call
+  itself, and the smaller records buy the older half of the history.
+- The fallback history block no longer draws a row for a thought-only turn or
+  for a tool-result companion — it cannot render either, and they showed as
+  empty rows (the companion as an empty "You" bubble).
+
 ## [0.11.19] - 2026-10-27
 
 ### Fixed

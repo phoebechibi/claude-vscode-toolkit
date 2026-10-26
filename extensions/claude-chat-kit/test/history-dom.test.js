@@ -238,6 +238,29 @@ const bodyOf = (block) => block.children[1];
     Boolean(toolLines[0].style.fontFamily),
     toolLines[0] && JSON.stringify(toolLines[0].style).slice(0, 80));
 
+  // ---- records this block cannot draw --------------------------------------
+  ctx = scenario({
+    state: 'error',
+    responses: [{
+      ready: true,
+      boundary: { count: 4, truncated: false },
+      records: [
+        { type: 'user', uuid: 'u1', message: { role: 'user', content: [{ type: 'text', text: 'ship it' }] } },
+        { type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'weighing options' }] } },
+        { type: 'user', uuid: 'a1-tool', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'ok' }] }] } },
+        { type: 'assistant', uuid: 'a2', message: { role: 'assistant', content: [{ type: 'text', text: 'shipped' }] } },
+      ],
+    }],
+  });
+  await tick();
+  const thinBlock = blockIn(ctx);
+  headerOf(thinBlock).dispatch('click');
+  check('thought-only turns and tool companions add no rows',
+    bodyOf(thinBlock).children.length === 2, String(bodyOf(thinBlock).children.length));
+  check('the drawn rows are the two visible turns',
+    /ship it/.test(bodyOf(thinBlock).children[0].textContent) && /shipped/.test(bodyOf(thinBlock).children[1].textContent),
+    bodyOf(thinBlock).children.map((c) => c.textContent.slice(0, 20)).join('|'));
+
   // ---- nothing to restore --------------------------------------------------
   ctx = scenario({ state: 'error', responses: [{ ready: true, boundary: null, records: [] }] });
   await tick();

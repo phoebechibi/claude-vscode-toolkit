@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen29*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen30*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -335,9 +335,21 @@ const HOST_FN = [
   // JSONL on disk still has them. Parsed once per file revision (mtime+size),
   // because a compaction-prone session is long and this runs on demand.
   "var ccHistCache=Object.create(null);",
+  // Session bookkeeping the renderer never reads (measured against the view
+  // bundle). A long history is mostly envelope otherwise: a dozen inert fields
+  // per line cost more than the text of the conversation itself.
+  "var CC_HIST_DROP={requestRef:1,requestedModel:1,userType:1,perTurnEffort:1,apiBlockIndex:1,",
+  "thinkingDisplay:1,thinkingDurationMs:1,slug:1,entrypoint:1,gitBranch:1,version:1,effort:1};",
   'function ccHistText(c){if(typeof c==="string")return c;if(!Array.isArray(c))return "";var out="",i;',
   'for(i=0;i<c.length;i++){var b=c[i];if(!b||b.type!=="text"||typeof b.text!=="string")continue;',
   'out+=(out?String.fromCharCode(10,10):"")+b.text;}return out;}',
+  // Reasoning blocks. The CLI writes them as their own assistant line on
+  // sessions whose model streams one block per message, so a scan keyed on
+  // text drops every thought; this is what the scan keeps instead.
+  "function ccHistThinking(c){",
+  'if(!Array.isArray(c))return "";var out="",i,b;',
+  'for(i=0;i<c.length;i++){b=c[i];if(b&&b.type==="thinking"&&typeof b.thinking==="string")out+=b.thinking;}',
+  "return out;}",
   // The result half of a tool call. It lives in a *different* transcript line
   // (a user-role message), so the scan pairs them by tool_use id before the
   // restored turn can be painted as a real tool row.
@@ -345,7 +357,10 @@ const HOST_FN = [
   "if(!Array.isArray(c))return null;var out=null,i,b,txt;",
   'for(i=0;i<c.length;i++){b=c[i];if(!b||b.type!=="tool_result"||typeof b.tool_use_id!=="string")continue;',
   'txt=typeof b.content==="string"?b.content:ccHistText(b.content);',
-  'if(txt.length>800)txt=txt.slice(0,800)+String.fromCharCode(8230);',
+  // The row itself (name + argument) is what a reader scans for; the result
+  // body only shows when expanded, so a short prefix is enough to tell the
+  // rows apart and keeps a long history inside one payload budget.
+  'if(txt.length>240)txt=txt.slice(0,240)+String.fromCharCode(8230);',
   "(out||(out=[])).push({type:'tool_result',tool_use_id:b.tool_use_id,content:[{type:'text',text:txt}],is_error:b.is_error===true});}",
   "return out;}",
   "function ccToolUseIds(c){",
@@ -375,20 +390,23 @@ const HOST_FN = [
   // restored tool_use without its result would read as a permanently running
   // tool); tool calls travel beside it in `tools`, which only the fallback
   // block reads.
-  "function ccHistRecord(r,noTools){",
+  "function ccHistRecord(r,noTools,noThink){",
   'var m=r.message||{},c=m.content,o=[],i,b,tx,tools=[];',
   'if(typeof c==="string")o.push({type:"text",text:c});',
   'else if(Array.isArray(c)){for(i=0;i<c.length;i++){b=c[i];if(!b)continue;',
+  'if(b.type==="thinking"&&noThink===true)continue;',
   'if(b.type==="tool_use"){if(noTools)continue;if(tools.length<12)tools.push(ccToolBrief(b));',
   // Kept whole so the view can render the row itself; the argument is
   // truncated because a Write payload can be megabytes.
   "var bi={},bk;try{bi=JSON.parse(JSON.stringify(b.input||{}));}catch(e){bi={};}",
-  "for(bk in bi){if(typeof bi[bk]==='string'&&bi[bk].length>1000)bi[bk]=bi[bk].slice(0,1000);}",
+  "for(bk in bi){if(typeof bi[bk]==='string'&&bi[bk].length>500)bi[bk]=bi[bk].slice(0,500);}",
   'o.push({type:"tool_use",id:typeof b.id==="string"?b.id:"",name:typeof b.name==="string"?b.name:"Tool",input:bi});continue;}',
   'if(b.type==="text"&&typeof b.text==="string")tx=b.text;',
   'else if(b.type==="thinking"&&typeof b.thinking==="string")tx=b.thinking;',
   "else continue;",
-  'if(tx.length>8000)tx=tx.slice(0,8000)+String.fromCharCode(10,8230);',
+  // Thinking is capped hard: it is the most verbose part of a transcript and a
+  // restored row only needs its opening to be recognisable.
+  'if(tx.length>(b.type==="text"?8000:400))tx=tx.slice(0,b.type==="text"?8000:400)+String.fromCharCode(10,8230);',
   'o.push(b.type==="text"?{type:"text",text:tx}:{type:"thinking",thinking:tx,signature:typeof b.signature==="string"?b.signature:void 0});}}',
   "if(!o.length&&!tools.length)return null;",
   // Everything else travels as it sits in the transcript. The view paints
@@ -396,11 +414,13 @@ const HOST_FN = [
   // message.model, id) decide whether a row reads as a prompt, a reply or a
   // system note — rebuilding a minimal object loses exactly that.
   "var out={},k;",
-  'for(k in r)if(k!=="message")out[k]=r[k];',
+  'for(k in r)if(k!=="message"&&CC_HIST_DROP[k]!==1)out[k]=r[k];',
   'out.message={role:(m&&m.role)||r.type,content:o};',
   "if(m&&m.id)out.message.id=m.id;",
   "if(m&&m.model)out.message.model=m.model;",
-  "if(m&&m.usage)out.message.usage=m.usage;",
+  // Token bookkeeping for a turn that already finished: the view only reads
+  // usage for the live prompt's cache anchor, and it is the single largest
+  // field on a restored record.
   'if(typeof r.sessionId==="string")out.session_id=r.sessionId;',
   "out.parent_tool_use_id=null;",
   "out.is_meta=r.isMeta===true||r.isCompactSummary===true||r.isVisibleInTranscriptOnly===true;",
@@ -425,13 +445,17 @@ const HOST_FN = [
   "var cached=ccHistCache[file];if(cached&&cached.m===st.mtimeMs&&cached.s===st.size)return cached.r;",
   // Only the newest part of the lost half is ever shown, so this walks the file
   // backwards in chunks: find the last compaction boundary, then keep reading
-  // back until 200 messages / ~100 KB are collected or the scan budget runs
-  // out. A 16 MB transcript costs a few hundred KB of reads and a bounded
-  // number of JSON.parse calls, all asynchronously — the extension host never
-  // blocks on a whole-file parse.
-  "var MAX_SCAN=67108864,CHUNK=262144,MAX_MSGS=600,MAX_CHARS=400000;",
+  // back until the budgets are spent. A 16 MB transcript costs a few hundred
+  // KB of reads and a bounded number of JSON.parse calls, all asynchronously —
+  // the extension host never blocks on a whole-file parse.
+  // Tool rows and thoughts have their own budgets because a session with many
+  // compactions gets long: one shared message count spent it all on the last
+  // segment, leaving every older turn looking like it ran no tools at all.
+  "var MAX_SCAN=67108864,CHUNK=262144,MAX_MSGS=600,MAX_CHARS=400000,",
+  "MAX_TOOLS=800,MAX_TOOL_CHARS=420000,MAX_THINK=340000,MAX_THINK_MSGS=700,THINK_CAP=400;",
   "var kept=[],chars=0,preCount=0,found=false,scanned=0,stopped=false,",
-  "pendingResults=Object.create(null),pendingCount=0,msgCount=0,toolCount=0;",
+  "pendingResults=Object.create(null),pendingCount=0,msgCount=0,toolCount=0,",
+  "toolChars=0,thinkChars=0,thinkCount=0;",
   'var B_CCB=Buffer.from(String.fromCharCode(34)+"compact_boundary"+String.fromCharCode(34)),',
   'B_USR=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"user"+String.fromCharCode(34)),',
   'B_AST=Buffer.from(String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"assistant"+String.fromCharCode(34));',
@@ -441,7 +465,7 @@ const HOST_FN = [
   "function hit(d,pat,s,e){var at=d.indexOf(pat,s);return at>=0&&at<e;}",
   "function take(d,s,e){",
   "if(e<=s||e-s>2000000)return;",
-  "var line,r,m,t;",
+  "var line,r,m,t,th;",
   "if(!found){",
   "if(!hit(d,B_CCB,s,e))return;",
   'line=d.toString("utf8",s,e);',
@@ -458,17 +482,25 @@ const HOST_FN = [
   // A tool result is a user-role line of its own; walking backwards reaches it
   // before the call it belongs to, so it waits here to be attached.
   'if(m.type==="user"){var rb=ccToolResultBlocks(m.message&&m.message.content);',
-  "if(rb){for(var rj=0;rj<rb.length;rj++){if(pendingCount<400){pendingResults[rb[rj].tool_use_id]=rb[rj];pendingCount++;}}}}",
+  "if(rb){for(var rj=0;rj<rb.length;rj++){if(pendingCount<1600){pendingResults[rb[rj].tool_use_id]=rb[rj];pendingCount++;}}}}",
   "t=ccHistText(m.message&&m.message.content);",
+  'th=m.type==="assistant"?ccHistThinking(m.message&&m.message.content):"";',
+  "if(th&&th.length>THINK_CAP)th=th.slice(0,THINK_CAP);",
   // Collect this message's own tool results before deciding whether to keep
   // it: an assistant turn can be nothing but tool calls.
   "var ui=m.type===\"assistant\"?ccToolUseIds(m.message&&m.message.content):[],",
-  "tbl=[],uj,pr,stripTools=false;",
+  "tbl=[],uj,pr,stripTools=false,stripThink=false,tc=0,ri;",
   "for(uj=0;uj<ui.length;uj++){pr=pendingResults[ui[uj]];if(pr){tbl.push(pr);delete pendingResults[ui[uj]];}}",
   // No result collected (outside the window) or over the budget: the call
   // must not be painted, or the view shows a tool that never finished.
-  "if(ui.length&&(!tbl.length||toolCount+tbl.length>120)){tbl=[];stripTools=true;}",
-  "if(!t.trim()&&!tbl.length)return;",
+  "if(ui.length&&(!tbl.length||toolCount+tbl.length>MAX_TOOLS)){tbl=[];stripTools=true;}",
+  "for(ri=0;ri<tbl.length;ri++)tc+=tbl[ri].content[0].text.length;",
+  "if(tbl.length&&toolChars+tc>MAX_TOOL_CHARS){tbl=[];stripTools=true;}",
+  // Reasons are the first thing a long history runs out of: past the budget
+  // the turn keeps its text, and a thought-only turn is dropped rather than
+  // painted as an empty assistant bubble.
+  "if(th&&(thinkCount>=MAX_THINK_MSGS||thinkChars+th.length>MAX_THINK)){th=\"\";stripThink=true;}",
+  "if(!t.trim()&&!tbl.length&&!th)return;",
   // Slash-command expansions, hook output and tool results all carry the user
   // role on disk; only origin.kind==="human" is something the person typed.
   'if(m.type==="user"&&!(m.origin&&m.origin.kind==="human"))return;',
@@ -481,10 +513,10 @@ const HOST_FN = [
   "if(t.trim())msgCount++;",
   // Emit the companion first: `kept` is reversed at the end, so this lands
   // right after the assistant message that owns the calls.
-  "if(tbl.length){var ri,tl=0;for(ri=0;ri<tbl.length;ri++)tl+=tbl[ri].content[0].text.length;",
-  "chars+=tl;toolCount+=tbl.length;",
+  "if(tbl.length){chars+=tc;toolChars+=tc;toolCount+=tbl.length;",
   "kept.push({role:'tool',text:'',ts:m.timestamp||null,raw:m,results:tbl});}",
-  'kept.push({role:m.type,text:t,ts:m.timestamp||null,raw:m,noTools:stripTools});',
+  "if(th){thinkChars+=th.length;thinkCount++;}",
+  "kept.push({role:m.type,text:t,ts:m.timestamp||null,raw:m,noTools:stripTools,noThink:stripThink});",
   "}",
   "var fh=null;",
   'try{fh=await fsp.open(file,"r");}catch(e){return out;}',
@@ -512,7 +544,7 @@ const HOST_FN = [
   "out.records=[];",
   "for(i=0;i<kept.length;i++){var kk=kept[i],rec;",
   "if(kk.results){out.records.push(ccHistResults(kk.raw,kk.results));continue;}",
-  "rec=ccHistRecord(kk.raw,kk.noTools===true);if(rec)out.records.push(rec);}",
+  "rec=ccHistRecord(kk.raw,kk.noTools===true,kk.noThink===true);if(rec)out.records.push(rec);}",
   "out.boundary={count:preCount,truncated:stopped||scanned>=MAX_SCAN};",
   "ccHistCache[file]={m:st.mtimeMs,s:st.size,r:out};return out;",
   "}",
@@ -799,6 +831,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen29*/",
     "\n;/*cc-changed-files-card-gen28*/",
     "\n;/*cc-changed-files-card-gen27*/",
     "\n;/*cc-changed-files-card-gen26*/",
@@ -882,6 +915,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
     src.includes(PATCH_GEN) ||
+    src.includes("/*cc-changed-files-card-gen29*/") ||
     src.includes("/*cc-changed-files-card-gen28*/") ||
     src.includes("/*cc-changed-files-card-gen27*/") ||
     src.includes("/*cc-changed-files-card-gen26*/") ||
@@ -1222,7 +1256,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +

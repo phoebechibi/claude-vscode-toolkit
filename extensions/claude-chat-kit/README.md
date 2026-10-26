@@ -51,11 +51,11 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    them as **ordinary messages** — their own bubbles, timestamps and scroll
    positions, not a widget standing in for them. Turns the view already has are
    matched by message id and never added twice, so a short session is untouched.
-   In the transcript itself the restored turns carry text and thinking only: a
-   spliced tool call with no result would read as one that never finished. The
-   fallback block lists them separately, one muted line per call
-   (`Read src/a.ts`), because there they are clearly history rather than a
-   running tool.
+   A restored turn carries its text, its thinking and its tool calls with
+   their results, so it paints the way it did when it was live — a call with
+   no result would read as one that never finished. The fallback block lists
+   the calls separately, one muted line per call (`Read src/a.ts`), because
+   there they are clearly history rather than a running tool.
    - **The compaction summary is folded**: the summary itself is a `user` line
      on disk (`isCompactSummary`), and the official view paints it as a prompt —
      thousands of words "from you" that you never typed. It now collapses to
@@ -178,7 +178,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.19.vsix
+  code --install-extension claude-chat-kit-0.11.20.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -461,12 +461,17 @@ after the card appears.
   and tool calls with their results, so a turn reads the way it did — code,
   tables and prose exactly as written (without live syntax-highlight
   decoration from the original turn), tool rows expandable. The bounds exist
-  because this is spliced into the transcript on every load: 120 calls at most,
-  arguments trimmed to 1 000 characters, results to 800, and the message budget
-  counts conversation turns rather than tool rows. The message objects
-  themselves are passed through as they sit in the transcript — `origin`,
-  `is_meta`, `message.model` and friends are what make a row paint as a prompt,
-  a reply or a system note.
+  because this is spliced into the transcript on every load, and a session can
+  carry several compactions: conversation text reaches the whole session, tools
+  and thoughts run on their own budgets (800 calls, 700 thoughts) so they are
+  not spent on the last segment alone, arguments are trimmed to 500 characters,
+  results to 240 and a single thought to 400. Beyond those budgets the turn
+  keeps its text and drops the rest, so nothing is painted half-finished.
+  Deeper than that, session bookkeeping the view never reads (`requestRef`,
+  `message.usage`, `thinkingDurationMs` and friends) is left behind — on a
+  two-day transcript it was 40% of the payload. The fields that do decide how a
+  row paints — `origin`, `is_meta`, `message.model`, `uuid`, `timestamp` — are
+  passed through as they sit in the transcript.
 - **Recovered turns are read-only**: they are not lines in the live session
   file, so they have no message actions (no Fork, no rewind) and cannot be
   rewound out of the session.
