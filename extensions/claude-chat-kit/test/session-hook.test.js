@@ -58,6 +58,8 @@ function makeRpc(opts) {
   check('a successful splice is reported as injected', window.__ccHistState === 'injected', String(window.__ccHistState));
   check('the splice also reports where the recovered prompts end',
     window.__ccHistCut === 1, String(window.__ccHistCut));
+  check('the view is told how many rows it gained', window.__ccRowExtra === 2,
+    String(window.__ccRowExtra));
 
   res = await rpc.getSession('s1', 'transcript_open');
   check('a second load still prepends (host is cached, not the wrapper)', res.messages.length === 4);
@@ -67,6 +69,7 @@ function makeRpc(opts) {
   res = await rpc.getSession('s1', 'transcript_open');
   check('no records: the transcript is untouched', res.messages.length === 2);
   check('nothing to splice reports none', window.__ccHistState === 'none', String(window.__ccHistState));
+  check('no splice leaves no extra headroom', window.__ccRowExtra === 0, String(window.__ccRowExtra));
 
   // The native path already returned them: uuid dedupe keeps one copy each.
   rpc = makeRpc();

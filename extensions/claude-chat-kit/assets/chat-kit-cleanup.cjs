@@ -122,7 +122,7 @@ function stripBundle(src) {
     '/*cc-cf-diffs*/' + OLD_DIFFS,
     '/*cc-cf-diffs-live*/' + OLD_DIFFS,
     '/*cc-cf-open*/' + OLD_OPEN,
-    '\n;/*cc-changed-files-card-gen29*/',
+    '\n;/*cc-changed-files-card-gen32*/',
     '\n;/*cc-changed-files-card-gen31*/',
     '\n;/*cc-changed-files-card-gen30*/',
     '\n;/*cc-changed-files-card-gen29*/',
@@ -161,6 +161,11 @@ function stripBundle(src) {
     const hit = /^var ([A-Za-z_$][\w$]*)=\d+/.exec(rest);
     out = out.slice(0, capAt) + (hit ? 'var ' + hit[1] + '=600' + rest.slice(hit[0].length) : rest);
   }
+  // ...and the headroom the splice asks for on top of it.
+  out = out.replace(
+    /(\$\.length<=[A-Za-z_$][\w$]*)\+\(window\.__ccRowExtra\|0\)\)return\{messages:\$,removedIndices:\[\]\}/,
+    '$1)return{messages:$,removedIndices:[]}',
+  );
   for (const snip of anchored) out = out.split(snip).join('');
   out = out.split('sendInput($,J,Z,X){/*cc-cf-open*/').join('sendInput($,J,Z,X){');
   for (const [open, close] of [

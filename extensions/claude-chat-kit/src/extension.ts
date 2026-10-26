@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen31*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen32*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -79,19 +79,41 @@ const ROWCAP_OFFICIAL = 600;
 const ROWCAP_SHAPE =
   /var ([A-Za-z_$][\w$]*)=600,([A-Za-z_$][\w$]*)=300,([A-Za-z_$][\w$]*)=100,([A-Za-z_$][\w$]*)=10;/;
 const ROWCAP_NOW = /\/\*cc-cf-rowcap\*\/var [A-Za-z_$][\w$]*=(\d+)/;
+/**
+ * Raising the constant is not enough on its own: the transcript has to fit
+ * under it, and a busy turn after the compaction can fill the whole budget by
+ * itself (one session had 982 live rows against a cap of 1200). The view's
+ * gate is therefore also widened by the number of rows the splice added, so
+ * the restored history never competes with the live rows for the budget.
+ */
+const ROWCAP_ROOM = "+(window.__ccRowExtra|0)";
+const ROWCAP_GUARD =
+  /(\$\.length<=[A-Za-z_$][\w$]*)\)return\{messages:\$,removedIndices:\[\]\}/;
+const ROWCAP_GUARDED =
+  /(\$\.length<=[A-Za-z_$][\w$]*)\+\(window\.__ccRowExtra\|0\)\)return\{messages:\$,removedIndices:\[\]\}/;
 
 function applyRowCap(src: string, cap: number): string {
-  if (cap <= ROWCAP_OFFICIAL || src.includes(ROWCAP_MARK)) return src;
-  return src.replace(ROWCAP_SHAPE, `${ROWCAP_MARK}var $1=${cap},$2=300,$3=100,$4=10;`);
+  if (cap <= ROWCAP_OFFICIAL) return src;
+  let out = src.includes(ROWCAP_MARK)
+    ? src
+    : src.replace(ROWCAP_SHAPE, `${ROWCAP_MARK}var $1=${cap},$2=300,$3=100,$4=10;`);
+  if (!out.includes("__ccRowExtra")) {
+    out = out.replace(ROWCAP_GUARD, `$1${ROWCAP_ROOM})return{messages:$,removedIndices:[]}`);
+  }
+  return out;
 }
 
 function stripRowCap(src: string): string {
-  const at = src.indexOf(ROWCAP_MARK);
-  if (at < 0) return src;
-  const rest = src.slice(at + ROWCAP_MARK.length);
-  const hit = /^var ([A-Za-z_$][\w$]*)=\d+/.exec(rest);
-  if (!hit) return src.slice(0, at) + rest;
-  return src.slice(0, at) + `var ${hit[1]}=${ROWCAP_OFFICIAL}` + rest.slice(hit[0].length);
+  let out = src;
+  const at = out.indexOf(ROWCAP_MARK);
+  if (at >= 0) {
+    const rest = out.slice(at + ROWCAP_MARK.length);
+    const hit = /^var ([A-Za-z_$][\w$]*)=\d+/.exec(rest);
+    out = hit
+      ? out.slice(0, at) + `var ${hit[1]}=${ROWCAP_OFFICIAL}` + rest.slice(hit[0].length)
+      : out.slice(0, at) + rest;
+  }
+  return out.replace(ROWCAP_GUARDED, "$1)return{messages:$,removedIndices:[]}");
 }
 
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -148,7 +170,7 @@ const SESSION_SNIPPET =
   'if(!this.__ccGsHooked){this.__ccGsHooked=1;var _ccSelf=this,_ccGs=this.getSession.bind(this);' +
   'this.getSession=function(sid,purpose){var p=_ccGs(sid,purpose);' +
   'if(!p||typeof p.then!=="function"||purpose==="diff_refresh")return p;' +
-  'window.__ccHistMore=false;' +
+  'window.__ccHistMore=false;window.__ccRowExtra=0;' +
   'return p.then(function(res){' +
   'if(!res||!Array.isArray(res.messages)||!res.messages.length){window.__ccHistState="none";return res;}' +
   'return _ccSelf.sendRequest({type:"cc_history",sessionId:sid,page:window.__ccHistPage||1}).then(function(h){' +
@@ -167,7 +189,7 @@ const SESSION_SNIPPET =
   "var cc=rec.message&&rec.message.content,isTool=false;" +
   "if(Array.isArray(cc)){for(var cj=0;cj<cc.length;cj++){if(cc[cj]&&cc[cj].type===\"tool_result\"){isTool=true;break;}}}" +
   "if(!isTool)cut++;}window.__ccHistCut=cut;" +
-  'window.__ccHistState="injected";return out;' +
+  'window.__ccRowExtra=add.length;window.__ccHistState="injected";return out;' +
   '},function(){window.__ccHistState="error";return res;});' +
   "});};}";
 // Cumulative bridge sets. Every released spelling stays listed in
@@ -931,6 +953,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen31*/",
     "\n;/*cc-changed-files-card-gen30*/",
     "\n;/*cc-changed-files-card-gen29*/",
     "\n;/*cc-changed-files-card-gen28*/",
@@ -1375,7 +1398,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       const gens = [
-        "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
+        "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
       ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +

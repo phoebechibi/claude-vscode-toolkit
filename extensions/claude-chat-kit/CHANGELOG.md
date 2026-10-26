@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.25] - 2026-10-27
+
+### Fixed
+
+- **Restored tool calls and thinking no longer disappear behind the row cap.**
+  The view keeps its own budget (`var $a=600` — raised by
+  `claudeChatKit.historyRows`, default 1200), and it trims by class, oldest
+  first: thinking rows, then tool rows, then text. A busy turn after the
+  compaction can fill that budget on its own — one session had 982 live rows —
+  so the spliced history, which sits at the very front, was the first thing
+  deleted. Restored text survived; its tool calls and thinking did not. The
+  view's gate is now widened by however many rows the splice added, so the
+  recovered half and the live half each get their own headroom.
+
 ## [0.11.24] - 2026-10-27
 
 ### Changed
