@@ -1,0 +1,95 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #1f1f1f; font: 14px/1.6 -apple-system, "SF Pro Text", sans-serif; color: #ddd; }
+  #shell { display: flex; height: 100vh; }
+  #side { flex: 0 0 200px; background: #181818; border-right: 1px solid #2b2b2b; }
+  .messagesContainer_x { flex: 1; overflow-y: auto; padding: 12px 16px 40px 16px; position: relative; }
+  .row { margin: 0 0 10px 0; padding: 10px 14px; border-radius: 10px; max-width: 88%; }
+  .row.user { background: #2a2a2a; margin-left: auto; }
+  .row.assistant { background: transparent; border: 1px solid #2b2b2b; }
+</style>
+</head>
+<body>
+<div id="shell">
+  <div id="side"></div>
+  <div class="messagesContainer_x" id="box"></div>
+</div>
+<script>
+  // ?n=60 turns, ?cut=3 marks that many as recovered (0 = no divider)
+  const q = new URLSearchParams(location.search);
+  if (Number(q.get("cut") || 0) > 0) {
+    window.__ccHistState = "injected";
+    window.__ccHistCut = Number(q.get("cut"));
+  }
+</script>
+<script src="./card-renderer.js"></script>
+<script>
+  const prompts = [
+    "你这时间轴都没有居中显示，而且鼠标移入没有脉冲放大效果，也没有显示那个节点的问题简讯",
+    "参考别人的设计",
+    "所以你当前也只是显示了一部分吗，如果要看更早的就看不了？",
+    "没有做到那种长短阶梯式的效果，你看可以看看别人的源码，zcode 哈 cc-haha 都是",
+    "好，开始吧",
+    "能显示了，你这个做法有没有性能问题，是否可以做懒加载，每次需要时才自动加载部分。没有什么问题的就开始下一步吧"
+  ];
+  const box = document.getElementById("box");
+  function post(role, text, h) {
+    const d = document.createElement("div");
+    d.className = "row " + role;
+    d.setAttribute("data-transcript-message", "");
+    if (role === "assistant") d.setAttribute("data-testid", "assistant-message");
+    d.textContent = text;
+    d.style.minHeight = h + "px";
+    box.appendChild(d);
+  }
+  const COUNT = Number(q.get("n") || prompts.length);
+  for (let k = 0; k < COUNT; k++) {
+    post("user", prompts[k % prompts.length], 40);
+    post("assistant", "好，先看清楚现状再动手。第 " + (k + 1) + " 轮的回答内容，用来把转录撑高一些，让滚动条真的存在。", 150);
+  }
+  box.scrollTop = COUNT > 10 ? 40 * 200 - 62 : 260;
+
+  setTimeout(() => {
+    const rail = document.querySelector("[data-ccf-rail]");
+    if (!rail) return;
+    const item = rail.children[COUNT > 10 ? 40 : 3];
+    const r = item.getBoundingClientRect();
+    rail.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientY: r.top + r.height / 2 }));
+    item.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    const out = [];
+    for (const it of rail.children) {
+      const b = it.children[0];
+      out.push({
+        active: it.getAttribute("data-ccf-active"),
+        near: it.getAttribute("data-ccf-near"),
+        transform: b.style.transform,
+        width: b.style.width,
+        opacity: b.style.opacity,
+        top: Math.round(it.getBoundingClientRect().top),
+        barWidth: Math.round(b.getBoundingClientRect().width),
+      });
+    }
+    const pre = document.createElement("pre");
+    pre.id = "report";
+    const rows = [...box.querySelectorAll("[data-transcript-message]")].filter((n) => n.getAttribute("data-testid") !== "assistant-message");
+    const boxTop = box.getBoundingClientRect().top;
+    let expect = 0;
+    for (let i = 0; i < rows.length; i++) { if (rows[i].getBoundingClientRect().top <= boxTop + 12) expect = i; else break; }
+    pre.textContent = JSON.stringify({ boxScroll: box.scrollTop, expect: expect, rows: rows.length, railScroll: rail.scrollTop, clientH: rail.clientHeight, rail: {
+      top: rail.style.top, right: rail.style.right, height: rail.style.height, width: rail.style.width,
+      innerWidth: window.innerWidth, boxRight: Math.round(box.getBoundingClientRect().right),
+    }, items: out });
+    document.body.appendChild(pre);
+    setTimeout(() => {
+      const late = [];
+      for (const it of rail.children) late.push(Math.round(it.children[0].getBoundingClientRect().width * 10) / 10);
+      pre.setAttribute("data-late", JSON.stringify(late.slice(0, 8)));
+    }, 900);
+  }, 400);
+</script>
+</body>
+</html>

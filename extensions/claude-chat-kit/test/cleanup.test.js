@@ -1,0 +1,123 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Module = require('module');
+
+const EXT = require('./helpers').EXT;
+const asset = path.join(EXT, 'assets/chat-kit-cleanup.cjs');
+const text = fs.readFileSync(asset, 'utf8');
+const cut = text.indexOf('removePlugin();');
+if (cut < 0) throw new Error('invocation marker missing');
+const m = new Module(asset);
+m.filename = asset;
+m.paths = Module._nodeModulePaths(path.dirname(asset));
+m._compile(text.slice(0, cut) + '\nmodule.exports={stripBundle,stripHost};\n', asset);
+const { stripBundle, stripHost } = m.exports;
+
+const M = {
+  A: '/*cc-cf-open-a*/', B: '/*cc-cf-open-b*/', C: '/*cc-cf-open-c*/', D: '/*cc-cf-open-d*/',
+  GEN2: '/*cc-changed-files-card-gen2*/', GEN3: '/*cc-changed-files-card-gen3*/', GEN4: '/*cc-changed-files-card-gen4*/',
+  CO: '/*cc-changed-files-card-start*/', CC: '/*cc-changed-files-card-end*/',
+  PO: '/*cc-chat-polish-start*/', PC: '/*cc-chat-polish-end*/',
+  FOREIGN: '/*cc-session-tweaks-start*/',
+};
+const OUR = /cc-cf-open|cc-cf-diffs|cc-changed-files-card|cc-chat-polish/;
+
+let fails = 0;
+function check(name, cond, extra) {
+  console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? ' — ' + extra : ''));
+  if (!cond) fails++;
+}
+
+// -- 1. strip the bundle that is actually installed today (0.5-era patch) ---
+const live = fs.readFileSync(path.join(os.homedir(), '.vscode/extensions/anthropic.claude-code-2.1.310-darwin-arm64/webview/index.js'), 'utf8');
+const liveStripped = stripBundle(live);
+check('live has our markers before strip', OUR.test(live));
+check('live strips clean', !OUR.test(liveStripped),
+  (liveStripped.match(/cc-cf-open|cc-cf-diffs|cc-changed-files-card|cc-chat-polish/g) || []).join(','));
+check('live keeps ui-tweaks', liveStripped.includes('cc-session-tweaks-end') && liveStripped.includes('__ccStweaksOpts'));
+check('live stripped ends with newline', /\n$/.test(liveStripped), JSON.stringify(liveStripped.slice(-6)));
+check('live stripped parses', (() => { try { new Function(liveStripped); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
+fs.writeFileSync(require('./helpers').ART + '/live-stripped.js', liveStripped);
+
+// -- 2. build a full 0.6 patch, then strip it back -------------------------
+const src = fs.readFileSync(path.join(EXT, 'src/extension.ts'), 'utf8');
+function konst(name) {
+  const re = new RegExp('const ' + name + ' =([\\s\\S]*?);\\n', 'm');
+  const hit = re.exec(src);
+  if (!hit) throw new Error('missing ' + name);
+  return eval(hit[1]);
+}
+const ANCHOR = {
+  A: konst('ANCHOR_A'), B: konst('ANCHOR_B'), C: konst('ANCHOR_C'), D: konst('ANCHOR_D'),
+};
+const OPEN = konst('OPEN_SNIPPET');
+const REVIEW = konst('REVIEW_V1_SNIPPET') + konst('STATS_SNIPPET') + konst('HISTORY_SNIPPET');
+const CH = konst('CHANNEL_SNIPPET') + konst('SESSION_SNIPPET');
+const GEN = konst('PATCH_GEN');
+const card = fs.readFileSync(path.join(EXT, 'media/card-renderer.js'), 'utf8').trim();
+const polish = fs.readFileSync(path.join(EXT, 'media/chat-polish.js'), 'utf8').trim();
+
+let base = fs.readFileSync(path.join(os.homedir(), '.vscode/extensions/anthropic.claude-code-2.1.310-darwin-arm64/webview/index.js.ccbak'), 'utf8');
+const pristine = base;
+let out = base;
+const rep = [
+  [ANCHOR.A, ANCHOR.A + M.A + OPEN + REVIEW],
+  [ANCHOR.B, ANCHOR.B + M.B + OPEN + REVIEW],
+  [ANCHOR.C, ANCHOR.C + M.C + OPEN],
+  [ANCHOR.D, ANCHOR.D + M.D + CH + OPEN + REVIEW],
+];
+for (const [a, r] of rep) {
+  const n = out.split(a).length - 1;
+  check('anchor ' + a.slice(0, 24) + (a === ANCHOR.C ? ' present-or-dead' : ' unique'), a === ANCHOR.C ? n <= 1 : n === 1, n + '×');
+  if (n === 1) out = out.replace(a, r);
+}
+let tail = '\n;' + card + '\n;' + GEN + '\n;' + polish;
+const foreign = out.indexOf(M.FOREIGN);
+if (foreign >= 0) {
+  const cutAt = out.lastIndexOf('\n;', foreign);
+  const at = cutAt >= 0 ? cutAt : foreign;
+  out = out.slice(0, at) + tail + out.slice(at);
+} else {
+  out = out.replace(/\s*$/, '') + tail + '\n';
+}
+// simulate ui-tweaks appending after us (it re-applies on a fresh bundle)
+out = out.replace(/\s*$/, '') + '\n' + M.FOREIGN + '\n;(function(){window.__ccStweaksOpts={}})();\n';
+
+check('built patch has all markers', ['A', 'B', 'D'].every((k) => out.includes(M[k])) && out.includes(GEN) && out.includes(M.CO) && out.includes(M.PO));
+const back = stripBundle(out);
+const expected = pristine.replace(/\s*$/, '') + '\n' + M.FOREIGN + '\n;(function(){window.__ccStweaksOpts={}})();\n';
+check('built strip is byte-exact vs pristine+ui-tweaks', back === expected,
+  back.length + ' vs ' + expected.length);
+if (back !== expected) {
+  let i = 0;
+  while (i < Math.min(back.length, expected.length) && back[i] === expected[i]) i++;
+  console.log('  first diff at', i, JSON.stringify(back.slice(Math.max(0, i - 100), i + 160)), '|', JSON.stringify(expected.slice(Math.max(0, i - 100), i + 160)));
+}
+check('built stripped parses', (() => { try { new Function(back); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
+
+// -- 3. host -----------------------------------------------------------------
+const HOST = require('path').join(require('./helpers').liveExtension(), 'extension.js');
+const HBACK = HOST + '.ccbak';
+const hbase = fs.readFileSync(fs.existsSync(HBACK) ? HBACK : HOST, 'utf8');
+const hlive = fs.readFileSync(HOST, 'utf8');
+check('host backup is pristine', !/cc-cf-host-/.test(hbase));
+if (/cc-cf-host-/.test(hlive)) {
+  check('live V1 host strips back to pristine', stripHost(hlive) === hbase,
+    stripHost(hlive).length + ' vs ' + hbase.length);
+}
+const HC = konst('HOST_CASE_ANCHOR');
+const HF = konst('HOST_FN_ANCHOR');
+const HFN = konst('HOST_FN');
+const hpatched = hbase
+  .replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC)
+  .replace(HF, konst('HOST_MARKER_FN') + HFN + HF);
+check('host patched markers', (hpatched.match(/cc-cf-host-/g) || []).length === 2,
+  (hpatched.match(/cc-cf-host-/g) || []).length + '');
+check('host case returns opened count', hpatched.includes('opened:n'));
+const hback = stripHost(hpatched);
+check('host strip byte-exact', hback === hbase, hback.length + ' vs ' + hbase.length);
+check('host stripped parses', (() => { try { new Function(hback); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
+
+console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
+process.exit(fails ? 1 : 0);

@@ -1,0 +1,125 @@
+const fs = require('fs');
+const vm = require('vm');
+const path = require('path');
+
+const EXT = require('./helpers').EXT;
+const LIVE = require('path').join(require('./helpers').liveExtension(), 'webview', 'index.js');
+const PRISTINE = LIVE + '.ccbak';
+
+let fails = 0;
+const check = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : '')); if (!c) fails++; };
+
+const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'utf8') + `
+;globalThis.__X = {
+  unpatchSurgical, isPatched, countOccurrences,
+  PATCH_GEN, MARKER_A, MARKER_B, MARKER_C, MARKER_D,
+  ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D,
+  REPLACE_A, REPLACE_B, REPLACE_D,
+  CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D
+};`;
+
+class EventEmitter {
+  constructor() { this._f = []; this.event = (fn) => { this._f.push(fn); return { dispose() {} }; }; }
+  fire(v) { for (const f of this._f) f(v); }
+  dispose() {}
+}
+const vscodeApi = {
+  EventEmitter,
+  ThemeColor: class { constructor(id) { this.id = id; } },
+  Uri: { file: (p) => ({ scheme: 'file', fsPath: p }) },
+  window: { registerFileDecorationProvider: () => ({ dispose() {} }) },
+  workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+  extensions: { getExtension: () => undefined },
+};
+const vscodeStub = new Proxy(vscodeApi, { get: (t, k) => (k in t ? t[k] : vscodeApi) });
+const sandbox = {
+  require: (id) => (id === 'vscode' || id.startsWith('.') ? vscodeStub : require(id)),
+  module: { exports: {} },
+  exports: {},
+  console,
+  process,
+  Buffer,
+  __dirname: path.join(EXT, 'dist'),
+};
+sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(compiled, sandbox, { filename: 'extension.js' });
+const X = sandbox.__X;
+
+check('patch generation is gen10', X.PATCH_GEN === '/*cc-changed-files-card-gen10*/', X.PATCH_GEN);
+
+const onDisk = fs.readFileSync(LIVE, 'utf8');
+const pristine = fs.readFileSync(PRISTINE, 'utf8');
+
+check('live bundle is patched', X.isPatched(onDisk));
+check('live bundle carries a generation marker',
+  /\/\*cc-changed-files-card-gen\d+\*\//.test(onDisk),
+  (onDisk.match(/\/\*cc-changed-files-card-gen\d+\*\//g) || []).join(','));
+check('backup is pristine', !X.isPatched(pristine), JSON.stringify(pristine.slice(-40)));
+
+const stripped = X.unpatchSurgical(onDisk);
+check('surgical strip removes every marker',
+  !X.isPatched(stripped) && !/cc-cf-|cc-changed-files-card|cc-chat-polish/.test(stripped),
+  (stripped.match(/cc-cf-|cc-changed-files-card|cc-chat-polish/g) || []).slice(0, 6).join(','));
+check('surgical strip keeps the foreign segment',
+  stripped.includes(X.FOREIGN_TAIL) === onDisk.includes(X.FOREIGN_TAIL));
+check('surgical strip leaves the anchors intact',
+  [X.ANCHOR_A, X.ANCHOR_B, X.ANCHOR_D].every(
+    (a) => X.countOccurrences(pristine, a) === 0 || X.countOccurrences(stripped, a) === 1),
+  [X.ANCHOR_A, X.ANCHOR_B, X.ANCHOR_D]
+    .map((a) => X.countOccurrences(pristine, a) + '->' + X.countOccurrences(stripped, a)).join(','));
+// The ui-tweaks segment is simply appended: stripping must not touch it and
+// must not touch anything that preceded it.
+check('strip lands on the pristine backup (nothing eaten)',
+  stripped.trimEnd().startsWith(pristine.trimEnd()),
+  JSON.stringify({ stripped: stripped.length, pristine: pristine.length }));
+check('only the foreign segment is left over',
+  X.countOccurrences(stripped, 'window.__ccStweaksOpts') >= 1 && stripped.length - pristine.trimEnd().length < 20000,
+  String(stripped.length - pristine.trimEnd().length));
+
+// --- re-patch with the new generation, as activation would -------------------
+let out = stripped;
+for (const [anchor, replacement] of [
+  [X.ANCHOR_A, X.REPLACE_A], [X.ANCHOR_B, X.REPLACE_B],
+  [X.ANCHOR_D, X.REPLACE_D],
+]) {
+  const n = X.countOccurrences(out, anchor);
+  if (n === 1) out = out.replace(anchor, replacement);
+  else if (X.countOccurrences(pristine, anchor) > 0) check('anchor ' + anchor.slice(0, 26) + ' is unique', false, String(n));
+}
+const renderer = fs.readFileSync(path.join(EXT, 'media/card-renderer.js'), 'utf8').trim();
+let tail = '';
+if (!out.includes(X.CARD_OPEN)) tail += '\n;' + renderer;
+if (!out.includes(X.PATCH_GEN)) tail += '\n;' + X.PATCH_GEN;
+const foreign = out.indexOf(X.FOREIGN_TAIL);
+if (tail) {
+  if (foreign >= 0) {
+    const cut = out.lastIndexOf('\n;', foreign);
+    const at = cut >= 0 ? cut : foreign;
+    out = out.slice(0, at) + tail + out.slice(at);
+  } else {
+    out = out.replace(/\s*$/, '') + tail + '\n';
+  }
+}
+
+check('re-patched bundle carries the new generation', out.includes(X.PATCH_GEN));
+check('re-patched bundle embeds the current renderer',
+  out.includes('data-ccf-rail') && out.includes('ccf-rail-pulse') && out.includes('scaleX('));
+check('the rail is embedded exactly once',
+  X.countOccurrences(out, 'function railStyles') === 1 && X.countOccurrences(out, 'data-ccf-tip') >= 2,
+  String(X.countOccurrences(out, 'function railStyles')));
+check('our tail sits before the foreign segment',
+  out.indexOf('data-ccf-rail') < out.indexOf(X.FOREIGN_TAIL));
+let parses = true;
+try { new vm.Script(out); } catch (e) { parses = false; console.log('  syntax error: ' + e.message); }
+check('re-patched bundle parses', parses);
+
+const twice = X.unpatchSurgical(out);
+check('a re-patched bundle strips back to the same baseline', twice.trimEnd() === stripped.trimEnd(),
+  twice.trimEnd() === stripped.trimEnd() ? undefined :
+    JSON.stringify({ gen8: twice.length, stripped: stripped.trimEnd().length }));
+check('that baseline is the pristine bundle', twice.trimEnd().startsWith(pristine.trimEnd()));
+check('markers are gone after stripping the new generation', !X.isPatched(twice));
+
+console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
+process.exit(fails ? 1 : 0);

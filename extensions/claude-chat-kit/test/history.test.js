@@ -1,0 +1,138 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Module = require('module');
+
+const EXT = require('./helpers').EXT;
+const src = fs.readFileSync(path.join(EXT, 'src/extension.ts'), 'utf8');
+function konst(name) {
+  const re = new RegExp('const ' + name + ' =([\\s\\S]*?);\\n', 'm');
+  const hit = re.exec(src);
+  if (!hit) throw new Error('missing ' + name);
+  return eval(hit[1]);
+}
+const HOST_FN = konst('HOST_FN');
+const CASE = konst('HOST_CASE_SNIPPET');
+
+let fails = 0;
+const check = (n, c, x) => { console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : '')); if (!c) fails++; };
+
+const mod = new Module(require('./helpers').ART + '/cc-host-hist.js');
+mod.filename = require('./helpers').ART + '/cc-host-hist.js';
+mod.paths = Module._nodeModulePaths('/tmp');
+mod._compile(HOST_FN + '\nmodule.exports={ccSessionHistory};\n', require('./helpers').ART + '/cc-host-hist.js');
+const { ccSessionHistory } = mod.exports;
+
+const textOf = (rec) =>
+  ((rec && rec.message && rec.message.content) || [])
+    .filter((b) => b && b.type === 'text')
+    .map((b) => b.text)
+    .join('\n\n');
+const allText = (res) => (res.records || []).map(textOf).join('\n');
+
+// ---- fixture ---------------------------------------------------------------
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-hist-'));
+const projectDir = path.join(root, 'projects', '-Users-someone-project');
+fs.mkdirSync(projectDir, { recursive: true });
+const SID = '11111111-2222-3333-4444-555555555555';
+const file = path.join(projectDir, SID + '.jsonl');
+const rec = (o) => JSON.stringify(o);
+const lines = [
+  // The recovery path only runs above the official 5 MB skip line.
+  rec({ type: 'system', subtype: 'pad', pad: 'x'.repeat(5 * 1024 * 1024 + 4096) }),
+  rec({ type: 'user', uuid: 'u-1', origin: { kind: 'human' }, timestamp: '2026-10-01T10:00:00Z', message: { content: 'first question' } }),
+  rec({ type: 'assistant', uuid: 'u-2', timestamp: '2026-10-01T10:00:05Z', message: { content: [{ type: 'thinking', thinking: 'hmm' }, { type: 'text', text: 'first answer' }] } }),
+  // tool plumbing: user role, no text, not human
+  rec({ type: 'user', message: { content: [{ type: 'tool_result', content: 'ok' }] } }),
+  // slash-command expansion: user role with text, still not something typed
+  rec({ type: 'user', origin: { kind: 'agent' }, message: { content: '<command-name>/compact</command-name>' } }),
+  // subagent sidechain
+  rec({ type: 'user', isSidechain: true, origin: { kind: 'human' }, message: { content: 'sidechain prompt' } }),
+  rec({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted' }),
+  rec({ type: 'user', isCompactSummary: true, message: { content: 'summary of it all' } }),
+  rec({ type: 'user', origin: { kind: 'human' }, timestamp: '2026-10-01T11:00:00Z', message: { content: [{ type: 'text', text: 'second question' }] } }),
+  rec({ type: 'assistant', message: { content: [{ type: 'text', text: 'second answer' }] } }),
+  '',
+];
+fs.writeFileSync(file, lines.join('\n'));
+
+(async () => {
+  process.env.CLAUDE_CONFIG_DIR = root;
+
+  const res = await ccSessionHistory(SID);
+  check('ready after a session id resolves', res.ready === true, JSON.stringify(res.ready));
+  check('two pre-compaction messages kept', res.records.length === 2, JSON.stringify(res.records.map((r) => r.message.role)));
+  check('boundary count is the lost half', res.boundary && res.boundary.count === 2, JSON.stringify(res.boundary));
+  check('first message is the human prompt',
+    res.records[0].message.role === 'user' && textOf(res.records[0]) === 'first question',
+    JSON.stringify(textOf(res.records[0])));
+  check('first timestamp survives', res.records[0].timestamp === '2026-10-01T10:00:00Z', res.records[0].timestamp);
+  check('the answer text survives', textOf(res.records[1]) === 'first answer', JSON.stringify(textOf(res.records[1])));
+  check('tool results are not messages', !allText(res).includes('ok'));
+  check('slash-command expansions are not messages', !allText(res).includes('command-name'));
+  check('sidechains are not messages', !allText(res).includes('sidechain'));
+  check('the compaction summary is not re-shown', !allText(res).includes('summary of it all'));
+  check('post-boundary turns stay out of the block', !allText(res).includes('second'));
+  check('nothing truncated in a small session', res.boundary.truncated === false);
+  const rec0 = res.records[0];
+  check('record is in the shape the view renders',
+    rec0 && rec0.type === 'user' && rec0.uuid && rec0.message && rec0.message.role === 'user',
+    JSON.stringify(rec0 && { type: rec0.type, uuid: !!rec0.uuid, role: rec0.message && rec0.message.role }));
+  check('record keeps the text block', rec0 && rec0.message.content[0].text === 'first question');
+  check('record keeps the timestamp', rec0 && rec0.timestamp === '2026-10-01T10:00:00Z');
+  check('only text/thinking blocks survive',
+    res.records[1].message.content.every((b) => b.type === 'text' || b.type === 'thinking'),
+    JSON.stringify(res.records[1].message.content.map((b) => b.type)));
+  check('thinking stays a thinking block', res.records[1].message.content[0].type === 'thinking' &&
+    res.records[1].message.content[0].thinking === 'hmm');
+  check('records never carry tool blocks',
+    !JSON.stringify(res.records).includes('tool_'));
+
+  // ---- cache ---------------------------------------------------------------
+  const again = await ccSessionHistory(SID);
+  check('unchanged file is served from cache', again.records === res.records);
+
+  fs.appendFileSync(file, rec({ type: 'user', origin: { kind: 'human' }, message: { content: 'third question' } }) + '\n');
+  const grown = await ccSessionHistory(SID);
+  check('grown file re-parses', grown.records !== res.records);
+  check('grown file still recovers the same half', grown.records.length === 2, String(grown.records.length));
+  check('the appended turn is post-boundary, not pre', grown.boundary.count === 2, JSON.stringify(grown.boundary));
+
+  // ---- unknown / unstarted sessions ---------------------------------------
+  const other = await ccSessionHistory('99999999-9999-9999-9999-999999999999');
+  check('unknown session: ready but empty', other.ready === true && other.boundary === null);
+  const noId = await ccSessionHistory(undefined);
+  check('no session id: not ready (webview retries)', noId.ready === false);
+  const traversal = await ccSessionHistory('../../etc/passwd');
+  check('path traversal is rejected', traversal.ready === false && traversal.records.length === 0);
+
+  // ---- a session that was never compacted ---------------------------------
+  const plain = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  fs.writeFileSync(path.join(projectDir, plain + '.jsonl'),
+    [rec({ type: 'user', origin: { kind: 'human' }, message: { content: 'only turn' } }),
+     rec({ type: 'assistant', message: { content: 'only answer' } })].join('\n'));
+  const p = await ccSessionHistory(plain);
+  check('no boundary, nothing to restore', p.boundary === null && p.ready === true);
+  check('a small transcript is not parsed at all (native view already has it)', p.boundary === null && p.records.length === 0);
+
+  // ---- the RPC case --------------------------------------------------------
+  const runCase = (channels, request, enabled = true) => {
+    const body = 'return (async()=>{switch("cc_history"){' + CASE + '}})()';
+    const fn = new Function('$', 'D1', 'ccReviewDiffs', 'ccFileStats', 'ccSessionHistory', body);
+    const D1 = { workspace: { getConfiguration: () => ({ get: (k) => (k === 'history' ? enabled : undefined) }) } };
+    return fn.call({ channels }, { request }, D1, null, null, ccSessionHistory);
+  };
+  let r = await runCase(new Map([[ 'chan-1', { sessionId: SID } ]]), { channelId: 'chan-1' });
+  check('case resolves the session through the channel', r.type === 'cc_history_response' && r.ready === true && r.records.length === 2,
+    JSON.stringify({ type: r.type, ready: r.ready, n: r.records.length }));
+  r = await runCase(new Map(), { channelId: 'nope' });
+  check('unknown channel reports not-ready', r.ready === false && r.type === 'cc_history_response');
+  r = await runCase(new Map([['chan-2', { sessionId: plain }]]), { channelId: 'chan-2' });
+  check('case surfaces a compaction-free session', r.ready === true && r.boundary === null);
+  r = await runCase(new Map([['chan-1', { sessionId: SID }]]), { channelId: 'chan-1' }, false);
+  check('claudeChatKit.history=false returns nothing', r.ready === true && r.boundary === null && r.records.length === 0);
+
+  fs.rmSync(root, { recursive: true, force: true });
+  console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
+  process.exit(fails ? 1 : 0);
+})();
