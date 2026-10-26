@@ -15,7 +15,8 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   PATCH_GEN, MARKER_A, MARKER_B, MARKER_C, MARKER_D,
   ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D,
   REPLACE_A, REPLACE_B, REPLACE_D,
-  CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D
+  CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D,
+  hostPatchCurrent, HOST_REPLACE_CASE, HOST_REPLACE_FN, HOST_MARKER_FN, HOST_FN_ANCHOR, HOST_MARKER_CASE
 };`;
 
 class EventEmitter {
@@ -120,6 +121,13 @@ check('a re-patched bundle strips back to the same baseline', twice.trimEnd() ==
     JSON.stringify({ gen8: twice.length, stripped: stripped.trimEnd().length }));
 check('that baseline is the pristine bundle', twice.trimEnd().startsWith(pristine.trimEnd()));
 check('markers are gone after stripping the new generation', !X.isPatched(twice));
+
+// A stale host body must not count as current, or the host stays at whatever
+// was patched first while the webview keeps updating.
+const staleHost = X.HOST_MARKER_CASE + 'old-case' + X.HOST_MARKER_FN + 'function old(){}' + X.HOST_FN_ANCHOR;
+check('an older host body is not current', X.hostPatchCurrent(staleHost) === false);
+check('a host carrying the current body is current',
+  X.hostPatchCurrent(X.HOST_REPLACE_CASE + X.HOST_REPLACE_FN) === true);
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
 process.exit(fails ? 1 : 0);

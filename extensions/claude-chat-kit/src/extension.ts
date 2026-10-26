@@ -1022,6 +1022,12 @@ function patchBundles(renderer: string, polish: string | null, force = false): {
  * separate from the webview patch because the two files have different
  * survival and reload rules.
  */
+// A marker check passes for every older body too, which pinned the host at
+// whatever was written the first time; the whole segment has to match.
+function hostPatchCurrent(onDisk: string): boolean {
+  return onDisk.includes(HOST_REPLACE_CASE) && onDisk.includes(HOST_REPLACE_FN);
+}
+
 function patchHost(force = false): { patched: string[]; skipped: string[] } {
   const patched: string[] = [];
   const skipped: string[] = [];
@@ -1034,10 +1040,7 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
       continue;
     }
     const onDisk = fs.readFileSync(file, "utf8");
-    const current =
-      onDisk.includes(HOST_MARKER_CASE + HOST_CASE_SNIPPET) &&
-      onDisk.includes(HOST_MARKER_FN);
-    if (current && !force) {
+    if (hostPatchCurrent(onDisk) && !force) {
       continue;
     }
 

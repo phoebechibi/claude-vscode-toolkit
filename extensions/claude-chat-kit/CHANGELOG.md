@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.19] - 2026-10-27
+
+### Fixed
+
+- **The host patch was applied once and never updated again.** `patchHost`
+  decided whether the official `extension.js` was up to date by looking for the
+  patch marker, which every older body also carries — so nothing written to the
+  host after 0.11.11 ever reached disk, while the webview kept updating. That
+  is why restored turns still had no tool rows: the newer record builder was
+  never installed. The check now compares the whole patched segment. Host-side
+  changes from 0.11.12 (removed-turn backups), 0.11.14 (record passthrough) and
+  0.11.18 (tool pairing) all land with this build.
+
 ## [0.11.18] - 2026-10-27
 
 ### Added
