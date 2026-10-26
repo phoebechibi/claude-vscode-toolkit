@@ -1141,13 +1141,30 @@
     }
   }
 
+  // The compaction divider is extra height in the lane, so the pointer has to
+  // skip over it or every bar after it would answer to the one above.
+  function itemTop(i) {
+    var y = RAIL_PAD + i * (RAIL_ITEM_H + RAIL_ITEM_GAP);
+    if (RAIL.cut && i >= RAIL.cut) y += RAIL_SEP_H;
+    return y;
+  }
+
+  function indexAt(offset) {
+    var y = offset;
+    if (RAIL.cut) {
+      var sepTop = RAIL_PAD + RAIL.cut * (RAIL_ITEM_H + RAIL_ITEM_GAP);
+      if (y >= sepTop + RAIL_SEP_H) y -= RAIL_SEP_H;
+      else if (y >= sepTop) y = sepTop;
+    }
+    return (y - RAIL_PAD - RAIL_ITEM_H / 2) / (RAIL_ITEM_H + RAIL_ITEM_GAP);
+  }
+
   function onRailMove(ev) {
     var rail = RAIL.node;
     if (!rail || !rail.getBoundingClientRect || RAIL.rows.length === 0) return;
     var r = rail.getBoundingClientRect();
     var offset = (ev.clientY || 0) - r.top + (rail.scrollTop || 0);
-    var first = RAIL_PAD + RAIL_ITEM_H / 2;
-    var index = (offset - first) / (RAIL_ITEM_H + RAIL_ITEM_GAP);
+    var index = indexAt(offset);
     if (!isFinite(index)) return;
     var next = Math.min(RAIL.rows.length - 1, Math.max(0, index));
     if (next === RAIL.pointer) return;
@@ -1162,7 +1179,7 @@
     if (!rail || RAIL.active < 0) return;
     var height = rail.clientHeight || 0;
     if (!height) return;
-    var top = RAIL_PAD + RAIL.active * (RAIL_ITEM_H + RAIL_ITEM_GAP);
+    var top = itemTop(RAIL.active);
     var seen = rail.scrollTop || 0;
     if (top >= seen && top + RAIL_ITEM_H <= seen + height) return;
     rail.scrollTop = Math.max(0, top + RAIL_ITEM_H / 2 - height / 2);
