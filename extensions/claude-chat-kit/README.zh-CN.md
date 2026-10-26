@@ -36,7 +36,7 @@
 - 从扩展视图安装打包好的 VSIX（**... → 从 VSIX 安装...**），或在命令行中执行：
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.0.vsix
+  code --install-extension claude-chat-kit-0.11.1.vsix
   ```
 
 - 安装、启用或禁用扩展后需重载窗口（**Developer: Reload Window**）。Webview 补丁只在聊天 Webview 加载时才会被读取。
@@ -147,6 +147,8 @@ Stop Hook 要求模型逐字回显一个围栏代码块：
 ## 统计口径
 
 卡片显示 Claude 自**同一会话中的上一张卡片以来**通过 `Write | Edit | MultiEdit | NotebookEdit` 修改的文件（会话状态存于 `~/.claude/hooks/.changed-files-state`，TTL 7 天）。它不统计 Bash 命令修改的文件或手动编辑的文件 —— 这与官方 Rewind 功能使用的边界一致。
+
+`+N -M` 是**本轮自身**的改动行数，由 hook 从工具入参直接统计，所以即使本轮里已经提交，数字也不会消失。`Edit` 只算真正不同的行（相同的前半段和后半段会先剥掉，因此大段里改一行是 `+1 -1` 而不是 `+100 -100`），同一文件多次编辑会累加，`Write` 按写入内容计。hook 看不到的改动（通过 `Bash` 改的、或本轮之外动的文件）回退到对照 `HEAD` 的 git 统计，这解释了为什么个别行的数字会晚一拍出现。
 
 ## 已知限制
 

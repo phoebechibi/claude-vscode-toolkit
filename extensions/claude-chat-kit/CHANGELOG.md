@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1] - 2026-10-26
+
+### Fixed
+
+- The card's `+N -M` counts vanished for any turn whose files were committed
+  before the card painted. They were computed by asking git for the difference
+  against `HEAD`, so a committed file is "unchanged" and the row went blank — a
+  card that says "changed files" and then shows nothing. The hook now counts
+  the turn itself, from the tool inputs it already sees: an `Edit` reports only
+  the lines that actually differ (shared head and tail stripped, so a one-line
+  tweak inside a 100-line block is `+1 -1`, not `+100 -100`), `Write` reports
+  its content, `MultiEdit` sums its edits, and repeated edits to one file add
+  up. Those numbers ride in the fence (`add`/`del`) and paint with the card.
+  Git against `HEAD` is still the fallback for files the hook could not count
+  (a Bash edit, a file touched outside the turn) and only runs for those.
+
 ## [0.11.0] - 2026-10-26
 
 ### Added

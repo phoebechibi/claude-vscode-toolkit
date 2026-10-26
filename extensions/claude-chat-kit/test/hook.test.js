@@ -1,0 +1,109 @@
+// Drives the plugin hook as Claude Code does: JSON on stdin, JSON on stdout.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const cp = require('child_process');
+
+const HOOK = path.join(__dirname, '..', 'assets', 'plugin', 'scripts', 'changed-files.js');
+
+let fails = 0;
+const check = (n, c, x) => {
+  console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : ''));
+  if (!c) fails++;
+};
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccf-hook-'));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ccf-work-'));
+const stateDir = path.join(home, 'hooks', '.changed-files-state');
+fs.mkdirSync(stateDir, { recursive: true });
+// The hook self-mutes unless a live extension host claims the state dir.
+fs.writeFileSync(path.join(stateDir, 'hosts.json'), JSON.stringify([{ pid: process.pid }]));
+
+// The tools would have written these files by the time Stop runs.
+for (const [name, body] of [['a.js', 'one\ntwo\n'], ['b.js', 'a\nb\nc\n'], ['c.js', 'x\np\nq\n']]) {
+  fs.writeFileSync(path.join(work, name), body);
+}
+
+const env = {
+  ...process.env,
+  CLAUDE_CONFIG_DIR: home,
+  CLAUDE_CODE_ENTRYPOINT: 'claude-vscode',
+};
+
+function run(input) {
+  const res = cp.spawnSync(process.execPath, [HOOK], {
+    input: JSON.stringify(input),
+    encoding: 'utf8',
+    env,
+  });
+  if (res.error) throw res.error;
+  return (res.stdout || '').trim();
+}
+
+function post(tool, input, extra) {
+  return run({
+    hook_event_name: 'PostToolUse',
+    session_id: 's1',
+    cwd: work,
+    tool_name: tool,
+    tool_input: input,
+    tool_response: { success: true },
+    ...extra,
+  });
+}
+
+function stopContext(session) {
+  const out = run({ hook_event_name: 'Stop', session_id: session || 's1' });
+  return out ? JSON.parse(out).hookSpecificOutput.additionalContext : null;
+}
+
+function stop(session) {
+  const ctx = stopContext(session);
+  const m = ctx && /```changed-files\n([\s\S]*?)\n```/.exec(ctx);
+  return m ? JSON.parse(m[1]) : null;
+}
+
+const file = (payload, name) => (payload.files || []).find((f) => f.p === name);
+
+// ---- one edit reports its own line delta ----------------------------------
+post('Edit', { file_path: 'a.js', old_string: 'one\ntwo\n', new_string: 'one\nTWO\nthree\n' });
+let p = stop();
+check('a turn with one edit produces a payload', p && p.files.length === 1, JSON.stringify(p));
+check('the edit reports +2 -1 (only the lines that differ)',
+  file(p, 'a.js').add === 2 && file(p, 'a.js').del === 1,
+  JSON.stringify(file(p, 'a.js')));
+
+// ---- the next Stop is empty ----------------------------------------------
+check('the same turn is not reported twice', stop() === null);
+
+// ---- several edits to one file sum up ------------------------------------
+post('Write', { file_path: 'b.js', content: 'a\nb\nc\n' });
+post('Edit', { file_path: 'b.js', old_string: 'b\n', new_string: 'B\nB2\n' });
+post('MultiEdit', { file_path: 'c.js', edits: [
+  { old_string: 'x\n', new_string: 'y\n' },
+  { old_string: 'p\nq\n', new_string: 'p\n' },
+] });
+const ctx2 = stopContext();
+const m2 = /```changed-files\n([\s\S]*?)\n```/.exec(ctx2);
+p = m2 ? JSON.parse(m2[1]) : null;
+check('two writes to the same file are added together',
+  file(p, 'b.js').add === 5 && file(p, 'b.js').del === 1, JSON.stringify(file(p, 'b.js')));
+check('MultiEdit adds every edit it contains, and only what changed',
+  file(p, 'c.js').add === 1 && file(p, 'c.js').del === 2, JSON.stringify(file(p, 'c.js')));
+
+// ---- the fence still carries the rest of the contract --------------------
+check('the fence is still v2 with a cwd and status',
+  p.version === 2 && typeof p.cwd === 'string' && file(p, 'b.js').s === 'written',
+  JSON.stringify(Object.keys(file(p, 'b.js'))));
+check('the hook message is marked as automated and fence-only',
+  /Automated hook message/.test(ctx2) && /Do not repeat/.test(ctx2) &&
+  /exactly one fenced block/.test(ctx2),
+  ctx2.split('\n')[0]);
+
+// ---- the report is not repeated -------------------------------------------
+check('no further turn after the payload was delivered', run({ hook_event_name: 'Stop', session_id: 's1' }) === '');
+
+fs.rmSync(home, { recursive: true, force: true });
+fs.rmSync(work, { recursive: true, force: true });
+console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
+process.exit(fails ? 1 : 0);

@@ -230,6 +230,50 @@ function clean(s) {
   return out;
 }
 
+// Lines touched by one edit call. The hook sees the tool input, so this is the
+// only place that knows what this turn actually changed — git can only say what
+// the working tree looks like now (and nothing once the turn is committed).
+function splitLines(s) {
+  if (typeof s !== 'string' || s === '') return [];
+  const parts = s.split('\n');
+  if (parts.length && parts[parts.length - 1] === '') parts.pop();
+  return parts;
+}
+
+// An Edit carries the whole old/new fragments, so counting every line in both
+// would report a 100-line block as "+100 -100" for a one-line tweak. Keep the
+// shared head and tail and count only what actually differs — the same shape a
+// `git diff` would report.
+function changedSpan(oldStr, newStr) {
+  const a = splitLines(oldStr);
+  const b = splitLines(newStr);
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+  ) tail++;
+  return { add: b.length - head - tail, del: a.length - head - tail };
+}
+
+function editSizes(tool, ti) {
+  if (tool === 'Write') return { add: splitLines(ti.content).length, del: 0 };
+  if (tool === 'Edit') return changedSpan(ti.old_string, ti.new_string);
+  if (tool === 'MultiEdit' && Array.isArray(ti.edits)) {
+    let add = 0;
+    let del = 0;
+    for (const e of ti.edits) {
+      const span = changedSpan(e && e.old_string, e && e.new_string);
+      add += span.add;
+      del += span.del;
+    }
+    return { add, del };
+  }
+  return null; // NotebookEdit and friends have no meaningful line delta
+}
+
 function handlePostToolUse(input) {
   const tool = input.tool_name;
   if (!EDIT_TOOLS.has(tool)) return;
@@ -248,7 +292,13 @@ function handlePostToolUse(input) {
     } catch {
       return; // corrupt state: skip rather than overwrite
     }
-    state.entries.push({ ts: Date.now(), cwd, file: abs, tool });
+    const size = editSizes(tool, ti);
+    const entry = { ts: Date.now(), cwd, file: abs, tool };
+    if (size && (size.add > 0 || size.del > 0)) {
+      entry.add = size.add;
+      entry.del = size.del;
+    }
+    state.entries.push(entry);
     saveState(file2, state);
     pruneOldState();
   });
@@ -256,8 +306,15 @@ function handlePostToolUse(input) {
 
 function buildPayload(fresh) {
   const seen = new Map();
+  // Every edit to the same file counts, not just the first one: a turn that
+  // rewrites a file three times changed all three times' worth of lines.
+  const sizes = new Map();
   for (const e of fresh) {
     if (!seen.has(e.file)) seen.set(e.file, { cwd: e.cwd, tool: e.tool });
+    const cur = sizes.get(e.file) || { add: 0, del: 0 };
+    cur.add += e.add || 0;
+    cur.del += e.del || 0;
+    sizes.set(e.file, cur);
   }
   const byCwd = new Map();
   for (const [file, meta] of seen) {
@@ -279,6 +336,11 @@ function buildPayload(fresh) {
         e: exists,
       };
       if (rel.startsWith('..') || path.isAbsolute(rel)) f.a = clean(file);
+      const size = sizes.get(file);
+      if (size && (size.add > 0 || size.del > 0)) {
+        f.add = size.add;
+        f.del = size.del;
+      }
       return f;
     });
     groups.push({ cwd: clean(cwd), files });

@@ -294,13 +294,17 @@
     for (var i = 0; i < raw.length; i++) {
       var f = raw[i];
       if (!f) continue;
+      // `add`/`del` are the turn's own edit sizes, counted by the hook from the
+      // tool inputs. They survive a commit; the HEAD-relative stats do not.
+      var add = typeof f.add === "number" && f.add > 0 ? f.add : 0;
+      var del = typeof f.del === "number" && f.del > 0 ? f.del : 0;
       if (typeof f.abs === "string") {
-        rows.push({ abs: f.abs, rel: f.rel || f.abs, status: f.status, exists: f.exists });
+        rows.push({ abs: f.abs, rel: f.rel || f.abs, status: f.status, exists: f.exists, add: add, del: del });
       } else if (typeof f.p === "string") {
         var abs = typeof f.a === "string"
           ? f.a
           : (payload.cwd ? String(payload.cwd).replace(/\/$/, "") + "/" + f.p : f.p);
-        rows.push({ abs: abs, rel: f.p, status: f.s, exists: f.e });
+        rows.push({ abs: abs, rel: f.p, status: f.s, exists: f.e, add: add, del: del });
       }
     }
     return { rows: rows, total: typeof payload.more === "number" ? payload.more : rows.length };
@@ -383,6 +387,8 @@
 
     // ---- rows (hidden until expanded) ----
     var rowStats = [];
+    var turnAdd = 0;
+    var turnDel = 0;
     files.forEach(function (f) {
       if (!f || typeof f.abs !== "string") return;
       var status = typeof f.status === "string" ? f.status : "modified";
@@ -425,7 +431,13 @@
 
       var rowCounts = counts("11px", "10px");
       row.appendChild(rowCounts.wrap);
-      rowStats.push({ abs: f.abs, counts: rowCounts });
+      var counted = f.add > 0 || f.del > 0;
+      if (counted) {
+        rowCounts.show(f.add, f.del);
+        turnAdd += f.add;
+        turnDel += f.del;
+      }
+      rowStats.push({ abs: f.abs, counts: rowCounts, counted: counted });
 
       var rowReview = el("span", {
         flex: "0 0 auto",
@@ -485,23 +497,29 @@
       list.appendChild(row);
     });
 
-    // Counts paint in after the card so a slow git call never delays it.
+    // The hook's per-turn numbers paint with the card; anything it could not
+    // count (a Bash edit, a file written outside the turn) falls back to git
+    // against HEAD, which arrives a tick later.
+    if (turnAdd > 0 || turnDel > 0) headCounts.show(turnAdd, turnDel);
     var absList = [];
     rowStats.forEach(function (r) {
-      absList.push(r.abs);
+      if (!r.counted) absList.push(r.abs);
     });
-    loadStats(absList, function (stats) {
-      var add = 0;
-      var del = 0;
-      for (var i = 0; i < rowStats.length; i++) {
-        var st = stats[rowStats[i].abs];
-        if (!st) continue;
-        rowStats[i].counts.show(st[0] || 0, st[1] || 0);
-        add += st[0] || 0;
-        del += st[1] || 0;
-      }
-      headCounts.show(add, del);
-    });
+    if (absList.length) {
+      loadStats(absList, function (stats) {
+        var add = turnAdd;
+        var del = turnDel;
+        for (var i = 0; i < rowStats.length; i++) {
+          if (rowStats[i].counted) continue;
+          var st = stats[rowStats[i].abs];
+          if (!st) continue;
+          rowStats[i].counts.show(st[0] || 0, st[1] || 0);
+          add += st[0] || 0;
+          del += st[1] || 0;
+        }
+        headCounts.show(add, del);
+      });
+    }
 
     if (total > files.length) {
       var more = el("div", {

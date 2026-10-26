@@ -16,11 +16,11 @@ const STATS = { '/w/a.js': [12, 3], '/w/b.js': [5, 0], '/w/c.js': [0, 7] };
 function build(opts) {
   const o = opts || {};
   const pre = new E('PRE'); const holder = new E('DIV'); holder.appendChild(pre);
-  const payload = { version: 2, cwd: '/w', files: [
+  const payload = { version: 2, cwd: '/w', files: o.files || [
     { p: 'a.js', s: 'modified', e: true },
     { p: 'b.js', s: 'written', e: true },
     { p: 'c.js', s: 'deleted', e: false },
-  ], more: 3 };
+  ], more: o.more === undefined ? 3 : o.more };
   const code = new E('CODE'); code.textContent = JSON.stringify(payload); code.parentElement = pre; pre.parentNode = holder;
   global.document = { readyState: 'complete', body: new E('BODY'), createElement: (t) => new E(t), createElementNS: (ns, t) => new E(t), addEventListener: () => {}, querySelectorAll: (sel) => (sel.indexOf('language-changed-files') >= 0 ? [code] : []) };
   global.MutationObserver = class { observe() {} };
@@ -104,6 +104,33 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   headReview.dispatch('click');
   check('header Review sends all three paths', ctx.calls.review.length === 1 && ctx.calls.review[0].paths.length === 3,
     JSON.stringify(ctx.calls.review[0] && ctx.calls.review[0].paths));
+
+  // ---- the hook's own counts win, git only fills the gaps ------------------
+  ctx = build({
+    noStats: true,
+    more: 2,
+    files: [
+      { p: 'a.js', s: 'modified', e: true, add: 4, del: 2 },
+      { p: 'b.js', s: 'written', e: true },
+    ],
+  });
+  const rowsTurn = ctx.rows;
+  const rowA = rowsTurn.find((r) => r.textContent.includes('a.js'));
+  const rowB = rowsTurn.find((r) => r.textContent.includes('b.js'));
+  check('a committed file still shows what this turn changed',
+    rowA.textContent.includes('+4-2'), rowA.textContent);
+  check('the header totals the turn counts immediately',
+    ctx.header.textContent.includes('+4-2'), ctx.header.textContent);
+  check('git is asked only for the file the hook could not count',
+    ctx.calls.stats.length === 1 && ctx.calls.stats[0].length === 1 &&
+    ctx.calls.stats[0][0].endsWith('/b.js'),
+    JSON.stringify(ctx.calls.stats));
+  await tick();
+  check('the uncounted file keeps its blank counts', !/\+\d|-\d/.test(rowB.textContent.replace('b.js', '')),
+    rowB.textContent);
+  check('the header is not double-counted',
+    ctx.header.textContent.includes('+4-2') && !ctx.header.textContent.includes('+9'),
+    ctx.header.textContent);
 
   // ---- no stats bridge: card still renders ---------------------------------
   ctx = build({ noStats: true });

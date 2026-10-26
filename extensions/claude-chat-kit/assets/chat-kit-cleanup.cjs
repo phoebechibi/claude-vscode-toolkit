@@ -122,6 +122,7 @@ function stripBundle(src) {
     '/*cc-cf-diffs*/' + OLD_DIFFS,
     '/*cc-cf-diffs-live*/' + OLD_DIFFS,
     '/*cc-cf-open*/' + OLD_OPEN,
+    '\n;/*cc-changed-files-card-gen12*/',
     '\n;/*cc-changed-files-card-gen11*/',
     '\n;/*cc-changed-files-card-gen10*/',
     '\n;/*cc-changed-files-card-gen9*/',

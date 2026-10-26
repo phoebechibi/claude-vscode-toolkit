@@ -128,7 +128,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.0.vsix
+  code --install-extension claude-chat-kit-0.11.1.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension
@@ -377,6 +377,15 @@ NotebookEdit` **since the previous card in the same session** (per-session
 state in `~/.claude/hooks/.changed-files-state`, 7-day TTL). It does not count
 files changed by Bash commands or edited manually — the same boundary the
 official Rewind feature uses.
+
+The `+N -M` numbers are the **turn's own** edit sizes, counted by the hook from
+the tool inputs, so they survive a commit made in the same turn. An `Edit`
+reports only the lines that actually differ (the shared head and tail are
+stripped, so a one-line tweak inside a large block is `+1 -1`), repeated edits
+to one file add up, and `Write` reports the content it wrote. Anything the hook
+cannot see — a file changed through `Bash`, or one touched outside the turn —
+falls back to git against `HEAD`, which is why a row can show counts a moment
+after the card appears.
 
 ## Known limitations
 
