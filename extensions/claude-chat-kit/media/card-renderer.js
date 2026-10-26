@@ -2038,6 +2038,298 @@
     popup.insertBefore(item, option);
   }
 
+  // ---- find in conversation ----------------------------------------------
+  // ⌘F over the transcript. Highlights come from the CSS Custom Highlight
+  // API: React re-renders replace nodes, so wrapping matches in spans would be
+  // wiped (and would fight the tool rows and cards we own).
+  var FIND = {
+    bar: null,
+    input: null,
+    count: null,
+    matches: [],
+    index: -1,
+    styled: false,
+    open: false,
+    timer: 0,
+  };
+  var FIND_MAX = 400;
+  var FIND_SKIP = {
+    "data-ccf-find": 1,
+    "data-ccf-rail": 1,
+    "data-ccf-tip": 1,
+    "data-ccf-pill": 1,
+    "data-ccf-toast": 1,
+    "data-ccf-confirm": 1,
+  };
+
+  function findStyles() {
+    if (FIND.styled) return;
+    FIND.styled = true;
+    if (!document || !document.head || !document.createElement) return;
+    var style = document.createElement("style");
+    style.id = "ccf-find-style";
+    style.textContent =
+      "[data-ccf-find]{position:fixed;z-index:8;display:none;align-items:center;gap:4px;" +
+      "height:30px;padding:0 4px 0 10px;border-radius:8px;box-sizing:border-box;" +
+      "background:var(--app-input-background,var(--vscode-editorWidget-background,#252526));" +
+      "color:var(--app-primary-foreground,var(--vscode-foreground,#ddd));" +
+      "border:1px solid var(--app-input-border,var(--vscode-editorWidget-border,rgba(128,128,128,.35)));" +
+      "box-shadow:0 6px 20px rgba(0,0,0,.28);font-size:12px}" +
+      "[data-ccf-find][data-ccf-on='1']{display:flex}" +
+      "[data-ccf-find] input{width:148px;height:22px;padding:0 6px;border-radius:5px;outline:none;font:inherit;" +
+      "color:inherit;background:var(--app-input-background,var(--vscode-input-background,#1f1f1f));" +
+      "border:1px solid var(--app-input-border,var(--vscode-input-border,rgba(128,128,128,.4)))}" +
+      "[data-ccf-find] input:focus{border-color:var(--vscode-focusBorder,#4daafc)}" +
+      "[data-ccf-find] button{width:20px;height:20px;padding:0;border:0;border-radius:5px;cursor:pointer;" +
+      "background:transparent;color:inherit;opacity:.7;font:inherit;line-height:1}" +
+      "[data-ccf-find] button:hover{opacity:1;background:rgba(128,128,128,.18)}" +
+      ".ccf-find-count{min-width:40px;text-align:center;opacity:.65;font-variant-numeric:tabular-nums}" +
+      "::highlight(ccf-find){background-color:rgba(210,153,34,.3)}" +
+      "::highlight(ccf-find-current){background-color:var(--app-claude-orange,var(--app-accent-color,#d29922));" +
+      "color:#111}";
+    document.head.appendChild(style);
+  }
+
+  function findTextNodes(root, out) {
+    var kids = root.childNodes || [];
+    for (var i = 0; i < kids.length; i++) {
+      var node = kids[i];
+      if (node.nodeType === 3) {
+        if (String(node.nodeValue || "").trim()) out.push(node);
+        continue;
+      }
+      if (node.nodeType !== 1) continue;
+      var skip = false;
+      for (var key in FIND_SKIP) {
+        if (node.hasAttribute && node.hasAttribute(key)) {
+          skip = true;
+          break;
+        }
+      }
+      if (!skip) findTextNodes(node, out);
+    }
+  }
+
+  function findMatches(root, query) {
+    var out = [];
+    var text = String(query || "");
+    if (!root || !text) return out;
+    var nodes = [];
+    findTextNodes(root, nodes);
+    var needle = text.toLowerCase();
+    for (var i = 0; i < nodes.length && out.length < FIND_MAX; i++) {
+      var hay = String(nodes[i].nodeValue || "").toLowerCase();
+      var at = 0;
+      var hit;
+      while ((hit = hay.indexOf(needle, at)) >= 0) {
+        out.push({ node: nodes[i], start: hit, end: hit + text.length });
+        at = hit + Math.max(1, text.length);
+        if (out.length >= FIND_MAX) break;
+      }
+    }
+    return out;
+  }
+
+  function findRange(match) {
+    if (!match || !document.createRange) return null;
+    try {
+      var range = document.createRange();
+      range.setStart(match.node, match.start);
+      range.setEnd(match.node, match.end);
+      return range;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function paintFind() {
+    var api = window.CSS;
+    if (!api || !api.highlights || typeof Highlight !== "function") return false;
+    var all = new Highlight();
+    var current = null;
+    for (var i = 0; i < FIND.matches.length; i++) {
+      var range = findRange(FIND.matches[i]);
+      if (!range) continue;
+      if (i === FIND.index) current = range;
+      else all.add(range);
+    }
+    api.highlights.set("ccf-find", all);
+    if (current) {
+      var only = new Highlight();
+      only.add(current);
+      api.highlights.set("ccf-find-current", only);
+    } else {
+      api.highlights.delete("ccf-find-current");
+    }
+    return true;
+  }
+
+  function clearFindPaint() {
+    var api = window.CSS;
+    if (!api || !api.highlights) return;
+    api.highlights.delete("ccf-find");
+    api.highlights.delete("ccf-find-current");
+  }
+
+  function updateFindCount() {
+    if (!FIND.count) return;
+    var total = FIND.matches.length;
+    FIND.count.textContent = total ? FIND.index + 1 + "/" + total : "0/0";
+  }
+
+  function revealMatch() {
+    var match = FIND.matches[FIND.index];
+    var box = messagesBox();
+    if (!match || !box || !box.getBoundingClientRect) return;
+    var range = findRange(match);
+    if (!range || !range.getBoundingClientRect) return;
+    var r = range.getBoundingClientRect();
+    var br = box.getBoundingClientRect();
+    if (!r || !br) return;
+    var height = box.clientHeight || br.height || 0;
+    if (r.top >= br.top + 4 && r.bottom <= br.top + height - 4) return;
+    box.scrollTop += r.top - br.top - Math.max(24, height / 3);
+  }
+
+  function gotoMatch(step) {
+    if (!FIND.matches.length) return;
+    FIND.index = (FIND.index + step + FIND.matches.length) % FIND.matches.length;
+    paintFind();
+    revealMatch();
+    updateFindCount();
+  }
+
+  function runFind(query) {
+    var box = messagesBox();
+    FIND.matches = findMatches(box, query);
+    FIND.index = FIND.matches.length ? 0 : -1;
+    paintFind();
+    updateFindCount();
+    if (FIND.matches.length) revealMatch();
+  }
+
+  function scheduleFind() {
+    if (!FIND.open) return;
+    if (FIND.timer) clearTimeout(FIND.timer);
+    FIND.timer = setTimeout(function () {
+      FIND.timer = 0;
+      if (FIND.open) runFind(FIND.input ? FIND.input.value : "");
+    }, 120);
+  }
+
+  function placeFind(box) {
+    var bar = FIND.bar;
+    if (!bar || !box || !box.getBoundingClientRect) return;
+    var r = box.getBoundingClientRect();
+    if (!r || !r.height) return;
+    var width = bar.offsetWidth || 250;
+    bar.style.top = Math.round(r.top + 8) + "px";
+    bar.style.left = Math.round(r.left + r.width - width - 10) + "px";
+  }
+
+  function openFind() {
+    if (!document || !document.body) return;
+    findStyles();
+    if (!FIND.bar || FIND.bar.parentNode !== document.body) {
+      var bar = el("div");
+      bar.setAttribute("data-ccf-find", "1");
+      bar.setAttribute("role", "search");
+      var input = el("input");
+      input.setAttribute("type", "text");
+      input.setAttribute("placeholder", "Find in conversation");
+      input.setAttribute("aria-label", "Find in conversation");
+      var count = el("span");
+      count.className = "ccf-find-count";
+      var prev = el("button");
+      prev.textContent = "↑";
+      prev.title = "Previous match";
+      var next = el("button");
+      next.textContent = "↓";
+      next.title = "Next match";
+      var close = el("button");
+      close.textContent = "×";
+      close.title = "Close find";
+      input.addEventListener("input", scheduleFind);
+      input.addEventListener("keydown", function (ev) {
+        if (!ev) return;
+        if (ev.key === "Enter") {
+          if (ev.preventDefault) ev.preventDefault();
+          gotoMatch(ev.shiftKey ? -1 : 1);
+        } else if (ev.key === "Escape") {
+          if (ev.preventDefault) ev.preventDefault();
+          if (ev.stopPropagation) ev.stopPropagation();
+          closeFind();
+        }
+      });
+      prev.addEventListener("click", function () { gotoMatch(-1); });
+      next.addEventListener("click", function () { gotoMatch(1); });
+      close.addEventListener("click", closeFind);
+      bar.appendChild(input);
+      bar.appendChild(count);
+      bar.appendChild(prev);
+      bar.appendChild(next);
+      bar.appendChild(close);
+      document.body.appendChild(bar);
+      FIND.bar = bar;
+      FIND.input = input;
+      FIND.count = count;
+    }
+    FIND.open = true;
+    FIND.bar.setAttribute("data-ccf-on", "1");
+    var box = messagesBox();
+    if (box) placeFind(box);
+    try {
+      FIND.input.focus();
+      if (FIND.input.select) FIND.input.select();
+    } catch (e) {
+      /* ignore */
+    }
+    if (FIND.input.value) runFind(FIND.input.value);
+    else {
+      FIND.matches = [];
+      FIND.index = -1;
+      updateFindCount();
+      clearFindPaint();
+    }
+  }
+
+  function closeFind() {
+    FIND.open = false;
+    if (FIND.timer) {
+      clearTimeout(FIND.timer);
+      FIND.timer = 0;
+    }
+    FIND.matches = [];
+    FIND.index = -1;
+    clearFindPaint();
+    if (FIND.bar) FIND.bar.setAttribute("data-ccf-on", "0");
+    var box = composerBox();
+    if (box) {
+      try {
+        box.focus();
+      } catch (e) {
+        /* ignore */
+      }
+    }
+  }
+
+  function onFindKey(ev) {
+    if (!ev || typeof ev.key !== "string") return;
+    var mod = ev.metaKey || ev.ctrlKey;
+    if (mod && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "f") {
+      if (ev.preventDefault) ev.preventDefault();
+      if (ev.stopPropagation) ev.stopPropagation();
+      openFind();
+      return;
+    }
+    if (ev.key === "Escape" && FIND.open) {
+      if (ev.preventDefault) ev.preventDefault();
+      closeFind();
+    }
+  }
+
+  window.__ccfFind = { open: openFind, close: closeFind, run: runFind, state: FIND };
+
   function start() {
     if (!document || !document.body) return;
     scan(document);
@@ -2059,6 +2351,7 @@
         // Only worth recounting while the reader is away from the bottom.
         if (PILL.armed) syncPill();
         syncRewindMenu();
+        if (FIND.open) scheduleFind();
       });
       mo.observe(document.body, { childList: true, subtree: true });
     }
@@ -2073,6 +2366,9 @@
       syncRail();
       syncPill();
       syncRewindMenu();
+      // The transcript grows under an open find; keep the hits and the count
+      // in step with it.
+      if (FIND.open) scheduleFind();
     }, 1500);
 
     if (typeof window.addEventListener === "function") {
@@ -2080,7 +2376,14 @@
         var box = messagesBox();
         if (box) placeRail(box);
         syncPill();
+        if (FIND.open && box) placeFind(box);
       });
+    }
+
+    // Capture phase: the composer and the transcript both see keydown, and
+    // ⌘F should open the find bar before either of them acts on it.
+    if (typeof document.addEventListener === "function") {
+      document.addEventListener("keydown", onFindKey, true);
     }
 
     requestHistory();

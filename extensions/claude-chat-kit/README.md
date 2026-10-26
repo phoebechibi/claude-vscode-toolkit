@@ -104,7 +104,15 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    anything is stopped. Files the turn changed are *not* rolled back — use the
    official *Rewind code to here*, on the forked copy, for that. Off with
    `claudeChatKit.rewindEdit`.
-6. **Tool rows stay one line tall** (0.11.0+, on by default) — the official
+6. **Find in conversation** (0.11.10+, on by default) — `⌘F` / `Ctrl+F` inside
+   the chat panel opens a bar over the transcript: case-insensitive search,
+   `n/total`, `↑`/`↓` or Enter / Shift+Enter to step through the hits, `×` or
+   Escape to close. Highlights use the CSS Custom Highlight API, so no spans are
+   injected into the transcript and React re-renders cannot eat them; the bar
+   also re-runs while a reply streams. Only the conversation is searched — not
+   the composer, not the sidebar — and this `⌘F` stays in the panel instead of
+   reaching an editor's find.
+7. **Tool rows stay one line tall** (0.11.0+, on by default) — the official
    transcript keeps every tool call's input grid and output preview open, so a
    turn with ten calls fills the panel before the answer begins. Each call now
    shows its header (the tool name plus the argument the official header already
@@ -113,7 +121,7 @@ Four independent chat-webview enhancements for the Claude Code native UI:
    left alone, and what you opened survives React re-renders. Text only: no
    timings, because the webview does not expose per-step durations (see
    `claudeChatKit.compactToolRows`).
-7. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
+8. **Chat Polish** (0.5.0+, on by default) — two layers for assistant
    messages:
    - **Real syntax highlighting**: highlight.js v11 (BSD-3-Clause; bundled
      core + ~25 common grammars — TS/JS, Python, JSON, Bash, XML/HTML, CSS,
@@ -155,7 +163,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.9.vsix
+  code --install-extension claude-chat-kit-0.11.10.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension

@@ -86,6 +86,18 @@
     box.appendChild(msg);
   }
 
+  // ?find=<text> opens the find bar with a query already typed.
+  if (q.get("find")) {
+    setTimeout(() => {
+      const f = window.__ccfFind;
+      if (!f) return;
+      f.open();
+      const input = document.querySelector("[data-ccf-find] input");
+      if (input) input.value = q.get("find");
+      f.run(q.get("find"));
+    }, 700);
+  }
+
   // ?pill=3 previews the "back to latest" pill: scroll away, then let three
   // replies arrive while the reader is up the transcript.
   if (q.get("pill")) {
