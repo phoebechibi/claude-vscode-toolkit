@@ -22,7 +22,7 @@
   .row.assistant { background: transparent; border: 1px solid #2b2b2b; }
 </style>
 </head>
-<body>
+<body class="vscode-dark">
 <div id="shell">
   <div id="side"></div>
   <div id="chat">
@@ -39,6 +39,7 @@
   }
 </script>
 <script src="./card-renderer.js"></script>
+<script src="./chat-polish.js"></script>
 <script>
   const prompts = [
     "你这时间轴都没有居中显示，而且鼠标移入没有脉冲放大效果，也没有显示那个节点的问题简讯",
@@ -63,6 +64,28 @@
     post("user", prompts[k % prompts.length], 40);
     post("assistant", "好，先看清楚现状再动手。第 " + (k + 1) + " 轮的回答内容，用来把转录撑高一些，让滚动条真的存在。", 150);
   }
+  // ?fold=1 previews a long code block folded behind its header.
+  if (q.get("fold")) {
+    const msg = document.createElement("div");
+    msg.className = "row assistant";
+    msg.setAttribute("data-transcript-message", "");
+    msg.setAttribute("data-testid", "assistant-message");
+    const root = document.createElement("span");
+    root.className = "root_ZUQaOA";
+    const wrap = document.createElement("div");
+    wrap.className = "codeBlockWrapper_ZUQaOA";
+    const pre = document.createElement("pre");
+    const codeEl = document.createElement("code");
+    codeEl.className = "language-ts";
+    codeEl.textContent = Array.from({ length: 40 }, (_, i) =>
+      "export function step" + (i + 1) + "(input: number): number { return input * " + (i + 1) + "; }").join("\n");
+    pre.appendChild(codeEl);
+    wrap.appendChild(pre);
+    root.appendChild(wrap);
+    msg.appendChild(root);
+    box.appendChild(msg);
+  }
+
   // ?pill=3 previews the "back to latest" pill: scroll away, then let three
   // replies arrive while the reader is up the transcript.
   if (q.get("pill")) {

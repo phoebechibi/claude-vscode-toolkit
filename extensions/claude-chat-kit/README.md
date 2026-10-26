@@ -85,12 +85,13 @@ Four independent chat-webview enhancements for the Claude Code native UI:
 4. **Back to latest** (0.11.2+, on by default) — the transcript follows new
    output on its own but offers no way back once you scroll away, which in a
    narrow panel means losing your place for good. Scrolling up by about a
-   screen raises a small pill over the bottom of the message area; it counts
-   the messages that arrived while you were away (`3 new messages`, or
-   `Jump to latest` when nothing new), and a click — or Enter/Space while it
-   has focus — glides back to the end. The official build has neither the pill
-   nor any new-message marker, so this is purely additive: nothing is sent to
-   the model.
+   screen raises a small circular arrow button above the composer, clear of
+   the input rather than behind it; a click — or Enter/Space while it is
+   focused — glides back to the end. Replies that arrived while you were away
+   are counted in its tooltip and screen-reader label (`3 new messages — jump
+   to the latest`), so the button itself stays a bare arrow. The official
+   build has neither the button nor any new-message marker, so this is purely
+   additive: nothing is sent to the model.
 5. **Tool rows stay one line tall** (0.11.0+, on by default) — the official
    transcript keeps every tool call's input grid and output preview open, so a
    turn with ten calls fills the panel before the answer begins. Each call now
@@ -111,6 +112,11 @@ Four independent chat-webview enhancements for the Claude Code native UI:
      palettes and a high-contrast-safe mode. Streaming blocks re-tokenize as
      text arrives; blocks over 50 KB stay plain; unknown fences keep their
      label but are never auto-detected.
+   - **Long code blocks fold**: past 20 lines a block shows about twelve with a
+     fade at the cut, and its language label becomes `TypeScript · 40 lines` +
+     a small triangle; clicking that header (or Enter/Space) opens the block
+     again. Shorter blocks are left exactly as they were, and the official copy
+     button keeps its place.
    - **Panel-tuned typography**: restrained scale for the narrow side panel
      (14px body / 1.6 line height, small heading steps, modest paragraph
      gaps), a small language label on each code block, subtle block borders
@@ -137,7 +143,7 @@ makes no network requests. Everything it does is described under
   VSIX...**) or from the command line:
 
   ```sh
-  code --install-extension claude-chat-kit-0.11.3.vsix
+  code --install-extension claude-chat-kit-0.11.4.vsix
   ```
 
 - Reload the window after installing, enabling, or disabling the extension

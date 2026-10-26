@@ -1493,7 +1493,6 @@
   var PILL_ATTR = "data-ccf-pill";
   var PILL = {
     node: null,
-    label: null,
     styled: false,
     armed: false,
     from: null, // last message row when the reader left the bottom
@@ -1509,9 +1508,9 @@
     var style = document.createElement("style");
     style.id = "ccf-pill-style";
     style.textContent =
-      "[data-ccf-pill]{position:fixed;z-index:6;display:none;align-items:center;gap:6px;" +
-      "height:26px;padding:0 12px;border-radius:999px;cursor:pointer;user-select:none;" +
-      "font-size:11.5px;font-weight:600;white-space:nowrap;transform:translateX(-50%);outline:none;" +
+      "[data-ccf-pill]{position:fixed;z-index:6;display:none;align-items:center;justify-content:center;" +
+      "width:28px;height:28px;padding:0;border-radius:50%;cursor:pointer;user-select:none;" +
+      "transform:translateX(-50%);outline:none;" +
       "background:var(--app-input-background,var(--vscode-editorWidget-background,#252526));" +
       "color:var(--app-primary-foreground,var(--vscode-foreground,#ddd));" +
       "border:1px solid var(--app-input-border,var(--vscode-editorWidget-border,rgba(128,128,128,.35)));" +
@@ -1521,6 +1520,7 @@
       "[data-ccf-pill]:focus-visible{box-shadow:0 0 0 1px var(--vscode-focusBorder,#4daafc)," +
       "0 6px 20px rgba(0,0,0,.28)}" +
       "[data-ccf-pill] svg{flex:0 0 auto;opacity:.7}" +
+      "[data-ccf-pill]:active{transform:translateX(-50%) scale(.94)}" +
       "[data-ccf-pill][data-ccf-new='1'] svg{opacity:1;" +
       "color:var(--app-claude-orange,var(--app-accent-color,#d29922))}";
     document.head.appendChild(style);
@@ -1539,6 +1539,8 @@
     return out;
   }
 
+  // The button is a bare arrow; the count lives in the label the screen
+  // reader and the tooltip read, not in text that costs width.
   function paintPill(show, text) {
     var node = PILL.node;
     if (!node) return;
@@ -1546,7 +1548,6 @@
     if (node.getAttribute("data-ccf-on") !== on) node.setAttribute("data-ccf-on", on);
     if (text !== PILL.text) {
       PILL.text = text;
-      if (PILL.label) PILL.label.textContent = text;
       node.setAttribute("aria-label", text);
       node.setAttribute("title", text);
     }
@@ -1559,9 +1560,7 @@
     node.setAttribute(PILL_ATTR, "1");
     node.setAttribute("role", "button");
     node.tabIndex = 0;
-    node.appendChild(icon("M4 6l4 4 4-4", 12));
-    PILL.label = el("span");
-    node.appendChild(PILL.label);
+    node.appendChild(icon("M4 6l4 4 4-4", 14));
     node.addEventListener("click", function (ev) {
       if (ev) {
         if (ev.preventDefault) ev.preventDefault();
@@ -1676,7 +1675,8 @@
       pillNode();
       placePill(box);
       if (PILL.node) PILL.node.setAttribute("data-ccf-new", n > 0 ? "1" : "0");
-      return paintPill(true, n > 0 ? (n === 1 ? "1 new message" : n + " new messages") : "Jump to latest");
+      var news = n === 0 ? "" : n === 1 ? "1 new message — " : n + " new messages — ";
+      return paintPill(true, news + "jump to the latest");
     }
     // Between the two thresholds: keep whatever was showing, so a small nudge
     // does not make the pill flicker.

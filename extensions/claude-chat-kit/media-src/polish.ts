@@ -123,11 +123,23 @@ ${SCOPE} ol{padding-inline-start:max(1.25rem,3ch)}
 .cc-md a{text-underline-offset:2px}
 ${SCOPE} [class*="codeBlockWrapper_"]{margin:9px 0}
 ${SCOPE} [class*="codeBlockWrapper_"] pre{box-sizing:border-box;padding:11px 14px;border:1px solid var(--app-widget-border);border-radius:6px;line-height:1.55;tab-size:4}
+${SCOPE} [class*="codeBlockWrapper_"].cc-codelabelled{position:relative}
 ${SCOPE} [class*="codeBlockWrapper_"].cc-codelabelled pre{padding-top:26px}
 ${SCOPE} [class*="codeBlockWrapper_"] pre code{font-size:var(--app-monospace-font-size-small);line-height:1.55}
 ${SCOPE} [class*="codeBlockWrapper_"] pre::-webkit-scrollbar{height:6px}
 ${SCOPE} [class*="codeBlockWrapper_"] pre::-webkit-scrollbar-thumb{background:var(--app-widget-border);border-radius:9999px}
 .cc-codelabel{position:absolute;top:5px;left:11px;font-family:var(--app-monospace-font-family);font-size:10.5px;line-height:1;color:var(--app-secondary-foreground);opacity:.75;pointer-events:none;user-select:none}
+.cc-codelabel.cc-foldable{display:inline-flex;align-items:center;gap:5px;padding:2px 3px;margin:-2px -3px;border-radius:4px;
+opacity:.85;pointer-events:auto;cursor:pointer}
+.cc-codelabel.cc-foldable:hover{opacity:1;background:var(--app-input-background,rgba(128,128,128,.12))}
+.cc-codelabel.cc-foldable:focus-visible{outline:1px solid var(--vscode-focusBorder,#4daafc);outline-offset:1px}
+.cc-codelabel.cc-foldable::after{content:"";width:0;height:0;border-left:3.5px solid transparent;border-right:3.5px solid transparent;
+border-top:4px solid currentColor;transition:transform .13s ease}
+.cc-codelabel.cc-foldable[aria-expanded="true"]::after{transform:rotate(180deg)}
+${SCOPE} [class*="codeBlockWrapper_"].cc-foldable.cc-folded pre{max-height:calc(1.55em * 12 + 23px);overflow-y:hidden}
+${SCOPE} [class*="codeBlockWrapper_"].cc-folded::after{content:"";position:absolute;left:1px;right:1px;bottom:1px;height:34px;
+pointer-events:none;border-radius:0 0 6px 6px;
+background:linear-gradient(to bottom,transparent,var(--app-background,var(--vscode-editor-background,#1f1f1f)))}
 ${SCOPE} table{display:block;max-width:100%;overflow-x:auto;border-collapse:collapse;border:1px solid var(--app-widget-border);border-radius:4px;font-size:calc(var(--cc-body) - 1px);margin:.6em 0}
 ${SCOPE} th,${SCOPE} td{padding:4px 9px;border:1px solid var(--app-widget-border)}
 .cc-md th{font-weight:600;text-align:left}
@@ -239,49 +251,107 @@ function languageOf(code: HTMLElement): string | null {
   return m ? m[1].toLowerCase() : null;
 }
 
+// Past this many lines a block is taller than the panel, so it starts folded
+// to about twelve lines and the header carries the size and the toggle.
+const FOLD_MIN = 20;
+
+function lineCount(text: string): number {
+  const body = text.replace(/\s+$/, "");
+  if (!body) return 0;
+  let n = 1;
+  for (let i = 0; i < body.length; i++) if (body.charCodeAt(i) === 10) n++;
+  return n;
+}
+
+function ensureLabel(wrapper: Element): HTMLElement {
+  let label = wrapper.querySelector(":scope > .cc-codelabel") as HTMLElement | null;
+  if (!label) {
+    label = document.createElement("span");
+    label.className = "cc-codelabel";
+    wrapper.insertBefore(label, wrapper.firstChild);
+    wrapper.classList.add("cc-codelabelled");
+  }
+  return label;
+}
+
+// A folded block keeps its state on the wrapper, so the repeated passes that
+// follow streaming updates do not re-open what the reader closed.
+function setFold(wrapper: HTMLElement, label: HTMLElement, lines: number): void {
+  const foldable = lines > FOLD_MIN;
+  const was = wrapper.classList.contains("cc-foldable");
+  if (foldable === was) return;
+  wrapper.classList.toggle("cc-foldable", foldable);
+  label.classList.toggle("cc-foldable", foldable);
+  if (!foldable) {
+    wrapper.classList.remove("cc-folded");
+    delete wrapper.dataset.ccCode;
+    label.removeAttribute("aria-expanded");
+    label.removeAttribute("role");
+    label.removeAttribute("title");
+    label.tabIndex = -1;
+    return;
+  }
+  wrapper.dataset.ccCode = "0";
+  wrapper.classList.add("cc-folded");
+  label.setAttribute("role", "button");
+  label.setAttribute("aria-expanded", "false");
+  label.title = "Expand " + lines + " lines";
+  label.tabIndex = 0;
+  if (wrapper.dataset.ccFoldWired === "1") return;
+  wrapper.dataset.ccFoldWired = "1";
+  const toggle = (ev: Event) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const open = wrapper.dataset.ccCode === "1";
+    wrapper.dataset.ccCode = open ? "0" : "1";
+    wrapper.classList.toggle("cc-folded", open);
+    label.setAttribute("aria-expanded", String(!open));
+    label.title = (open ? "Expand " : "Collapse ") + lines + " lines";
+  };
+  label.addEventListener("click", toggle);
+  label.addEventListener("keydown", (ev: KeyboardEvent) => {
+    if (ev.key === "Enter" || ev.key === " ") toggle(ev);
+  });
+}
+
 function decorate(code: HTMLElement): void {
   const lang = languageOf(code);
   if (!lang) return;
-  const wrapper = code.closest('[class*="codeBlockWrapper_"]');
+  const wrapper = code.closest('[class*="codeBlockWrapper_"]') as HTMLElement | null;
+  const rawText = code.textContent ?? "";
+  const lines = lineCount(rawText);
 
   const known = hljs.getLanguage(lang);
   if (!known) {
     // Unknown grammar: still show the fence label so the chrome matches, but
     // never highlight with autodetection (that produces wrong colors).
     if (wrapper) {
-      let label = wrapper.querySelector(":scope > .cc-codelabel");
-      if (!label) {
-        label = document.createElement("span");
-        label.className = "cc-codelabel";
-        wrapper.insertBefore(label, wrapper.firstChild);
-        wrapper.classList.add("cc-codelabelled");
-      }
-      label.textContent = lang;
+      const label = ensureLabel(wrapper);
+      label.textContent = lines > FOLD_MIN ? lang + " · " + lines + " lines" : lang;
+      setFold(wrapper, label, lines);
     }
     return;
   }
 
-  const raw = code.textContent ?? "";
+  const raw = rawText;
   // textContent of an already-highlighted block recovers the exact source
   // (token spans add no characters), so signature = length + tail is enough.
   const sig = raw.length + ":" + raw.slice(-32);
   if (code.dataset.ccSig === sig) return;
 
   if (wrapper) {
-    let label = wrapper.querySelector(":scope > .cc-codelabel");
-    if (!label) {
-      label = document.createElement("span");
-      label.className = "cc-codelabel";
-      wrapper.insertBefore(label, wrapper.firstChild);
-      wrapper.classList.add("cc-codelabelled");
-    }
-    label.textContent = known.name;
+    const label = ensureLabel(wrapper);
+    label.textContent = lines > FOLD_MIN ? known.name + " · " + lines + " lines" : known.name;
+    setFold(wrapper, label, lines);
   }
 
   if (raw.length > MAX_HIGHLIGHT) return;
   try {
     const out = hljs.highlight(raw, { language: lang, ignoreIllegals: true });
     code.innerHTML = out.value; // hljs output is entity-escaped; safe to assign
+    // The theme variables hang off .hljs; the official element carries only
+    // language-*, so without this the tokens render in the inherited color.
+    code.classList.add("hljs");
     code.dataset.ccSig = sig;
   } catch {
     /* leave plain on any grammar failure */

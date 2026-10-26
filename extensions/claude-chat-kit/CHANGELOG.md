@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.4] - 2026-10-26
+
+### Added
+
+- **Long code blocks fold behind their header.** Past 20 lines a block shows
+  about twelve, softened by a fade, with the language label promoted to
+  `TypeScript · 40 lines` and a small triangle. Clicking the header (or
+  Enter/Space on it) opens the whole block and folds it again; blocks under the
+  threshold keep the plain label, and the official copy button is untouched.
+  Lives in Chat Polish, so `claudeChatKit.chatPolish: false` turns it off with
+  the rest of the typography.
+- Highlighted code now gets the `hljs` class the theme variables hang off. The
+  official element carries only `language-*`, so the token colours had nothing
+  to resolve against and could fall back to the inherited foreground.
+
+### Changed
+
+- The back-to-latest control is now a bare circular arrow button — no text.
+  The new-message count still exists, but only where it costs nothing: the
+  tooltip and the screen-reader label ("3 new messages — jump to the latest").
+
 ## [0.11.3] - 2026-10-26
 
 ### Fixed

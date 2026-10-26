@@ -11,12 +11,16 @@ mkdir -p .artifacts
 ESBUILD="../node_modules/.bin/esbuild"
 [ -x "$ESBUILD" ] || { echo "esbuild missing: npm install first"; exit 1; }
 
-# Two entry points: the extension itself (patch + decorations + doctor) and the
-# plugin sync (used by the decorations suite for claudeHome()).
+# Three entry points: the extension itself (patch + decorations + doctor), the
+# plugin sync (used by the decorations suite for claudeHome()), and Chat Polish
+# (a browser IIFE that decorates code blocks).
 "$ESBUILD" ../src/extension.ts --format=cjs --platform=node \
   --outfile=.artifacts/extension.js --log-level=error || exit 1
 "$ESBUILD" ../src/plugin-sync.ts --format=cjs --platform=node \
   --outfile=.artifacts/plugin-sync.js --log-level=error || exit 1
+# Chat Polish is a browser IIFE appended to the official webview bundle.
+"$ESBUILD" ../media-src/polish.ts --bundle --format=iife --platform=browser \
+  --outfile=.artifacts/chat-polish.js --log-level=error || exit 1
 
 filter="${1:-}"
 fail=0

@@ -132,7 +132,7 @@ const tick = (ctx) => ctx.timers.intervals[0]();
 const pill = (ctx) => ctx.body.children.find((c) => c.getAttribute('data-ccf-pill') === '1');
 const label = (ctx) => {
   const p = pill(ctx);
-  return p ? p.children.map((c) => c.textContent).join('') : '';
+  return p ? p.getAttribute('aria-label') : null;
 };
 const shown = (ctx) => {
   const p = pill(ctx);
@@ -160,25 +160,29 @@ function addRow(ctx, opts) {
   ctx.box.scrollTop = 0; // a screen and a half away from the bottom
   tick(ctx);
   check('scrolling up a screen brings the pill out', shown(ctx), label(ctx));
-  check('with nothing new it reads as a jump, not a count', label(ctx) === 'Jump to latest', label(ctx));
+  check('with nothing new it reads as a jump, not a count',
+    label(ctx) === 'jump to the latest', label(ctx));
+  check('the button is a bare arrow, with no text of its own',
+    pill(ctx).children.length === 1 && pill(ctx).textContent === '',
+    String(pill(ctx).children.length) + ' child / ' + JSON.stringify(pill(ctx).textContent));
   check('without a composer to measure, it keeps 100px clear of the bottom',
     pill(ctx).style.left === '350px' && pill(ctx).style.top === '510px',
     pill(ctx).style.left + ' / ' + pill(ctx).style.top);
   check('it is a focusable button with a label',
     pill(ctx).getAttribute('role') === 'button' && pill(ctx).tabIndex === 0 &&
-    pill(ctx).getAttribute('aria-label') === 'Jump to latest',
+    pill(ctx).getAttribute('aria-label') === 'jump to the latest',
     pill(ctx).getAttribute('aria-label'));
 
   // ---- replies arrive while the reader is away ---------------------------
   addRow(ctx, { assistant: true, text: 'first new reply' });
   tick(ctx);
-  check('one new reply is counted', label(ctx) === '1 new message', label(ctx));
+  check('one new reply is counted', label(ctx) === '1 new message — jump to the latest', label(ctx));
   check('the count marks the pill as having news',
     pill(ctx).getAttribute('data-ccf-new') === '1', pill(ctx).getAttribute('data-ccf-new'));
   addRow(ctx, { assistant: true, text: 'second new reply' });
   addRow(ctx, { assistant: true, text: 'third new reply' });
   tick(ctx);
-  check('the count follows further replies', label(ctx) === '3 new messages', label(ctx));
+  check('the count follows further replies', label(ctx) === '3 new messages — jump to the latest', label(ctx));
 
   // ---- clicking returns to the bottom ------------------------------------
   pill(ctx).dispatch('click');
