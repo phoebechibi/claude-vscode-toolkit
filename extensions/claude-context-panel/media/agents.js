@@ -1,13 +1,13 @@
-/* Claude Context Panel — agents, skills & MCP editor webview.
+/* Claude Context Panel — agents, skills, MCP, hooks & commands editor webview.
  *
- * One panel, three tabs. The host decides which list is populated, so switching
+ * One panel, five tabs. The host decides which list is populated, so switching
  * tabs asks it for the other set rather than keeping all of them resident: each
  * is read from disk on every state push anyway, and a stale copy would be worse
  * than the round-trip.
  *
  * Talks to the extension host over postMessage:
- *   host -> webview : { type: "state", mode, agents|skills|mcp, cwd, scope,
- *                       counts, mcpErrors }
+ *   host -> webview : { type: "state", mode, agents|skills|mcp|hooks|commands,
+ *                       cwd, scope, counts, mcpErrors|hookErrors|commandErrors }
  *   webview -> host : { type: "saveAgent", ... }
  *                      { type: "setModel", ... }
  *                      { type: "deleteAgent", ... }
@@ -16,6 +16,10 @@
  *                      { type: "saveMcp", ... }
  *                      { type: "setMcpEnabled", ... }
  *                      { type: "deleteMcp", ... }
+ *                      { type: "saveHook", ... }
+ *                      { type: "deleteHook", ... }
+ *                      { type: "saveCommand", ... }
+ *                      { type: "deleteCommand", ... }
  *                      { type: "setMode", mode }
  *                      { type: "setScope", scope }
  *                      { type: "reload" }
@@ -27,12 +31,14 @@
   var AGENT_ICON = "agent";
   var SKILL_ICON = "skill";
   var MCP_ICON = "mcp";
+  var HOOK_ICON = "hook";
+  var COMMAND_ICON = "command";
   var SCOPE_ICON = "scope";
   var SEARCH_ICON = "search";
 
   var app = document.getElementById("app");
   var state = {
-    mode: "agents", // "agents" | "skills" | "mcp"
+    mode: "agents", // "agents" | "skills" | "mcp" | "hooks" | "commands"
     cwd: "",
     scope: "user",
     scopes: [], // [{v,t,path}] from the host
@@ -40,16 +46,27 @@
     skills: [],
     mcp: [],
     mcpErrors: [],
-    // { agents, skills, mcp } — counts for ALL tabs, sent by the host every
-    // time. The inactive tabs' lists are not sent, so a count cannot come from
-    // an array's length.
-    counts: { agents: 0, skills: 0, mcp: 0 },
+    hooks: [],
+    hookErrors: [],
+    commands: [],
+    commandErrors: [],
+    // { agents, skills, mcp, hooks, commands } — counts for ALL tabs, sent by
+    // the host every time. The inactive tabs' lists are not sent, so a count
+    // cannot come from an array's length.
+    counts: { agents: 0, skills: 0, mcp: 0, hooks: 0, commands: 0 },
     filter: "",
     editing: null, // agent being edited, or null for the list
     mcpEditing: null, // MCP server being edited, or null for the list
+    hookEditing: null, // hook being edited, or null for the list
+    commandEditing: null, // slash command being edited, or null for the list
+    // Host refusals shown inside an open form instead of replacing the panel.
+    hookActionError: null,
+    commandActionError: null,
     listScroll: 0, // preserved across the list <-> editor transition
     savedName: null, // flashes "Saved <name>" after a successful save
     mcpSavedName: null,
+    hookSavedName: null,
+    commandSavedName: null,
     // The footer's explanatory notes are collapsed by default: several always-
     // visible yellow banners covered the bottom of the list. They stay one
     // click away and the choice survives re-renders.
@@ -81,8 +98,8 @@
       // `mode` decides which list the panel renders. Without this the webview
       // stays on its default ("agents"), so opening the Skills or MCP editor
       // shows an empty agents list instead.
-      state.mode =
-        msg.mode === "skills" ? "skills" : msg.mode === "mcp" ? "mcp" : "agents";
+      var MODES = ["agents", "skills", "mcp", "hooks", "commands"];
+      state.mode = MODES.indexOf(msg.mode) >= 0 ? msg.mode : "agents";
       state.cwd = msg.cwd || "";
       state.scope = msg.scope || "user";
       state.scopes = msg.scopes || [];
@@ -94,6 +111,18 @@
       if (Array.isArray(msg.mcpErrors)) {
         state.mcpErrors = msg.mcpErrors;
       }
+      if (Array.isArray(msg.hooks)) {
+        state.hooks = msg.hooks;
+      }
+      if (Array.isArray(msg.hookErrors)) {
+        state.hookErrors = msg.hookErrors;
+      }
+      if (Array.isArray(msg.commands)) {
+        state.commands = msg.commands;
+      }
+      if (Array.isArray(msg.commandErrors)) {
+        state.commandErrors = msg.commandErrors;
+      }
       // Merge rather than replace: the host always sends all three counts, but
       // a message that omitted them should not zero out a number we already
       // have — a tab label flickering to 0 is worse than one that is briefly
@@ -102,6 +131,8 @@
         state.counts.agents = msg.counts.agents || 0;
         state.counts.skills = msg.counts.skills || 0;
         state.counts.mcp = msg.counts.mcp || 0;
+        state.counts.hooks = msg.counts.hooks || 0;
+        state.counts.commands = msg.counts.commands || 0;
       }
       // A save ack arrives just before the refreshed state. Clear the form so
       // the next render returns to the list, and flash a confirmation so the
@@ -112,6 +143,12 @@
       if (state.mcpEditing && Array.isArray(msg.mcp)) {
         state.mcpEditing = null;
       }
+      if (state.hookEditing && Array.isArray(msg.hooks)) {
+        state.hookEditing = null;
+      }
+      if (state.commandEditing && Array.isArray(msg.commands)) {
+        state.commandEditing = null;
+      }
       render();
       flashSaved();
     } else if (msg.type === "agentSaved") {
@@ -121,8 +158,23 @@
     } else if (msg.type === "mcpSaved") {
       state.mcpEditing = null;
       state.mcpSavedName = msg.name;
+    } else if (msg.type === "hookSaved") {
+      state.hookEditing = null;
+      state.hookSavedName = msg.event;
+    } else if (msg.type === "commandSaved") {
+      state.commandEditing = null;
+      state.commandSavedName = msg.name;
     } else if (msg.type === "error") {
-      showError(msg.message);
+      // An open form keeps its typed content: the refusal is shown inside it.
+      if (state.hookEditing) {
+        state.hookActionError = msg.message;
+        render();
+      } else if (state.commandEditing) {
+        state.commandActionError = msg.message;
+        render();
+      } else {
+        showError(msg.message);
+      }
     }
   });
 
@@ -132,7 +184,7 @@
 
   /** Clear the "Saved <name>" flash for whichever tab saved. */
   function flashSaved() {
-    ["savedName", "mcpSavedName"].forEach(function (key) {
+    ["savedName", "mcpSavedName", "hookSavedName", "commandSavedName"].forEach(function (key) {
       var saved = state[key];
       if (!saved) {
         return;
@@ -187,6 +239,12 @@
     // A plug: an MCP server is a connection Claude's tools are wired into.
     mcp:
       '<path d="M8 6.5V2.5"/><path d="M12 6.5V2.5"/><path d="M6 6.5h8v4a4 4 0 0 1-4 4 4 4 0 0 1-4-4Z"/><path d="M10 14.5v3"/>',
+    // A bolt: a hook is code that fires on an event, not a thing Claude calls.
+    hook:
+      '<path d="M11 2.5 5.5 11h4l-1 6.5 6-9h-4z"/>',
+    // A prompt caret: a slash command is a named prompt you type.
+    command:
+      '<path d="m4 6 4 4-4 4"/><path d="M11 14h5"/>',
     // A package: a plugin is a bundle of capabilities, not a single callable
     // like an agent, skill or MCP server.
     plugin:
@@ -312,6 +370,8 @@
     { v: "agents", t: "Agents", icon: AGENT_ICON },
     { v: "skills", t: "Skills", icon: SKILL_ICON },
     { v: "mcp", t: "MCP", icon: MCP_ICON },
+    { v: "hooks", t: "Hooks", icon: HOOK_ICON },
+    { v: "commands", t: "Commands", icon: COMMAND_ICON },
   ];
 
   /**
@@ -333,12 +393,7 @@
       // From the host's `counts`, NOT from the array length: only the active
       // tab's list is sent, so `state.skills.length` reads 0 while Agents is
       // showing and every switch looked like it emptied the other tab.
-      var count =
-        t.v === "agents"
-          ? state.counts.agents
-          : t.v === "skills"
-            ? state.counts.skills
-            : state.counts.mcp;
+      var count = state.counts[t.v] || 0;
       var on = state.mode === t.v;
       var tab = el("button", "tab" + (on ? " active" : ""));
       tab.setAttribute("role", "tab");
@@ -394,6 +449,8 @@
       state.scope = sel.value;
       state.editing = null;
       state.mcpEditing = null;
+      state.hookEditing = null;
+      state.commandEditing = null;
       post({ type: "setScope", scope: state.scope });
     });
     wrap.appendChild(sel);
@@ -411,7 +468,9 @@
     // either did nothing or destroyed the form.
     var editingHere =
       (state.mode === "agents" && state.editing) ||
-      (state.mode === "mcp" && state.mcpEditing);
+      (state.mode === "mcp" && state.mcpEditing) ||
+      (state.mode === "hooks" && state.hookEditing) ||
+      (state.mode === "commands" && state.commandEditing);
     if (editingHere) {
       var backRow = el("div", "edit-bar");
       var back = el("button", "ghost", "← Back");
@@ -419,6 +478,8 @@
       back.addEventListener("click", function () {
         state.editing = null;
         state.mcpEditing = null;
+        state.hookEditing = null;
+        state.commandEditing = null;
         render();
       });
       backRow.appendChild(back);
@@ -454,7 +515,11 @@
         ? "Search agents..."
         : state.mode === "skills"
           ? "Search skills..."
-          : "Search MCP servers...";
+          : state.mode === "mcp"
+            ? "Search MCP servers..."
+            : state.mode === "hooks"
+              ? "Search hooks..."
+              : "Search commands...";
     input.value = state.filter;
     input.addEventListener("input", function () {
       state.filter = input.value;
@@ -1698,7 +1763,7 @@
   }
 
   /** A labelled JSON textarea, the shape env/headers use in Claude's config. */
-  function jsonField(label, placeholder, value, onChange) {
+  function jsonField(label, placeholder, value, onChange, hint) {
     var field = el("div", "field");
     field.appendChild(el("label", null, label));
     var area = document.createElement("textarea");
@@ -1711,9 +1776,1496 @@
     });
     field.appendChild(area);
     field.appendChild(
-      el("div", "hint", "JSON object of string values. Values stay in the config file and are not listed."),
+      el(
+        "div",
+        "hint",
+        hint ||
+          "JSON object of string values. Values stay in the config file and are not listed.",
+      ),
     );
     return field;
+  }
+
+  // ---------- hooks ----------
+
+  // Claude's documented events, grouped by when they fire. A newer CLI may
+  // know more; the host still lists those, and the editor keeps the value it
+  // was given instead of forcing it into this list.
+  var HOOK_EVENT_GROUPS = [
+    {
+      label: "Tool events",
+      events: [
+        "PreToolUse",
+        "PostToolUse",
+        "PostToolUseFailure",
+        "PostToolBatch",
+        "PermissionRequest",
+        "PermissionDenied",
+      ],
+    },
+    {
+      label: "Session events",
+      events: [
+        "SessionStart",
+        "Setup",
+        "UserPromptSubmit",
+        "UserPromptExpansion",
+        "Notification",
+        "MessageDisplay",
+        "Stop",
+        "StopFailure",
+        "PreCompact",
+        "PostCompact",
+        "SessionEnd",
+      ],
+    },
+    {
+      label: "Agent & task events",
+      events: ["SubagentStart", "SubagentStop", "TaskCreated", "TaskCompleted", "TeammateIdle"],
+    },
+    {
+      label: "Environment & model events",
+      events: [
+        "InstructionsLoaded",
+        "ConfigChange",
+        "CwdChanged",
+        "DirectoryAdded",
+        "FileChanged",
+        "WorktreeCreate",
+        "WorktreeRemove",
+        "PreModelSwitch",
+        "PostModelSwitch",
+        "Elicitation",
+        "ElicitationResult",
+      ],
+    },
+  ];
+
+  // `if` is evaluated only on tool events. On any other event a handler that
+  // carries one never runs, so the form refuses to write a dead filter.
+  var TOOL_EVENTS = [
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PermissionRequest",
+    "PermissionDenied",
+  ];
+
+  // Events whose matcher is not a tool/type filter. Claude ignores a matcher
+  // here, so the form disables the field instead of writing a dead key.
+  var NO_MATCHER_EVENTS = [
+    "CwdChanged",
+    "UserPromptSubmit",
+    "PostToolBatch",
+    "Stop",
+    "TeammateIdle",
+    "TaskCreated",
+    "TaskCompleted",
+    "WorktreeCreate",
+    "WorktreeRemove",
+    "MessageDisplay",
+  ];
+
+  var HOOK_TYPES = [
+    { v: "command", t: "Command (shell)" },
+    { v: "http", t: "HTTP request" },
+    { v: "mcp_tool", t: "MCP tool" },
+    { v: "prompt", t: "Prompt (LLM)" },
+    { v: "agent", t: "Agent (verifier)" },
+  ];
+
+  var HOOK_TYPE_DEFAULT_TIMEOUT = {
+    command: 600,
+    http: 600,
+    mcp_tool: 600,
+    prompt: 30,
+    agent: 60,
+  };
+
+  // Claude Code runs only these handler types for the two restricted events.
+  // Writing another type succeeds but the handler is silently skipped.
+  function hookTypesForEvent(event) {
+    if (event === "SessionStart") {
+      return ["command", "mcp_tool"];
+    }
+    if (event === "Setup") {
+      return ["command"];
+    }
+    return HOOK_TYPES.map(function (t) {
+      return t.v;
+    });
+  }
+
+  function hookTypeLabel(type) {
+    for (var i = 0; i < HOOK_TYPES.length; i++) {
+      if (HOOK_TYPES[i].v === type) {
+        return HOOK_TYPES[i].t;
+      }
+    }
+    return type || "unknown";
+  }
+
+  // What each event's matcher filters. Only the tool events match tool names;
+  // the rest match a source, flag, error type, model name, server name or a
+  // literal file name, so a tool-name hint there would teach a dead matcher.
+  var MATCHER_HINTS = {
+    SessionStart: "startup, resume, clear, compact or fork. Blank matches all.",
+    Setup: "init or maintenance. Blank matches all.",
+    SessionEnd: "clear, resume, logout, prompt_input_exit or other. Blank matches all.",
+    Notification:
+      "permission_prompt, idle_prompt, agent_completed, ... Blank matches all.",
+    SubagentStart: "Agent type, e.g. code-reviewer. Blank matches all.",
+    SubagentStop: "Agent type, e.g. code-reviewer. Blank matches all.",
+    PreCompact: "manual or auto. Blank matches all.",
+    PostCompact: "manual or auto. Blank matches all.",
+    PreModelSwitch: "Canonical model name, e.g. claude-opus-5 or .*opus.*",
+    PostModelSwitch: "Canonical model name, e.g. claude-opus-5 or .*opus.*",
+    ConfigChange:
+      "user_settings, project_settings, local_settings, policy_settings or skills.",
+    DirectoryAdded: "slash_command or register_repo_root.",
+    FileChanged: "Literal file names to watch, e.g. .envrc|.env.",
+    StopFailure: "Error type: rate_limit, overloaded, authentication_failed, ...",
+    InstructionsLoaded:
+      "session_start, nested_traversal, path_glob_match, include or compact.",
+    UserPromptExpansion: "Command name.",
+    Elicitation: "MCP server name.",
+    ElicitationResult: "MCP server name.",
+  };
+
+  function hookMatcherHint(event) {
+    if (NO_MATCHER_EVENTS.indexOf(event) >= 0) {
+      return "This event fires on every occurrence; Claude Code ignores a matcher here.";
+    }
+    return (
+      MATCHER_HINTS[event] ||
+      "Tool name: Bash, Edit|Write, mcp__server__.* — blank matches all."
+    );
+  }
+
+  function hookMatcherPlaceholder(event) {
+    if (NO_MATCHER_EVENTS.indexOf(event) >= 0) {
+      return "Not used by this event";
+    }
+    if (event === "FileChanged") {
+      return ".envrc|.env";
+    }
+    if (event === "PreModelSwitch" || event === "PostModelSwitch") {
+      return ".*opus.*";
+    }
+    if (event === "SessionStart") {
+      return "startup";
+    }
+    if (event === "PreCompact" || event === "PostCompact") {
+      return "manual";
+    }
+    return "e.g. Write, Edit|Bash";
+  }
+
+  function hookTimeoutHint(event, type) {
+    var base = HOOK_TYPE_DEFAULT_TIMEOUT[type] || 600;
+    var cap = "";
+    if (
+      event === "UserPromptSubmit" ||
+      event === "PreModelSwitch" ||
+      event === "PostModelSwitch"
+    ) {
+      cap = " This event lowers the command/HTTP/MCP default to 30s.";
+    } else if (event === "MessageDisplay") {
+      cap = " This event lowers the default to 10s.";
+    }
+    return (
+      "Seconds before the hook is cancelled. Blank uses the default (" +
+      base +
+      "s)." +
+      cap
+    );
+  }
+
+  function hookEditingFromEntry(h, isNew) {
+    return {
+      isNew: !!isNew,
+      event: h ? h.event : "PreToolUse",
+      matcher: h ? h.matcher : "",
+      hookType: h ? h.type : "command",
+      command: h ? h.command : "",
+      argsText: h ? (h.args || []).join("\n") : "",
+      // Keep the original argv until the textarea is edited: joining and
+      // re-splitting would rewrite an argument that itself contains a newline
+      // or leading/trailing spaces.
+      originalArgs: h ? h.args || [] : [],
+      argsDirty: false,
+      // `args: []` is meaningful (exec form); an empty textarea must not drop it.
+      argsPresent: h ? !!h.argsPresent : false,
+      shell: h ? h.shell : "",
+      async: h ? h.async : false,
+      asyncRewake: h ? h.asyncRewake : false,
+      onFailure: h ? h.onFailure : "",
+      ifRule: h ? h.ifRule : "",
+      timeoutText: h && h.timeout ? String(h.timeout) : "",
+      statusMessage: h ? h.statusMessage : "",
+      url: h ? h.url : "",
+      headersText:
+        h && h.headers && Object.keys(h.headers).length
+          ? JSON.stringify(h.headers, null, 2)
+          : "",
+      allowedEnvVarsText: h ? (h.allowedEnvVars || []).join("\n") : "",
+      server: h ? h.server : "",
+      tool: h ? h.tool : "",
+      inputText:
+        h && h.input !== undefined && h.input !== null
+          ? JSON.stringify(h.input, null, 2)
+          : "",
+      prompt: h ? h.prompt : "",
+      model: h ? h.model : "",
+      extrasText:
+        h && h.extras && Object.keys(h.extras).length
+          ? JSON.stringify(h.extras, null, 2)
+          : "",
+      hookScope: h ? h.scope : state.scope,
+      originalId: h ? h.id : "",
+      originalEvent: h ? h.event : "",
+      originalMatcher: h ? h.matcher : "",
+      originalFingerprint: h ? h.fingerprint : "",
+      siblings: h ? h.siblings : 0,
+      filePath: h ? h.filePath : "",
+      advancedOpen: false,
+    };
+  }
+
+  /** A short value line for a hook card: whatever the handler actually runs. */
+  function hookPreview(h) {
+    if (h.type === "http") {
+      return h.url || "(no URL)";
+    }
+    if (h.type === "mcp_tool") {
+      return (h.server || "?") + " · " + (h.tool || "?");
+    }
+    if (h.type === "prompt" || h.type === "agent") {
+      return (h.prompt || "").split("\n")[0] || "(empty prompt)";
+    }
+    return [h.command || "(no command)"].concat(h.args || []).join(" ");
+  }
+
+  function renderHookCard(h) {
+    var known = false;
+    for (var i = 0; i < HOOK_TYPES.length; i++) {
+      if (HOOK_TYPES[i].v === h.type) {
+        known = true;
+      }
+    }
+    var readonly = !known;
+    var card = el(
+      "div",
+      "card" + (readonly ? " readonly" : " clickable"),
+    );
+
+    if (!readonly) {
+      card.tabIndex = 0;
+      card.setAttribute("role", "button");
+      card.title = "Edit this " + h.event + " hook";
+      var openEditor = function () {
+        state.hookActionError = null;
+        state.hookEditing = hookEditingFromEntry(h, false);
+        render();
+      };
+      card.addEventListener("click", function (ev) {
+        if (ev.target.closest(".controls")) {
+          return;
+        }
+        openEditor();
+      });
+      card.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openEditor();
+        }
+      });
+    }
+
+    card.appendChild(avatar(HOOK_ICON, readonly));
+
+    var body = el("div", "body");
+    var titleRow = el("div", "title-row");
+    titleRow.appendChild(el("span", "name", h.event));
+
+    var typeChip = el(
+      "span",
+      "chip" + (known ? "" : " warn"),
+      known ? hookTypeLabel(h.type) : "type: " + (h.type || "missing"),
+    );
+    typeChip.title = known
+      ? "Hook handler type: " + h.type
+      : "This handler type is not one this panel can edit. The row is read-only.";
+    titleRow.appendChild(typeChip);
+
+    var matcherChip = el(
+      "span",
+      "chip",
+      h.matcher ? "matcher: " + h.matcher : "matches all",
+    );
+    matcherChip.title = h.matcher
+      ? "Matcher group filter: " + h.matcher
+      : "This handler sits in a group with no matcher, so it runs for every occurrence of the event.";
+    titleRow.appendChild(matcherChip);
+
+    if (h.siblings > 1) {
+      var siblingChip = el("span", "chip", h.siblings + " in group");
+      siblingChip.title =
+        h.siblings +
+        " handlers share this matcher group. Deleting this one leaves the others in place.";
+      titleRow.appendChild(siblingChip);
+    }
+
+    if (h.ifRule) {
+      var ifChip = el("span", "chip", "if: " + h.ifRule);
+      ifChip.title = "Permission-rule filter: " + h.ifRule;
+      titleRow.appendChild(ifChip);
+    }
+    if (h.async || h.asyncRewake) {
+      var asyncChip = el(
+        "span",
+        "chip",
+        h.asyncRewake ? "async · rewake" : "async",
+      );
+      asyncChip.title = h.asyncRewake
+        ? "Runs in the background and wakes Claude on exit code 2."
+        : "Runs in the background without blocking Claude.";
+      titleRow.appendChild(asyncChip);
+    }
+    body.appendChild(titleRow);
+
+    var line = el("div", "desc hook-line");
+    line.appendChild(el("span", "mcp-kind", h.type));
+    line.appendChild(document.createTextNode(" · "));
+    line.appendChild(el("span", "mcp-line", hookPreview(h)));
+    body.appendChild(line);
+    card.appendChild(body);
+
+    var controls = el("div", "controls");
+    if (!readonly) {
+      var del = el("button", "icon-btn", "✕");
+      del.title = "Delete this " + h.event + " hook";
+      del.addEventListener("click", function () {
+        var where = h.filePath ? "\n\nThis removes it from " + h.filePath : "";
+        var shared =
+          h.siblings > 1
+            ? "\n\n" +
+              (h.siblings - 1) +
+              " other handler(s) in the same matcher group are kept."
+            : "";
+        if (
+          confirm(
+            "Delete this " + h.event + " hook?" + shared + where,
+          )
+        ) {
+          post({
+            type: "deleteHook",
+            hookScope: h.scope,
+            id: h.id,
+            event: h.event,
+            matcher: h.matcher,
+            fingerprint: h.fingerprint,
+          });
+        }
+      });
+      controls.appendChild(del);
+    }
+    card.appendChild(controls);
+    return card;
+  }
+
+  /** A simple labelled text/select field, used by the hook and command forms. */
+  function field(label, node, hintText) {
+    var wrap = el("div", "field");
+    wrap.appendChild(el("label", null, label));
+    wrap.appendChild(node);
+    if (hintText) {
+      wrap.appendChild(el("div", "hint", hintText));
+    }
+    return wrap;
+  }
+
+  function textInput(placeholder, value, onInput) {
+    var input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = placeholder;
+    input.value = value;
+    input.addEventListener("input", function () {
+      onInput(input.value);
+    });
+    return input;
+  }
+
+  function selectInput(options, value, onChange, title) {
+    var sel = document.createElement("select");
+    options.forEach(function (o) {
+      var opt = document.createElement("option");
+      opt.value = o.v;
+      opt.textContent = o.t;
+      if (o.v === value) {
+        opt.selected = true;
+      }
+      sel.appendChild(opt);
+    });
+    if (title) {
+      sel.title = title;
+    }
+    sel.addEventListener("change", function () {
+      onChange(sel.value);
+    });
+    return sel;
+  }
+
+  function textArea(placeholder, value, onInput, cls) {
+    var area = document.createElement("textarea");
+    if (cls) {
+      area.className = cls;
+    }
+    area.placeholder = placeholder;
+    area.value = value;
+    area.addEventListener("input", function () {
+      onInput(area.value);
+    });
+    return area;
+  }
+
+  function checkboxRow(label, checked, onChange, title) {
+    var wrap = el("label", "switch-inline");
+    var cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!checked;
+    cb.addEventListener("change", function () {
+      onChange(cb.checked);
+    });
+    wrap.appendChild(cb);
+    var text = el("span", null, label);
+    if (title) {
+      text.title = title;
+    }
+    wrap.appendChild(text);
+    return wrap;
+  }
+
+  function advancedSection(e, build) {
+    var det = document.createElement("details");
+    det.className = "advanced";
+    if (e.advancedOpen) {
+      det.open = true;
+    }
+    det.addEventListener("toggle", function () {
+      e.advancedOpen = det.open;
+    });
+    var sum = document.createElement("summary");
+    sum.textContent = "Advanced";
+    det.appendChild(sum);
+    build(det);
+    return det;
+  }
+
+  /** Parse a JSON textarea into an object value, or undefined when blank. */
+  function parseJsonObject(text, label) {
+    var trimmed = String(text || "").trim();
+    if (!trimmed) {
+      return undefined;
+    }
+    var value;
+    try {
+      value = JSON.parse(trimmed);
+    } catch (err) {
+      throw new Error(label + " must be valid JSON.");
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error(label + " must be a JSON object.");
+    }
+    return value;
+  }
+
+  function lines(text) {
+    return String(text || "")
+      .split("\n")
+      .map(function (s) {
+        return s.trim();
+      })
+      .filter(Boolean);
+  }
+
+  function renderHookEditor() {
+    var e = state.hookEditing;
+    var wrap = el("div", "editor");
+
+    var head = el("div", "editor-head");
+    head.appendChild(
+      el("h2", "editor-title", e.isNew ? "New hook" : "Edit " + e.event + " hook"),
+    );
+
+    head.appendChild(
+      el(
+        "p",
+        "editor-subtitle",
+        "Run a command, HTTP request, MCP tool or prompt when a lifecycle event fires.",
+      ),
+    );
+    wrap.appendChild(head);
+
+    wrap.appendChild(
+      el(
+        "div",
+        "notice",
+        e.isNew
+          ? "Hooks merge across User, Project and Local tiers rather than replacing one another."
+          : "Editing a handler inside its matcher group in " +
+              (e.filePath || "the settings file") +
+              ". Claude Code reloads settings files and hooks on config change.",
+      ),
+    );
+    // A host-side refusal (stale file, unreadable settings, unsupported type)
+    // stays inside the form instead of replacing the whole panel, so nothing
+    // typed is lost.
+    if (state.hookActionError) {
+      wrap.appendChild(el("div", "form-error", state.hookActionError));
+    }
+
+    // Event | Type | Scope
+    var top = el("div", "form-grid hook-grid");
+    top.appendChild(
+      field(
+        "Event",
+        (function () {
+          var sel = document.createElement("select");
+          HOOK_EVENT_GROUPS.forEach(function (group) {
+            var og = document.createElement("optgroup");
+            og.label = group.label;
+            group.events.forEach(function (event) {
+              var opt = document.createElement("option");
+              opt.value = event;
+              opt.textContent = event;
+              if (event === e.event) {
+                opt.selected = true;
+              }
+              og.appendChild(opt);
+            });
+            sel.appendChild(og);
+          });
+          // An event this build does not know (newer CLI) stays selectable
+          // rather than being silently rewritten to PreToolUse on save.
+          var known = false;
+          HOOK_EVENT_GROUPS.forEach(function (group) {
+            if (group.events.indexOf(e.event) >= 0) {
+              known = true;
+            }
+          });
+          if (!known) {
+            var opt = document.createElement("option");
+            opt.value = e.event;
+            opt.textContent = e.event;
+            opt.selected = true;
+            sel.appendChild(opt);
+          }
+          sel.title =
+            "Which Claude Code lifecycle event fires this hook. Changing it moves the handler between event lists.";
+          sel.addEventListener("change", function () {
+            e.event = sel.value;
+            render();
+          });
+          return sel;
+        })(),
+      ),
+    );
+    var allowedTypes = hookTypesForEvent(e.event);
+    var typeOpts = HOOK_TYPES.filter(function (o) {
+      return allowedTypes.indexOf(o.v) >= 0;
+    });
+    if (allowedTypes.indexOf(e.hookType) < 0) {
+      // Keep an existing handler visible even when this event cannot run it,
+      // so the user can see why it does nothing and switch to a valid type.
+      typeOpts = [
+        {
+          v: e.hookType,
+          t: hookTypeLabel(e.hookType) + " (not run by this event)",
+        },
+      ].concat(typeOpts);
+    }
+    var typeHint =
+      allowedTypes.length < HOOK_TYPES.length
+        ? "This event runs only " +
+          allowedTypes
+            .map(function (t) {
+              return hookTypeLabel(t);
+            })
+            .join(" / ") +
+          " handlers."
+        : "Defaults: 600s command/HTTP/MCP, 30s prompt, 60s agent.";
+    top.appendChild(
+      field(
+        "Type",
+        selectInput(
+          typeOpts,
+          e.hookType,
+          function (v) {
+            e.hookType = v;
+            render();
+          },
+          "How Claude runs this hook. Command and HTTP are the usual choices; prompt/agent ask a model.",
+        ),
+        typeHint,
+      ),
+    );
+    // Only the tiers that actually exist for this workspace: with no folder
+    // open there is no project or local settings file to write, and offering
+    // them would put the file under $HOME by accident.
+    var hookScopeOpts = state.scopes.length
+      ? state.scopes.map(function (o) {
+          return { v: o.v, t: o.t };
+        })
+      : [{ v: "user", t: "User (all projects)" }];
+    var hookScopeKnown = hookScopeOpts.some(function (o) {
+      return o.v === e.hookScope;
+    });
+    if (!hookScopeKnown) {
+      e.hookScope = hookScopeOpts[0].v;
+    }
+    var hookScopeSel = selectInput(
+      hookScopeOpts,
+      e.hookScope,
+      function (v) {
+        e.hookScope = v;
+      },
+      "Which settings file the hook is written to",
+    );
+    // Existing hooks cannot move between files without a delete + re-add.
+    hookScopeSel.disabled = !e.isNew;
+    top.appendChild(
+      field(
+        "Scope",
+        hookScopeSel,
+        e.isNew ? "" : "The scope is the file the hook lives in.",
+      ),
+    );
+    wrap.appendChild(top);
+
+    var noMatcher = NO_MATCHER_EVENTS.indexOf(e.event) >= 0;
+    var matcherF = field(
+      "Matcher",
+      textInput(
+        hookMatcherPlaceholder(e.event),
+        e.matcher,
+        function (v) {
+          e.matcher = v;
+        },
+      ),
+      hookMatcherHint(e.event),
+    );
+    if (noMatcher) {
+      matcherF.querySelector("input").disabled = true;
+      matcherF.querySelector("input").placeholder = "Not used by this event";
+    }
+    wrap.appendChild(matcherF);
+
+    var errorBox = el("div", "form-error");
+
+    if (e.hookType === "command") {
+      wrap.appendChild(
+        field(
+          "Command",
+          textInput("e.g. node .claude/hooks/check.js", e.command, function (v) {
+            e.command = v;
+          }),
+          "The executable or shell command. ${CLAUDE_PROJECT_DIR} / ${CLAUDE_PLUGIN_ROOT} expand in the shell form.",
+        ),
+      );
+      wrap.appendChild(
+        field(
+          "Arguments",
+          textArea(
+            "One argv argument per line",
+            e.argsText,
+            function (v) {
+              e.argsText = v;
+              e.argsDirty = true;
+            },
+            "compact",
+          ),
+          "One argv argument per line. When set, Claude runs the command directly without a shell and appends these arguments.",
+        ),
+      );
+    } else if (e.hookType === "http") {
+      wrap.appendChild(
+        field(
+          "URL",
+          textInput("https://example.com/hook", e.url, function (v) {
+            e.url = v;
+          }),
+          "Claude POSTs the event payload to this URL. Only http:// and https:// are accepted.",
+        ),
+      );
+      wrap.appendChild(
+        jsonField(
+          "Headers (optional)",
+          '{\n  "Authorization": "Bearer $MY_TOKEN"\n}',
+          e.headersText,
+          function (v) {
+            e.headersText = v;
+          },
+          "JSON object of string headers. Values may reference the env vars listed below.",
+        ),
+      );
+      wrap.appendChild(
+        field(
+          "Allowed env vars (optional)",
+          textArea(
+            "One variable name per line",
+            e.allowedEnvVarsText,
+            function (v) {
+              e.allowedEnvVarsText = v;
+            },
+            "compact",
+          ),
+          "Env vars that header values may interpolate. Nothing else is exposed to the request.",
+        ),
+      );
+    } else if (e.hookType === "mcp_tool") {
+      var mcpRow = el("div", "form-grid hook-mcp-grid");
+      mcpRow.appendChild(
+        field(
+          "MCP server",
+          textInput("my_server", e.server, function (v) {
+            e.server = v;
+          }),
+          "Configured server name. Plugin servers use plugin:<plugin>:<server>.",
+        ),
+      );
+      mcpRow.appendChild(
+        field(
+          "Tool",
+          textInput("security_scan", e.tool, function (v) {
+            e.tool = v;
+          }),
+          "Tool name on that server.",
+        ),
+      );
+      wrap.appendChild(mcpRow);
+      wrap.appendChild(
+        jsonField(
+          "Tool input (optional)",
+          '{\n  "file_path": "${tool_input.file_path}"\n}',
+          e.inputText,
+          function (v) {
+            e.inputText = v;
+          },
+          "JSON object passed to the tool. String values support ${path} substitution from the event payload.",
+        ),
+      );
+    } else {
+      wrap.appendChild(
+        field(
+          "Prompt",
+          textArea(
+            "What should the model evaluate or do?",
+            e.prompt,
+            function (v) {
+              e.prompt = v;
+            },
+            "compact",
+          ),
+          "Use $ARGUMENTS for the hook input JSON. The model's answer decides whether the action is blocked.",
+        ),
+      );
+    }
+
+    wrap.appendChild(
+      advancedSection(e, function (det) {
+        var grid = el("div", "form-grid hook-adv-grid");
+        grid.appendChild(
+          field(
+            "Timeout (seconds)",
+            textInput("default", e.timeoutText, function (v) {
+              e.timeoutText = v;
+            }),
+            hookTimeoutHint(e.event, e.hookType),
+          ),
+        );
+        grid.appendChild(
+          field(
+            "Status message",
+            textInput("e.g. Checking workspace", e.statusMessage, function (v) {
+              e.statusMessage = v;
+            }),
+            "Spinner text shown while the hook runs.",
+          ),
+        );
+        det.appendChild(grid);
+
+        var ifToolEvent = TOOL_EVENTS.indexOf(e.event) >= 0;
+        var ifInput = textInput("e.g. Bash(git *)", e.ifRule, function (v) {
+          e.ifRule = v;
+        });
+        if (!ifToolEvent) {
+          // Show it empty, but keep the model value: switching the event away
+          // and back must not lose a rule the user already typed.
+          ifInput.disabled = true;
+          ifInput.placeholder = "Only tool events evaluate if";
+          ifInput.value = "";
+        }
+        det.appendChild(
+          field(
+            "If (permission rule)",
+            ifInput,
+            ifToolEvent
+              ? "One permission rule, e.g. Bash(git *). No && or ||."
+              : "This event never evaluates if; a handler carrying one would never run, so it is cleared on save.",
+          ),
+        );
+
+        if (e.hookType === "command") {
+          var cmdAdv = el("div", "form-grid hook-adv-grid");
+          cmdAdv.appendChild(
+            field(
+              "Shell",
+              selectInput(
+                [
+                  { v: "", t: "Default" },
+                  { v: "bash", t: "bash" },
+                  { v: "powershell", t: "powershell" },
+                ],
+                e.shell,
+                function (v) {
+                  e.shell = v;
+                },
+                "Ignored when arguments are set (exec form).",
+              ),
+            ),
+          );
+          cmdAdv.appendChild(
+            field(
+              "On failure",
+              selectInput(
+                [
+                  { v: "", t: "Default (continue)" },
+                  { v: "continue", t: "continue" },
+                  { v: "block", t: "block" },
+                ],
+                e.onFailure,
+                function (v) {
+                  e.onFailure = v;
+                },
+                "block turns a non-zero exit into a blocking error.",
+              ),
+            ),
+          );
+          det.appendChild(cmdAdv);
+          det.appendChild(
+            checkboxRow(
+              "Run asynchronously",
+              e.async,
+              function (v) {
+                e.async = v;
+              },
+              "async: run in the background without blocking Claude.",
+            ),
+          );
+          det.appendChild(
+            checkboxRow(
+              "Wake Claude on exit code 2",
+              e.asyncRewake,
+              function (v) {
+                e.asyncRewake = v;
+              },
+              "asyncRewake: run in the background and wake Claude when the hook exits with code 2.",
+            ),
+          );
+        } else if (e.hookType === "http") {
+          det.appendChild(
+            field(
+              "On failure",
+              selectInput(
+                [
+                  { v: "", t: "Default (continue)" },
+                  { v: "continue", t: "continue" },
+                  { v: "block", t: "block" },
+                ],
+                e.onFailure,
+                function (v) {
+                  e.onFailure = v;
+                },
+              ),
+            ),
+          );
+        } else if (e.hookType === "prompt" || e.hookType === "agent") {
+          det.appendChild(
+            field(
+              "Evaluation model (optional)",
+              textInput("e.g. haiku", e.model, function (v) {
+                e.model = v;
+              }),
+              "Model alias or id used to evaluate the prompt. Blank uses Claude's default.",
+            ),
+          );
+        }
+
+        det.appendChild(
+          jsonField(
+            "Additional fields (JSON)",
+            '{\n  "customKey": "value"\n}',
+            e.extrasText,
+            function (v) {
+              e.extrasText = v;
+            },
+            "Extra keys merged into this handler. Fields above always win; unknown keys from an existing hook are preserved here.",
+          ),
+        );
+      }),
+    );
+
+    var actions = el("div", "actions editor-actions");
+    var save = el("button", null, "Save");
+    save.addEventListener("click", function () {
+      errorBox.textContent = "";
+      state.hookActionError = null;
+      if (e.hookType === "command" && !e.command.trim()) {
+        errorBox.textContent = "A command hook needs a command to run.";
+        return;
+      }
+      if (e.hookType === "http" && !/^https?:\/\//i.test(e.url.trim())) {
+        errorBox.textContent = "An HTTP hook needs an http:// or https:// URL.";
+        return;
+      }
+      if (
+        e.hookType === "mcp_tool" &&
+        (!e.server.trim() || !e.tool.trim())
+      ) {
+        errorBox.textContent =
+          "An MCP tool hook needs both a server and a tool name.";
+        return;
+      }
+      if (
+        (e.hookType === "prompt" || e.hookType === "agent") &&
+        !e.prompt.trim()
+      ) {
+        errorBox.textContent = "A prompt/agent hook needs a prompt.";
+        return;
+      }
+      if (hookTypesForEvent(e.event).indexOf(e.hookType) < 0) {
+        errorBox.textContent =
+          "Claude Code does not run " +
+          hookTypeLabel(e.hookType) +
+          " hooks on " +
+          e.event +
+          ". Pick one of: " +
+          hookTypesForEvent(e.event)
+            .map(function (t) {
+              return hookTypeLabel(t);
+            })
+            .join(", ") +
+          ".";
+        return;
+      }
+      if (/&&|\|\|/.test(e.ifRule)) {
+        errorBox.textContent =
+          'The "if" filter accepts one permission rule only (no && or ||).';
+        return;
+      }
+      var timeout = e.timeoutText.trim();
+      if (timeout) {
+        var n = Number(timeout);
+        // Round before checking: 0.4 would otherwise be sent and written as 0.
+        if (!isFinite(n) || Math.round(n) < 1) {
+          errorBox.textContent = "Timeout must be at least 1 second.";
+          return;
+        }
+      }
+      var headers = {};
+      var input;
+      var extras;
+      try {
+        headers =
+          e.hookType === "http"
+            ? parseStringMap(e.headersText, "Headers")
+            : {};
+        input =
+          e.hookType === "mcp_tool"
+            ? parseJsonObject(e.inputText, "Tool input")
+            : undefined;
+        extras = parseJsonObject(e.extrasText, "Additional fields") || {};
+      } catch (err) {
+        errorBox.textContent = String(err.message || err);
+        return;
+      }
+      // One click, one write: a second click before the host replies would
+      // save a "new" hook twice and hit the stale-file guard.
+      save.disabled = true;
+      post({
+        type: "saveHook",
+        isNew: e.isNew,
+        hookScope: e.hookScope,
+        event: e.event,
+        matcher: NO_MATCHER_EVENTS.indexOf(e.event) >= 0 ? "" : e.matcher,
+        hookType: e.hookType,
+        command: e.command,
+        args: e.argsDirty ? lines(e.argsText) : e.originalArgs,
+        argsPresent: e.argsPresent,
+        shell: e.shell,
+        async: e.async,
+        asyncRewake: e.asyncRewake,
+        onFailure: e.onFailure,
+        ifRule: TOOL_EVENTS.indexOf(e.event) >= 0 ? e.ifRule : "",
+        timeout: timeout,
+        statusMessage: e.statusMessage,
+        url: e.url,
+        headers: headers,
+        allowedEnvVars: lines(e.allowedEnvVarsText),
+        server: e.server,
+        tool: e.tool,
+        input: input,
+        prompt: e.prompt,
+        model: e.model,
+        extras: extras,
+        originalId: e.originalId,
+        originalEvent: e.originalEvent,
+        originalMatcher: e.originalMatcher,
+        originalFingerprint: e.originalFingerprint,
+      });
+    });
+    actions.appendChild(save);
+
+    var cancel = el("button", "ghost", "Cancel");
+    cancel.addEventListener("click", function () {
+      state.hookEditing = null;
+      render();
+    });
+    actions.appendChild(cancel);
+
+    wrap.appendChild(errorBox);
+    wrap.appendChild(actions);
+    return wrap;
+  }
+
+  // ---------- commands ----------
+
+  /**
+   * The same rule as the host's commandNameError.
+   *
+   * A command's name is its file name, so dots, spaces and non-ASCII are
+   * valid and must stay editable; only traversal, separators, control/
+   * zero-width characters and the two characters Claude rejects are refused.
+   */
+  function commandNameError(name) {
+    if (!String(name).trim()) {
+      return "Name is required.";
+    }
+    if (name !== name.trim()) {
+      return "The command name cannot start or end with whitespace.";
+    }
+    if (name.indexOf(":") >= 0) {
+      return "Use '/' for namespaces: frontend/component becomes /frontend:component.";
+    }
+    if (name.indexOf("\\") >= 0) {
+      return "Use '/' as the path separator.";
+    }
+    if (/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff<>]/.test(name)) {
+      return "The command name cannot contain control, zero-width or angle-bracket characters.";
+    }
+    var parts = name.split("/");
+    for (var i = 0; i < parts.length; i++) {
+      var part = parts[i];
+      if (!part) {
+        return "Each '/' must be followed by a path segment.";
+      }
+      if (part === "." || part === "..") {
+        return 'A path segment cannot be "." or "..".';
+      }
+      if (part.charAt(0) === ".") {
+        return "A path segment cannot start with a dot; the panel would not list it.";
+      }
+      if (part !== part.trim()) {
+        return "A path segment cannot start or end with whitespace.";
+      }
+    }
+    return null;
+  }
+
+  function commandEditingFromEntry(c, isNew) {
+    return {
+      isNew: !!isNew,
+      name: c ? c.name : "",
+      invocation: c ? c.invocation : "",
+      description: c ? c.description : "",
+      // A description derived from the body must not be frozen into
+      // frontmatter just because the form had to show something.
+      descriptionExplicit: c ? !!c.descriptionExplicit : true,
+      descriptionFallback: c && !c.descriptionExplicit ? c.description : "",
+      argumentHint: c ? c.argumentHint : "",
+      allowedTools: c ? c.allowedTools : "",
+      model: c ? c.model : "",
+      disableModelInvocation: c ? c.disableModelInvocation : false,
+      userInvocable: c ? c.userInvocable : true,
+      extrasText:
+        c && c.extras && Object.keys(c.extras).length
+          ? JSON.stringify(c.extras, null, 2)
+          : "",
+      body: c ? c.body : "",
+      commandScope: c
+        ? c.scope
+        : state.scope === "user"
+          ? "user"
+          : "project",
+      originalName: c ? c.name : "",
+      unreadable: c ? c.unreadable : "",
+      advancedOpen: false,
+    };
+  }
+
+  function renderCommandCard(c) {
+    var readonly = !!c.unreadable;
+    var card = el("div", "card" + (readonly ? " readonly" : " clickable"));
+    if (!readonly) {
+      card.tabIndex = 0;
+      card.setAttribute("role", "button");
+      card.title = "Edit " + c.invocation;
+      var openEditor = function () {
+        state.commandActionError = null;
+        state.commandEditing = commandEditingFromEntry(c, false);
+        render();
+      };
+      card.addEventListener("click", function (ev) {
+        if (ev.target.closest(".controls")) {
+          return;
+        }
+        openEditor();
+      });
+      card.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          openEditor();
+        }
+      });
+    }
+
+    card.appendChild(avatar(COMMAND_ICON, readonly));
+
+    var body = el("div", "body");
+    var titleRow = el("div", "title-row");
+    titleRow.appendChild(el("span", "name command-name", c.invocation));
+
+    if (c.argumentHint) {
+      var ah = el("span", "chip", c.argumentHint);
+      ah.title = "argument-hint: shown in the command picker's autocomplete";
+      titleRow.appendChild(ah);
+    }
+    if (c.disableModelInvocation) {
+      var manual = el("span", "chip builtin", "manual only");
+      manual.title =
+        "disable-model-invocation: true — Claude Code does not let the model invoke this command on its own.";
+      titleRow.appendChild(manual);
+    }
+    if (!c.userInvocable) {
+      var modelOnly = el("span", "chip builtin", "model only");
+      modelOnly.title =
+        "user-invocable: false — hidden from the / menu; only Claude can invoke it.";
+      titleRow.appendChild(modelOnly);
+    }
+    if (c.model) {
+      var modelChip = el("span", "chip", c.model);
+      modelChip.title = "Model override: " + c.model;
+      titleRow.appendChild(modelChip);
+    }
+    if (readonly) {
+      var lossy = el("span", "chip warn", "can't rewrite");
+      lossy.title =
+        "This file's frontmatter uses YAML the form cannot preserve (" +
+        (c.unreadable || "unknown reason") +
+        "). Edit it directly.";
+      titleRow.appendChild(lossy);
+    }
+    body.appendChild(titleRow);
+
+    body.appendChild(
+      el(
+        "div",
+        "desc",
+        c.description || "(no description — Claude uses the first prompt line)",
+      ),
+    );
+    card.appendChild(body);
+
+    var controls = el("div", "controls");
+    var del = el("button", "icon-btn", "✕");
+    del.title = "Delete " + c.invocation;
+    del.addEventListener("click", function () {
+      if (
+        confirm(
+          "Delete command " + c.invocation + "?" + "\n\nThis removes " + c.filePath,
+        )
+      ) {
+        post({
+          type: "deleteCommand",
+          commandScope: c.scope,
+          name: c.name,
+        });
+      }
+    });
+    controls.appendChild(del);
+    card.appendChild(controls);
+    return card;
+  }
+
+  function renderCommandEditor() {
+    var e = state.commandEditing;
+    var wrap = el("div", "editor");
+
+    var head = el("div", "editor-head");
+    head.appendChild(
+      el(
+        "h2",
+        "editor-title",
+        e.isNew ? "New command" : "Edit " + (e.invocation || "/" + e.name),
+      ),
+    );
+    head.appendChild(
+      el(
+        "p",
+        "editor-subtitle",
+        "Fill in the command name and prompt, then save to return to the list.",
+      ),
+    );
+    wrap.appendChild(head);
+
+    wrap.appendChild(
+      el(
+        "div",
+        "notice",
+        "A command is a markdown file in " +
+          (e.commandScope === "project" ? ".claude/commands/" : "~/.claude/commands/") +
+          ".",
+      ),
+    );
+    if (state.commandActionError) {
+      wrap.appendChild(el("div", "form-error", state.commandActionError));
+    }
+
+    var top = el("div", "form-grid command-grid");
+    top.appendChild(
+      field(
+        "Name",
+        (function () {
+          var input = textInput("my-command", e.name, function (v) {
+            e.name = v;
+          });
+          input.disabled = !e.isNew;
+          input.title = e.isNew
+            ? "Saved as commands/<name>.md. Use / for namespaces: commands/frontend/component.md becomes /frontend:component."
+            : "The file name is the command name; create a new command to rename it.";
+          return input;
+        })(),
+        e.isNew
+          ? "Use / for namespaces: frontend/component becomes /frontend:component."
+          : "The name is the file name and cannot change here.",
+      ),
+    );
+    top.appendChild(
+      field(
+        "Scope",
+        (function () {
+          var cmdScopeOpts = state.scopes
+            .filter(function (o) {
+              return o.v !== "local";
+            })
+            .map(function (o) {
+              return { v: o.v, t: o.t };
+            });
+          if (!cmdScopeOpts.length) {
+            cmdScopeOpts = [{ v: "user", t: "User (all projects)" }];
+          }
+          var cmdScopeKnown = cmdScopeOpts.some(function (o) {
+            return o.v === e.commandScope;
+          });
+          if (!cmdScopeKnown) {
+            e.commandScope = cmdScopeOpts[0].v;
+          }
+          var sel = selectInput(
+            cmdScopeOpts,
+            e.commandScope,
+            function (v) {
+              e.commandScope = v;
+            },
+            "Which commands directory the file is written to",
+          );
+          sel.disabled = !e.isNew;
+          return sel;
+        })(),
+        e.isNew ? "" : "The scope is the directory the file lives in.",
+      ),
+    );
+    wrap.appendChild(top);
+
+    wrap.appendChild(
+      field(
+        "Description (optional)",
+        textInput(
+          "Short description shown in command picker",
+          e.description,
+          function (v) {
+            e.description = v;
+          },
+        ),
+        "Claude also uses this to decide when to invoke the command.",
+      ),
+    );
+    wrap.appendChild(
+      field(
+        "Argument hint (optional)",
+        textInput("e.g. <file-path>", e.argumentHint, function (v) {
+          e.argumentHint = v;
+        }),
+        "Autocomplete hint only; it does not validate arguments.",
+      ),
+    );
+    wrap.appendChild(
+      field(
+        "Prompt",
+        textArea(
+          "Write the prompt that will be sent when this command is invoked...",
+          e.body,
+          function (v) {
+            e.body = v;
+          },
+          "prompt-area",
+        ),
+        "Use $ARGUMENTS for the whole argument string, $1 / $0 for positions, @path to attach a file and !`cmd` to inject command output.",
+      ),
+    );
+
+    wrap.appendChild(
+      advancedSection(e, function (det) {
+        det.appendChild(
+          field(
+            "Allowed tools (optional)",
+            textInput("e.g. Bash(git add *) Read Grep", e.allowedTools, function (v) {
+              e.allowedTools = v;
+            }),
+            "Tools Claude may use without asking during the invoking turn. Space-separated.",
+          ),
+        );
+        det.appendChild(
+          field(
+            "Model (optional)",
+            textInput("e.g. sonnet or inherit", e.model, function (v) {
+              e.model = v;
+            }),
+            "Model override for the rest of the invoking turn.",
+          ),
+        );
+        det.appendChild(
+          checkboxRow(
+            "Manual invocation only",
+            e.disableModelInvocation,
+            function (v) {
+              e.disableModelInvocation = v;
+            },
+            "disable-model-invocation: true — the model cannot invoke it on its own.",
+          ),
+        );
+        det.appendChild(
+          checkboxRow(
+            "User-invocable",
+            e.userInvocable,
+            function (v) {
+              e.userInvocable = v;
+            },
+            "Uncheck to hide it from the / menu (user-invocable: false); only the model can invoke it.",
+          ),
+        );
+        det.appendChild(
+          jsonField(
+            "Additional frontmatter (JSON)",
+            '{\n  "context": "fork"\n}',
+            e.extrasText,
+            function (v) {
+              e.extrasText = v;
+            },
+            "Extra frontmatter keys preserved verbatim. Use string values; fields above always win.",
+          ),
+        );
+      }),
+    );
+
+    var errorBox = el("div", "form-error");
+    var actions = el("div", "actions editor-actions");
+    var save = el("button", null, "Save");
+    save.addEventListener("click", function () {
+      errorBox.textContent = "";
+      state.commandActionError = null;
+      var name = e.name || "";
+      var nameProblem = commandNameError(name);
+      if (nameProblem) {
+        errorBox.textContent = nameProblem;
+        return;
+      }
+      if (!e.body.trim()) {
+        errorBox.textContent = "The prompt cannot be empty.";
+        return;
+      }
+      var extras;
+      try {
+        var parsedExtras = parseJsonObject(e.extrasText, "Additional frontmatter") || {};
+        // The host writes these as flat YAML scalars; reject nesting here so a
+        // host refusal does not have to interrupt the form.
+        Object.keys(parsedExtras).forEach(function (k) {
+          var v = parsedExtras[k];
+          if (
+            typeof v !== "string" &&
+            typeof v !== "number" &&
+            typeof v !== "boolean"
+          ) {
+            throw new Error(
+              'Frontmatter field "' + k + '" must be a string, number or boolean.',
+            );
+          }
+        });
+        extras = parsedExtras;
+      } catch (err) {
+        errorBox.textContent = String(err.message || err);
+        return;
+      }
+      // Only persist a description the user actually set: the fallback shown
+      // for a body-derived description must keep following the body.
+      var description = e.description.trim();
+      if (
+        !e.descriptionExplicit &&
+        description === (e.descriptionFallback || "").trim()
+      ) {
+        description = "";
+      }
+      // One click, one write: a second click before the reply would try to
+      // create the same "new" file twice.
+      save.disabled = true;
+      post({
+        type: "saveCommand",
+        isNew: e.isNew,
+        commandScope: e.commandScope,
+        name: name,
+        originalName: e.originalName,
+        description: description,
+        argumentHint: e.argumentHint,
+        allowedTools: e.allowedTools,
+        model: e.model,
+        disableModelInvocation: e.disableModelInvocation,
+        userInvocable: e.userInvocable,
+        extras: extras,
+        body: e.body,
+      });
+    });
+    actions.appendChild(save);
+
+    var cancel = el("button", "ghost", "Cancel");
+    cancel.addEventListener("click", function () {
+      state.commandEditing = null;
+      render();
+    });
+    actions.appendChild(cancel);
+
+    wrap.appendChild(errorBox);
+    wrap.appendChild(actions);
+    return wrap;
   }
 
   // ---------- render ----------
@@ -1756,6 +3308,14 @@
     }
     if (state.mode === "mcp" && state.mcpEditing) {
       app.appendChild(renderMcpEditor());
+      return;
+    }
+    if (state.mode === "hooks" && state.hookEditing) {
+      app.appendChild(renderHookEditor());
+      return;
+    }
+    if (state.mode === "commands" && state.commandEditing) {
+      app.appendChild(renderCommandEditor());
       return;
     }
 
@@ -2022,6 +3582,196 @@
         ),
       );
       list.scrollTop = state.mcpSavedName ? 0 : prevScroll;
+      return;
+    }
+
+    if (state.mode === "hooks") {
+      // Search covers the value the card shows: event, type, matcher and the
+      // command/URL/prompt preview.
+      var shownH = state.hooks.filter(function (h) {
+        var hay = [
+          h.event,
+          h.type,
+          h.matcher || "",
+          h.command || "",
+          h.url || "",
+          h.server || "",
+          h.tool || "",
+          h.prompt || "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        return !q || hay.indexOf(q) >= 0;
+      });
+
+      var eventGroups = [];
+      shownH.forEach(function (h) {
+        var g = eventGroups.filter(function (x) {
+          return x.key === h.event;
+        })[0];
+        if (!g) {
+          g = { key: h.event, items: [] };
+          eventGroups.push(g);
+        }
+        g.items.push(h);
+      });
+
+      var hookToolbarAdded = false;
+      var addHookToolbar = function (row) {
+        row.appendChild(el("span", "group-grow"));
+        row.appendChild(
+          groupButton(
+            "reload",
+            "Refresh",
+            function () {
+              post({ type: "reload" });
+            },
+            "Re-read hooks from the settings file",
+          ),
+        );
+        row.appendChild(
+          groupButton(
+            "add",
+            "New",
+            function () {
+              state.hookActionError = null;
+              state.hookEditing = hookEditingFromEntry(null, true);
+              render();
+            },
+            "Create a new hook",
+            true,
+          ),
+        );
+      };
+
+      if (!eventGroups.length) {
+        var emptyHookRow = el("div", "group-head");
+        emptyHookRow.appendChild(el("span", "group-label", "Hooks 0"));
+        addHookToolbar(emptyHookRow);
+        list.appendChild(emptyHookRow);
+        list.appendChild(
+          el(
+            "div",
+            "empty",
+            state.hooks.length
+              ? "No hooks match."
+              : "No hooks configured at " + state.scope + " scope.",
+          ),
+        );
+      }
+      eventGroups.forEach(function (g) {
+        var row = el("div", "group-head");
+        row.appendChild(
+          el("span", "group-label", g.key + " " + g.items.length),
+        );
+        if (!hookToolbarAdded) {
+          hookToolbarAdded = true;
+          addHookToolbar(row);
+        }
+        list.appendChild(row);
+        g.items.forEach(function (h) {
+          list.appendChild(renderHookCard(h));
+        });
+      });
+
+      app.appendChild(list);
+      if (state.hookSavedName) {
+        app.insertBefore(
+          el("div", "save-ok", "Saved " + state.hookSavedName + " hook"),
+          list,
+        );
+      }
+      app.appendChild(
+        renderNotes(
+          [
+            "This tab lists hooks from the selected tier's settings file only. Claude Code merges hook lists across User, Project and Local tiers; each handler is edited and deleted in the file that owns it.",
+            "Hooks run in parallel when their event fires. Their input arrives as JSON on stdin, and exit code 2 blocks the action (for PreToolUse) with stderr shown to Claude.",
+            "A handler inside a matcher group is one of possibly several; deleting it keeps its siblings. Hooks can also come from a plugin's hooks/hooks.json, a skill or a subagent's frontmatter — those are not written here.",
+            "Claude Code reloads settings files and hooks when the config changes; a session that still holds the old hooks picks them up on restart. disableAllHooks in a settings file switches every hook off.",
+          ],
+          state.hookErrors,
+        ),
+      );
+      list.scrollTop = state.hookSavedName ? 0 : prevScroll;
+      return;
+    }
+
+    if (state.mode === "commands") {
+      var shownC = state.commands.filter(function (c) {
+        var hay = [c.name, c.invocation, c.description || "", c.argumentHint || ""]
+          .join(" ")
+          .toLowerCase();
+        return !q || hay.indexOf(q) >= 0;
+      });
+      var cmdLabel =
+        state.scope === "project" ? "Project commands" : "User commands";
+      var cmdRow = el("div", "group-head");
+      cmdRow.appendChild(
+        el("span", "group-label", cmdLabel + " " + shownC.length),
+      );
+      cmdRow.appendChild(el("span", "group-grow"));
+      cmdRow.appendChild(
+        groupButton(
+          "reload",
+          "Refresh",
+          function () {
+            post({ type: "reload" });
+          },
+          "Re-read commands from disk",
+        ),
+      );
+      cmdRow.appendChild(
+        groupButton(
+          "add",
+          "New",
+          function () {
+            state.commandActionError = null;
+            state.commandEditing = commandEditingFromEntry(null, true);
+            render();
+          },
+          "Create a new slash command",
+          true,
+        ),
+      );
+      list.appendChild(cmdRow);
+
+      if (shownC.length) {
+        shownC.forEach(function (c) {
+          list.appendChild(renderCommandCard(c));
+        });
+      } else {
+        list.appendChild(
+          el(
+            "div",
+            "empty",
+            state.commands.length
+              ? "No commands match."
+              : "No commands in this directory yet.",
+          ),
+        );
+      }
+
+      app.appendChild(list);
+      if (state.commandSavedName) {
+        app.insertBefore(
+          el("div", "save-ok", "Saved /" + state.commandSavedName),
+          list,
+        );
+      }
+      app.appendChild(
+        renderNotes(
+          [
+            state.scope === "user"
+              ? "User commands live in ~/.claude/commands and are available in every project."
+              : "Project commands live in .claude/commands, are checked into the repository and are available to everyone who clones it.",
+            "A command is a markdown file. Subdirectories become namespaces: commands/frontend/component.md is /frontend:component.",
+            "Commands have been merged into skills: a skill with the same name wins. Skills are directories, so this tab only writes plain .md command files.",
+            "Claude Code rescans command files when the config changes; a running session that does not see a new command picks it up on restart.",
+          ],
+          state.commandErrors,
+        ),
+      );
+      list.scrollTop = state.commandSavedName ? 0 : prevScroll;
       return;
     }
 

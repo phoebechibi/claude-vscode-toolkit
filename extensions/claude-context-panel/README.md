@@ -4,7 +4,7 @@
 
 A VS Code sidebar for Claude Code: see where the context window goes, what each
 turn actually cost, and what the session has loaded — and edit the subagents,
-skills, MCP servers and plugins behind it.
+skills, MCP servers, hooks, slash commands and plugins behind it.
 
 > This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
@@ -20,7 +20,7 @@ Three activity-bar entries:
 |---|---|
 | **Claude Ctx** | Live context-window usage, turn statistics, context sources, subagents, workflow runs and background tasks for the session you are talking to |
 | **Claude Knowledge** | The session's task list, plan file, loaded memory files and the skills it invoked |
-| **Claude Customize** | A launcher for the configuration editor (Agents / Skills / MCP) and the plugin editor (Plugins / Marketplace). Both editors open in their own editor tabs, not in the sidebar, and nothing opens by itself |
+| **Claude Customize** | A launcher for the configuration editor (Agents / Skills / MCP / Hooks / Commands) and the plugin editor (Plugins / Marketplace). Both editors open in their own editor tabs, not in the sidebar, and nothing opens by itself |
 
 The two data views follow the active Claude Code tab, so switching tabs switches
 the data. They are separate views with separate providers and timers: either can
@@ -123,25 +123,30 @@ refresh button.
 
 ### The editors
 
-Agents, skills and MCP servers are **one editor with three tabs**, sharing one
-scope selector; plugins are a **separate editor with two tabs** because they
-come from installed records plus marketplace catalogues rather than authored
-config files. Both editors read and write the same files Claude Code does, using
-Claude Code's User / Project / Local tier model, so anything changed here is what
-the CLI picks up on the next session. Agent enable/disable renames the file
-(`foo.md` ⇄ `foo.md.disabled`); skills use `skillOverrides`; MCP servers cover
-stdio, http, sse and ws and honour the `.mcp.json` approval lists. The plugin
-editor installs and adds marketplaces by running the `claude plugin` CLI in a
-terminal rather than reimplementing the fetcher, and clicking a plugin opens a
-read-only detail page grouping the agents, skills, MCP servers, commands and
-hooks it ships.
+Agents, skills, MCP servers, hooks and slash commands are **one editor with
+five tabs**, sharing one scope selector; plugins are a **separate editor with
+two tabs** because they come from installed records plus marketplace catalogues
+rather than authored config files. Both editors read and write the same files
+Claude Code does, using Claude Code's User / Project / Local tier model, so
+anything changed here is what the CLI picks up on the next session. Agent
+enable/disable renames the file (`foo.md` ⇄ `foo.md.disabled`); skills use
+`skillOverrides`; MCP servers cover stdio, http, sse and ws and honour the
+`.mcp.json` approval lists. The Hooks tab writes the `hooks` object in
+`settings.json`, including command, HTTP, MCP-tool, prompt and agent handlers;
+the Commands tab writes plain `.md` files under `commands/`, with namespaces
+(`frontend/component.md` → `/frontend:component`). The plugin editor installs
+and adds marketplaces by running the `claude plugin` CLI in a terminal rather
+than reimplementing the fetcher, and clicking a plugin opens a read-only detail
+page grouping the agents, skills, MCP servers, commands and hooks it ships.
 
 | Entry | Command |
 |---|---|
-| Claude Customize (activity bar) | Launcher: Agents / Skills / MCP open the configuration editor; Plugins opens the plugin editor |
+| Claude Customize (activity bar) | Launcher: Agents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor |
 | Palette only | `Claude Context Panel: Edit Subagents` |
 | Palette only | `Claude Context Panel: Edit Skills` |
 | Palette only | `Claude Context Panel: Edit MCP Servers` |
+| Palette only | `Claude Context Panel: Edit Hooks` |
+| Palette only | `Claude Context Panel: Edit Commands` |
 | Palette only | `Claude Context Panel: Edit Plugins` |
 
 The editor details — scopes, frontmatter, tool pickers, plugin state and the
@@ -194,18 +199,19 @@ Everything is read from local files. The extension reads:
 - the full Claude Code transcripts under `~/.claude/projects` (main sessions,
   subagent transcripts and workflow journals), plus `~/.claude/sessions/*.json`,
   `~/.claude/tasks`, `~/.claude/plans` and the project memory directory;
-- `~/.claude.json`, and the agent, skill, MCP and plugin configuration files —
-  including `~/.claude/settings.json`, `.claude/settings.json`,
-  `.claude/settings.local.json`, `.mcp.json`, `~/.claude/agents`,
-  `~/.claude/skills`, `~/.claude/plugins/installed_plugins.json` and
+- `~/.claude.json`, and the agent, skill, MCP, hook, command and plugin
+  configuration files — including `~/.claude/settings.json`,
+  `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`,
+  `~/.claude/agents`, `~/.claude/skills`, `~/.claude/commands`,
+  `.claude/commands`, `~/.claude/plugins/installed_plugins.json` and
   `~/.claude/plugins/known_marketplaces.json`;
 - every VS Code `workspaceStorage` `state.vscdb` — each database is opened
   read-only in place and never modified; the extension tolerates the editor's
   short write-lock by retrying — to map tabs to sessions.
 
-Configuration is written only when you use the editors: the agent, skill, MCP
-and plugin settings files listed above, including deletion of an agent or skill
-file. Besides that, the only things written are its own cached model-price list
+Configuration is written only when you use the editors: the agent, skill, MCP,
+hook, command and plugin files listed above, including deletion of an agent,
+skill or command file and removal of a hook handler. Besides that, the only things written are its own cached model-price list
 and token-usage cache in the extension's global storage. The usage, token-usage
 and knowledge pages are read-only.
 

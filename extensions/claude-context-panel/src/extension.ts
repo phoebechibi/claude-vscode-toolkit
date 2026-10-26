@@ -53,6 +53,24 @@ import {
   type McpTransport,
 } from "./mcp-config";
 import {
+  deleteHook,
+  listHooks,
+  saveHook,
+  hookTypesForEvent,
+  HOOK_TYPES,
+  type HookInput,
+  type HookOriginal,
+  type HookScope,
+  type HookType,
+} from "./hooks-config";
+import {
+  deleteCommand,
+  listCommands,
+  saveCommand,
+  type CommandInput,
+  type CommandScope,
+} from "./commands-config";
+import {
   installedPluginPath,
   listInstalledPlugins,
   listMarketplacePlugins,
@@ -268,6 +286,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand(`${CFG}.editPlugins`, () => {
       PluginEditor.open(context, "installed");
     }),
+    vscode.commands.registerCommand(`${CFG}.editHooks`, () => {
+      ConfigEditor.open(context, "hooks");
+    }),
+    vscode.commands.registerCommand(`${CFG}.editCommands`, () => {
+      ConfigEditor.open(context, "commands");
+    }),
     vscode.window.registerWebviewViewProvider(CUSTOMIZE_VIEW_ID, customizeProvider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
@@ -280,7 +304,21 @@ export function activate(context: vscode.ExtensionContext): void {
 }
 
 /** The configuration surfaces the editor's tab strip switches between. */
-type ConfigMode = "agents" | "skills" | "mcp";
+type ConfigMode = "agents" | "skills" | "mcp" | "hooks" | "commands";
+
+const CONFIG_MODES: readonly ConfigMode[] = [
+  "agents",
+  "skills",
+  "mcp",
+  "hooks",
+  "commands",
+];
+
+function configModeOf(v: unknown): ConfigMode {
+  return typeof v === "string" && (CONFIG_MODES as readonly string[]).includes(v)
+    ? (v as ConfigMode)
+    : "agents";
+}
 
 function mcpScopeOf(v: unknown): McpScope | null {
   return v === "user" || v === "project" || v === "local" || v === "plugin"
@@ -326,8 +364,35 @@ function mcpStringMap(
   return out;
 }
 
+function hookScopeOf(v: unknown): HookScope | null {
+  return v === "user" || v === "project" || v === "local" ? v : null;
+}
+
+function hookTypeOf(v: unknown): HookType | null {
+  return typeof v === "string" && (HOOK_TYPES as readonly string[]).includes(v)
+    ? (v as HookType)
+    : null;
+}
+
+/** A JSON object from the form; arrays and scalars are rejected. */
+function jsonObjectField(v: unknown, label: string): unknown {
+  if (v === undefined || v === null) {
+    return undefined;
+  }
+  if (typeof v !== "object" || Array.isArray(v)) {
+    throw new Error(`${label} must be a JSON object.`);
+  }
+  return v;
+}
+
+function stringListField(v: unknown): string[] {
+  return Array.isArray(v)
+    ? v.map((x) => String(x).trim()).filter(Boolean)
+    : [];
+}
+
 /**
- * Editor panel for subagents, skills and MCP servers.
+ * Editor panel for subagents, skills, MCP servers, hooks and commands.
  *
  * Since 0.7.0 the configuration surfaces are ONE panel with a tab switcher
  * rather than separate editor tabs. They share a scope selector, and switching
@@ -337,7 +402,9 @@ function mcpStringMap(
  * MCP joined the strip in 0.14.0. It has its own three on-disk scopes
  * (user/local/project), which the row chips and the new-server form's scope
  * field name explicitly rather than pretending they map onto the agents/skills
- * User/Project selector one-to-one.
+ * User/Project selector one-to-one. Hooks (settings-file handlers) and commands
+ * (markdown files) joined in 0.20.0 on the same principle: each tab edits the
+ * files Claude Code itself reads, in the tier the selector names.
  *
  * Opened as its own webview panel rather than a QuickPick: the card layout,
  * the search box and the multi-line system-prompt editor cannot be expressed
@@ -442,9 +509,10 @@ class ConfigEditor {
     const folderOpen = !!vscode.workspace.workspaceFolders?.length;
     const out: Array<"user" | "project" | "local"> = [];
     if (folderOpen) {
-      // Claude Code has no local agents directory: agent files are project or
-      // user only. Skills, MCP and plugins all have a local tier.
-      if (mode !== "agents") {
+      // Claude Code has no local agents directory and no local commands
+      // directory: those are project or user files only. Skills, MCP and
+      // hooks all have a real local tier.
+      if (mode !== "agents" && mode !== "commands") {
         out.push("local");
       }
       out.push("project");
@@ -545,7 +613,7 @@ class ConfigEditor {
     );
   }
 
-  /** Send the current agent/skill/MCP/plugin list to the webview. */
+  /** Send the active tab's list, plus every tab's count, to the webview. */
   private pushState(): void {
     this.normalizeScope();
     const cwd = this.workspaceCwd();
@@ -558,14 +626,18 @@ class ConfigEditor {
       scopes: this.scopeOptions(cwd),
     };
     // The tab labels carry a count each, and only the visible tab's full list
-    // is sent — sending all three in full would mean reading every skill body
+    // is sent — sending every list in full would mean reading every skill body
     // on every toggle just to paint digits. So the other counts are computed
     // here. The MCP listing is small and is reused when MCP is the visible tab.
     const mcpListing = listMcpServers(cwd, scope);
+    const commandTier: CommandScope = scope === "user" ? "user" : "project";
+    const hookListing = listHooks(cwd, scope);
     const counts = {
       agents: 0,
       skills: 0,
       mcp: mcpListing.servers.length,
+      hooks: hookListing.hooks.length,
+      commands: listCommands(cwd, commandTier).commands.length,
     };
 
     if (this.mode === "agents") {
@@ -625,7 +697,7 @@ class ConfigEditor {
       counts.agents = this.countAgents(cwd, scope);
       counts.skills = skills.length;
       payload.counts = counts;
-    } else {
+    } else if (this.mode === "mcp") {
       // MCP: each tier lists the servers defined in that store (user record,
       // `.mcp.json`, private project record), plus plugin servers, which
       // belong to an installed plugin rather than to a settings file.
@@ -635,6 +707,26 @@ class ConfigEditor {
       payload.mcpErrors = mcpListing.errors;
       counts.agents = this.countAgents(cwd, scope);
       counts.skills = this.countSkills(cwd, scope);
+      payload.counts = counts;
+    } else if (this.mode === "hooks") {
+      // Only the selected tier's settings file is listed. Hooks merge across
+      // tiers at load time, but each handler is edited and deleted in the file
+      // that owns it, so mixing three files into one list would make "delete"
+      // mean something different on every row.
+      payload.hooks = hookListing.hooks;
+      payload.hookErrors = hookListing.errors;
+      counts.agents = this.countAgents(cwd, scope);
+      counts.skills = this.countSkills(cwd, scope);
+      payload.counts = counts;
+    } else {
+      // Commands are files, and the tier is the directory; only the selected
+      // tier is listed for the same reason as agents.
+      const listing = listCommands(cwd, commandTier);
+      payload.commands = listing.commands;
+      payload.commandErrors = listing.errors;
+      counts.agents = this.countAgents(cwd, scope);
+      counts.skills = this.countSkills(cwd, scope);
+      counts.commands = listing.commands.length;
       payload.counts = counts;
     }
     // Sent alongside the list so ALL tab labels can show a real number. The
@@ -661,15 +753,30 @@ class ConfigEditor {
       user: "User (all projects)",
     };
     const pathFor = (tier: "user" | "project" | "local"): string => {
-      if (tier === "user") {
+      if (this.mode === "mcp") {
         // User MCP servers live in ~/.claude.json, not in the ~/.claude
         // settings directory the other tabs edit.
-        return this.mode === "mcp" ? claudeJsonPath() : claudeHomeDir();
-      }
-      if (this.mode === "mcp") {
+        if (tier === "user") {
+          return claudeJsonPath();
+        }
         return tier === "project"
           ? path.join(cwd, ".mcp.json")
           : `~/.claude.json → projects["${cwd}"].mcpServers`;
+      }
+      if (this.mode === "commands") {
+        return tier === "project"
+          ? path.join(cwd, ".claude", "commands")
+          : path.join(claudeHomeDir(), "commands");
+      }
+      if (this.mode === "hooks") {
+        return tier === "user"
+          ? path.join(claudeHomeDir(), "settings.json")
+          : tier === "project"
+            ? path.join(cwd, ".claude", "settings.json")
+            : path.join(cwd, ".claude", "settings.local.json");
+      }
+      if (tier === "user") {
+        return claudeHomeDir();
       }
       return tier === "project"
         ? path.join(cwd, ".claude")
@@ -701,9 +808,7 @@ class ConfigEditor {
         case "setMode":
           // The webview switched tabs optimistically; adopt the value so the
           // state we echo back matches what the user is looking at.
-          this.setMode(
-            msg.mode === "skills" ? "skills" : msg.mode === "mcp" ? "mcp" : "agents",
-          );
+          this.setMode(configModeOf(msg.mode));
           break;
 
         case "setScope":
@@ -1005,6 +1110,233 @@ class ConfigEditor {
           }
           deleteMcpServer(cwd, name, scope);
           this.log(`deleted MCP server ${name} (${scope})`);
+          this.pushState();
+          break;
+        }
+
+        case "saveHook": {
+          const scope = hookScopeOf(msg.hookScope);
+          const type = hookTypeOf(msg.hookType);
+          const event = String(msg.event || "").trim();
+          if (!scope) {
+            fail("Hooks can be saved at user, project or local scope.");
+            return;
+          }
+          if (scope !== "user" && !vscode.workspace.workspaceFolders?.length) {
+            // cwd falls back to $HOME with no folder, so a "project" write
+            // would land in the global config directory.
+            fail("Open a folder to save a project or local hook.");
+            return;
+          }
+          // Unknown events are accepted: a newer CLI may have added one and
+          // the file already holds it. Only the name's shape is checked.
+          if (!/^[A-Za-z][A-Za-z0-9]*$/.test(event)) {
+            fail(`Invalid hook event name "${event}".`);
+            return;
+          }
+          if (!type) {
+            fail("Pick a hook type.");
+            return;
+          }
+          if (!hookTypesForEvent(event).includes(type)) {
+            fail(
+              `Claude Code does not run ${type} hooks on ${event}. Supported: ${hookTypesForEvent(event).join(", ")}.`,
+            );
+            return;
+          }
+          const command = String(msg.command || "");
+          const url = String(msg.url || "").trim();
+          const server = String(msg.server || "").trim();
+          const tool = String(msg.tool || "").trim();
+          const prompt = String(msg.prompt || "");
+          if (type === "command" && !command.trim()) {
+            fail("A command hook needs a command to run.");
+            return;
+          }
+          if (type === "http" && !/^https?:\/\//i.test(url)) {
+            fail("An HTTP hook needs an http:// or https:// URL.");
+            return;
+          }
+          if (type === "mcp_tool" && (!server || !tool)) {
+            fail("An MCP tool hook needs both a server and a tool name.");
+            return;
+          }
+          if ((type === "prompt" || type === "agent") && !prompt.trim()) {
+            fail("A prompt/agent hook needs a prompt.");
+            return;
+          }
+          // `if` takes exactly one permission rule; combining rules silently
+          // runs the hook in cases the user did not intend.
+          const ifRule = String(msg.ifRule || "").trim();
+          if (/&&|\|\|/.test(ifRule)) {
+            fail('The "if" filter accepts one permission rule only (no && or ||).');
+            return;
+          }
+          let timeout: number | null = null;
+          const timeoutRaw = String(msg.timeout ?? "").trim();
+          if (timeoutRaw) {
+            const parsed = Number(timeoutRaw);
+            // Round before the positivity check: 0.4 is positive but would be
+            // written as timeout: 0, which Claude Code treats as no timeout.
+            const rounded = Math.round(parsed);
+            if (!Number.isFinite(parsed) || rounded < 1) {
+              fail("Timeout must be at least 1 second.");
+              return;
+            }
+            timeout = rounded;
+          }
+          const original: HookOriginal | null = msg.isNew
+            ? null
+            : {
+                id: String(msg.originalId || ""),
+                event: String(msg.originalEvent || ""),
+                matcher: String(msg.originalMatcher ?? ""),
+                fingerprint: String(msg.originalFingerprint || ""),
+              };
+          if (!msg.isNew && (!original?.id || !original.fingerprint)) {
+            fail("The hook being edited could not be identified; reload and try again.");
+            return;
+          }
+          const shellRaw = String(msg.shell || "");
+          const onFailureRaw = String(msg.onFailure || "");
+          const input: HookInput = {
+            event,
+            matcher: String(msg.matcher || ""),
+            type,
+            command,
+            args: stringListField(msg.args),
+            argsPresent: Boolean(msg.argsPresent),
+            shell:
+              shellRaw === "bash" || shellRaw === "powershell"
+                ? shellRaw
+                : "",
+            async: Boolean(msg.async),
+            asyncRewake: Boolean(msg.asyncRewake),
+            onFailure:
+              onFailureRaw === "continue" || onFailureRaw === "block"
+                ? onFailureRaw
+                : "",
+            ifRule,
+            timeout,
+            statusMessage: String(msg.statusMessage || ""),
+            url,
+            headers:
+              type === "http"
+                ? mcpStringMap(msg.headers, "Header") ?? {}
+                : {},
+            allowedEnvVars: type === "http" ? stringListField(msg.allowedEnvVars) : [],
+            server,
+            tool,
+            input:
+              type === "mcp_tool"
+                ? jsonObjectField(msg.input, "Tool input")
+                : undefined,
+            prompt,
+            model: String(msg.model || ""),
+            extras:
+              (jsonObjectField(msg.extras, "Additional fields") as
+                | Record<string, unknown>
+                | undefined) ?? {},
+          };
+          const file = saveHook(cwd, scope, input, original);
+          this.log(`wrote ${type} hook for ${event} (${scope}) -> ${file}`);
+          void webview.postMessage({ type: "hookSaved", event });
+          this.pushState();
+          break;
+        }
+
+        case "deleteHook": {
+          const scope = hookScopeOf(msg.hookScope);
+          const original: HookOriginal = {
+            id: String(msg.id || ""),
+            event: String(msg.event || ""),
+            matcher: String(msg.matcher ?? ""),
+            fingerprint: String(msg.fingerprint || ""),
+          };
+          if (!scope || !original.id || !original.fingerprint) {
+            fail("That hook could not be identified; reload and try again.");
+            return;
+          }
+          deleteHook(cwd, scope, original);
+          this.log(`deleted ${original.event} hook (${scope})`);
+          this.pushState();
+          break;
+        }
+
+        case "saveCommand": {
+          const scopeRaw = String(msg.commandScope || "");
+          if (scopeRaw !== "user" && scopeRaw !== "project") {
+            fail("Commands can only be saved at user or project scope.");
+            return;
+          }
+          const scope: CommandScope = scopeRaw;
+          if (scope === "project" && !vscode.workspace.workspaceFolders?.length) {
+            fail("Open a folder to save a project command.");
+            return;
+          }
+          const name = String(msg.name || "").trim();
+          const originalName =
+            msg.isNew === false && msg.originalName
+              ? String(msg.originalName)
+              : null;
+          const extras: Record<string, string> = {};
+          const rawExtras = jsonObjectField(msg.extras, "Additional frontmatter");
+          if (rawExtras) {
+            for (const [k, val] of Object.entries(
+              rawExtras as Record<string, unknown>,
+            )) {
+              if (typeof val === "string") {
+                extras[k] = val;
+              } else if (typeof val === "number" || typeof val === "boolean") {
+                extras[k] = String(val);
+              } else {
+                fail(`Frontmatter field "${k}" must be a string.`);
+                return;
+              }
+            }
+          }
+          const fields: CommandInput = {
+            description: String(msg.description || ""),
+            argumentHint: String(msg.argumentHint || ""),
+            allowedTools: String(msg.allowedTools || ""),
+            model: String(msg.model || ""),
+            disableModelInvocation: Boolean(msg.disableModelInvocation),
+            userInvocable: msg.userInvocable !== false,
+            extras,
+          };
+          const file = saveCommand(
+            cwd,
+            scope,
+            name,
+            fields,
+            String(msg.body || ""),
+            originalName,
+          );
+          this.log(`wrote command /${name.replace(/\//g, ":")} (${scope}) -> ${file}`);
+          void webview.postMessage({
+            type: "commandSaved",
+            name: name.replace(/\//g, ":"),
+          });
+          this.pushState();
+          break;
+        }
+
+        case "deleteCommand": {
+          const scopeRaw = String(msg.commandScope || "");
+          if (scopeRaw !== "user" && scopeRaw !== "project") {
+            fail("Unknown command scope.");
+            return;
+          }
+          const name = String(msg.name || "");
+          const entry = listCommands(cwd, scopeRaw as CommandScope).commands.find(
+            (c) => c.name === name,
+          );
+          if (!entry) {
+            fail(`No command named ${name} in ${scopeRaw} scope.`);
+            return;
+          }
+          deleteCommand(cwd, entry);
+          this.log(`deleted command ${entry.invocation} (${scopeRaw})`);
           this.pushState();
           break;
         }
@@ -1416,15 +1748,12 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
         return;
       }
       // Plugins is its own editor panel with Plugins/Marketplace tabs; the
-      // other three share the configuration editor.
+      // other five share the configuration editor.
       if (msg.mode === "plugins") {
         PluginEditor.open(this.context);
         return;
       }
-      ConfigEditor.open(
-        this.context,
-        msg.mode === "skills" ? "skills" : msg.mode === "mcp" ? "mcp" : "agents",
-      );
+      ConfigEditor.open(this.context, configModeOf(msg.mode));
     });
   }
 
@@ -1459,6 +1788,14 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
       <button class="item" data-mode="mcp">
         <span class="item-title">MCP servers</span>
         <span class="item-desc">User, project and local MCP servers</span>
+      </button>
+      <button class="item" data-mode="hooks">
+        <span class="item-title">Hooks</span>
+        <span class="item-desc">Commands, HTTP calls, MCP tools and prompts run on lifecycle events</span>
+      </button>
+      <button class="item" data-mode="commands">
+        <span class="item-title">Commands</span>
+        <span class="item-desc">Custom slash commands and their prompts</span>
       </button>
       <button class="item" data-mode="plugins">
         <span class="item-title">Plugins</span>

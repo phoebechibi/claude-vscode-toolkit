@@ -1,8 +1,8 @@
 {
 	"name": "claude-context-panel",
 	"displayName": "Claude Context Panel",
-	"description": "Sidebar panel showing Claude Code context window usage, turn stats, context sources, workflow runs and background tasks. Follows the active Claude Code tab. A second view shows the session's tasks, plan file and loaded memory files. Editors manage subagents, skills, MCP servers, and installed plugins plus marketplace catalogues.",
-	"version": "0.19.2",
+	"description": "Sidebar panel showing Claude Code context window usage, turn stats, context sources, workflow runs and background tasks. Follows the active Claude Code tab. A second view shows the session's tasks, plan file and loaded memory files. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
+	"version": "0.20.0",
 	"publisher": "phoebechibi",
 	"license": "MIT",
 	"author": {
@@ -27,6 +27,8 @@
 		"cost tracking",
 		"ai coding",
 		"mcp",
+		"hooks",
+		"slash commands",
 		"subagents",
 		"skills"
 	],
@@ -116,6 +118,16 @@
 				"command": "claudeContextPanel.editPlugins",
 				"title": "Edit Plugins",
 				"icon": "$(package)"
+			},
+			{
+				"command": "claudeContextPanel.editHooks",
+				"title": "Edit Hooks",
+				"icon": "$(zap)"
+			},
+			{
+				"command": "claudeContextPanel.editCommands",
+				"title": "Edit Commands",
+				"icon": "$(terminal)"
 			},
 			{
 				"command": "claudeContextPanel.refreshKnowledge",

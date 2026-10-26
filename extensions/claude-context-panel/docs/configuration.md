@@ -1,21 +1,23 @@
 # Configuration
 
-The editor that writes Claude Code's own agent, skill and MCP configuration, the separate plugin editor, and the extension's settings.
+The editor that writes Claude Code's own agent, skill, MCP, hook and command
+configuration, the separate plugin editor, and the extension's settings.
 
-## Configuration editor: subagents, skills and MCP servers
+## Configuration editor: subagents, skills, MCP, hooks and commands
 
-One panel, three tabs — **Agents**, **Skills** and **MCP** (plugins have their
-own editor; see below). It opens as a separate editor and read/writes the same
-files Claude Code does, so anything you change here is what Claude Code picks
-up.
+One panel, five tabs — **Agents**, **Skills**, **MCP**, **Hooks** and
+**Commands** (plugins have their own editor; see below). It opens as a separate
+editor and read/writes the same files Claude Code does, so anything you change
+here is what Claude Code picks up.
 
-Agents, skills and MCP servers are **one panel with three tabs**. They configure
-adjacent parts of the same thing (what Claude can delegate to, what it knows how
-to do, and what tools it can call), they share one scope selector, and moving
-between them is much more common than wanting several open at once. Plugins are
-a **separate panel with two tabs** because they come from a different model
-(installed records plus marketplace catalogues) rather than authored config
-files. Each panel keeps one instance; its entries reveal the existing editor and
+Agents, skills, MCP servers, hooks and commands are **one panel with five
+tabs**. They configure adjacent parts of the same thing (what Claude can
+delegate to, what it knows how to do, what tools it can call, what runs on
+lifecycle events, and what prompts you can invoke), they share one scope
+selector, and moving between them is much more common than wanting several open
+at once. Plugins are a **separate panel with two tabs** because they come from a
+different model (installed records plus marketplace catalogues) rather than
+authored config files. Each panel keeps one instance; its entries reveal the existing editor and
 switch tabs rather than stacking duplicates. Search text and scope survive a tab
 switch, since neither belongs to a tab.
 
@@ -40,14 +42,15 @@ Every tab uses Claude Code's own tier model, lowest precedence first:
 | Project | `.claude/settings.json` (checked in) | Everyone who clones the repo |
 | Local | `.claude/settings.local.json` (gitignored) | This checkout; wins over the other two |
 
-Not every surface has all three. **Agents are files, not settings**, and Claude
-Code documents no local agents directory, so the Agents tab offers User and
-Project only. (2.1.308 does read an undocumented `.claude/agents.local/`, but
-agents placed there are not reliably registered as callable and
-`.claude/agents/` wins on a name clash, so writing there would be a trap.)
-Skills and MCP have a real Local tier; MCP's Local store is the private project
-record in `~/.claude.json`, **not** `.claude/settings.local.json` — the same
-word names two different files.
+Not every surface has all three. **Agents and commands are files, not
+settings**, and Claude Code documents no local directory for either, so those
+tabs offer User and Project only. (2.1.308 does read an undocumented
+`.claude/agents.local/`, but agents placed there are not reliably registered as
+callable and `.claude/agents/` wins on a name clash, so writing there would be a
+trap.) Skills, MCP and hooks have a real Local tier; MCP's Local store is the
+private project record in `~/.claude.json`, **not**
+`.claude/settings.local.json` — the same word names two different files. Hooks
+do use `.claude/settings.local.json`.
 
 ### Subagents
 
@@ -236,6 +239,109 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
 - Edits take effect when a **new** session starts; a running session keeps the
   MCP servers it connected to.
 
+### Hooks
+
+The Hooks tab writes the `hooks` object of the selected tier's `settings.json`.
+Claude Code's structure has three levels, and the editor keeps all three:
+
+```
+hooks.<Event>[]            matcher group
+  .matcher                 optional filter
+  .hooks[]                 one or more handlers
+    .type                  command | http | mcp_tool | prompt | agent
+```
+
+- **The list groups by event**, in the reference's event order, and each card
+  is one **handler**, not one group. A handler's `N in group` chip says how
+  many siblings share its matcher; deleting it leaves them alone, and the group
+  (and event key) is removed only when the last handler goes.
+- **Every documented handler type is editable**: `command` (`command`, `args`,
+  `shell`, `async`, `asyncRewake`, `onFailure`), `http` (`url`, `headers`,
+  `allowedEnvVars`, `onFailure`), `mcp_tool` (`server`, `tool`, `input`),
+  `prompt`/`agent` (`prompt`, `model`). All types share `if`, `timeout` (in
+  **seconds**, unlike MCP's milliseconds; the default is 600s, lowered to 30s
+  on `UserPromptSubmit` and the model-switch events and 10s on
+  `MessageDisplay`), `statusMessage` and any unknown keys preserved as
+  **Additional fields (JSON)**. A type this build does not know is listed
+  read-only rather than rewritten.
+- **Per-event type support is enforced**: Claude Code runs only `command` and
+  `mcp_tool` handlers on `SessionStart`, and only `command` handlers on
+  `Setup`. The Type field lists just those for the event, and the host refuses
+  the others, so the panel cannot save a handler Claude would silently skip.
+- **`args: []` survives an edit.** An empty argument array is not the same as
+  omitting `args` — it forces exec (no-shell) form — so a hook that carried it
+  keeps it when another field is saved.
+- **Unknown events are editable.** A newer CLI may add an event this build does
+  not list; the file's event is kept as an option and saved under its own name
+  instead of being rejected or rewritten.
+- **Arguments are exec-form.** Filling Arguments makes Claude run `command`
+  directly with that argv and no shell, so one argument goes on each line and
+  paths with spaces survive. Leaving it empty keeps the shell-string form.
+- **Events whose matcher Claude ignores** (for example `Stop` and
+  `UserPromptSubmit`) disable the Matcher field instead of writing a key that
+  has no effect. `once` is not offered: Claude honours it only in skill
+  frontmatter and ignores it in settings files. An existing `once` key is kept
+  in **Additional fields (JSON)** rather than dropped.
+- **The tier selector is the file, not the effective set.** Hooks merge across
+  User, Project and Local rather than replacing one another, but a handler is
+  edited and deleted in the file that owns it, so mixing the three files into
+  one list would make Delete mean three different things. Switch tiers to see
+  the others; the footer notes say so.
+- **Plugin, skill and subagent hooks are not written here.** Their handlers
+  live in `hooks/hooks.json` or in the component's own frontmatter, which the
+  plugin cache replaces on update.
+- A save re-reads the file, matches the handler by its event/group/index
+  address, and checks a value fingerprint first. If the file changed on disk in
+  between, the save is refused instead of overwriting whatever replaced it.
+  Editing an event or matcher moves the handler to the matching group; editing
+  anything else rewrites it in place.
+- Writes are atomic and preserve unrelated settings keys. A malformed
+  `settings.json` is reported and never overwritten.
+
+### Commands
+
+The Commands tab lists plain markdown files under `commands/` and writes the
+same files Claude Code reads:
+
+| Tier | Directory | Invocation |
+|---|---|---|
+| User | `~/.claude/commands/` | `/name` |
+| Project | `<cwd>/.claude/commands/` | `/name` |
+
+- **Subdirectories are namespaces.** `commands/frontend/component.md` becomes
+  `/frontend:component`; the form accepts `frontend/component` and rejects `:`
+  with that rule in the message. Because the name is the file name, dots,
+  spaces and non-ASCII names (`review.pr`, `部署`) are valid and stay editable.
+  Only path traversal (`.`/`..`, a leading dot), `\`, control/zero-width
+  characters and `<`/`>` are refused — the characters Claude Code itself
+  rejects.
+- **The form models** `description`, `argument-hint`, `allowed-tools`, `model`,
+  `disable-model-invocation`, `user-invocable`, plus the markdown body. The
+  body supports `$ARGUMENTS`, `$0`/`$1`, `@path` and `` !`cmd` `` — they are
+  passed through verbatim, not expanded by the editor. Booleans are written
+  only when they differ from Claude's defaults (`disable-model-invocation:
+  true`, `user-invocable: false`).
+- **A body-derived description is not frozen.** When a command has no
+  `description`, the card shows the body's first line, as Claude Code does.
+  Saving an unchanged field does not write that line into frontmatter, so the
+  description keeps following the body.
+- **Unknown frontmatter is preserved.** Keys the form does not model are kept
+  in **Additional frontmatter (JSON)**; because the form only handles flat
+  scalars, a file with block scalars, full-line comments, nested maps or YAML
+  lists is listed with a **can't rewrite** chip and cannot be saved over —
+  edit it directly instead of losing that structure.
+- **CRLF files and inline YAML comments are handled.** Windows line endings are
+  normalised before parsing, and `description: ship it # note` is read as
+  Claude reads it (`ship it`), so a no-op save does not turn the comment into
+  data.
+- **`name` is not written.** Command files take their name from the path;
+  Claude Code ignores a `name` key there (it only means something in
+  `SKILL.md`).
+- A command and a skill can share a name; Claude Code gives the skill
+  precedence. The editor only writes `.md` files, never skill directories.
+- Deleting a command removes its file and any namespace directory left empty,
+  never the `commands/` root.
+
 ### Webview handshake
 
 The refresh timer is started by the webview's first message
@@ -258,7 +364,7 @@ tab again*.
 
 ## Plugins editor
 
-Plugins have their own editor, separate from the Agents/Skills/MCP panel (which
+Plugins have their own editor, separate from the Agents/Skills/MCP/Hooks/Commands panel (which
 is why choosing **Plugins** in the launcher opens a different editor tab). It
 has two tabs, **Plugins** and **Marketplace**, plus the same scope selector,
 search box and collapsed Notes footer.

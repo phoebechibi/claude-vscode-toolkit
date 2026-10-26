@@ -151,6 +151,10 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
+  /* Five tabs no longer fit beside the scope control in a narrow editor
+     column. Wrapping inside the group keeps every label reachable instead of
+     clipping the last tab; the toolbar itself already wraps. */
+  flex-wrap: wrap;
 }
 
 /* No outer track: the reference's tabs are independent pills in whitespace,
@@ -1110,4 +1114,79 @@ input.disabled-input {
 
 .form-error:empty {
   display: none;
+}
+
+/* ---------- hooks & commands ---------- */
+
+/* Event | Type | Scope. Scope labels are long ("Local (this project,
+   private)"), so that column gets more room than the other two. */
+.form-grid.hook-grid {
+  grid-template-columns:
+    minmax(150px, 1fr) minmax(150px, 1fr) minmax(190px, 1.2fr);
+  align-items: start;
+}
+
+.form-grid.hook-mcp-grid {
+  grid-template-columns: minmax(160px, 1fr) minmax(160px, 1fr);
+  align-items: start;
+}
+
+.form-grid.hook-adv-grid {
+  grid-template-columns: minmax(140px, 1fr) minmax(200px, 1.4fr);
+  align-items: start;
+}
+
+.form-grid.command-grid {
+  grid-template-columns: minmax(180px, 1.4fr) minmax(190px, 1.2fr);
+  align-items: start;
+}
+
+/* The value a hook actually runs, under its event name: monospace because
+   commands and URLs are literal strings, one line because a long command must
+   not reflow the card. */
+.hook-line {
+  font-family: var(--vscode-editor-font-family, monospace);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.command-name {
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+/* A command's prompt is the whole point of the file; give it height. */
+.field textarea.prompt-area {
+  min-height: 240px;
+}
+
+/* Advanced disclosure: the common fields stay above the fold, the rest open
+   on demand. */
+.advanced {
+  margin: 12px 0 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.advanced > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  user-select: none;
+  margin-bottom: 8px;
+}
+
+.advanced > summary:hover {
+  color: var(--fg);
+}
+
+.advanced[open] > summary {
+  margin-bottom: 10px;
+}
+
+/* The advanced section stacks a few inline switches; without this they read as
+   one block instead of three separate choices. */
+.advanced .switch-inline {
+  margin: 2px 0;
 }

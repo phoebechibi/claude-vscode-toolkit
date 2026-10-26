@@ -128,7 +128,7 @@ export function claudeHomeDir(): string {
  * Atomic file write: temp file on the same volume, then rename over the
  * target, so a crash or disk-full mid-write cannot truncate the live config.
  */
-function writeFileAtomic(p: string, text: string): void {
+export function writeFileAtomic(p: string, text: string): void {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const tmp = `${p}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, text, "utf8");
@@ -156,8 +156,13 @@ export class LossyFrontmatterError extends Error {
   }
 }
 
+/** Files written on Windows keep CRLF; a stray `\r` breaks the per-line parse. */
+function normalizeNewlines(raw: string): string {
+  return raw.replace(/\r\n?/g, "\n");
+}
+
 function parseFrontmatter(raw: string): { fields: Record<string, string>; body: string } | null {
-  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  const m = normalizeNewlines(raw).match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
   if (!m) {
     return null;
   }
@@ -167,9 +172,24 @@ function parseFrontmatter(raw: string): { fields: Record<string, string>; body: 
     if (!kv) {
       continue;
     }
-    fields[kv[1]] = unquoteYaml(kv[2].trim());
+    fields[kv[1]] = unquoteYaml(stripYamlComment(kv[2].trim()));
   }
   return { fields, body: m[2].trim() };
+}
+
+/**
+ * Drop a trailing YAML comment from an unquoted scalar.
+ *
+ * Claude's YAML treats `description: ship it # note` as the value "ship it".
+ * Parsing it verbatim and writing it back would turn the comment into data, so
+ * it is removed here — a no-op save then preserves the value Claude sees.
+ */
+export function stripYamlComment(v: string): string {
+  if (v.startsWith('"') || v.startsWith("'")) {
+    return v;
+  }
+  const i = v.search(/\s#/);
+  return i >= 0 ? v.slice(0, i).trimEnd() : v;
 }
 
 /**
@@ -182,10 +202,33 @@ export function parseEditableFrontmatter(raw: string, filePath: string): {
   fields: Record<string, string>;
   body: string;
 } {
-  const m = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
+  const m = normalizeNewlines(raw).match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
   if (!m) {
     throw new LossyFrontmatterError(filePath, "no frontmatter block found");
   }
+  return parseFrontmatterBlock(m, filePath);
+}
+
+/**
+ * Same flat-scalar check, but a file with no frontmatter is valid and yields
+ * an empty field map. Command files may legitimately be markdown alone.
+ */
+export function parseOptionalEditableFrontmatter(raw: string, filePath: string): {
+  fields: Record<string, string>;
+  body: string;
+} {
+  const normalized = normalizeNewlines(raw);
+  const m = normalized.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+  if (!m) {
+    return { fields: {}, body: normalized.trim() };
+  }
+  return parseFrontmatterBlock(m, filePath);
+}
+
+function parseFrontmatterBlock(m: RegExpMatchArray, filePath: string): {
+  fields: Record<string, string>;
+  body: string;
+} {
   const fields: Record<string, string> = {};
   for (const line of m[1].split("\n")) {
     if (!line.trim()) {
@@ -203,20 +246,22 @@ export function parseEditableFrontmatter(raw: string, filePath: string): {
       throw new LossyFrontmatterError(filePath, `unparseable frontmatter line: ${line.trim()}`);
     }
     const val = (kv[2] ?? "").trim();
-    // Block scalars and collections are out of scope for the flat form.
-    if (/\|$|>$/.test(val) || /^[[{]/.test(val)) {
+    // Block scalars (`|`, `>-`) and flow collections are out of scope for the
+    // flat form. Anchor on the whole value: a scalar that merely ENDS with
+    // ">" (e.g. argument-hint: <file>) is ordinary text, not a block marker.
+    if (/^[|>][+-]?$/.test(val) || /^[[{]/.test(val)) {
       throw new LossyFrontmatterError(
         filePath,
         `key "${kv[1]}" uses a block scalar or collection; edit the file directly`,
       );
     }
-    fields[kv[1]] = unquoteYaml(val);
+    fields[kv[1]] = unquoteYaml(stripYamlComment(val));
   }
   return { fields, body: m[2].trim() };
 }
 
 /** Decode a single-line YAML scalar we wrote; tolerate quotes and \n escapes. */
-function unquoteYaml(v: string): string {
+export function unquoteYaml(v: string): string {
   if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) {
     try {
       return JSON.parse(v) as string;
@@ -233,11 +278,19 @@ function unquoteYaml(v: string): string {
  * leading "-"/"#"/quote, ": ", trailing space). Anything else is encoded as a
  * JSON double-quoted string, which is valid YAML and cannot inject keys.
  */
-function yamlScalar(v: string): string {
+export function yamlScalar(v: string): string {
   if (v === "") {
     return '""';
   }
-  if (/^[A-Za-z0-9 _./,+()[\]<>@!?;*=&%-]+$/.test(v) && !/[:#\[\]{}&*!|>'"%@`]/.test(v)) {
+  // A leading indicator (`-`, `?`, `:`, a bracket…) would make YAML read the
+  // scalar as a list item, mapping key or flow collection. "description: - x"
+  // is invalid YAML, so anything of that shape is quoted.
+  const startsWithIndicator = /^[-?:,[\]{}#&*!|>'"%@`]/.test(v);
+  if (
+    !startsWithIndicator &&
+    /^[A-Za-z0-9 _./,+()[\]<>@!?;*=&%-]+$/.test(v) &&
+    !/[:#\[\]{}&*!|>'"%@`]/.test(v)
+  ) {
     return v;
   }
   return JSON.stringify(v);
@@ -533,6 +586,15 @@ function settingsFiles(cwd: string): Array<{ p: string; source: Source }> {
   ];
 }
 
+/** One tier's settings file, so other editors (hooks) write the same paths. */
+export function settingsFilePath(cwd: string, source: Source): string {
+  const file = settingsFiles(cwd).find((f) => f.source === source);
+  if (!file) {
+    throw new Error(`no settings file for source ${source}`);
+  }
+  return file.p;
+}
+
 /** Raw `skillOverrides` map from one settings file, or an empty map. */
 function overridesAt(p: string): Record<string, SkillOverride> {
   const out: Record<string, SkillOverride> = {};
@@ -702,7 +764,7 @@ export function enableAgent(agent: AgentEntry): void {
  * other key (permissions, hooks, env, model) — a real data-loss bug, so the
  * caller must surface the failure and leave the file alone.
  */
-function readSettingsOrThrow(p: string): Record<string, unknown> {
+export function readSettingsOrThrow(p: string): Record<string, unknown> {
   let raw: string;
   try {
     raw = fs.readFileSync(p, "utf8");
@@ -715,7 +777,11 @@ function readSettingsOrThrow(p: string): Record<string, unknown> {
   if (!raw.trim()) {
     return {};
   }
-  return JSON.parse(raw) as Record<string, unknown>;
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${p}: expected a JSON object at the top level`);
+  }
+  return parsed as Record<string, unknown>;
 }
 
 /**
@@ -723,7 +789,7 @@ function readSettingsOrThrow(p: string): Record<string, unknown> {
  * verify it parses back, then rename over the target. A crash or disk-full
  * during the write can no longer truncate the live file.
  */
-function writeSettingsAtomic(p: string, d: Record<string, unknown>): void {
+export function writeSettingsAtomic(p: string, d: Record<string, unknown>): void {
   const text = `${JSON.stringify(d, null, 2)}\n`;
   // Sanity: never rename a payload we could not parse back.
   JSON.parse(text);

@@ -4,6 +4,38 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-10-27
+
+### Added
+
+- **Hooks tab.** Create, edit and delete Claude Code hook handlers in the User,
+  Project and Local `settings.json` files. The form models the real schema:
+  every documented event, the matcher group, and all five handler types
+  (`command`, `http`, `mcp_tool`, `prompt`, `agent`) with their type-specific
+  fields (`args`/`shell`/`async`/`asyncRewake`/`onFailure`, `url`/`headers`/
+  `allowedEnvVars`, `server`/`tool`/`input`, `prompt`/`model`) plus the shared
+  `if`, `timeout`, `statusMessage` and preserved unknown keys. Editing one
+  handler never disturbs its matcher-group siblings; a stale form refuses to
+  overwrite a file changed on disk. Per-event type support is enforced
+  (`SessionStart` runs only command/MCP-tool handlers, `Setup` only command),
+  `args: []` stays exec-form, and events added by a newer CLI remain editable.
+- **Commands tab.** Create, edit and delete custom slash commands under
+  `~/.claude/commands/` and `.claude/commands/`. Names support namespaces
+  (`frontend/component` → `/frontend:component`) and the form covers
+  `description`, `argument-hint`, the prompt body, `allowed-tools`, `model`,
+  `disable-model-invocation`, `user-invocable` and preserved extra frontmatter.
+  File names with dots, spaces and non-ASCII characters stay editable; CRLF
+  files and inline YAML comments round-trip; a description derived from the
+  body is not frozen into frontmatter. Files whose YAML the flat form cannot
+  round-trip are listed read-only.
+- `Claude Context Panel: Edit Hooks` and `Edit Commands` are in the command
+  palette, and both modes are on the Customize launcher.
+
+### Changed
+
+- The configuration editor is now **five tabs** (Agents, Skills, MCP, Hooks,
+  Commands) under one scope selector. Tab counts include the two new lists.
+
 ## [0.19.2] - 2026-10-26
 
 ### Changed

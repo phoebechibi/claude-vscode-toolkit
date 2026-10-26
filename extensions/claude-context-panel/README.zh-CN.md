@@ -2,7 +2,7 @@
 
 **[English](README.md)** | 简体中文
 
-Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、每一轮对话实际消耗了多少成本、当前会话加载了哪些内容——并可直接编辑其背后的子代理、技能、MCP 服务器和插件。
+Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、每一轮对话实际消耗了多少成本、当前会话加载了哪些内容——并可直接编辑其背后的子代理、技能、MCP 服务器、Hooks、斜杠命令和插件。
 
 > 这是一个非官方扩展，与 Anthropic 或 Microsoft 不存在隶属关系，也未获得其认可或赞助。
 
@@ -18,7 +18,7 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 |---|---|
 | **Claude Ctx** | 当前会话的实时上下文窗口用量、轮次统计、上下文来源、子代理、工作流运行和后台任务 |
 | **Claude Knowledge** | 会话的任务列表、计划文件、已加载的记忆文件，以及它调用过的技能 |
-| **Claude Customize** | 配置编辑器（Agents / Skills / MCP）与插件编辑器（Plugins / Marketplace）的启动器。两个编辑器都在各自的编辑器标签页中打开，而不是在侧边栏里，且不会自动打开任何内容 |
+| **Claude Customize** | 配置编辑器（Agents / Skills / MCP / Hooks / Commands）与插件编辑器（Plugins / Marketplace）的启动器。两个编辑器都在各自的编辑器标签页中打开，而不是在侧边栏里，且不会自动打开任何内容 |
 
 两个数据视图都跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。它们是彼此独立的视图，各自拥有独立的数据提供器和定时器：打开或关闭其中一个不会影响另一个。
 
@@ -75,14 +75,16 @@ Knowledge 面板的标题栏有会话选择器（用于固定某个会话）和�
 
 ### 编辑器
 
-Agents、skills 和 MCP 服务器是**一个编辑器带三个标签页**，共用一个作用域选择器；插件则是**另一个独立的编辑器，带两个标签页**，因为它们来自已安装记录加市场目录，而不是手写的配置文件。两个编辑器读写的文件与 Claude Code 完全一致，沿用 Claude Code 的 User / Project / Local 层级模型，因此这里做的任何修改都会在下一个会话中被 CLI 读取。启用/停用代理会重命名文件（`foo.md` ⇄ `foo.md.disabled`）；技能使用 `skillOverrides`；MCP 服务器覆盖 stdio、http、sse 和 ws，并遵循 `.mcp.json` 的批准列表。插件编辑器通过在终端中运行 `claude plugin` CLI 来安装插件和添加市场，而不是重新实现拉取逻辑；点击任意插件会打开只读明细页，按 Agents、Skills、MCP servers、Commands、Hooks 分组展示它包含的组件。
+Agents、skills、MCP 服务器、Hooks 和斜杠命令是**一个编辑器带五个标签页**，共用一个作用域选择器；插件则是**另一个独立的编辑器，带两个标签页**，因为它们来自已安装记录加市场目录，而不是手写的配置文件。两个编辑器读写的文件与 Claude Code 完全一致，沿用 Claude Code 的 User / Project / Local 层级模型，因此这里做的任何修改都会在下一个会话中被 CLI 读取。启用/停用代理会重命名文件（`foo.md` ⇄ `foo.md.disabled`）；技能使用 `skillOverrides`；MCP 服务器覆盖 stdio、http、sse 和 ws，并遵循 `.mcp.json` 的批准列表。Hooks 标签页写入 `settings.json` 的 `hooks` 对象，支持 command、HTTP、MCP tool、prompt 和 agent 五种处理器；Commands 标签页写入 `commands/` 下的普通 `.md` 文件，支持命名空间（`frontend/component.md` → `/frontend:component`）。插件编辑器通过在终端中运行 `claude plugin` CLI 来安装插件和添加市场，而不是重新实现拉取逻辑；点击任意插件会打开只读明细页，按 Agents、Skills、MCP servers、Commands、Hooks 分组展示它包含的组件。
 
 | 入口 | 命令 |
 |---|---|
-| Claude Customize（活动栏） | 启动器：Agents / Skills / MCP 打开配置编辑器；Plugins 打开插件编辑器 |
+| Claude Customize（活动栏） | 启动器：Agents / Skills / MCP / Hooks / Commands 打开配置编辑器；Plugins 打开插件编辑器 |
 | 仅命令面板 | `Claude Context Panel: Edit Subagents` |
 | 仅命令面板 | `Claude Context Panel: Edit Skills` |
 | 仅命令面板 | `Claude Context Panel: Edit MCP Servers` |
+| 仅命令面板 | `Claude Context Panel: Edit Hooks` |
+| 仅命令面板 | `Claude Context Panel: Edit Commands` |
 | 仅命令面板 | `Claude Context Panel: Edit Plugins` |
 
 编辑器细节——作用域、frontmatter、工具选择器、插件状态和 webview 握手流程——见 [configuration.md](docs/configuration.md)。定价及模型费率的来源见 [pricing.md](docs/pricing.md)；会话解析见 [session-detection.md](docs/session-detection.md)；已知限制见 [limitations.md](docs/limitations.md)。
@@ -121,10 +123,10 @@ transcript 必须已存在：至少要启动过一个 Claude Code 会话，才�
 所有内容都从本地文件读取。扩展会读取：
 
 - `~/.claude/projects` 下完整的 Claude Code transcript（主会话、子代理 transcript 和工作流日志），以及 `~/.claude/sessions/*.json`、`~/.claude/tasks`、`~/.claude/plans` 和项目记忆目录；
-- `~/.claude.json`，以及代理、技能、MCP 和插件配置文件——包括 `~/.claude/settings.json`、`.claude/settings.json`、`.claude/settings.local.json`、`.mcp.json`、`~/.claude/agents`、`~/.claude/skills`、`~/.claude/plugins/installed_plugins.json` 和 `~/.claude/plugins/known_marketplaces.json`；
+- `~/.claude.json`，以及代理、技能、MCP、Hooks、命令和插件配置文件——包括 `~/.claude/settings.json`、`.claude/settings.json`、`.claude/settings.local.json`、`.mcp.json`、`~/.claude/agents`、`~/.claude/skills`、`~/.claude/commands`、`.claude/commands`、`~/.claude/plugins/installed_plugins.json` 和 `~/.claude/plugins/known_marketplaces.json`；
 - 每个 VS Code `workspaceStorage` 的 `state.vscdb`——每个数据库都以只读方式就地打开且从不修改；编辑器短暂的写入锁会通过重试来容忍——用于建立标签页到会话的映射。
 
-只有在你使用编辑器时才会写入配置：即上面列出的代理、技能、MCP 和插件设置文件，包括删除某个代理或技能文件。除此之外，只会写入它自己缓存的模型价格列表和 token 用量缓存，存放在扩展的全局存储中。用量视图、Token usage 页面和知识视图都是只读的。
+只有在你使用编辑器时才会写入配置：即上面列出的代理、技能、MCP、Hooks、命令和插件文件，包括删除某个代理、技能或命令文件，以及移除某个 hook 处理器。除此之外，只会写入它自己缓存的模型价格列表和 token 用量缓存，存放在扩展的全局存储中。用量视图、Token usage 页面和知识视图都是只读的。
 
 它唯一的网络请求是在 `claudeContextPanel.pricingFetch` 开启时，向 `openrouter.ai` 发起一次 HTTPS GET 以获取公开的模型价格；该请求不发送任何会话数据，且可以关闭。除此之外没有任何数据离开本机。
 
