@@ -91,6 +91,9 @@ const HOST_CASE_MARKER = '/*cc-cf-host-case*/';
 // The handler's message name; what follows it is implementation detail that
 // differs between official builds.
 const HOST_CASE_END = 'case"open_file_diffs":';
+// 0.11.46 pairs the case block with its own end marker; the protocol name
+// above is only a legacy fallback.
+const HOST_CASE_END_MARK = '/*cc-cf-host-case-end*/';
 // Current builds put the helpers in one block at the end of the file.
 const HOST_FN_END_MARK = '/*cc-cf-host-fn-end*/';
 const HOST_FN_MARKER = '/*cc-cf-host-fn*/';
@@ -254,6 +257,8 @@ function stripHost(src) {
       from = at;
     }
   };
+  cut(HOST_CASE_MARKER, HOST_CASE_END_MARK);
+  out = out.split(HOST_CASE_END_MARK).join('');
   cut(HOST_CASE_MARKER, HOST_CASE_END);
   // Thinking duration carried through the host's field-by-field record copy.
   out = out.replace(/,?\/\*cc-think-ms\*\/thinkingDurationMs:[A-Za-z_$][\w$]*\.thinkingDurationMs/g, '');
@@ -322,6 +327,7 @@ function restoreBundles() {
         stripHost,
         /cc-cf-host-/,
         short + ' host',
+        '/*cc-session-tweaks-start*/',
       );
     }
   }

@@ -7,6 +7,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.46] - 2026-10-27
+
+### Changed
+
+- **The host cases are inserted at the head of the dispatcher's own switch**
+  (`processRequest(…){switch(<msg>.request.type){`) instead of before the
+  `case"open_file_diffs":` of a protocol this project already documents as
+  dead. The snippet follows whatever the build calls its message local, and
+  the block is closed by its own end marker, so removal no longer depends on
+  an official case surviving. Installations written the old way still strip
+  cleanly (verified byte-for-byte against 2.1.311).
+- **The session capture is found by prop set, not by prop order.** Any
+  function destructuring `session` + `promptText` + `onRewindError` qualifies,
+  in any order; the looser fallback is gone because it matched a component
+  that only renders inside a popup.
+- **The row cap derives both minified names** (the array and the cap) and
+  requires exactly one candidate. Previously a rename raised the cap but
+  silently failed to widen the gate — which is the history-trimming bug that
+  gate exists to prevent.
+- **Generation markers are matched by pattern**, so no list has to grow each
+  release and a generation this build has never heard of is still recognised.
+- **A patch is committed atomically** (write to `.ccnew-<pid>`, then rename)
+  and refused if the bundle changed since it was read. A crash in the old
+  in-place write could leave a truncated 6 MB file that took the chat down.
+- **Restore paths refuse to overwrite a host bundle that carries another
+  extension's segment**, mirroring what the webview path already did.
+- Capabilities are tracked separately: a build that keeps only one still gets
+  that one, and the report names exactly what was missed.
+
+### Added
+
+- `test/remint.test.js` renames every binding in the pristine official
+  bundles (~26k identifiers, parsed with TypeScript and rewritten at AST
+  positions), then asserts every anchor still resolves exactly once — and
+  that the row cap is both raised and its gate widened. This is the test that
+  reproduces a future re-minification without waiting for one.
+
 ## [0.11.45] - 2026-10-27
 
 ### Changed

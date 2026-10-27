@@ -64,11 +64,6 @@ const MARKER_E = "/*cc-cf-session*/";
 //    onCreateNewSession:Q,onRewindError:z}){ ... }
 const ANCHOR_E_SHAPE =
   /\{context:[A-Za-z_$][\w$]*,session:([A-Za-z_$][\w$]*),[^{}]{0,240}?onRewindError:[A-Za-z_$][\w$]*\}\)\{/;
-// If the component drops any of those props, the session prop and the rewind
-// callback are enough to identify it — both are named by the app, not by the
-// minifier.
-const ANCHOR_E_SHAPE_FALLBACK =
-  /\{session:([A-Za-z_$][\w$]*),[^{}]{0,300}?onRewindError:[A-Za-z_$][\w$]*\}\)\{/;
 const SESSION_CAPTURE_BODY = (local: string) => MARKER_E + "try{window.__ccSession=" + local + "}catch(e){}";
 // What older installs wrote, so stripping stays exact.
 const ANCHOR_E =
@@ -92,7 +87,7 @@ const MARKER_THINK_FN_END = "/*cc-think-fn-end*/";
 const THINK_FN =
   "function ccThinkLabel(dur,b){try{var d=Number(dur);" +
   "if(!(isFinite(d)&&d>0))d=b&&Number(b.thinkingDurationMs);" +
-  "if(isFinite(d)&&d>0){var ms=Math.round(d);" +
+  "if(isFinite(d)&&d>0){var ms=Math.max(1,Math.round(d));" +
   'return "Thought for "+(ms<1000?ms+"ms":Math.round(d/1000)+"s");}' +
   '}catch(e){}return "Thinking";}';
 // Anchored on the label's own copy plus the component's prop names, never on
@@ -112,13 +107,15 @@ const THINK_TAIL =
 // get the field, matched on the fields they copy rather than their names.
 const MARKER_THINK_MS = "/*cc-think-ms*/";
 const ANCHOR_THINK_MS =
-  /\{type:([A-Za-z_$][\w$]*)\.type,uuid:\1\.uuid,session_id:\1\.sessionId,message:\1\.message,parent_tool_use_id:[A-Za-z_$][\w$]*\?\?null,parent_agent_id:[A-Za-z_$][\w$]*\?\?null,/g;
+  /\{type:([A-Za-z_$][\w$]*)\.type,uuid:\1\.uuid,session_id:\1\.sessionId,message:\1\.message,[^{}]{0,160}?parent_agent_id:[A-Za-z_$][\w$]*\?\?null,/g;
 const THINK_MS_INSERT = (src: string) =>
   MARKER_THINK_MS + "thinkingDurationMs:" + src + ".thinkingDurationMs,";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
 const PATCH_GEN = "/*cc-changed-files-card-gen48*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
+/** Every generation ever written, so no list has to grow each release. */
+const PATCH_ANY = /\/\*cc-changed-files-card-gen\d+\*\//;
 /**
  * The transcript the view paints is capped by one constant in its bundle
  * (`var $a=600,Et0=300,od=100,bt0=10;` — names are minified, the shape is not).
@@ -138,13 +135,21 @@ const ROWCAP_NOW = /\/\*cc-cf-rowcap\*\/var [A-Za-z_$][\w$]*=(\d+)/;
  * the restored history never competes with the live rows for the budget.
  */
 const ROWCAP_ROOM = "+(window.__ccRowExtra|0)";
+// Both the array and the cap are minified names, so both are captured: the
+// array is required to be the one the return value hands back, and the cap to
+// be the constant raised above. Anything else is a different function.
 const ROWCAP_GUARD =
-  /(\$\.length<=[A-Za-z_$][\w$]*)\)return\{messages:\$,removedIndices:\[\]\}/;
+  /([A-Za-z_$][\w$]*)\.length<=([A-Za-z_$][\w$]*)\)return\{messages:\1,removedIndices:\[\]\}/;
 const ROWCAP_GUARDED =
-  /(\$\.length<=[A-Za-z_$][\w$]*)\+\(window\.__ccRowExtra\|0\)\)return\{messages:\$,removedIndices:\[\]\}/;
+  /([A-Za-z_$][\w$]*)\.length<=([A-Za-z_$][\w$]*)\+\(window\.__ccRowExtra\|0\)\)return\{messages:\1,removedIndices:\[\]\}/;
+
+const countOf = (s: string, re: RegExp): number => (s.match(new RegExp(re.source, "g")) || []).length;
 
 function applyRowCap(src: string, cap: number): string {
   if (cap <= ROWCAP_OFFICIAL) return src;
+  const shape = ROWCAP_SHAPE.exec(src);
+  // A second copy (or none) means this is not the tuple we know how to raise.
+  if (!shape || countOf(src, ROWCAP_SHAPE) !== 1) return src;
   let out = src.includes(ROWCAP_MARK)
     ? src
     : src.replace(ROWCAP_SHAPE, `${ROWCAP_MARK}var $1=${cap},$2=300,$3=100,$4=10;`);
@@ -152,7 +157,10 @@ function applyRowCap(src: string, cap: number): string {
   // guarded form itself — checking for the bare name skipped the patch in every
   // bundle that carried the snippet (which is all of them).
   if (!out.includes(ROWCAP_ROOM)) {
-    out = out.replace(ROWCAP_GUARD, `$1${ROWCAP_ROOM})return{messages:$,removedIndices:[]}`);
+    const guard = ROWCAP_GUARD.exec(out);
+    if (guard && countOf(out, ROWCAP_GUARD) === 1 && guard[2] === shape[1]) {
+      out = out.replace(ROWCAP_GUARD, `$1.length<=$2${ROWCAP_ROOM})return{messages:$1,removedIndices:[]}`);
+    }
   }
   return out;
 }
@@ -167,7 +175,7 @@ function stripRowCap(src: string): string {
       ? out.slice(0, at) + `var ${hit[1]}=${ROWCAP_OFFICIAL}` + rest.slice(hit[0].length)
       : out.slice(0, at) + rest;
   }
-  return out.replace(ROWCAP_GUARDED, "$1)return{messages:$,removedIndices:[]}");
+  return out.replace(ROWCAP_GUARDED, "$1.length<=$2)return{messages:$1,removedIndices:[]}");
 }
 
 const CARD_OPEN = "/*cc-changed-files-card-start*/";
@@ -328,9 +336,20 @@ const D_INSERT = MARKER_D + EARLY_SNIPPET + BRIDGE;
 const LEGACY_SNIPPET = "/*cc-cf-open*/" + OLD_OPEN_SNIPPET;
 const V1_ANCHOR = 'sendInput($,J,Z,X){/*cc-cf-open*/';
 
-// The handler for a protocol message, matched on the message name alone: the
-// statement after it is implementation detail that changes between builds.
+// Where the cases go: the head of the dispatcher's own switch, found through
+// the method name the host calls itself and the `.request.type` it switches
+// on. The old anchor was `case"open_file_diffs":` — a protocol this project's
+// own notes already call dead, and one Anthropic can delete outright.
+const HOST_SWITCH_SHAPE =
+  /(?:async\s+)?processRequest\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\)\{switch\(\1\.request\.type\)\{/;
+// The weaker form, used only if the method is ever renamed: still keyed on
+// `.request.type`, which no minifier renames.
+const HOST_SWITCH_SHAPE_LOOSE = /switch\(([A-Za-z_$][\w$]*)\.request\.type\)\{/;
+/** Legacy: what 0.6–0.11.44 inserted before, kept for stripping old installs. */
 const HOST_CASE_INSERT = 'case"open_file_diffs":';
+const HOST_MARKER_CASE_END = "/*cc-cf-host-case-end*/";
+/** Bumped when the case bodies change, so an old install is re-patched once. */
+const HOST_CASE_VERSION = "/*cc-cf-host-case-v2*/";
 // Returns how many diffs were actually opened: `openFileDiffs` silently does
 // nothing when every entry is unchanged, and the card turns that into
 // "open the file instead" rather than a click that appears to do nothing.
@@ -434,7 +453,10 @@ const HOST_CASE_SNIPPET =
   'await new Promise(function(r){setTimeout(r,150);});' +
   'const rw=await ccTruncateSession(sid,$.request.at);' +
   'return Object.assign({type:"cc_rewind_response",session:sid},rw);}';
-const HOST_REPLACE_CASE = HOST_MARKER_CASE + HOST_CASE_SNIPPET;
+/** The snippet is written against `$.request`; a build that names the message
+ *  differently gets the same text with the local substituted. */
+const hostCaseSnippet = (local: string): string =>
+  HOST_CASE_SNIPPET.split("$.").join(local + ".");
 // The official minifier renames this function's parameters every release
 // (`function fr1($,J,Q)` became `function fr1($,J)` in 2.1.311), so the anchor
 // is matched by shape and the matched text is written back verbatim.
@@ -1168,6 +1190,47 @@ function extensionDirs(): string[] {
 }
 
 /**
+ * Replace a bundle atomically. Writing 6 MB in place truncates first, so a
+ * crash, a full disk or a lock in that window leaves a half file that takes
+ * the chat down with no in-product way back. The rename is the switch; a file
+ * that changed since it was read is refused rather than overwritten.
+ */
+function commitBundle(
+  file: string,
+  data: string,
+  seen: { size: number; mtimeMs: number },
+): boolean {
+  const tmp = file + ".ccnew-" + process.pid;
+  try {
+    const now = fs.statSync(file);
+    if (now.size !== seen.size || now.mtimeMs !== seen.mtimeMs) return false;
+    fs.writeFileSync(tmp, data, { mode: now.mode & 0o777 });
+    fs.renameSync(tmp, file);
+    return true;
+  } catch {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      /* never created */
+    }
+    return false;
+  }
+}
+
+/** Temp files from a killed process; only ours, only in the bundle's folder. */
+function pruneTemps(file: string): void {
+  try {
+    const dir = path.dirname(file);
+    const base = path.basename(file) + ".ccnew-";
+    for (const name of fs.readdirSync(dir)) {
+      if (name.startsWith(base)) fs.rmSync(path.join(dir, name), { force: true });
+    }
+  } catch {
+    /* nothing to prune */
+  }
+}
+
+/**
  * A patch that produces code the engine cannot parse must never reach disk:
  * a half-written bundle takes the whole chat down, and the only clue would be
  * the next window failing to load. Parsing 6 MB costs ~0.3 s and only happens
@@ -1231,56 +1294,11 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs*/" + OLD_DIFFS_SNIPPET,
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
-    "\n;" + PATCH_GEN,
-    "\n;/*cc-changed-files-card-gen47*/",
-    "\n;/*cc-changed-files-card-gen46*/",
-    "\n;/*cc-changed-files-card-gen45*/",
-    "\n;/*cc-changed-files-card-gen44*/",
-    "\n;/*cc-changed-files-card-gen43*/",
-    "\n;/*cc-changed-files-card-gen42*/",
-    "\n;/*cc-changed-files-card-gen41*/",
-    "\n;/*cc-changed-files-card-gen40*/",
-    "\n;/*cc-changed-files-card-gen39*/",
-    "\n;/*cc-changed-files-card-gen38*/",
-    "\n;/*cc-changed-files-card-gen37*/",
-    "\n;/*cc-changed-files-card-gen36*/",
-    "\n;/*cc-changed-files-card-gen35*/",
-    "\n;/*cc-changed-files-card-gen34*/",
-    "\n;/*cc-changed-files-card-gen33*/",
-    "\n;/*cc-changed-files-card-gen32*/",
-    "\n;/*cc-changed-files-card-gen31*/",
-    "\n;/*cc-changed-files-card-gen30*/",
-    "\n;/*cc-changed-files-card-gen29*/",
-    "\n;/*cc-changed-files-card-gen28*/",
-    "\n;/*cc-changed-files-card-gen27*/",
-    "\n;/*cc-changed-files-card-gen26*/",
-    "\n;/*cc-changed-files-card-gen25*/",
-    "\n;/*cc-changed-files-card-gen24*/",
-    "\n;/*cc-changed-files-card-gen23*/",
-    "\n;/*cc-changed-files-card-gen22*/",
-    "\n;/*cc-changed-files-card-gen21*/",
-    "\n;/*cc-changed-files-card-gen20*/",
-    "\n;/*cc-changed-files-card-gen19*/",
-    "\n;/*cc-changed-files-card-gen18*/",
-    "\n;/*cc-changed-files-card-gen17*/",
-    "\n;/*cc-changed-files-card-gen16*/",
-    "\n;/*cc-changed-files-card-gen15*/",
-    "\n;/*cc-changed-files-card-gen14*/",
-    "\n;/*cc-changed-files-card-gen13*/",
-    "\n;/*cc-changed-files-card-gen12*/",
-    "\n;/*cc-changed-files-card-gen11*/",
-    "\n;/*cc-changed-files-card-gen10*/",
-    "\n;/*cc-changed-files-card-gen9*/",
-    "\n;/*cc-changed-files-card-gen8*/",
-    "\n;/*cc-changed-files-card-gen7*/",
-    "\n;/*cc-changed-files-card-gen6*/",
-    "\n;/*cc-changed-files-card-gen5*/",
-    "\n;/*cc-changed-files-card-gen4*/",
-    "\n;/*cc-changed-files-card-gen3*/",
-    "\n;/*cc-changed-files-card-gen2*/",
   ]) {
     out = out.split(snip).join("");
   }
+  // Every generation, current and future, not just the ones this build knows.
+  out = out.replace(/\n;\/\*cc-changed-files-card-gen\d+\*\//g, "");
   out = stripRowCap(out);
   // Helpers appended as a marked block at the end of the file (0.11.43 on).
   for (;;) {
@@ -1325,6 +1343,19 @@ function unpatchSurgical(src: string): string {
   return out;
 }
 
+/** The dispatcher switch: prefer the method, fall back to the `.request.type`
+ *  it switches on. Two candidates means the build changed; refuse to guess. */
+function findHostSwitch(src: string): { at: number; local: string } | null {
+  const hits: { at: number; local: string }[] = [];
+  for (const re of [HOST_SWITCH_SHAPE, HOST_SWITCH_SHAPE_LOOSE]) {
+    const rx = new RegExp(re.source, "g");
+    let m: RegExpExecArray | null;
+    while ((m = rx.exec(src))) hits.push({ at: m.index + m[0].length, local: m[1] });
+    if (hits.length > 0) break;
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
+
 function unpatchHost(src: string): string {
   let out = src;
   // Cut marker → the anchor it was inserted before, so the removal survives a
@@ -1341,6 +1372,9 @@ function unpatchHost(src: string): string {
       from = at;
     }
   };
+  cut(HOST_MARKER_CASE, HOST_MARKER_CASE_END);
+  out = out.split(HOST_MARKER_CASE_END).join("");
+  // Installations that wrote the block before the end marker existed.
   cut(HOST_MARKER_CASE, HOST_CASE_INSERT);
   // Current form: one exact tail at the end of the file, including the
   // separator it was appended with.
@@ -1396,40 +1430,51 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
     src.includes(ROWCAP_MARK) ||
-    src.includes(PATCH_GEN) ||
-    src.includes("/*cc-changed-files-card-gen30*/") ||
-    src.includes("/*cc-changed-files-card-gen29*/") ||
-    src.includes("/*cc-changed-files-card-gen28*/") ||
-    src.includes("/*cc-changed-files-card-gen27*/") ||
-    src.includes("/*cc-changed-files-card-gen26*/") ||
-    src.includes("/*cc-changed-files-card-gen25*/") ||
-    src.includes("/*cc-changed-files-card-gen24*/") ||
-    src.includes("/*cc-changed-files-card-gen23*/") ||
-    src.includes("/*cc-changed-files-card-gen22*/") ||
-    src.includes("/*cc-changed-files-card-gen21*/") ||
-    src.includes("/*cc-changed-files-card-gen20*/") ||
-    src.includes("/*cc-changed-files-card-gen19*/") ||
-    src.includes("/*cc-changed-files-card-gen18*/") ||
-    src.includes("/*cc-changed-files-card-gen17*/") ||
-    src.includes("/*cc-changed-files-card-gen16*/") ||
-    src.includes("/*cc-changed-files-card-gen15*/") ||
-    src.includes("/*cc-changed-files-card-gen14*/") ||
-    src.includes("/*cc-changed-files-card-gen13*/") ||
-    src.includes("/*cc-changed-files-card-gen12*/") ||
-    src.includes("/*cc-changed-files-card-gen11*/") ||
-    src.includes("/*cc-changed-files-card-gen10*/") ||
-    src.includes("/*cc-changed-files-card-gen9*/") ||
-    src.includes("/*cc-changed-files-card-gen8*/") ||
-    src.includes("/*cc-changed-files-card-gen7*/") ||
-    src.includes("/*cc-changed-files-card-gen6*/") ||
-    src.includes("/*cc-changed-files-card-gen5*/") ||
-    src.includes("/*cc-changed-files-card-gen4*/") ||
-    src.includes("/*cc-changed-files-card-gen3*/") ||
-    src.includes("/*cc-changed-files-card-gen2*/") ||
+    PATCH_ANY.test(src) ||
     src.includes(CARD_OPEN) ||
     src.includes(POLISH_OPEN) ||
     src.includes("/*cc-cf-open*/")
   );
+}
+
+/**
+ * Insert after a located span. `find` must return exactly one hit: a second
+ * candidate means the build changed in a way this patch does not understand,
+ * and guessing there is how a capture landed in a component that only renders
+ * inside a popup.
+ */
+function applyLocated(
+  src: string,
+  find: (s: string) => { start: number; end: number; caps: string[] } | null,
+  build: (match: string, caps: string[]) => string,
+): string | null {
+  const hit = find(src);
+  if (!hit) return null;
+  const match = src.slice(hit.start, hit.end);
+  return src.slice(0, hit.start) + build(match, hit.caps) + src.slice(hit.end);
+}
+
+/**
+ * The user-message component: a function destructuring props. Identified by
+ * three prop names the app chooses (`session`, `promptText`, `onRewindError`),
+ * in any order, with no dependency on the function's own name or on which
+ * other props happen to sit between them.
+ */
+function findSessionComponent(src: string): { start: number; end: number; caps: string[] } | null {
+  const re = /function\s+[A-Za-z_$][\w$]*\(\{/g;
+  const hits: { start: number; end: number; caps: string[] }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(src))) {
+    const close = src.indexOf("}){", m.index);
+    if (close < 0 || close - m.index > 900) continue;
+    const props = src.slice(m.index + m[0].length, close);
+    const has = (k: string) => new RegExp("(?:^|,)\\s*" + k + "\\s*:").test(props);
+    if (!has("session") || !has("promptText") || !has("onRewindError")) continue;
+    const local = /(?:^|,)\s*session\s*:\s*([A-Za-z_$][\w$]*)/.exec(props);
+    if (!local) continue;
+    hits.push({ start: m.index, end: close + 3, caps: [local[1]] });
+  }
+  return hits.length === 1 ? hits[0] : null;
 }
 
 /** Replace the single occurrence of `shape`; null when it is absent or ambiguous. */
@@ -1461,6 +1506,8 @@ function patchBundles(
     const file = path.join(dir, "webview", "index.js");
     const backup = file + ".ccbak";
     const name = path.basename(dir).replace("anthropic.claude-code-", "");
+
+    const seen = fs.statSync(file);
 
     const onDisk = fs.readFileSync(file, "utf8");
 
@@ -1530,9 +1577,7 @@ function patchBundles(
       missing.push(MARKER_D);
       log(`webview anchor ${MARKER_D} ${(out.match(/requestInit\(/g) || []).length}× in ${name}`);
     }
-    const eHit =
-      applyShapeOnce(out, ANCHOR_E_SHAPE, (m, local) => m + SESSION_CAPTURE_BODY(local)) ??
-      applyShapeOnce(out, ANCHOR_E_SHAPE_FALLBACK, (m, local) => m + SESSION_CAPTURE_BODY(local));
+    const eHit = applyLocated(out, findSessionComponent, (m, caps) => m + SESSION_CAPTURE_BODY(caps[0]));
     if (eHit) {
       out = eHit;
       anchorHit = true;
@@ -1594,7 +1639,12 @@ function patchBundles(
     if (!fs.existsSync(backup)) {
       fs.writeFileSync(backup, src);
     }
-    fs.writeFileSync(file, out);
+    pruneTemps(file);
+    if (!commitBundle(file, out, seen)) {
+      skipped.push(`${name} (bundle changed while patching — not written)`);
+      log(`webview: ${name} changed under us; left untouched`);
+      continue;
+    }
     patched.push(name);
     log(`webview patched: ${name}`);
   }
@@ -1616,7 +1666,8 @@ function hostPatchCurrent(onDisk: string): boolean {
   // for a reload on every window start.
   return (
     onDisk.includes(HOST_MARKER_CASE) &&
-    onDisk.includes(HOST_CASE_SNIPPET) &&
+    onDisk.includes(HOST_MARKER_CASE_END) &&
+    onDisk.includes(HOST_CASE_VERSION) &&
     onDisk.includes(HOST_MARKER_FN) &&
     onDisk.includes(HOST_FN) &&
     onDisk.includes(MARKER_THINK_MS)
@@ -1634,6 +1685,7 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
       skipped.push(`${name} (extension.js missing)`);
       continue;
     }
+    const seen = fs.statSync(file);
     const onDisk = fs.readFileSync(file, "utf8");
     if (hostPatchCurrent(onDisk) && !force) {
       continue;
@@ -1641,6 +1693,10 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
 
     let src = isHostPatched(onDisk) ? unpatchHost(onDisk) : onDisk;
     if (isHostPatched(src)) {
+      if (onDisk.includes(FOREIGN_TAIL)) {
+        skipped.push(`${name} (could not clean host patch without dropping ${FOREIGN_TAIL})`);
+        continue;
+      }
       if (!fs.existsSync(backup)) {
         skipped.push(`${name} (could not clean host patch)`);
         continue;
@@ -1649,14 +1705,18 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     }
 
     let out = src;
-    let anchorHit = false;
+    let caseHit = false;
+    let thinkMsHit = false;
     const missing: string[] = [];
-    if (countOccurrences(out, HOST_CASE_INSERT) === 1) {
-      out = out.replace(HOST_CASE_INSERT, HOST_REPLACE_CASE + HOST_CASE_INSERT);
-      anchorHit = true;
+    const sw = findHostSwitch(out);
+    if (sw) {
+      const block =
+        HOST_MARKER_CASE + HOST_CASE_VERSION + hostCaseSnippet(sw.local) + HOST_MARKER_CASE_END;
+      out = out.slice(0, sw.at) + block + out.slice(sw.at);
+      caseHit = true;
     } else {
       missing.push(HOST_MARKER_CASE);
-      log(`host anchor ${HOST_MARKER_CASE} ${countOccurrences(out, HOST_CASE_INSERT)}× in ${name}`);
+      log(`host anchor ${HOST_MARKER_CASE}: no unique dispatcher switch in ${name}`);
     }
     // Carry the thinking duration through the host's field-by-field copy of a
     // transcript record; without it every thinking block read back from disk
@@ -1664,7 +1724,7 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     const normHits = out.match(ANCHOR_THINK_MS) || [];
     if (normHits.length > 0) {
       out = out.replace(ANCHOR_THINK_MS, (m, record) => m + THINK_MS_INSERT(record));
-      anchorHit = true;
+      thinkMsHit = true;
     } else {
       missing.push(MARKER_THINK_MS);
       log(`host anchor ${MARKER_THINK_MS} 0× in ${name}`);
@@ -1675,11 +1735,19 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     // broke in 2.1.311.
     // Appended verbatim: stripping the file's trailing newline here would make
     // the strip path differ from the pristine backup by that one byte.
-    out = out + HOST_FN_TAIL;
-    anchorHit = true;
-    if (!anchorHit) {
-      skipped.push(`${name} (host anchor missing — update the extension)`);
+    // Both capabilities are independent: a build that only keeps one still
+    // gets that one, and the report names what was missed.
+    if (!caseHit && !thinkMsHit) {
+      skipped.push(`${name} (host anchors missing: ${missing.join(", ")})`);
+      log(`host: nothing to patch in ${name}; left untouched`);
       continue;
+    }
+    if (out.includes(FOREIGN_TAIL)) {
+      const at = out.lastIndexOf("\n;", out.indexOf(FOREIGN_TAIL));
+      const cut = at >= 0 ? at : out.indexOf(FOREIGN_TAIL);
+      out = out.slice(0, cut) + HOST_FN_TAIL + out.slice(cut);
+    } else {
+      out = out + HOST_FN_TAIL;
     }
     if (missing.length > 0) {
       skipped.push(`${name} (host anchor missing: ${missing.join(", ")})`);
@@ -1698,7 +1766,12 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     if (!fs.existsSync(backup)) {
       fs.writeFileSync(backup, src);
     }
-    fs.writeFileSync(file, out);
+    pruneTemps(file);
+    if (!commitBundle(file, out, seen)) {
+      skipped.push(`${name} (bundle changed while patching — not written)`);
+      log(`host: ${name} changed under us; left untouched`);
+      continue;
+    }
     patched.push(name);
     log(`host patched: ${name}`);
   }
@@ -1726,6 +1799,12 @@ function restoreHost(): string[] {
         restored.push(name);
         log(`host restored: ${name}`);
       } else if (fs.existsSync(backup)) {
+        // The backup predates anything appended after our first patch; copying
+        // it back would silently delete another extension's segment.
+        if (cur.includes(FOREIGN_TAIL)) {
+          log(`host restore skipped for ${name}: ${FOREIGN_TAIL} is present`);
+          continue;
+        }
         fs.copyFileSync(backup, file);
         fs.unlinkSync(backup);
         restored.push(name);

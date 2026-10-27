@@ -14,11 +14,12 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   unpatchSurgical, isPatched, countOccurrences,
   PATCH_GEN, MARKER_A, MARKER_B, MARKER_C, MARKER_D,
   ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D,
-  REPLACE_A, REPLACE_B, MARKER_D, D_INSERT, ANCHOR_E_SHAPE, SESSION_CAPTURE_BODY,
+  REPLACE_A, REPLACE_B, MARKER_D, D_INSERT, SESSION_CAPTURE_BODY, findSessionComponent,
   CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D,
   ANCHOR_THINK, THINK_EXPR, THINK_REPLACE, THINK_TAIL, MARKER_THINK_FN, THINK_FN,
   ANCHOR_THINK_MS, THINK_MS_INSERT, MARKER_THINK_MS, unpatchHost,
-  hostPatchCurrent, HOST_REPLACE_CASE, HOST_CASE_SNIPPET, HOST_MARKER_FN, HOST_FN, HOST_MARKER_CASE, HOST_FN_ANCHOR_SHAPE,
+  hostPatchCurrent, HOST_CASE_SNIPPET, HOST_MARKER_FN, HOST_FN, HOST_MARKER_CASE, HOST_FN_ANCHOR_SHAPE,
+  HOST_MARKER_CASE_END, HOST_CASE_VERSION, findHostSwitch, hostCaseSnippet,
   applyRowCap, stripRowCap, ROWCAP_MARK
 };`;
 
@@ -116,7 +117,8 @@ for (const [anchor, replacement] of [
 }
 // The two live insertion points, both matched by shape.
 out = out.replace(/(?:async\s+)?requestInit\(\)\{/, (m) => m + X.D_INSERT);
-out = out.replace(X.ANCHOR_E_SHAPE, (m, local) => m + X.SESSION_CAPTURE_BODY(local));
+const eHit = X.findSessionComponent(out);
+if (eHit) out = out.slice(0, eHit.end) + X.SESSION_CAPTURE_BODY(eHit.caps[0]) + out.slice(eHit.end);
 out = out.replace(X.ANCHOR_THINK, (m, block, dur) => {
   const tail = '!==null?`Thought for ${Math.round(' + dur + '/1000)}s`:"Thinking"';
   return m.endsWith(dur + tail) ? m.slice(0, m.length - (dur + tail).length) + X.THINK_REPLACE(dur, block) : m;
@@ -186,7 +188,8 @@ check('an older host body is not current', X.hostPatchCurrent(staleHost) === fal
 // current" by that spelling made 2.1.311 look unfinished forever, which
 // re-patched it and asked for a reload on every window start.
 const hostWithNewSignature =
-  X.MARKER_THINK_MS + X.HOST_REPLACE_CASE + X.HOST_MARKER_FN + X.HOST_FN + 'function fr1($,J){';
+  X.MARKER_THINK_MS + X.HOST_MARKER_CASE + X.HOST_CASE_VERSION + X.HOST_CASE_SNIPPET +
+  X.HOST_MARKER_CASE_END + X.HOST_MARKER_FN + X.HOST_FN + 'function fr1($,J){';
 check('a host carrying the current body is current, whatever the next function is called',
   X.hostPatchCurrent(hostWithNewSignature) === true);
 
@@ -203,7 +206,27 @@ const inserted = asyncHost.slice(0, asyncMatch.index) + X.HOST_MARKER_FN + X.HOS
   asyncHost.slice(asyncMatch.index + asyncMatch[0].length);
 check('the patched async host still parses', (() => { try { new Function(inserted.replace(/\bawait\b/g, '')); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
 check('and the next activation sees it as current',
-  X.hostPatchCurrent(X.MARKER_THINK_MS + X.HOST_MARKER_CASE + X.HOST_CASE_SNIPPET + inserted) === true);
+  X.hostPatchCurrent(X.MARKER_THINK_MS + X.HOST_MARKER_CASE + X.HOST_CASE_VERSION +
+    X.HOST_CASE_SNIPPET + X.HOST_MARKER_CASE_END + inserted) === true);
+
+// ---- the dispatcher switch, whatever the message local is called ---------
+const switchHost = 'class A{async processRequest($q,$j){switch($q.request.type){case"init":{return 1}}}}';
+const sw = X.findHostSwitch(switchHost);
+check('the dispatcher switch is found through the method and .request.type',
+  !!sw && switchHost.slice(sw.at, sw.at + 10) === 'case"init"', sw && String(sw.at));
+check('the snippet follows the build\'s own message local',
+  X.hostCaseSnippet('$q').includes('$q.request.files') && !X.hostCaseSnippet('$q').includes('$.request'),
+  X.hostCaseSnippet('$q').slice(0, 40));
+check('a second dispatcher is refused rather than guessed at',
+  X.findHostSwitch(switchHost + switchHost) === null);
+check('a dead protocol case is not needed', !switchHost.includes('open_file_diffs'));
+const swHead = switchHost.slice(0, sw.at) + X.HOST_MARKER_CASE + X.HOST_CASE_VERSION +
+  X.hostCaseSnippet(sw.local) + X.HOST_MARKER_CASE_END + switchHost.slice(sw.at);
+check('the case block sits at the head of the dispatcher switch',
+  swHead.includes('switch($q.request.type){/*cc-cf-host-case*//*cc-cf-host-case-v2*/case"cc_review"'),
+  swHead.slice(sw.at - 20, sw.at + 60));
+check('stripping the block restores the official text byte for byte',
+  X.unpatchHost(swHead) === switchHost, JSON.stringify(X.unpatchHost(swHead).slice(0, 80)));
 
 // ---- the record copy keeps the thinking duration -------------------------
 const normSite =
