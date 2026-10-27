@@ -17,6 +17,7 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   REPLACE_A, REPLACE_B, MARKER_D, D_INSERT, ANCHOR_E_SHAPE, SESSION_CAPTURE_BODY,
   CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D,
   ANCHOR_THINK, THINK_FALLBACK, THINK_REPLACE, THINK_TAIL, MARKER_THINK_FN,
+  ANCHOR_THINK_MS, THINK_MS_INSERT, MARKER_THINK_MS, unpatchHost,
   hostPatchCurrent, HOST_REPLACE_CASE, HOST_CASE_SNIPPET, HOST_MARKER_FN, HOST_FN, HOST_MARKER_CASE, HOST_FN_ANCHOR_SHAPE,
   applyRowCap, stripRowCap, ROWCAP_MARK
 };`;
@@ -169,7 +170,7 @@ check('an older host body is not current', X.hostPatchCurrent(staleHost) === fal
 // current" by that spelling made 2.1.311 look unfinished forever, which
 // re-patched it and asked for a reload on every window start.
 const hostWithNewSignature =
-  X.HOST_REPLACE_CASE + X.HOST_MARKER_FN + X.HOST_FN + 'function fr1($,J){';
+  X.MARKER_THINK_MS + X.HOST_REPLACE_CASE + X.HOST_MARKER_FN + X.HOST_FN + 'function fr1($,J){';
 check('a host carrying the current body is current, whatever the next function is called',
   X.hostPatchCurrent(hostWithNewSignature) === true);
 
@@ -186,7 +187,15 @@ const inserted = asyncHost.slice(0, asyncMatch.index) + X.HOST_MARKER_FN + X.HOS
   asyncHost.slice(asyncMatch.index + asyncMatch[0].length);
 check('the patched async host still parses', (() => { try { new Function(inserted.replace(/\bawait\b/g, '')); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
 check('and the next activation sees it as current',
-  X.hostPatchCurrent(X.HOST_MARKER_CASE + X.HOST_CASE_SNIPPET + inserted) === true);
+  X.hostPatchCurrent(X.MARKER_THINK_MS + X.HOST_MARKER_CASE + X.HOST_CASE_SNIPPET + inserted) === true);
+
+// ---- the record copy keeps the thinking duration -------------------------
+const normSite =
+  'return{type:$.type,uuid:$.uuid,session_id:$.sessionId,message:$.message,parent_tool_use_id:J??null,parent_agent_id:Q??null,...$.x}';
+const normPatched = normSite.replace(X.ANCHOR_THINK_MS, (m, r) => m + X.THINK_MS_INSERT(r));
+check('the host record copy carries the thinking duration',
+  normPatched.includes(X.MARKER_THINK_MS + 'thinkingDurationMs:$.thinkingDurationMs,'), normPatched.slice(0, 120));
+check('and stripping puts the official shape back', X.unpatchHost(normPatched) === normSite);
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
 process.exit(fails ? 1 : 0);

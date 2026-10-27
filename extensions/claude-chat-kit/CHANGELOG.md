@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.44] - 2026-10-27
+
+### Fixed
+
+- **Thinking durations still showed as plain "Thinking" for reopened turns.**
+  0.11.43 read the duration from the record, but the host forwards the view a
+  rebuilt copy of each transcript record, written field by field — the timing
+  was dropped before the page could see it, so only the turns this window
+  streamed had a number. Both copies of that builder (local and remote) now
+  carry `thinkingDurationMs` through, matched on the fields they copy
+  (`type/uuid/session_id/message/parent_tool_use_id/parent_agent_id`) rather
+  than on their minified names. Removing it restores the official shape.
+
 ## [0.11.43] - 2026-10-27
 
 ### Added

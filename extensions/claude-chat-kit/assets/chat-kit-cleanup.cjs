@@ -250,6 +250,8 @@ function stripHost(src) {
     }
   };
   cut(HOST_CASE_MARKER, HOST_CASE_END);
+  // Thinking duration carried through the host's field-by-field record copy.
+  out = out.replace(/,?\/\*cc-think-ms\*\/thinkingDurationMs:[A-Za-z_$][\w$]*\.thinkingDurationMs/g, '');
   for (;;) {
     const at = out.indexOf(HOST_FN_MARKER);
     if (at < 0) break;

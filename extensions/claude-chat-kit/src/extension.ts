@@ -92,6 +92,15 @@ const THINK_FALLBACK = ':"Thinking"';
 const THINK_REPLACE = (block: string) => ":" + MARKER_THINK + "ccThinkAlt(" + block + ")";
 const THINK_TAIL =
   "\n;" + MARKER_THINK_FN + "\n;" + THINK_FN + "\n;" + MARKER_THINK_FN_END;
+// The host forwards a normalised copy of each transcript record to the view,
+// built field by field, so the timing the CLI stored is dropped before the
+// page can see it. Two copies of that builder exist (local and remote); both
+// get the field, matched on the fields they copy rather than their names.
+const MARKER_THINK_MS = "/*cc-think-ms*/";
+const ANCHOR_THINK_MS =
+  /\{type:([A-Za-z_$][\w$]*)\.type,uuid:\1\.uuid,session_id:\1\.sessionId,message:\1\.message,parent_tool_use_id:[A-Za-z_$][\w$]*\?\?null,parent_agent_id:[A-Za-z_$][\w$]*\?\?null,/g;
+const THINK_MS_INSERT = (src: string) =>
+  MARKER_THINK_MS + "thinkingDurationMs:" + src + ".thinkingDurationMs,";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
 const PATCH_GEN = "/*cc-changed-files-card-gen47*/";
 /** The generation this build writes, for the doctor's report. */
@@ -1321,11 +1330,24 @@ function unpatchHost(src: string): string {
     const to = at + HOST_MARKER_FN.length + hit.index;
     out = out.slice(0, at) + out.slice(to);
   }
+  // The thinking duration carried through the host's record copy.
+  out = out.replace(
+    new RegExp(
+      ",?" + MARKER_THINK_MS.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+        "thinkingDurationMs:[A-Za-z_$][\\w$]*\\.thinkingDurationMs",
+      "g",
+    ),
+    "",
+  );
   return out;
 }
 
 function isHostPatched(src: string): boolean {
-  return src.includes(HOST_MARKER_CASE) || src.includes(HOST_MARKER_FN);
+  return (
+    src.includes(HOST_MARKER_CASE) ||
+    src.includes(HOST_MARKER_FN) ||
+    src.includes(MARKER_THINK_MS)
+  );
 }
 
 function isPatched(src: string): boolean {
@@ -1551,7 +1573,8 @@ function hostPatchCurrent(onDisk: string): boolean {
     onDisk.includes(HOST_MARKER_CASE) &&
     onDisk.includes(HOST_CASE_SNIPPET) &&
     onDisk.includes(HOST_MARKER_FN) &&
-    onDisk.includes(HOST_FN)
+    onDisk.includes(HOST_FN) &&
+    onDisk.includes(MARKER_THINK_MS)
   );
 }
 
@@ -1589,6 +1612,17 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     } else {
       missing.push(HOST_MARKER_CASE);
       log(`host anchor ${HOST_MARKER_CASE} ${countOccurrences(out, HOST_CASE_INSERT)}× in ${name}`);
+    }
+    // Carry the thinking duration through the host's field-by-field copy of a
+    // transcript record; without it every thinking block read back from disk
+    // renders as plain "Thinking".
+    const normHits = out.match(ANCHOR_THINK_MS) || [];
+    if (normHits.length > 0) {
+      out = out.replace(ANCHOR_THINK_MS, (m, record) => m + THINK_MS_INSERT(record));
+      anchorHit = true;
+    } else {
+      missing.push(MARKER_THINK_MS);
+      log(`host anchor ${MARKER_THINK_MS} 0× in ${name}`);
     }
     // The helpers are declarations, so they can live at the end of the file
     // (hoisted for the handlers above) — the one position the official build
