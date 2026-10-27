@@ -411,11 +411,14 @@ search box and collapsed Notes footer.
   Submitting runs
   `claude plugin marketplace add <source> --scope <user|project|local>` in a
   terminal; the CLI performs the clone/fetch, validation and registration.
-  Refresh re-reads the new catalogue when it finishes.
+  The form locks while it runs and the catalogue re-reads when the command
+  finishes; Refresh is there if you ran the CLI yourself.
 - **Install** does not reimplement the fetcher. It asks for confirmation, then
   opens a terminal and runs
   `claude plugin install <name>@<marketplace> --scope <user|project|local>`, so
   the CLI performs the download, trust checks and cache writes in full view.
+  The button shows a locked "Installing…" until the command exits, then the
+  list re-reads from disk; the same applies to **Add marketplace**.
 - The toolbar **tier** decides both where `enabledPlugins` is written and
   which `--scope` the install/add commands use.
 - Plugin **files** are never edited here: they live in the plugin cache and are
