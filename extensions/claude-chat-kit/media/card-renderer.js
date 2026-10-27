@@ -2721,6 +2721,7 @@
     historyFor: null,
     historyCache: null,
     older: null,
+    composing: false,
   };
   var FIND_MAX = 400;
   var FIND_SKIP = {
@@ -3224,7 +3225,7 @@
     if (FIND.timer) clearTimeout(FIND.timer);
     FIND.timer = setTimeout(function () {
       FIND.timer = 0;
-      if (!FIND.open) return;
+      if (!FIND.open || FIND.composing) return;
       var value = FIND.input ? FIND.input.value : "";
       // Only a new query moves the viewport; a refresh of the same one leaves
       // the reader where they stepped to.
@@ -3273,8 +3274,19 @@
       close.textContent = "×";
       close.title = "Close find";
       input.addEventListener("input", scheduleFind);
+      // An IME owns the keystrokes until it commits. Swallowing Enter left the
+      // pinyin (with its `'` separators) in the box and searched for that, so
+      // a Chinese query found nothing and the bar looked broken.
+      input.addEventListener("compositionstart", function () {
+        FIND.composing = true;
+      });
+      input.addEventListener("compositionend", function () {
+        FIND.composing = false;
+        scheduleFind();
+      });
       input.addEventListener("keydown", function (ev) {
         if (!ev) return;
+        if (ev.isComposing || ev.keyCode === 229) return;
         if (ev.key === "Enter") {
           if (ev.preventDefault) ev.preventDefault();
           // With nothing painted, Enter is the reader asking "then where is it".

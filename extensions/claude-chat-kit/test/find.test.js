@@ -245,6 +245,24 @@ function type(ctx, text) {
     all && all.ranges.length === 1 && cur && cur.ranges.length === 1,
     (all && all.ranges.length) + ' + ' + (cur && cur.ranges.length));
 
+  // ---- an IME owns the keys until it commits -----------------------------
+  // Enter commits a pinyin composition. Swallowing it left "zhong'wen" in the
+  // box, searched for that, and made every Chinese query look like no match.
+  const input = inputOf(ctx);
+  input.dispatch('compositionstart', {});
+  type(ctx, "zhong'wen");
+  check('a composition in progress is not searched', ctx.find.state.query === 'BROWN',
+    String(ctx.find.state.query));
+  input.dispatch('keydown', { key: 'Enter', isComposing: true });
+  check('Enter during composition does not step the match',
+    ctx.find.state.index === 0, String(ctx.find.state.index));
+  input.dispatch('keydown', { key: 'Escape', isComposing: true });
+  check('Escape during composition leaves the bar open', ctx.find.state.open === true);
+  input.value = 'BROWN';
+  input.dispatch('compositionend', {});
+  check('the committed text is searched', ctx.find.state.matches.length === 2,
+    String(ctx.find.state.matches.length));
+
   // ---- next / previous ----------------------------------------------------
   const buttons = bar.childNodes.filter((c) => c.tagName === 'BUTTON');
   const next = buttons.find((b) => b.textContent === '↓');

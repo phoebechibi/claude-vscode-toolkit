@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.42] - 2026-10-27
+
+### Fixed
+
+- **Chinese input into the find bar never reached the search.** The input's
+  key handler consumed Enter and Escape unconditionally, but while an IME
+  composition is open those keys belong to the IME: Enter is the commit.
+  The composition was cancelled, the box kept the pinyin (with its `'`
+  separators) and the search ran for that, so every Chinese query reported no
+  matches. Keys are now ignored while `isComposing`/keyCode 229, and no search
+  runs against half-typed composition text.
+
 ## [0.11.41] - 2026-10-27
 
 ### Fixed
