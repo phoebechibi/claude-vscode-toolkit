@@ -13,7 +13,7 @@ const vm = require('vm');
 
 const { ART } = require('./helpers');
 const compiled = fs.readFileSync(path.join(ART, 'extension.js'), 'utf8') +
-  ';globalThis.__X={ANCHOR_D_SHAPE,ANCHOR_THINK,ANCHOR_THINK_MS,HOST_CASE_INSERT,isPatched,isHostPatched,findSessionComponent,findHostSwitch};';
+  ';globalThis.__X={ANCHOR_D_SHAPE,ANCHOR_THINK,ANCHOR_THINK_MS,HOST_CASE_INSERT,isPatched,isHostPatched,findSessionComponent,findHostSwitch,ANCHOR_TPL_CALL_SHAPE,ANCHOR_TPL_KICK_SHAPE,HOST_MGR_ANCHOR};';
 
 let fails = 0;
 const check = (n, c, x) => {
@@ -83,11 +83,18 @@ for (const b of builds) {
   const h = X.findHostSwitch(host) ? 1 : 0;
   const n = count(host, X.ANCHOR_THINK_MS);
   const t = count(web, X.ANCHOR_THINK);
+  const ts = count(web, X.ANCHOR_TPL_CALL_SHAPE);
+  const tk = count(web, X.ANCHOR_TPL_KICK_SHAPE);
+  // A plain string, not a regex: count it literally.
+  const mg = host.split(X.HOST_MGR_ANCHOR).length - 1;
   check(`${b.name}: connection init anchor`, d === 1, d + '×');
   check(`${b.name}: session component anchor`, e === 1, e + '×');
   check(`${b.name}: thinking label anchor`, t === 1, t + '×');
   check(`${b.name}: host dispatcher switch`, h === 1, h + '×');
   check(`${b.name}: record copy anchor`, n >= 1, n + '×');
+  check(`${b.name}: template call-site anchor`, ts === 1, ts + '×');
+  check(`${b.name}: template kick anchor`, tk === 1, tk + '×');
+  check(`${b.name}: host manager capture anchor`, mg === 1, mg + '×');
 }
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');

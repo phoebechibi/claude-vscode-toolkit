@@ -24,7 +24,8 @@ const check = (n, c, x) => {
 // ---- the finders, exactly as the extension compiles them ------------------
 const compiled = fs.readFileSync(path.join(ART, 'extension.js'), 'utf8') +
   ';globalThis.__X={ANCHOR_D_SHAPE,ANCHOR_THINK,ANCHOR_THINK_MS,HOST_SWITCH_SHAPE,' +
-  'HOST_SWITCH_SHAPE_LOOSE,HOST_CASE_INSERT,findSessionComponent,findHostSwitch,applyRowCap};';
+  'HOST_SWITCH_SHAPE_LOOSE,HOST_CASE_INSERT,findSessionComponent,findHostSwitch,applyRowCap,' +
+  'ANCHOR_TPL_CALL_SHAPE,ANCHOR_TPL_KICK_SHAPE,HOST_MGR_ANCHOR};';
 class EE { constructor() { this.event = () => () => ({ dispose() {} }); } fire() {} dispose() {} }
 const api = {
   EventEmitter: EE, ThemeColor: class {}, Uri: { file: (p) => ({ fsPath: p }) },
@@ -155,6 +156,16 @@ for (const b of builds) {
     count(host.out, X.ANCHOR_THINK_MS) === 2, count(host.out, X.ANCHOR_THINK_MS) + '×');
   check(`${b.name}: host dispatch protocol still present`,
     host.out.split(X.HOST_CASE_INSERT).length - 1 === 1);
+  // The template-tab anchors ride on property names and body shapes, which
+  // the rename pass leaves alone — on a renamed build they must still be
+  // exactly-one, since applyShapeOnce refuses ambiguity.
+  check(`${b.name}: template call-site anchor`,
+    count(web.out, X.ANCHOR_TPL_CALL_SHAPE) === 1, count(web.out, X.ANCHOR_TPL_CALL_SHAPE) + '×');
+  check(`${b.name}: template kick anchor`,
+    count(web.out, X.ANCHOR_TPL_KICK_SHAPE) === 1, count(web.out, X.ANCHOR_TPL_KICK_SHAPE) + '×');
+  check(`${b.name}: host manager capture anchor`,
+    host.out.split(X.HOST_MGR_ANCHOR).length - 1 === 1,
+    (host.out.split(X.HOST_MGR_ANCHOR).length - 1) + '×');
 
   // ---- the row cap is raised AND its gate widened on the renamed text ---
   const capped = X.applyRowCap(web.out, 1200);

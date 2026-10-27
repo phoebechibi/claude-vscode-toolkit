@@ -136,6 +136,8 @@ function stripBundle(src) {
     '/*cc-cf-diffs*/' + OLD_DIFFS,
     '/*cc-cf-diffs-live*/' + OLD_DIFFS,
     '/*cc-cf-open*/' + OLD_OPEN,
+    '\n;/*cc-changed-files-card-gen51*/',
+    '\n;/*cc-changed-files-card-gen50*/',
     '\n;/*cc-changed-files-card-gen48*/',
     '\n;/*cc-changed-files-card-gen47*/',
     '\n;/*cc-changed-files-card-gen46*/',
@@ -197,6 +199,9 @@ function stripBundle(src) {
     '$1)return{messages:$,removedIndices:[]}',
   );
   for (const snip of anchored) out = out.split(snip).join('');
+  // Generation markers are numbered, so one pattern covers every past and
+  // future bump without the list above having to grow.
+  out = out.replace(/\n;\/\*cc-changed-files-card-gen\d+\*\//g, '');
   // Session capture written against whatever the component's locals were
   // called (0.11.40+), so it is removed by marker rather than by spelling.
   out = out.replace(/\/\*cc-cf-session\*\/try\{window\.__ccSession=[A-Za-z_$][\w$]*\}catch\(e\)\{\}/g, '');
@@ -225,7 +230,30 @@ function stripBundle(src) {
     '',
   );
   out = out.split('sendInput($,J,Z,X){/*cc-cf-open*/').join('sendInput($,J,Z,X){');
+  // The composer call-site wrap (0.11.50+) rewrites one official expression in
+  // place; put the original text back whatever the build called its locals.
+  out = out.replace(
+    /await \(await ccTplAsk\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\)\?void 0:([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},\{inlinePastes:([A-Za-z_$][\w$]*)\}\)/g,
+    'await $1.send($2,$3,$4,{kind:"human"},{inlinePastes:$5})',
+  );
+  // ccTplAsk: an appended block at end of file (0.11.50+), separator included.
+  for (;;) {
+    const at = out.indexOf('/*cc-tpl-fn*/');
+    if (at < 0) break;
+    const end = out.indexOf('/*cc-tpl-fn-end*/', at);
+    if (end < 0) break;
+    const from = out.lastIndexOf('\n;', at);
+    const tailAt = end + '/*cc-tpl-fn-end*/'.length;
+    const next = out.slice(tailAt, tailAt + 2);
+    const to = next === '\n;' ? tailAt : out.charAt(tailAt) === '\n' ? tailAt + 1 : tailAt;
+    out = out.slice(0, from >= 0 && from > at - 8 ? from : at) + out.slice(to);
+  }
+  // The template-tab inserts are marker-delimited blocks (0.11.47+), so the
+  // cut does not depend on the names the patch captured. gen49–51 also wrote
+  // a send() intercept this build no longer inserts; its pair strips those.
   for (const [open, close] of [
+    ['/*cc-tpl-send*/', '/*cc-tpl-send-end*/'],
+    ['/*cc-tpl-kick*/', '/*cc-tpl-kick-end*/'],
     ['/*cc-changed-files-card-start*/', '/*cc-changed-files-card-end*/'],
     ['/*cc-chat-polish-start*/', '/*cc-chat-polish-end*/'],
   ]) {
@@ -260,6 +288,13 @@ function stripHost(src) {
   cut(HOST_CASE_MARKER, HOST_CASE_END_MARK);
   out = out.split(HOST_CASE_END_MARK).join('');
   cut(HOST_CASE_MARKER, HOST_CASE_END);
+  // The webview script URI cache tag (0.11.51+), ours for every generation.
+  out = out.replace(/\.with\(\{query:"ccg=gen\d+"\}\)/g, '');
+  // The template handoff's session-manager capture: an exact one-line splice
+  // in front of a stable property-name anchor (0.11.47+).
+  out = out
+    .split('claudeTabs(){/*cc-cf-host-mgr*/try{globalThis.__ccTplMgr=this;}catch(e){}')
+    .join('claudeTabs(){');
   // Thinking duration carried through the host's field-by-field record copy.
   out = out.replace(/,?\/\*cc-think-ms\*\/thinkingDurationMs:[A-Za-z_$][\w$]*\.thinkingDurationMs/g, '');
   for (;;) {

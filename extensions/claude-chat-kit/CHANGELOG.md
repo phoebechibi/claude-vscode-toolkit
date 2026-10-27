@@ -7,6 +7,153 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.58] - 2026-10-28
+
+### Added
+
+- **Copy Session ID** in the Claude tab's right-click / "···" menu (the same
+  `webview/context` surface the official extension contributes to). Resolves
+  the focused session through the session-manager reference the template
+  feature captures, with a single-bound-session fallback.
+- **Self-adaptation after extension updates**: an `extensions.onDidChange`
+  hook re-runs the installer, so an official Claude Code auto-update that
+  swaps in a pristine bundle is patched on disk immediately and the next
+  reload comes up with every feature attached — no manual Re-apply.
+
+## [0.11.57] - 2026-10-28
+
+### Changed
+
+- The template handoff spawns the session manager's **New session** window
+  (`claude-vscode.primaryEditor.open`, full-editor layout) instead of the
+  narrow panel tab.
+
+## [0.11.56] - 2026-10-28
+
+### Changed
+
+- The pinned+locked shape is **recorded, not enforced**: the field-verified
+  mismatch between the tab bar's lock/pin icons and the `TabGroup.lock` /
+  `Tab.isPinned` API made the gate refuse setups that looked correct on
+  screen. The single-blank census remains the only gate, and every ask now
+  logs the observed per-group shape (`template shape: [-P] …`). Prompts
+  started from the sidebar chat hand off too.
+
+## [0.11.55] - 2026-10-28
+
+### Changed
+
+- The template check moved from "the active tab is pinned in a locked group"
+  to "a pinned Claude tab in a locked group exists" — the active-tab
+  correlation refused prompts sent from the sidebar chat.
+
+## [0.11.54] - 2026-10-28
+
+### Added
+
+- Template verdicts are also appended to
+  `~/.claude/hooks/.changed-files-state/template.log`, so a failed handoff is
+  diagnosable from the file system alone.
+
+## [0.11.53] - 2026-10-28
+
+### Fixed
+
+- The doctor's cache-tag check read the webview file while the tag lives on
+  the host file, reporting `not applied` for a fully patched install.
+
+## [0.11.52] - 2026-10-28
+
+### Fixed
+
+- The blank test counts **user records** ("no question asked yet"), not
+  transcript rows — placeholder rows on a fresh page silently disarmed the
+  handoff — and probes once per page when a send lands on a non-blank
+  session.
+
+## [0.11.51] - 2026-10-28
+
+### Fixed
+
+- **The patched webview may never have been loading.** The official
+  `getHtmlForWebview` builds the chat script URI without any version input,
+  and VS Code's webview service worker caches resources by URL — an in-place
+  patched bundle keeps the same URL it had before patching, so a window can
+  keep running the pre-patch copy while the doctor reports the disk as fully
+  current. The script URI now carries this build's generation
+  (`?ccg=genN`), so every generation is a new URL and a fresh fetch; the tag
+  is stripped on restore and reported in the doctor (`script cache tag`).
+- Every loaded chat page now announces the generation it is actually running
+  (`webview gen: …` in the output channel), which turns "is the window on the
+  patched code?" from a guess into a log line. Patch generation gen53; host
+  case block v6.
+
+## [0.11.50] - 2026-10-28
+
+### Changed
+
+- **The template handoff intercepts at the composer's own send call**, the one
+  line a typed prompt provably executes (`await $.send(…,{kind:"human"},
+  {inlinePastes:…})`), instead of a store `send()` method found by body shape
+  that nothing proved the composer actually reaches. A refusal or a blocked
+  guard falls through to the original call on the same line. The spawned
+  tab's kick sends through the store directly and no longer needs a flag to
+  dodge the intercept. The gen49–51 store inserts are stripped on upgrade.
+  Patch generation gen52.
+- Every blocked handoff now probes `template ask blocked: …` with the guard
+  snapshot (attachments / pastes / cooldown), and a broken host route probes
+  its error — a handoff that does not happen always leaves a line behind.
+
+## [0.11.49] - 2026-10-28
+
+### Changed
+
+- Every still-blank send that does not ask the host now emits one
+  `template ask blocked: …` probe line to the output channel with the exact
+  guard snapshot (kick / cooldown / attachments / pastes), so "the handoff
+  did not happen" is always explained by a log line — including the case
+  where the running chat window is still on the previous patch generation.
+  Patch generation gen51; host case block v5.
+
+## [0.11.48] - 2026-10-28
+
+### Fixed
+
+- **The template tab never fired**: the send intercept treated the composer's
+  second and third arguments as "the user attached something", but the
+  composer routinely passes an empty attachments **array** (truthy) and an
+  IDE-context flag that is routinely `true` — every plain prompt kept running
+  in place. The guard now tests by content: only a non-empty attachment list
+  or actual inline pastes keep a prompt in the template tab. Patch generation
+  gen50; host case block v4.
+- The host case and the kept-in-place probe now log one line each to the
+  output channel (`template: …`), so a handoff that did not happen says why.
+
+## [0.11.47] - 2026-10-28
+
+### Added
+
+- **Template tab（模板会话）**: a pinned Claude tab in a locked editor group can
+  work as a launcher. While that tab is still empty, the first prompt typed
+  into it is not run there — the extension hands it to a fresh conversation
+  tab created through the official `claude-vscode.editor.open` path with the
+  prompt as `initialPrompt`, so the new tab opens right after the pinned one
+  in the same locked group and starts answering immediately; the pinned tab
+  stays blank and launches the next question the same way. It fires only when
+  the sending tab is pinned, its group is locked, and it is the single
+  sessionless Claude tab in the window; anything else (attachments, a
+  selected text, other blanks on screen, the feature off in settings) runs
+  the prompt in place. `claudeChatKit.templateTab` (default on) takes effect
+  immediately, no reload needed.
+- Two new webview inserts implement the handoff: the transcript store's
+  `send()` asks the host to delegate while the session has no messages, and
+  the spawned tab auto-sends its parked `initialPrompt` once (official
+  behavior only prefills the composer — if that anchor ever stops matching,
+  the prompt simply waits for Enter). A new host case (`cc_delegate`) holds
+  the verdict logic, and a one-line capture on the session manager's
+  `claudeTabs()` gives it access to the cross-tab census. Patch generation
+  moves to gen49, the host case block to v3; both strip back byte-for-byte.
+
 ## [0.11.46] - 2026-10-27
 
 ### Changed

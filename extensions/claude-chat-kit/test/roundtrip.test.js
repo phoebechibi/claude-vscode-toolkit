@@ -20,6 +20,10 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   ANCHOR_THINK_MS, THINK_MS_INSERT, MARKER_THINK_MS, unpatchHost,
   hostPatchCurrent, HOST_CASE_SNIPPET, HOST_MARKER_FN, HOST_FN, HOST_MARKER_CASE, HOST_FN_ANCHOR_SHAPE,
   HOST_MARKER_CASE_END, HOST_CASE_VERSION, findHostSwitch, hostCaseSnippet,
+  HOST_MGR_CAPTURE, HOST_MGR_ANCHOR, HOST_CCG_QUERY,
+  MARKER_TPL_SEND, MARKER_TPL_SEND_END, MARKER_TPL_KICK, MARKER_TPL_KICK_END,
+  MARKER_TPL_FN, MARKER_TPL_FN_END,
+  ANCHOR_TPL_CALL_SHAPE, ANCHOR_TPL_KICK_SHAPE, tplCallReplace, tplKickInsert, TPL_FN,
   applyRowCap, stripRowCap, ROWCAP_MARK
 };`;
 
@@ -189,7 +193,8 @@ check('an older host body is not current', X.hostPatchCurrent(staleHost) === fal
 // re-patched it and asked for a reload on every window start.
 const hostWithNewSignature =
   X.MARKER_THINK_MS + X.HOST_MARKER_CASE + X.HOST_CASE_VERSION + X.HOST_CASE_SNIPPET +
-  X.HOST_MARKER_CASE_END + X.HOST_MARKER_FN + X.HOST_FN + 'function fr1($,J){';
+  X.HOST_MARKER_CASE_END + X.HOST_MARKER_FN + X.HOST_FN + X.HOST_MGR_CAPTURE +
+  '.with({query:' + X.HOST_CCG_QUERY + '})' + 'function fr1($,J){';
 check('a host carrying the current body is current, whatever the next function is called',
   X.hostPatchCurrent(hostWithNewSignature) === true);
 
@@ -207,7 +212,66 @@ const inserted = asyncHost.slice(0, asyncMatch.index) + X.HOST_MARKER_FN + X.HOS
 check('the patched async host still parses', (() => { try { new Function(inserted.replace(/\bawait\b/g, '')); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
 check('and the next activation sees it as current',
   X.hostPatchCurrent(X.MARKER_THINK_MS + X.HOST_MARKER_CASE + X.HOST_CASE_VERSION +
-    X.HOST_CASE_SNIPPET + X.HOST_MARKER_CASE_END + inserted) === true);
+    X.HOST_CASE_SNIPPET + X.HOST_MARKER_CASE_END + X.HOST_MGR_CAPTURE +
+    '.with({query:' + X.HOST_CCG_QUERY + '})' + inserted) === true);
+
+// ---- the template-tab inserts ---------------------------------------------
+// Both pieces wrap captured minified names, so the checks build them against
+// a synthetic call-site / prefill spelling and require the markers to delimit
+// them exactly (that is what the strip relies on).
+const callLine = 'await $.send(K1,B,k1,{kind:"human"},{inlinePastes:Y1}),N1()';
+const callHit = X.ANCHOR_TPL_CALL_SHAPE.exec(callLine);
+check('the tpl-call anchor matches its shape',
+  !!callHit && callHit.slice(1).join(',') === '$,K1,B,k1,Y1', callHit && callHit[0]);
+const callWrapped = callHit ? X.tplCallReplace(callHit[1], callHit[2], callHit[3], callHit[4], callHit[5]) : '';
+check('the wrapped call parses inside the handler', (() => {
+  try {
+    new Function('$', 'K1', 'B', 'k1', 'Y1', 'N1', 'ccTplAsk',
+      'return (async()=>{' + callWrapped + ',N1()})');
+    return true;
+  } catch (e) { console.log('  syntax: ' + e.message); return false; }
+})());
+check('stripping the wrap restores the official call', (() => {
+  const restored = ('x;(async()=>{' + callWrapped + '})')
+    .replace(/await \(await ccTplAsk\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\)\?void 0:([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},\{inlinePastes:([A-Za-z_$][\w$]*)\}\)/g,
+      'await $1.send($2,$3,$4,{kind:"human"},{inlinePastes:$5})');
+  return restored === 'x;(async()=>{await $.send(K1,B,k1,{kind:"human"},{inlinePastes:Y1})})';
+})());
+check('the ccTplAsk helper parses and is marker-delimited', (() => {
+  try { new Function(X.TPL_FN); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; }
+})());
+const kickLine = 'i(()=>{if(s4)q.current?.setInputText(s4),$.initialPrompt.value=void 0},[$,s4])';
+const kickHit = X.ANCHOR_TPL_KICK_SHAPE.exec(kickLine);
+check('the tpl-kick anchor matches its shape', !!kickHit && kickHit[1] === 'q' && kickHit[3] === '$',
+  kickHit && kickHit.slice(1).join(','));
+const kickIns = kickHit ? X.tplKickInsert(kickHit[1], kickHit[2], kickHit[3]) : '';
+check('the kick insert is marker-delimited',
+  kickIns.startsWith(X.MARKER_TPL_KICK) && kickIns.endsWith(X.MARKER_TPL_KICK_END));
+check('the kick insert parses inside the effect', (() => {
+  try {
+    new Function(kickLine.replace(
+      'q.current?.setInputText(s4),$.initialPrompt.value=void 0',
+      'q.current?.setInputText(s4),$.initialPrompt.value=void 0' + kickIns,
+    ));
+    return true;
+  } catch (e) { console.log('  syntax: ' + e.message); return false; }
+})());
+
+// ---- the appended tail, in the exact order patchBundles writes it ---------
+// card → generation → think helpers → tpl helpers → polish. A strip that eats
+// one byte of a neighbour's separator (the tpl block sits right before the
+// polish segment) leaves the polish splice unable to match — assert the
+// layout strips back byte-for-byte.
+const tailLayout =
+  'PREFIX' +
+  '\n;/*cc-changed-files-card-start*/BODY/*cc-changed-files-card-end*/' +
+  '\n;/*cc-changed-files-card-gen55*/' +
+  '\n;/*cc-think-fn*/THINKBODY/*cc-think-fn-end*/' +
+  '\n;/*cc-tpl-fn*/TPLBODY/*cc-tpl-fn-end*/' +
+  '\n;/*cc-chat-polish-start*/POLISHBODY/*cc-chat-polish-end*/\n';
+const tailStripped = X.unpatchSurgical(tailLayout);
+check('the appended tail strips back to the prefix byte-for-byte',
+  tailStripped === 'PREFIX\n', JSON.stringify(tailStripped.slice(0, 80)));
 
 // ---- the dispatcher switch, whatever the message local is called ---------
 const switchHost = 'class A{async processRequest($q,$j){switch($q.request.type){case"init":{return 1}}}}';
@@ -223,7 +287,7 @@ check('a dead protocol case is not needed', !switchHost.includes('open_file_diff
 const swHead = switchHost.slice(0, sw.at) + X.HOST_MARKER_CASE + X.HOST_CASE_VERSION +
   X.hostCaseSnippet(sw.local) + X.HOST_MARKER_CASE_END + switchHost.slice(sw.at);
 check('the case block sits at the head of the dispatcher switch',
-  swHead.includes('switch($q.request.type){/*cc-cf-host-case*//*cc-cf-host-case-v2*/case"cc_review"'),
+  swHead.includes('switch($q.request.type){/*cc-cf-host-case*//*cc-cf-host-case-v10*/case"cc_review"'),
   swHead.slice(sw.at - 20, sw.at + 60));
 check('stripping the block restores the official text byte for byte',
   X.unpatchHost(swHead) === switchHost, JSON.stringify(X.unpatchHost(swHead).slice(0, 80)));

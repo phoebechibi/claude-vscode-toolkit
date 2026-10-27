@@ -111,7 +111,7 @@ const ANCHOR_THINK_MS =
 const THINK_MS_INSERT = (src: string) =>
   MARKER_THINK_MS + "thinkingDurationMs:" + src + ".thinkingDurationMs,";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen48*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen55*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
@@ -191,6 +191,27 @@ const POLISH_CLOSE = "/*cc-chat-polish-end*/";
 const HOST_MARKER_CASE = "/*cc-cf-host-case*/";
 const HOST_MARKER_FN = "/*cc-cf-host-fn*/";
 const HOST_MARKER_FN_END = "/*cc-cf-host-fn-end*/";
+// The cc_delegate case needs the session manager (owner of `sessionPanels` and
+// `claudeTabs`), but the dispatcher it lives in is a per-panel comms object
+// (class F0 extends the transport class yY) that never holds a manager
+// reference. `claudeTabs()` is a one-line manager method that reads the tab
+// groups and runs on every tab change, so capturing `this` there keeps a
+// current reference from the first tab event after every window start —
+// anchored on the property name, which minification does not rename.
+const HOST_MARKER_MGR = "/*cc-cf-host-mgr*/";
+const HOST_MGR_ANCHOR = "claudeTabs(){";
+const HOST_MGR_CAPTURE =
+  HOST_MGR_ANCHOR + HOST_MARKER_MGR + "try{globalThis.__ccTplMgr=this;}catch(e){}";
+// The webview's script URI is built without any version input, and VS Code's
+// webview service worker caches resources by URL — so an in-place patched
+// bundle (same extension path, same URL) can keep serving the copy cached
+// under that URL from before the patch, no matter how current the disk is.
+// Tag the URI with this build's generation: a new gen is a new URL and a
+// fresh fetch. The host code itself is loaded fresh on every window start,
+// so the tag always reflects what this activation wrote.
+const HOST_CCG_ANCHOR = '"webview","index.js"),';
+const HOST_CCG_QUERY = '"ccg=' + PATCH_GEN_NAME + '"';
+const HOST_CCG_RE = /\.with\(\{query:"ccg=gen\d+"\}\)/g;
 /** claude-ui-tweaks splices its segment from end-of-file, so ours must sit before it. */
 const FOREIGN_TAIL = "/*cc-session-tweaks-start*/";
 
@@ -330,7 +351,91 @@ const ANCHOR_D = "async requestInit(){";
 const ANCHOR_D_SHAPE = /(?:async\s+)?requestInit\(\)\{/;
 const OPEN_HEAD = "window.__ccFileOpen=(p,l)=>";
 const EARLY_SNIPPET = CHANNEL_SNIPPET + SESSION_SNIPPET;
-const D_INSERT = MARKER_D + EARLY_SNIPPET + BRIDGE;
+// Announce which generation this running page was built from, once per
+// connection: the one honest answer to "is the window running the patched
+// code the doctor says is on disk".
+const GEN_REPORT =
+  'try{this.sendRequest({type:"cc_gen",gen:"' + PATCH_GEN_NAME + '"}).then(function(){},function(){});}catch(e){}';
+const D_INSERT = MARKER_D + GEN_REPORT + EARLY_SNIPPET + BRIDGE;
+
+// The template tab: a pinned Claude tab in a locked group that never runs a
+// session of its own. Its first prompt is handed to a fresh conversation tab
+// (the official "new conversation" path, carrying the prompt as initialPrompt)
+// and the template stays blank so it can launch the next one.
+const MARKER_TPL_SEND = "/*cc-tpl-send*/";
+const MARKER_TPL_SEND_END = "/*cc-tpl-send-end*/";
+const MARKER_TPL_KICK = "/*cc-tpl-kick*/";
+const MARKER_TPL_KICK_END = "/*cc-tpl-kick-end*/";
+const MARKER_TPL_FN = "/*cc-tpl-fn*/";
+const MARKER_TPL_FN_END = "/*cc-tpl-fn-end*/";
+// The intercept lives at the one place that cannot be misidentified: the
+// composer submit handler's own send call (`await $.send(text, attachments,
+// ideContextFlag, {kind:"human"}, {inlinePastes}),scroll()`), anchored by the
+// two literal argument objects. Earlier attempts hooked the store's send()
+// pipeline by body shape — the only method matching it is the right pipeline,
+// but nothing proved the composer reaches it, and a silent miss looks exactly
+// like a refused handoff. Here the match is the call itself; whatever object
+// owns it, this line is what a typed prompt executes.
+const ANCHOR_TPL_CALL_SHAPE =
+  /await ([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},\{inlinePastes:([A-Za-z_$][\w$]*)\}\)/;
+const tplCallReplace = (r: string, t: string, a: string, q: string, p: string): string =>
+  "await (await ccTplAsk(" + r + "," + t + "," + a + "," + p + "))?void 0:" +
+  r + ".send(" + t + "," + a + "," + q + ',{kind:"human"},{inlinePastes:' + p + "})";
+// The spawned tab's initialPrompt: the official view parks it in a preact
+// effect that copies it into the composer and clears the signal. Matched by
+// that statement's shape; 80ms later, if the session is still empty, the
+// prompt is cleared from the composer and sent through the store pipeline —
+// which no longer intercepts anything, so a kicked send always really sends.
+// A missed anchor degrades to the official behavior: prefilled, waiting for
+// Enter.
+const ANCHOR_TPL_KICK_SHAPE =
+  /([A-Za-z_$][\w$]*)\.current\?\.setInputText\(([A-Za-z_$][\w$]*)\),([A-Za-z_$][\w$]*)\.initialPrompt\.value=void 0/;
+const tplKickInsert = (c: string, p: string, st: string): string =>
+  MARKER_TPL_KICK +
+  ";try{var _ccS=" + st + ",_ccP=" + p + ",_ccC=" + c + ";" +
+  'if(_ccP&&typeof _ccP==="string"&&_ccS&&typeof _ccS.send==="function"){' +
+  "setTimeout(function(){try{" +
+  'if(!_ccP.trim())return;' +
+  "var _ccMs=_ccS.messages&&Array.isArray(_ccS.messages.value)?_ccS.messages.value:null;" +
+  'if(_ccMs&&_ccMs.some(function(m){return m&&m.type==="user";}))return;' +
+  'if(_ccC&&_ccC.current&&typeof _ccC.current.setInputText==="function")_ccC.current.setInputText("");' +
+  '_ccS.send(_ccP,void 0,void 0,{kind:"human"},void 0);' +
+  "}catch(e){}},80);}}catch(e){}" +
+  MARKER_TPL_KICK_END;
+// ccTplAsk, appended at the end of the bundle next to ccThinkLabel (hoisted,
+// so the mid-file call site can reference it). Only still-blank sessions
+// engage: anything with history returns immediately. A blocked handoff probes
+// once with the reason; an error probes too, so a broken route says itself in
+// the output channel instead of failing silently.
+const TPL_FN =
+  "async function ccTplAsk(store,text,att,pastes){" +
+  "try{" +
+  'if(!store||typeof text!=="string"||!text.trim())return false;' +
+  // "Blank" means no question has been asked yet — no user record in the
+  // transcript — not a zero-length array: fresh pages can carry non-user
+  // placeholder rows that would otherwise silently disarm the handoff.
+  "var msgs=store.messages&&Array.isArray(store.messages.value)?store.messages.value:null;" +
+  "var blank=!msgs||!msgs.some(function(m){return m&&m.type===\"user\";});" +
+  "if(!blank){" +
+  'if(!window.__ccTplNb){window.__ccTplNb=1;try{store.getConnection().then(function(l){l.sendRequest({type:"cc_delegate_probe",nonblank:msgs.length}).then(function(){},function(){});},function(){});}catch(e){}}' +
+  "return false;}" +
+  "var att1=att&&att.length,ip1=pastes&&pastes.inlinePastes&&pastes.inlinePastes.length," +
+  "cold=!!(window.__ccTplAt&&Date.now()-window.__ccTplAt<800);" +
+  "if(att1||ip1||cold){" +
+  'try{store.getConnection().then(function(l){l.sendRequest({type:"cc_delegate_probe",att:att1?1:0,ip:ip1?1:0,cold:cold?1:0}).then(function(){},function(){});},function(){});}catch(e){}' +
+  "return false;}" +
+  "window.__ccTplAt=Date.now();" +
+  "var l2=await store.getConnection();" +
+  'var r=await l2.sendRequest({type:"cc_delegate",text:text});' +
+  "if(r&&r.delegated)return true;" +
+  "window.__ccTplAt=0;" +
+  "return false;" +
+  "}catch(e){" +
+  "window.__ccTplAt=0;" +
+  'try{if(store&&store.getConnection)store.getConnection().then(function(l){l.sendRequest({type:"cc_delegate_probe",err:1}).then(function(){},function(){});},function(){});}catch(e2){}' +
+  "return false;}}";
+const TPL_TAIL =
+  "\n;" + MARKER_TPL_FN + "\n;" + TPL_FN + "\n;" + MARKER_TPL_FN_END;
 
 
 const LEGACY_SNIPPET = "/*cc-cf-open*/" + OLD_OPEN_SNIPPET;
@@ -349,7 +454,7 @@ const HOST_SWITCH_SHAPE_LOOSE = /switch\(([A-Za-z_$][\w$]*)\.request\.type\)\{/;
 const HOST_CASE_INSERT = 'case"open_file_diffs":';
 const HOST_MARKER_CASE_END = "/*cc-cf-host-case-end*/";
 /** Bumped when the case bodies change, so an old install is re-patched once. */
-const HOST_CASE_VERSION = "/*cc-cf-host-case-v2*/";
+const HOST_CASE_VERSION = "/*cc-cf-host-case-v10*/";
 // Returns how many diffs were actually opened: `openFileDiffs` silently does
 // nothing when every entry is unchanged, and the card turns that into
 // "open the file instead" rather than a click that appears to do nothing.
@@ -452,7 +557,43 @@ const HOST_CASE_SNIPPET =
   'try{await this.closeChannel(g,!1);}catch(e){}' +
   'await new Promise(function(r){setTimeout(r,150);});' +
   'const rw=await ccTruncateSession(sid,$.request.at);' +
-  'return Object.assign({type:"cc_rewind_response",session:sid},rw);}';
+  'return Object.assign({type:"cc_rewind_response",session:sid},rw);}' +
+  // The template tab's handoff. The sending store asked on behalf of a still
+  // empty session; the host decides with facts the webview cannot see. Every
+  // refusal is conservative: the prompt just runs in the template tab as if
+  // the feature were off. This dispatcher's `this` is the panel's own comms
+  // (an F0), which only knows its own channels — the cross-tab census needs
+  // the session manager, captured by the host mgr patch below. The census is
+  // session bindings, not tab titles: `sessionPanels` gains the spawned tab's
+  // session within a beat of its launch, which re-arms the next handoff
+  // without waiting for a generated title.
+  'case"cc_delegate":{' +
+  'if(ccV().workspace.getConfiguration("claudeChatKit").get("templateTab")===false){ccLogX("template no: setting off");return {type:"cc_delegate_response",delegated:false};}' +
+  // The pinned+locked shape is RECORDED, not enforced: VS Code\'s own UI can
+  // show a lock and a pin on a tab whose API state reads unpinned/unlocked
+  // (observed in the field), and gating on an unreadable signal just refuses
+  // forever. The census below is the real gate — the sender is the single
+  // blank Claude tab or the handoff does not happen.
+  'const v8=ccV(),t8=v8.window.tabGroups,' +
+  'c8=w8=>!!w8&&!!w8.input&&typeof w8.input.viewType==="string"&&w8.input.viewType.includes("claudeVSCodePanel"),' +
+  'm8=globalThis.__ccTplMgr;' +
+  'ccLogX("template shape: "+(t8.all.map(q9=>"["+(q9.lock?"L":"-")+q9.tabs.map(t9=>c8(t9)?(t9.isPinned?"P":"c"):"o").join("")+"]").join(" ")||"none"));' +
+  'if(!m8||typeof m8.claudeTabs!=="function"||!(m8.sessionPanels instanceof Map)){ccLogX("template no: manager not captured yet");return {type:"cc_delegate_response",delegated:false,why:"host"};}' +
+  'const n8=m8.claudeTabs().length;' +
+  'if(n8<1||m8.sessionPanels.size<n8-1){ccLogX("template no: census tabs "+n8+" sessions "+m8.sessionPanels.size);return {type:"cc_delegate_response",delegated:false,why:"blank-census"};}' +
+  'if(m8.__ccTplAt&&Date.now()-m8.__ccTplAt<800)return {type:"cc_delegate_response",delegated:false,why:"cooldown"};' +
+  'm8.__ccTplAt=Date.now();' +
+  // primaryEditor.open is the session manager\'s "New session" path: it lands
+  // in the full-editor chat window (createPanel with fullEditor=true), which
+  // is the clean layout the feature is meant to spawn — editor.open would
+  // create the narrow panel variant instead.
+  'try{await v8.commands.executeCommand("claude-vscode.primaryEditor.open",void 0,$.request.text);}' +
+  'catch(e){m8.__ccTplAt=0;ccLogX("template error: "+String((e&&e.message)||e));return {type:"cc_delegate_response",delegated:false,error:String((e&&e.message)||e)};}' +
+  'ccLogX("template: handed off to a new tab");return {type:"cc_delegate_response",delegated:true};}' +
+  'case"cc_delegate_probe":{ccLogX("template ask blocked: "+JSON.stringify($.request));return {type:"cc_delegate_probe_response",ok:true};}' +
+  // One line per loaded chat page, naming the generation it actually runs —
+  // the ground truth about whether the window is on the patched bundle.
+  'case"cc_gen":{ccLogX("webview gen: "+String($.request.gen||"?"));return {type:"cc_gen_response",ok:true};}';
 /** The snippet is written against `$.request`; a build that names the message
  *  differently gets the same text with the local substituted. */
 const hostCaseSnippet = (local: string): string =>
@@ -468,6 +609,9 @@ const HOST_FN = [
   // history splice. `require("vscode")` is what the bundle itself calls, so it
   // cannot be renamed; lazy, because the suites evaluate this block standalone.
   "function ccV(){return require(\"vscode\");}",
+  // Template verdicts also land in a file: the output channel needs the right
+  // picker and a working screen, the file needs nothing.
+  "function ccLogX(m){ccLog(m);try{require(\"fs\").appendFileSync(ccStateDir()+\"/template.log\",new Date().toISOString()+\" \"+m+\"\\n\");}catch(e){}}",
   "var ccCardLogN=-1;",
   "async function ccReviewDiffs(files,title){",
   'var fs=require("fs"),cp=require("child_process"),path=require("path");',
@@ -1297,6 +1441,43 @@ function unpatchSurgical(src: string): string {
   ]) {
     out = out.split(snip).join("");
   }
+  // The template-tab inserts are marker-delimited blocks, so the strip does
+  // not need to know the snippet text or the names it captured. The gen49–51
+  // builds also wrote a send() intercept that this build no longer inserts;
+  // its marker pair strips those.
+  for (const [open, close] of [
+    [MARKER_TPL_SEND, MARKER_TPL_SEND_END],
+    [MARKER_TPL_KICK, MARKER_TPL_KICK_END],
+  ]) {
+    for (;;) {
+      const at = out.indexOf(open);
+      if (at < 0) break;
+      const to = out.indexOf(close, at + open.length);
+      if (to < 0) break;
+      out = out.slice(0, at) + out.slice(to + close.length);
+    }
+  }
+  // ccTplAsk is an appended block at end of file (like ccThinkLabel): take the
+  // "\n;" separator in front of it and the newline behind it with it — but
+  // only our own newline: when another appended segment (chat polish) follows,
+  // its leading "\n;" belongs to it and must stay for its own splice.
+  for (;;) {
+    const at = out.indexOf(MARKER_TPL_FN);
+    if (at < 0) break;
+    const end = out.indexOf(MARKER_TPL_FN_END, at);
+    if (end < 0) break;
+    const from = out.lastIndexOf("\n;", at);
+    const tailAt = end + MARKER_TPL_FN_END.length;
+    const next = out.slice(tailAt, tailAt + 2);
+    const to = next === "\n;" ? tailAt : out.charAt(tailAt) === "\n" ? tailAt + 1 : tailAt;
+    out = (from >= 0 && from > at - 8 ? out.slice(0, from) : out.slice(0, at)) + out.slice(to);
+  }
+  // The call-site wrap rewrites one official expression in place; put the
+  // original text back regardless of the names the build had used.
+  out = out.replace(
+    /await \(await ccTplAsk\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\)\?void 0:([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},\{inlinePastes:([A-Za-z_$][\w$]*)\}\)/g,
+    "await $1.send($2,$3,$4,{kind:\"human\"},{inlinePastes:$5})",
+  );
   // Every generation, current and future, not just the ones this build knows.
   out = out.replace(/\n;\/\*cc-changed-files-card-gen\d+\*\//g, "");
   out = stripRowCap(out);
@@ -1358,6 +1539,11 @@ function findHostSwitch(src: string): { at: number; local: string } | null {
 
 function unpatchHost(src: string): string {
   let out = src;
+  // The manager capture is an exact one-line splice in front of a stable
+  // property-name anchor.
+  out = out.split(HOST_MGR_CAPTURE).join(HOST_MGR_ANCHOR);
+  // The script-URI cache tag is ours for every generation.
+  out = out.replace(HOST_CCG_RE, "");
   // Cut marker → the anchor it was inserted before, so the removal survives a
   // snippet change (the exact snippet written by an older build is not known
   // here) and cannot eat the anchor itself.
@@ -1418,7 +1604,8 @@ function isHostPatched(src: string): boolean {
   return (
     src.includes(HOST_MARKER_CASE) ||
     src.includes(HOST_MARKER_FN) ||
-    src.includes(MARKER_THINK_MS)
+    src.includes(MARKER_THINK_MS) ||
+    src.includes(HOST_MARKER_MGR)
   );
 }
 
@@ -1429,6 +1616,9 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_C) ||
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
+    src.includes(MARKER_TPL_SEND) ||
+    src.includes(MARKER_TPL_KICK) ||
+    src.includes(MARKER_TPL_FN) ||
     src.includes(ROWCAP_MARK) ||
     PATCH_ANY.test(src) ||
     src.includes(CARD_OPEN) ||
@@ -1585,6 +1775,26 @@ function patchBundles(
       missing.push(MARKER_E);
       log(`webview anchor ${MARKER_E} ${(out.match(/onRewindError:/g) || []).length}× in ${name}`);
     }
+    const kHit = applyShapeOnce(out, ANCHOR_TPL_KICK_SHAPE, (m, c, p, st) => m + tplKickInsert(c, p, st));
+    if (kHit) {
+      out = kHit;
+    } else {
+      missing.push(MARKER_TPL_KICK);
+      log(
+        `webview anchor ${MARKER_TPL_KICK} ${(out.match(/initialPrompt\.value=void 0/g) || []).length}× in ${name}`,
+      );
+    }
+    const callHit = applyShapeOnce(out, ANCHOR_TPL_CALL_SHAPE, (_m, r, t, a, q, p) =>
+      tplCallReplace(r, t, a, q, p));
+    if (callHit) {
+      out = callHit;
+    } else {
+      missing.push(MARKER_TPL_FN);
+      log(
+        `webview anchor ${MARKER_TPL_FN} ` +
+          `${(out.match(/\.send\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,\{kind:"human"\},\{inlinePastes:/g) || []).length}× in ${name}`,
+      );
+    }
     const tHit = applyShapeOnce(out, ANCHOR_THINK, (m, block, dur) => {
       const tail = "!==null?`Thought for ${Math.round(" + dur + "/1000)}s`" + THINK_FALLBACK;
       return m.endsWith(dur + tail)
@@ -1610,6 +1820,7 @@ function patchBundles(
     if (!out.includes(CARD_OPEN)) tail += "\n;" + wanted;
     if (!out.includes(PATCH_GEN)) tail += "\n;" + PATCH_GEN;
     if (!out.includes(MARKER_THINK_FN)) tail += THINK_TAIL;
+    if (!out.includes(MARKER_TPL_FN)) tail += TPL_TAIL;
     if (polishWanted && !out.includes(POLISH_OPEN)) tail += "\n;" + polishWanted;
     if (tail) {
       // claude-ui-tweaks removes its segment with an end-anchored regex, so
@@ -1670,7 +1881,9 @@ function hostPatchCurrent(onDisk: string): boolean {
     onDisk.includes(HOST_CASE_VERSION) &&
     onDisk.includes(HOST_MARKER_FN) &&
     onDisk.includes(HOST_FN) &&
-    onDisk.includes(MARKER_THINK_MS)
+    onDisk.includes(MARKER_THINK_MS) &&
+    onDisk.includes(HOST_MGR_CAPTURE) &&
+    onDisk.includes("query:" + HOST_CCG_QUERY)
   );
 }
 
@@ -1718,6 +1931,18 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
       missing.push(HOST_MARKER_CASE);
       log(`host anchor ${HOST_MARKER_CASE}: no unique dispatcher switch in ${name}`);
     }
+    // The template handoff's cross-tab census rides on the session manager.
+    // Optional like the case above: a build that renames claudeTabs() keeps
+    // every other host capability, and the report names the miss.
+    if (countOccurrences(out, HOST_MGR_ANCHOR) === 1) {
+      out = out.replace(HOST_MGR_ANCHOR, HOST_MGR_CAPTURE);
+    } else {
+      missing.push(HOST_MARKER_MGR);
+      log(
+        `host anchor ${HOST_MARKER_MGR}: claudeTabs() {` +
+          `${countOccurrences(out, HOST_MGR_ANCHOR)}× in ${name}`,
+      );
+    }
     // Carry the thinking duration through the host's field-by-field copy of a
     // transcript record; without it every thinking block read back from disk
     // renders as plain "Thinking".
@@ -1728,6 +1953,24 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     } else {
       missing.push(MARKER_THINK_MS);
       log(`host anchor ${MARKER_THINK_MS} 0× in ${name}`);
+    }
+    // The webview script URI gets this build's generation as a query, so the
+    // service worker cannot keep serving a pre-patch copy under a stable URL.
+    let ccgHit = false;
+    const ccgAt = out.indexOf(HOST_CCG_ANCHOR);
+    if (ccgAt >= 0) {
+      const call = /([A-Za-z_$][\w$]*)\.asWebviewUri\(([A-Za-z_$][\w$]*)\)/.exec(
+        out.slice(ccgAt, ccgAt + 300),
+      );
+      if (call && call.index <= 200) {
+        const at = ccgAt + call.index;
+        out = out.slice(0, at) + call[0] + ".with({query:" + HOST_CCG_QUERY + "})" +
+          out.slice(at + call[0].length);
+        ccgHit = true;
+      }
+    }
+    if (!ccgHit) {
+      log(`host anchor ccg: no script URI after the index.js join in ${name}`);
     }
     // The helpers are declarations, so they can live at the end of the file
     // (hoisted for the handlers above) — the one position the official build
@@ -1909,9 +2152,13 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
       const anchorCounts = [ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D, ANCHOR_E].map((a) =>
         countOccurrences(baseline, a),
       );
-      const shapeCounts = [ANCHOR_D_SHAPE, ANCHOR_E_SHAPE, ANCHOR_THINK].map((r) =>
-        (baseline.match(new RegExp(r.source, "g")) || []).length,
-      );
+      const shapeCounts = [
+        ANCHOR_D_SHAPE,
+        ANCHOR_E_SHAPE,
+        ANCHOR_THINK,
+        ANCHOR_TPL_CALL_SHAPE,
+        ANCHOR_TPL_KICK_SHAPE,
+      ].map((r) => (baseline.match(new RegExp(r.source, "g")) || []).length);
       const patchable = shapeCounts.some((n) => n === 1) || anchorCounts.some((n) => n === 1);
       lines.push("webview/index.js: present");
       lines.push(
@@ -1920,7 +2167,8 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
       lines.push(`RPC bridge markers: ${bridgeMarkers ? "present" : "missing"}`);
       lines.push(
         `anchors: init ${shapeCounts[0]}×, session ${shapeCounts[1]}×, ` +
-          `thinking ${shapeCounts[2]}× (legacy A ${anchorCounts[0]}×, ` +
+          `thinking ${shapeCounts[2]}×, tpl-call ${shapeCounts[3]}×, ` +
+          `tpl-kick ${shapeCounts[4]}× (legacy A ${anchorCounts[0]}×, ` +
           `B ${anchorCounts[1]}×, C ${anchorCounts[2]}×)` +
           `${patchable ? "" : " (no usable anchor)"}`,
       );
@@ -1966,6 +2214,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
             "reviewDiagnostics",
             "fileDecorations",
             "reviewFileList",
+            "templateTab",
           ]
             .map((k) => `${k}=${settings.get<boolean>(k, true) ? "on" : "off"}`)
             .join(", "),
@@ -1973,27 +2222,40 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
 
       const hostFile = path.join(ext.extensionPath, "extension.js");
       let hostMarkers = false;
+      let hostSrc: string | undefined;
       if (!fs.existsSync(hostFile)) {
         lines.push("host extension.js: missing");
       } else {
-        const hostSrc = fs.readFileSync(hostFile, "utf8");
+        hostSrc = fs.readFileSync(hostFile, "utf8");
         const hostBase = isHostPatched(hostSrc) ? unpatchHost(hostSrc) : hostSrc;
         hostMarkers = hostSrc.includes(HOST_MARKER_CASE) && hostSrc.includes(HOST_MARKER_FN);
         const hostAnchors = [
           countOccurrences(hostBase, HOST_CASE_INSERT),
           (hostBase.match(ANCHOR_THINK_MS) || []).length,
           hostBase.includes(HOST_FN_TAIL) ? 1 : 0,
+          hostBase.includes(HOST_MGR_ANCHOR) ? 1 : 0,
         ];
         lines.push("host extension.js: present");
         lines.push(`host review markers: ${hostMarkers ? "present" : "missing"}`);
         lines.push(
-          `host anchors: dispatch ${hostAnchors[0]}×, record copy ${hostAnchors[1]}×, helper ${hostAnchors[2]}×` +
+          `host anchors: dispatch ${hostAnchors[0]}×, record copy ${hostAnchors[1]}×, ` +
+            `helper ${hostAnchors[2]}×, mgr ${hostAnchors[3]}×` +
             `${hostAnchors.some((n) => n === 1) ? "" : " (no usable anchor)"}`,
         );
       }
 
       const genCurrent = onDisk.includes(PATCH_GEN);
-      const allCurrent = cardMarkers && bridgeMarkers && hostMarkers && genCurrent;
+      // The cache tag lives on the HOST file (it edits the script URI the
+      // host builds); checking the webview file here reported "missing"
+      // forever while the tag sat one directory entry away.
+      const ccgCurrent = hostSrc !== undefined
+        ? hostSrc.includes("query:" + HOST_CCG_QUERY)
+        : false;
+      lines.push(
+        `script cache tag: ${ccgCurrent ? "current" : "missing"} ` +
+          `(${HOST_CCG_QUERY} on the host-built script URI)`,
+      );
+      const allCurrent = cardMarkers && bridgeMarkers && hostMarkers && genCurrent && ccgCurrent;
       verdict = !patchable
         ? "incompatible"
         : allCurrent
@@ -2430,6 +2692,38 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Same report under the name the README points at.
     vscode.commands.registerCommand(`${CFG}.doctor`, () => {
       checkCompatibility();
+    }),
+    // Sits in the same tab right-click / "···" menu the official extension
+    // uses (webview/context, webviewId == claudeVSCodePanel). The session
+    // manager reference the template feature captured inside the official
+    // extension's code is reachable here because both extensions share one
+    // extension-host process and its globalThis.
+    vscode.commands.registerCommand(`${CFG}.copySessionId`, async () => {
+      const mgr = (globalThis as { __ccTplMgr?: unknown }).__ccTplMgr as
+        | { activeSessionId?: unknown; sessionPanels?: Map<string, unknown> }
+        | undefined;
+      let sid: string | undefined;
+      if (mgr && typeof mgr.activeSessionId === "string") {
+        sid = mgr.activeSessionId;
+      } else if (mgr && mgr.sessionPanels instanceof Map && mgr.sessionPanels.size === 1) {
+        sid = [...mgr.sessionPanels.keys()][0];
+      }
+      if (!sid) {
+        void vscode.window.showInformationMessage(
+          "Chat Kit: no active Claude session to copy (open or focus a session tab first).",
+        );
+        return;
+      }
+      await vscode.env.clipboard.writeText(sid);
+      void vscode.window.showInformationMessage(`Chat Kit: session ID copied (${sid.slice(0, 8)}…).`);
+    }),
+    // An official-extension auto-update swaps in a pristine bundle under a new
+    // directory while this window is running; patch the new files on disk at
+    // once so the next reload comes up with every feature attached instead of
+    // waiting for a manual Re-apply.
+    vscode.extensions.onDidChange(() => {
+      if (!vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true)) return;
+      installAll(context, false);
     }),
     vscode.commands.registerCommand(`${CFG}.restore`, async () => {
       // Flip first so the change handler performs the functional disable,

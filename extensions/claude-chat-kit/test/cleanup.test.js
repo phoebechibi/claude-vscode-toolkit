@@ -118,17 +118,22 @@ const HC = konst('HOST_CASE_INSERT');
 const HF = (/(?:async\s+)?function fr1\([^)]*\)\{/.exec(hbase) || [])[0];
 if (!HF) throw new Error('no host helper anchor in the pristine bundle');
 const HFN = konst('HOST_FN');
-// Current form: the handler case inserted before the message name, and the
-// helpers appended as one block at the end of the file.
-const hpatched = (hbase.replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC) +
+// Current form: the handler case inserted before the message name, the
+// session-manager capture in front of claudeTabs(), and the helpers appended
+// as one block at the end of the file.
+const MGR = konst('HOST_MGR_ANCHOR') + konst('HOST_MARKER_MGR') +
+  'try{globalThis.__ccTplMgr=this;}catch(e){}';
+const hpatched = (hbase.replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC)
+  .replace('claudeTabs(){', MGR) +
   '\n;' + konst('HOST_MARKER_FN') + HFN + '\n;' + konst('HOST_MARKER_FN_END') + '\n');
 // An install from before 0.11.40 put the helpers in front of the minified
 // function instead; that shape must still be stripped exactly.
 const hlegacy = hbase
   .replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC)
+  .replace('claudeTabs(){', MGR)
   .replace(HF, konst('HOST_MARKER_FN') + HFN + HF);
 // start, end and the case marker: the tail is a delimited block.
-check('host patched markers', (hpatched.match(/cc-cf-host-/g) || []).length === 3,
+check('host patched markers', (hpatched.match(/cc-cf-host-/g) || []).length === 4,
   (hpatched.match(/cc-cf-host-/g) || []).length + '');
 check('host case returns opened count', hpatched.includes('opened:n'));
 const hback = stripHost(hpatched);
