@@ -16,7 +16,13 @@
   background-color:var(--vscode-panel-background)!important
 }
 .monaco-workbench.floating-panels.modern-ui-compact.panel-position-bottom:not(.nopanel) .part.panel{
-  --modern-ui-floating-card-top-border-color:var(--vscode-modernPanel-border)!important
+  --modern-ui-floating-card-top-border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 88%,#000)!important
+}
+.vs-dark.monaco-workbench.floating-panels.modern-ui-compact.panel-position-bottom:not(.nopanel) .part.panel{
+  --modern-ui-floating-card-top-border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 93%,#000)!important
+}
+.vs.monaco-workbench.floating-panels.modern-ui-compact.panel-position-bottom:not(.nopanel) .part.panel{
+  --modern-ui-floating-card-top-border-color:color-mix(in oklab,var(--vscode-editor-background,#FEFCFA) 96.5%,#000)!important
 }
 /* The editor island and the sidebars share the floating-card stroke variable,
    so a theme token cannot dim only the middle pane. Scope an explicit dark
@@ -81,4 +87,39 @@
 }
 .monaco-workbench.floating-panels:not(.modern-ui-compact) .part.activitybar.right.bordered:before{
   border-left-color:transparent!important
+}
+/* The bottom panel is the editor's floor: the terminal body already follows
+   terminal.background, which the theme pins to the editor background, so the
+   mismatch is only the chrome around it — the card paints panel.background
+   (a deliberately darker surface) and the view/section headers inside paint
+   it again. Follow the editor surface instead. */
+.monaco-workbench.floating-panels .part.panel{
+  background-color:var(--vscode-editor-background)!important
+}
+.monaco-workbench .part.panel>.content .monaco-editor,
+.monaco-workbench .part.panel>.content .monaco-editor .margin,
+.monaco-workbench .part.panel>.content .monaco-editor .monaco-editor-background,
+.monaco-workbench .part.panel>.content .pane-body.output-view .monaco-editor,
+.monaco-workbench .part.panel>.content .pane-body.output-view .monaco-editor .margin,
+.monaco-workbench .part.panel>.content .pane-body.output-view .monaco-editor .monaco-editor-background,
+.monaco-workbench .part.panel>.content .pane-body.output-view .sticky-widget,
+.monaco-workbench .part.panel .pane-body.integrated-terminal .tabs-list-container:not(.drop-target),
+.monaco-workbench.modern-ui .part.panel .monaco-pane-view .pane,
+.monaco-workbench.modern-ui .part.panel .monaco-pane-view .pane>.pane-header{
+  background-color:var(--vscode-editor-background)!important
+}
+/* The card border falls back to modernPanel.border, a lit outline that the
+   editor island above no longer has. Give the panel the same inset seam
+   recipe as the island, so the two read as one surface stacked, not two
+   cards sharing a wall. */
+.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .part.panel{
+  border-color:var(--vscode-editor-background,#151515)!important;
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 88%,#000)!important
+}
+.vs-dark.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .part.panel{
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#151515) 93%,#000)!important
+}
+.vs.monaco-workbench.modern-ui.floating-panels:not(.modern-ui-compact) .part.panel{
+  border-color:color-mix(in srgb,var(--vscode-editor-background,#FEFCFA) 95%,#000)!important;
+  border-color:color-mix(in oklab,var(--vscode-editor-background,#FEFCFA) 96.5%,#000)!important
 }

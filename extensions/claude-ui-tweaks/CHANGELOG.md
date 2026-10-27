@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Renamed `claudeUiTweaks.workbenchBorders` to `claudeUiTweaks.workbenchLayout`. An existing value is carried over once on activation and the old key removed; it now covers the whole workbench layout, not only borders.
 - Enabling `claudeUiTweaks.workbenchLayout` pins the primary side bar to the right and the secondary side bar to the left. Disabling leaves both positions untouched.
+- The bottom panel now reads as the editor's surface instead of the darker `panel.background`: the card, the view and section headers inside it, and the embedded editor surfaces (debug console, output, terminal instance list) follow `editor.background`, and the card border uses the same inset seam recipe as the editor island, with dark and light strengths. The compact layout's panel top border follows the seam too.
+- Workbench-apply prompts now ask to quit and reopen VS Code instead of offering a window reload. A reload re-reads the stylesheet but still validates it against the checksum the main process read at launch, so it reports a corrupt installation until the app itself restarts.
 
 ## [0.1.0] - 2026-10-24
 

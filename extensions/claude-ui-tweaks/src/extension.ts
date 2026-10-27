@@ -305,6 +305,21 @@ function offerReload(reason: string): void {
     });
 }
 
+/**
+ * The workbench stylesheet and the checksum that vouches for it are read at
+ * different times: the stylesheet when a window loads, the checksum when the
+ * main process starts. After a stylesheet write, a window reload therefore
+ * validates the new stylesheet against the checksum still held in memory and
+ * VS Code reports a corrupt installation until the app itself is quit and
+ * reopened. Workbench-apply prompts ask for that restart instead of offering
+ * the reload that triggers the warning.
+ */
+function offerRestart(reason: string): void {
+  void vscode.window.showInformationMessage(
+    `UI Tweaks: ${reason} Quit and reopen VS Code to apply them; a window reload reports a corrupt installation until then.`,
+  );
+}
+
 function installAll(context: vscode.ExtensionContext, force = false): void {
   try {
     const cfg = vscode.workspace.getConfiguration(CFG);
@@ -429,9 +444,9 @@ function applyWorkbench(extensionPath: string, enabled: boolean): void {
     void pinSideBarLocations();
     const result = workbench.ensureWorkbench(extensionPath, log);
     if (result === "applied") {
-      offerReload("workbench styles applied.");
+      offerRestart("workbench styles applied.");
     } else if (result === "repaired") {
-      offerReload("workbench styles re-synced with this VS Code build.");
+      offerRestart("workbench styles re-synced with this VS Code build.");
     } else if (result === "error") {
       void vscode.window.showWarningMessage(
         "UI Tweaks: cannot write to the VS Code installation, so the workbench styles were not applied. See the output channel.",
@@ -441,7 +456,7 @@ function applyWorkbench(extensionPath: string, enabled: boolean): void {
     }
   } else {
     const result = workbench.removeWorkbench(log);
-    if (result === "removed") offerReload("workbench styles removed.");
+    if (result === "removed") offerRestart("workbench styles removed.");
   }
 }
 
@@ -505,10 +520,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const result = workbench.ensureWorkbench(context.extensionPath, log);
       const text =
         {
-          applied: "workbench styles applied. Reload, or quit and reopen VS Code if they do not appear.",
-          present: "workbench styles are already applied.",
-          updated: "workbench styles refreshed to this build's version. Quit and reopen VS Code to apply.",
-          repaired: "checksum corrected. Reload to apply.",
+        applied: "workbench styles applied. Quit and reopen VS Code to apply.",
+        present: "workbench styles are already applied.",
+        updated: "workbench styles refreshed to this build's version. Quit and reopen VS Code to apply.",
+        repaired: "checksum corrected. Quit and reopen VS Code to clear the corrupt-installation warning.",
           unavailable: "not supported on this VS Code build; see the output channel.",
           error: "could not write to the VS Code installation; see the output channel.",
           removed: "",
@@ -524,8 +539,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           .getConfiguration(CFG)
           .update(ENABLED, false, vscode.ConfigurationTarget.Global);
         restoreBundles();
-        workbench.removeWorkbench(log);
-        offerReload("everything restored. Reload to release the old webview.");
+        const workbenchResult = workbench.removeWorkbench(log);
+        if (workbenchResult === "removed") {
+          offerRestart("everything restored.");
+        } else {
+          offerReload("everything restored. Reload to release the old webview.");
+        }
       } finally {
         setTimeout(() => {
           restoring = false;
