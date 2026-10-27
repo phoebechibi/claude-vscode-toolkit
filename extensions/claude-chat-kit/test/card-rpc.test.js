@@ -32,6 +32,11 @@ class Node {
     return sibs[sibs.indexOf(this) + 1] || null;
   }
   get nextSibling() { return this.nextElementSibling; }
+  get previousSibling() {
+    if (!this.parentNode) return null;
+    const sibs = this.parentNode.children;
+    return sibs[sibs.indexOf(this) - 1] || null;
+  }
   appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
   insertBefore(c, ref) {
     c.parentNode = this;
@@ -263,6 +268,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     ms(r2) === '· 5.2s', ms(r2));
   check('the oldest row takes the remaining call',
     ms(r1) === '· 900ms', ms(r1));
+  // The duration shares the name's line; appended after the preview it wrapped
+  // onto a line of its own as soon as the header was full.
+  const nameEl = r1.querySelector("[class*='toolNameText_']");
+  const msEl = r1.querySelector("[class*='ccf-tool-ms']");
+  check('the duration sits immediately after the tool name',
+    msEl.previousSibling === nameEl && msEl.parentNode === nameEl.parentNode,
+    String(msEl && msEl.previousSibling && msEl.previousSibling.className));
 
   // ---- exact ids when React exposes them ---------------------------------
   // Same tool name three times: only the id can tell which call is which.

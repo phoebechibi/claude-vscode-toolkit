@@ -1241,12 +1241,12 @@
       "[" + TOOL_ATTR + "='1'] ." + TOOL_CARET + "{transform:rotate(90deg)}" +
       "." + TOOL_PREVIEW + "{display:none;margin-left:8px;font-size:11px;opacity:.45;" +
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-      // The preview takes whatever room is left instead of a fixed share: with
-      // a hard max-width, adding the duration pushed the header past 100% and
-      // the duration wrapped onto a line of its own.
-      "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;flex:1 1 0;min-width:0}" +
+      "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;max-width:70%}" +
       "[" + TOOL_ATTR + "='0'] > [class*='toolBody_']:not([class*='toolBodyGrid_']){display:none!important}" +
-      "." + TOOL_MS + "{flex:0 0 auto;margin-left:8px;font-size:10.5px;opacity:.45;" +
+      // Inline text next to the tool name, not a flex item: the row is a block
+      // container, so anything appended after the preview wraps to a second
+      // line as soon as the name, the preview and the duration fill the width.
+      "." + TOOL_MS + "{margin-left:5px;font-size:10.5px;opacity:.45;" +
       "font-variant-numeric:tabular-nums;white-space:nowrap}";
     document.head.appendChild(style);
   }
@@ -1399,7 +1399,15 @@
       var span = document.createElement("span");
       span.className = TOOL_MS;
       span.textContent = "· " + fmtMs(hit.ms);
-      summary.appendChild(span);
+      // Right after the tool name, so it shares its line: the row is a block
+      // container, and anything appended after the preview ends up on a line
+      // of its own once the header is full.
+      var nameEl = summary.querySelector("[class*='toolNameText_']");
+      if (nameEl && nameEl.parentNode) {
+        nameEl.parentNode.insertBefore(span, nameEl.nextSibling);
+      } else {
+        summary.appendChild(span);
+      }
     }
   }
 
