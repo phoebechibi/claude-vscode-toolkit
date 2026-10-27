@@ -112,20 +112,29 @@ if (/cc-cf-host-/.test(hlive)) {
   check('live V1 host strips back to pristine', stripHost(hlive) === hbase,
     stripHost(hlive).length + ' vs ' + hbase.length);
 }
-const HC = konst('HOST_CASE_ANCHOR');
+const HC = konst('HOST_CASE_INSERT');
 // The helper anchor's parameters differ per official build, so take whatever
 // the pristine bundle actually has.
 const HF = (/(?:async\s+)?function fr1\([^)]*\)\{/.exec(hbase) || [])[0];
 if (!HF) throw new Error('no host helper anchor in the pristine bundle');
 const HFN = konst('HOST_FN');
-const hpatched = hbase
+// Current form: the handler case inserted before the message name, and the
+// helpers appended as one block at the end of the file.
+const hpatched = (hbase.replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC) +
+  '\n;' + konst('HOST_MARKER_FN') + HFN + '\n;' + konst('HOST_MARKER_FN_END') + '\n');
+// An install from before 0.11.40 put the helpers in front of the minified
+// function instead; that shape must still be stripped exactly.
+const hlegacy = hbase
   .replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC)
   .replace(HF, konst('HOST_MARKER_FN') + HFN + HF);
-check('host patched markers', (hpatched.match(/cc-cf-host-/g) || []).length === 2,
+// start, end and the case marker: the tail is a delimited block.
+check('host patched markers', (hpatched.match(/cc-cf-host-/g) || []).length === 3,
   (hpatched.match(/cc-cf-host-/g) || []).length + '');
 check('host case returns opened count', hpatched.includes('opened:n'));
 const hback = stripHost(hpatched);
-check('host strip byte-exact', hback === hbase, hback.length + ' vs ' + hbase.length);
+check('host strip byte-exact (helpers at EOF)', hback === hbase, hback.length + ' vs ' + hbase.length);
+check('host strip byte-exact (helpers before the minified function)',
+  stripHost(hlegacy) === hbase, stripHost(hlegacy).length + ' vs ' + hbase.length);
 check('host stripped parses', (() => { try { new Function(hback); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');

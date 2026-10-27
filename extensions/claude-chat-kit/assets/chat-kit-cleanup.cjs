@@ -88,8 +88,11 @@ const OLD_DIFFS = 'window.__ccSessionDiffs=this.sessionDiffs;';
 // since, so removal cuts from the marker to the anchor the patch was inserted
 // before rather than matching one particular version's text.
 const HOST_CASE_MARKER = '/*cc-cf-host-case*/';
-const HOST_CASE_END =
-  'case"open_file_diffs":return await this.openFileDiffs($.request.fileDiffs),{type:"open_file_diffs_response"};';
+// The handler's message name; what follows it is implementation detail that
+// differs between official builds.
+const HOST_CASE_END = 'case"open_file_diffs":';
+// Current builds put the helpers in one block at the end of the file.
+const HOST_FN_END_MARK = '/*cc-cf-host-fn-end*/';
 const HOST_FN_MARKER = '/*cc-cf-host-fn*/';
 // The official minifier renames this function's parameters every release, so
 // the end of our block is matched by shape.
@@ -130,6 +133,7 @@ function stripBundle(src) {
     '/*cc-cf-diffs*/' + OLD_DIFFS,
     '/*cc-cf-diffs-live*/' + OLD_DIFFS,
     '/*cc-cf-open*/' + OLD_OPEN,
+    '\n;/*cc-changed-files-card-gen46*/',
     '\n;/*cc-changed-files-card-gen45*/',
     '\n;/*cc-changed-files-card-gen44*/',
     '\n;/*cc-changed-files-card-gen43*/',
@@ -188,6 +192,9 @@ function stripBundle(src) {
     '$1)return{messages:$,removedIndices:[]}',
   );
   for (const snip of anchored) out = out.split(snip).join('');
+  // Session capture written against whatever the component's locals were
+  // called (0.11.40+), so it is removed by marker rather than by spelling.
+  out = out.replace(/\/\*cc-cf-session\*\/try\{window\.__ccSession=[A-Za-z_$][\w$]*\}catch\(e\)\{\}/g, '');
   // Catch-all for a bridge this list does not spell out (the set grows every
   // release, and a marker-less line is invisible to the checks above).
   out = out.replace(
@@ -228,6 +235,17 @@ function stripHost(src) {
     }
   };
   cut(HOST_CASE_MARKER, HOST_CASE_END);
+  for (;;) {
+    const at = out.indexOf(HOST_FN_MARKER);
+    if (at < 0) break;
+    const end = out.indexOf(HOST_FN_END_MARK, at);
+    if (end < 0) break;
+    // Take the separator that was written in front of the block with it.
+    const from = out.lastIndexOf('\n;', at);
+    const tailAt = end + HOST_FN_END_MARK.length;
+    const to = out.charAt(tailAt) === '\n' ? tailAt + 1 : tailAt;
+    out = out.slice(0, from >= 0 && from > at - 8 ? from : at) + out.slice(to);
+  }
   cut(HOST_FN_MARKER, HOST_FN_END);
   return out;
 }

@@ -14,7 +14,7 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   unpatchSurgical, isPatched, countOccurrences,
   PATCH_GEN, MARKER_A, MARKER_B, MARKER_C, MARKER_D,
   ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D,
-  REPLACE_A, REPLACE_B, REPLACE_D,
+  REPLACE_A, REPLACE_B, MARKER_D, D_INSERT, ANCHOR_E_SHAPE, SESSION_CAPTURE_BODY,
   CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D,
   hostPatchCurrent, HOST_REPLACE_CASE, HOST_CASE_SNIPPET, HOST_MARKER_FN, HOST_FN, HOST_MARKER_CASE, HOST_FN_ANCHOR_SHAPE,
   applyRowCap, stripRowCap, ROWCAP_MARK
@@ -107,12 +107,14 @@ check('only the foreign segment is left over',
 let out = stripped;
 for (const [anchor, replacement] of [
   [X.ANCHOR_A, X.REPLACE_A], [X.ANCHOR_B, X.REPLACE_B],
-  [X.ANCHOR_D, X.REPLACE_D],
 ]) {
   const n = X.countOccurrences(out, anchor);
   if (n === 1) out = out.replace(anchor, replacement);
   else if (X.countOccurrences(pristine, anchor) > 0) check('anchor ' + anchor.slice(0, 26) + ' is unique', false, String(n));
 }
+// The two live insertion points, both matched by shape.
+out = out.replace(/(?:async\s+)?requestInit\(\)\{/, (m) => m + X.D_INSERT);
+out = out.replace(X.ANCHOR_E_SHAPE, (m, local) => m + X.SESSION_CAPTURE_BODY(local));
 const renderer = fs.readFileSync(path.join(EXT, 'media/card-renderer.js'), 'utf8').trim();
 let tail = '';
 if (!out.includes(X.CARD_OPEN)) tail += '\n;' + renderer;

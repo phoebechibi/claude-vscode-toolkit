@@ -7,6 +7,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.40] - 2026-10-27
+
+### Changed
+
+- **Patches now anchor on protocol strings instead of minified locals.** Every
+  insertion point used to be spelled out with whatever the official minifier
+  happened to call it that release (`function fr1($,J,Q){`, the `Zb1`
+  component). When 2.1.311 changed both, one half of the patch silently
+  stopped applying. The host case is now inserted before the message name it
+  dispatches (`case"open_file_diffs":`) and its helpers are appended as one
+  marked block at the end of the file; the webview hooks key on
+  `requestInit(){` and on the props of the transcript component
+  (`context/session/onRewindError`). Renaming a local can no longer disable a
+  patch, and a missing anchor is now reported instead of half-applied.
+- **The session capture applies again in 2.1.311.** It was skipped there
+  because the component was renamed `Zb1`→`Ab1`; the shape anchor picks it up
+  (the capture is written against whatever the local is called).
+
+### Added
+
+- `test/anchors.test.js` checks every official build installed on the machine
+  (from the pristine `.ccbak`, so it tests the official bytes rather than our
+  own output): each anchor must resolve exactly once. This is the test that
+  would have caught the 2.1.311 regression before release.
+
 ## [0.11.39] - 2026-10-27
 
 ### Fixed

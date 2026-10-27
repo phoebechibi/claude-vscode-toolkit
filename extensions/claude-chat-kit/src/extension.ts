@@ -56,6 +56,15 @@ const MARKER_E = "/*cc-cf-session*/";
 // Captured on the user-message component: it renders for every prompt, so the
 // handle exists whether or not any particular popup is open. (The composer's
 // restart prop was the first attempt and only renders with a slash popup.)
+// Matched by the component's prop names, not by its minified name or its
+// local variables: 2.1.311 renamed Zb1 to Ab1 and the anchor silently stopped
+// matching, so __ccSession was never captured on that build.
+//   {context:$,session:J,message:Z,containerRef:X,promptText:Y,
+//    onCreateNewSession:Q,onRewindError:z}){ ... }
+const ANCHOR_E_SHAPE =
+  /\{context:[A-Za-z_$][\w$]*,session:([A-Za-z_$][\w$]*),[^{}]{0,240}?onRewindError:[A-Za-z_$][\w$]*\}\)\{/;
+const SESSION_CAPTURE_BODY = (local: string) => MARKER_E + "try{window.__ccSession=" + local + "}catch(e){}";
+// What older installs wrote, so stripping stays exact.
 const ANCHOR_E =
   "function Zb1({context:$,session:J,message:Z,containerRef:X,promptText:Y,onCreateNewSession:Q,onRewindError:z}){";
 const REPLACE_E =
@@ -65,7 +74,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen45*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen46*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -131,6 +140,7 @@ const POLISH_CLOSE = "/*cc-chat-polish-end*/";
 // stub — so the review data has to come from the repository itself.
 const HOST_MARKER_CASE = "/*cc-cf-host-case*/";
 const HOST_MARKER_FN = "/*cc-cf-host-fn*/";
+const HOST_MARKER_FN_END = "/*cc-cf-host-fn-end*/";
 /** claude-ui-tweaks splices its segment from end-of-file, so ours must sit before it. */
 const FOREIGN_TAIL = "/*cc-session-tweaks-start*/";
 
@@ -260,14 +270,15 @@ const ANCHOR_C = "sendRequest($,J,Z,X=d$1()){";
 const ANCHOR_D = "async requestInit(){";
 const OPEN_HEAD = "window.__ccFileOpen=(p,l)=>";
 const EARLY_SNIPPET = CHANNEL_SNIPPET + SESSION_SNIPPET;
-const REPLACE_D = ANCHOR_D + MARKER_D + EARLY_SNIPPET + BRIDGE;
+const D_INSERT = MARKER_D + EARLY_SNIPPET + BRIDGE;
 
 
 const LEGACY_SNIPPET = "/*cc-cf-open*/" + OLD_OPEN_SNIPPET;
 const V1_ANCHOR = 'sendInput($,J,Z,X){/*cc-cf-open*/';
 
-const HOST_CASE_ANCHOR =
-  'case"open_file_diffs":return await this.openFileDiffs($.request.fileDiffs),{type:"open_file_diffs_response"};';
+// The handler for a protocol message, matched on the message name alone: the
+// statement after it is implementation detail that changes between builds.
+const HOST_CASE_INSERT = 'case"open_file_diffs":';
 // Returns how many diffs were actually opened: `openFileDiffs` silently does
 // nothing when every entry is unchanged, and the card turns that into
 // "open the file instead" rather than a click that appears to do nothing.
@@ -368,8 +379,7 @@ const HOST_CASE_SNIPPET =
   'await new Promise(function(r){setTimeout(r,150);});' +
   'const rw=await ccTruncateSession(sid,$.request.at);' +
   'return Object.assign({type:"cc_rewind_response",session:sid},rw);}';
-const HOST_REPLACE_CASE =
-  HOST_MARKER_CASE + HOST_CASE_SNIPPET + HOST_CASE_ANCHOR;
+const HOST_REPLACE_CASE = HOST_MARKER_CASE + HOST_CASE_SNIPPET;
 // The official minifier renames this function's parameters every release
 // (`function fr1($,J,Q)` became `function fr1($,J)` in 2.1.311), so the anchor
 // is matched by shape and the matched text is written back verbatim.
@@ -882,6 +892,7 @@ const HOST_FN = [
   "}",
   "out.tools=res;ccToolCache={k:ckey,r:out};return out;}",
 ].join("");
+const HOST_FN_TAIL = "\n;" + HOST_MARKER_FN + HOST_FN + "\n;" + HOST_MARKER_FN_END + "\n";
 
 let output: vscode.OutputChannel;
 
@@ -1140,6 +1151,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen45*/",
     "\n;/*cc-changed-files-card-gen44*/",
     "\n;/*cc-changed-files-card-gen43*/",
     "\n;/*cc-changed-files-card-gen42*/",
@@ -1188,6 +1200,9 @@ function unpatchSurgical(src: string): string {
   }
   out = stripRowCap(out);
   out = out.split(REPLACE_E).join(ANCHOR_E);
+  // The shape-matched form (0.11.40 on): the marker plus the capture body,
+  // wherever the component's locals happened to be named.
+  out = out.replace(/\/\*cc-cf-session\*\/try\{window\.__ccSession=[A-Za-z_$][\w$]*\}catch\(e\)\{\}/g, "");
   out = out.split(MARKER_E + LEGACY_E_BODY).join(LEGACY_E_ANCHOR);
   out = out.split(V1_ANCHOR).join('sendInput($,J,Z,X){');
   for (const [open, close] of [
@@ -1223,10 +1238,24 @@ function unpatchHost(src: string): string {
       from = at;
     }
   };
-  cut(HOST_MARKER_CASE, HOST_CASE_ANCHOR);
-  // The helper block ends where the official function it was inserted before
-  // begins; that function's signature changes between builds, so find it by
-  // shape rather than by one spelling.
+  cut(HOST_MARKER_CASE, HOST_CASE_INSERT);
+  // Current form: one exact tail at the end of the file, including the
+  // separator it was appended with.
+  for (;;) {
+    const at = out.indexOf(HOST_MARKER_FN);
+    if (at < 0) break;
+    const end = out.indexOf(HOST_MARKER_FN_END, at);
+    if (end < 0) break;
+    const from = out.lastIndexOf("\n;", at);
+    // The separator in front of the block and the newline after the end
+    // marker were both added by us; leaving either behind makes the restored
+    // file differ from the pristine backup.
+    const tailAt = end + HOST_MARKER_FN_END.length;
+    const to = out.charAt(tailAt) === "\n" ? tailAt + 1 : tailAt;
+    out = (from >= 0 && from > at - 8 ? out.slice(0, from) : out.slice(0, at)) + out.slice(to);
+  }
+  // Older form: inserted in front of an official function whose signature
+  // changes between builds, so find the end of our block by shape.
   for (;;) {
     const at = out.indexOf(HOST_MARKER_FN);
     if (at < 0) break;
@@ -1285,6 +1314,17 @@ function isPatched(src: string): boolean {
     src.includes(POLISH_OPEN) ||
     src.includes("/*cc-cf-open*/")
   );
+}
+
+/** Replace the single occurrence of `shape`; null when it is absent or ambiguous. */
+function applyShapeOnce(
+  src: string,
+  shape: RegExp,
+  build: (match: string, ...caps: string[]) => string,
+): string | null {
+  const hits = src.match(new RegExp(shape.source, "g")) || [];
+  if (hits.length !== 1) return null;
+  return src.replace(shape, build as (substring: string, ...args: any[]) => string);
 }
 
 function patchBundles(
@@ -1353,19 +1393,34 @@ function patchBundles(
     let out = src;
     let anchorHit = false;
     const missing: string[] = [];
-    for (const [anchor, replacement, marker] of [
-      [ANCHOR_A, REPLACE_A, MARKER_A],
-      [ANCHOR_B, REPLACE_B, MARKER_B],
-      [ANCHOR_D, REPLACE_D, MARKER_D],
-      [ANCHOR_E, REPLACE_E, MARKER_E],
+    for (const [anchor, replacement] of [
+      [ANCHOR_A, REPLACE_A],
+      [ANCHOR_B, REPLACE_B],
     ] as const) {
       if (countOccurrences(out, anchor) === 1) {
         out = out.replace(anchor, replacement);
         anchorHit = true;
-      } else {
-        missing.push(marker);
-        log(`webview anchor ${marker} ${countOccurrences(out, anchor)}× in ${name}`);
       }
+      // A and B are legacy entry points; every current build matches D, so
+      // their absence is normal and must not read as a broken anchor.
+    }
+    // D and E are matched by the names of things the official build cannot
+    // rename: a method the view calls itself, and a component's prop names.
+    const dHit = applyShapeOnce(out, /(?:async\s+)?requestInit\(\)\{/, (m) => m + D_INSERT);
+    if (dHit) {
+      out = dHit;
+      anchorHit = true;
+    } else {
+      missing.push(MARKER_D);
+      log(`webview anchor ${MARKER_D} ${(out.match(/requestInit\(/g) || []).length}× in ${name}`);
+    }
+    const eHit = applyShapeOnce(out, ANCHOR_E_SHAPE, (m, local) => m + SESSION_CAPTURE_BODY(local));
+    if (eHit) {
+      out = eHit;
+      anchorHit = true;
+    } else {
+      missing.push(MARKER_E);
+      log(`webview anchor ${MARKER_E} ${(out.match(/onRewindError:/g) || []).length}× in ${name}`);
     }
     if (!anchorHit) {
       skipped.push(`${name} (anchor missing — update the extension)`);
@@ -1458,25 +1513,21 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     let out = src;
     let anchorHit = false;
     const missing: string[] = [];
-    if (countOccurrences(out, HOST_CASE_ANCHOR) === 1) {
-      out = out.replace(HOST_CASE_ANCHOR, HOST_REPLACE_CASE);
+    if (countOccurrences(out, HOST_CASE_INSERT) === 1) {
+      out = out.replace(HOST_CASE_INSERT, HOST_REPLACE_CASE + HOST_CASE_INSERT);
       anchorHit = true;
     } else {
       missing.push(HOST_MARKER_CASE);
-      log(`host anchor ${HOST_MARKER_CASE} ${countOccurrences(out, HOST_CASE_ANCHOR)}× in ${name}`);
+      log(`host anchor ${HOST_MARKER_CASE} ${countOccurrences(out, HOST_CASE_INSERT)}× in ${name}`);
     }
-    // The helper block goes in front of an official function whose parameters
-    // the minifier renames each release; match it by shape, not by spelling.
-    const fnHits = out.match(new RegExp(HOST_FN_ANCHOR_SHAPE.source, "g")) || [];
-    if (fnHits.length === 1) {
-      const at = out.search(HOST_FN_ANCHOR_SHAPE);
-      const matched = fnHits[0];
-      out = out.slice(0, at) + HOST_MARKER_FN + HOST_FN + matched + out.slice(at + matched.length);
-      anchorHit = true;
-    } else {
-      missing.push(HOST_MARKER_FN);
-      log(`host anchor ${HOST_MARKER_FN} ${fnHits.length}× in ${name}`);
-    }
+    // The helpers are declarations, so they can live at the end of the file
+    // (hoisted for the handlers above) — the one position the official build
+    // cannot rename. Prefixing a minified function made this the anchor that
+    // broke in 2.1.311.
+    // Appended verbatim: stripping the file's trailing newline here would make
+    // the strip path differ from the pristine backup by that one byte.
+    out = out + HOST_FN_TAIL;
+    anchorHit = true;
     if (!anchorHit) {
       skipped.push(`${name} (host anchor missing — update the extension)`);
       continue;
@@ -1691,10 +1742,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
         const hostSrc = fs.readFileSync(hostFile, "utf8");
         const hostBase = isHostPatched(hostSrc) ? unpatchHost(hostSrc) : hostSrc;
         hostMarkers = hostSrc.includes(HOST_MARKER_CASE) && hostSrc.includes(HOST_MARKER_FN);
-        const hostAnchors = [
-          countOccurrences(hostBase, HOST_CASE_ANCHOR),
-          (hostBase.match(new RegExp(HOST_FN_ANCHOR_SHAPE.source, "g")) || []).length,
-        ];
+        const hostAnchors = [countOccurrences(hostBase, HOST_CASE_INSERT), hostBase.includes(HOST_FN_TAIL) ? 1 : 0];
         lines.push("host extension.js: present");
         lines.push(`host review markers: ${hostMarkers ? "present" : "missing"}`);
         lines.push(
