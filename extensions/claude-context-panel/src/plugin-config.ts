@@ -80,10 +80,12 @@ export type PluginConfigValue = string | number | boolean;
 /**
  * One field a plugin declares in its manifest's `userConfig`.
  *
- * Claude Code stores the values in `settings.json` under
- * `pluginConfigs[<spec>].options`; a string field with `options` is a picker,
- * a stored value outside them counts as unset, and `sensitive: true` values
- * live in the OS keychain instead of settings.
+ * Claude Code stores the values in the USER `settings.json` under
+ * `pluginConfigs[<spec>].options`. Only that tier is read for plugin options —
+ * a project's `.claude/settings.json` and `.claude/settings.local.json` are
+ * ignored — so the panel writes there regardless of the selected tier. A
+ * string field with `options` is a picker, a stored value outside them counts
+ * as unset, and `sensitive: true` values live in the OS keychain.
  */
 export interface PluginConfigField {
   key: string;
@@ -96,11 +98,11 @@ export interface PluginConfigField {
   sensitive: boolean;
   default?: PluginConfigValue;
   options?: string[];
-  /** The value that applies at the selected tier, when one is stored. */
+  /** The stored user-level value, when one applies. */
   value?: PluginConfigValue;
-  /** Where `value` came from: a settings tier, the manifest default, or the
-   *  OS keychain for sensitive fields. */
-  from: PluginSettingsScope | "default" | "secure";
+  /** `user` for a stored value, `default` for the manifest's own default, or
+   *  `secure` for a keychain-backed sensitive field. */
+  from: "user" | "default" | "secure";
 }
 
 /** Every component group a plugin ships, read from its installed directory. */
@@ -797,30 +799,17 @@ function userConfigFields(manifest: any): PluginConfigField[] {
 }
 
 /**
- * The `pluginConfigs` map Claude Code reads at `scope`.
+ * The `pluginConfigs` map Claude Code reads for plugin options.
  *
- * Settings merge key by key: the last file that defines `pluginConfigs` wins
- * wholesale. Mirroring that here means a project or local save does not show
- * the user tier's values as if they were merged per plugin.
+ * Only the user settings file counts: the engine ignores project and local
+ * settings for `pluginConfigs`, which is why the panel always reads and
+ * writes `~/.claude/settings.json` here even though installs and enablement
+ * are per tier.
  */
-function pluginConfigsAt(
-  cwd: string,
-  scope: PluginSettingsScope,
-): { configs: Record<string, any>; from: PluginSettingsScope | "default" } {
-  const upto = new Set<PluginSettingsScope>(tiersUpTo(scope));
-  let configs: Record<string, any> = {};
-  let from: PluginSettingsScope | "default" = "default";
-  for (const { p, scope: fileScope } of settingsPaths(cwd)) {
-    if (!upto.has(fileScope)) {
-      continue;
-    }
-    const map = readJsonFile(p)?.pluginConfigs;
-    if (map && typeof map === "object" && !Array.isArray(map)) {
-      configs = map;
-      from = fileScope;
-    }
-  }
-  return { configs, from };
+function userPluginConfigs(): Record<string, any> {
+  const map = readJsonFile(path.join(claudeHome(), "settings.json"))
+    ?.pluginConfigs;
+  return map && typeof map === "object" && !Array.isArray(map) ? map : {};
 }
 
 /** A stored value, or undefined when it does not match the declared type (an
@@ -855,12 +844,10 @@ function configValueFor(
 }
 
 /**
- * An installed plugin's declared options with the values that apply at
- * `scope`, so the detail page can show and edit them in place.
+ * An installed plugin's declared options and their stored user-level values,
+ * so the detail page can show and edit them in place.
  */
 export function pluginConfigFor(
-  cwd: string,
-  scope: PluginSettingsScope,
   spec: string,
   root: string,
 ): PluginConfigField[] {
@@ -868,8 +855,7 @@ export function pluginConfigFor(
   if (!fields.length) {
     return [];
   }
-  const { configs, from } = pluginConfigsAt(cwd, scope);
-  const entry = configs[spec];
+  const entry = userPluginConfigs()[spec];
   const stored =
     entry &&
     typeof entry === "object" &&
@@ -884,21 +870,21 @@ export function pluginConfigFor(
       return field;
     }
     const value = configValueFor(field, stored[field.key]);
-    return value === undefined ? field : { ...field, value, from };
+    return value === undefined ? field : { ...field, value, from: "user" };
   });
 }
 
 /**
- * Write this tier's `pluginConfigs[spec].options`.
+ * Write the user `settings.json`'s `pluginConfigs[spec].options`.
  *
- * Values are validated against the manifest before anything touches disk:
- * a wrong type or an out-of-options string would otherwise make Claude Code
- * refuse to load the plugin. Sensitive fields are keychain-backed and are
+ * Only the user tier is written: Claude Code ignores `pluginConfigs` in
+ * project and local settings, so a save there would look successful and have
+ * no effect. Values are validated against the manifest before anything
+ * touches disk — a wrong type or an out-of-options string would otherwise
+ * make the plugin fail to load. Sensitive fields are keychain-backed and are
  * never written here.
  */
 export function savePluginConfig(
-  cwd: string,
-  scope: PluginSettingsScope,
   spec: string,
   values: Record<string, unknown>,
   root: string,
@@ -952,17 +938,14 @@ export function savePluginConfig(
     options[field.key] = text;
   }
 
-  const file = settingsFileFor(cwd, scope);
+  const file = path.join(claudeHome(), "settings.json");
   const data = readJsonForWrite(file);
   if (
     !data.pluginConfigs ||
     typeof data.pluginConfigs !== "object" ||
     Array.isArray(data.pluginConfigs)
   ) {
-    // The cascade takes `pluginConfigs` wholesale from the last file that has
-    // it, so seed this tier with what it currently inherits; otherwise saving
-    // here would hide every other plugin's lower-tier options.
-    data.pluginConfigs = pluginConfigsAt(cwd, scope).configs;
+    data.pluginConfigs = {};
   }
   const configs = data.pluginConfigs as Record<string, any>;
   const existing = configs[spec];

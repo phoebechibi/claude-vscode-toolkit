@@ -4,6 +4,23 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.9] - 2026-10-27
+
+### Fixed
+
+- **Plugin configuration now saves where Claude Code reads it.**
+  `pluginConfigs` is honored only in `~/.claude/settings.json`; Claude Code
+  ignores it in a project's `.claude/settings.json` and
+  `.claude/settings.local.json`. The detail page was writing to the tier
+  picked in the toolbar, so a Project or Local save looked successful but had
+  no effect. **Save configuration** now always targets the user settings file,
+  and the card says so rather than following the scope selector.
+- **Saving no longer copies other plugins' options into the file.** A Project
+  or Local save seeded that file with the whole inherited `pluginConfigs` map,
+  which made unrelated plugins show up there with entries they never had. The
+  copy is gone: only the edited plugin's options are written, and only to user
+  settings.
+
 ## [0.20.8] - 2026-10-27
 
 ### Added

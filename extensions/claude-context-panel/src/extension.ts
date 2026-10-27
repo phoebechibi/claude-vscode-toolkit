@@ -1714,8 +1714,8 @@ class PluginEditor {
             const details = readPluginDetails(root);
             if (installRoot) {
               // Declared `userConfig` values are shown and edited only for an
-              // installed plugin; they are read from the settings cascade.
-              details.config = pluginConfigFor(cwd, this.scope, spec, root);
+              // installed plugin; the CLI reads them from user settings only.
+              details.config = pluginConfigFor(spec, root);
             }
             void webview.postMessage({ type: "pluginDetails", spec, details });
             break;
@@ -1782,14 +1782,16 @@ class PluginEditor {
 
         case "savePluginConfig": {
           const spec = String(msg.spec || "");
-          const installed = listInstalledPlugins(cwd, this.scope).find(
-            (p) => p.spec === spec,
-          );
-          if (!installed) {
+          // Options live at the user tier regardless of where the plugin is
+          // installed, so look beyond the selected tier as the detail page did.
+          const root =
+            listInstalledPlugins(cwd, this.scope).find((p) => p.spec === spec)
+              ?.installPath ?? installedPluginPath(spec);
+          if (!root) {
             void webview.postMessage({
               type: "pluginConfigError",
               spec,
-              message: `No installed plugin named ${spec} in ${this.scope} scope`,
+              message: `No installed plugin named ${spec}`,
             });
             return;
           }
@@ -1800,26 +1802,13 @@ class PluginEditor {
               ? (msg.values as Record<string, unknown>)
               : {};
           try {
-            const file = savePluginConfig(
-              cwd,
-              this.scope,
-              spec,
-              values,
-              installed.installPath,
-            );
-            this.log(
-              `updated ${spec} configuration (${this.scope}, ${file})`,
-            );
+            const file = savePluginConfig(spec, values, root);
+            this.log(`updated ${spec} configuration (user, ${file})`);
             void webview.postMessage({
               type: "pluginConfigSaved",
               spec,
               file,
-              config: pluginConfigFor(
-                cwd,
-                this.scope,
-                spec,
-                installed.installPath,
-              ),
+              config: pluginConfigFor(spec, root),
             });
           } catch (e) {
             const message = e instanceof Error ? e.message : String(e);

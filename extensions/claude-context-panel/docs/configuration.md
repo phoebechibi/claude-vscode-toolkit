@@ -420,15 +420,17 @@ search box and collapsed Notes footer.
   The button shows a locked "Installing…" until the command exits, then the
   list re-reads from disk; the same applies to **Add marketplace**.
 - **Configuration** — an installed plugin that declares `userConfig` in its
-  manifest gets a card at the bottom of its detail page. Each field shows the
-  tier its current value comes from (or **Default** for the manifest's own
+  manifest gets a card at the bottom of its detail page. Each field shows
+  **User** when a value is stored (or **Default** for the manifest's own
   default), and **Save configuration** writes
-  `pluginConfigs[<spec>].options` to the tier selected in the toolbar. Values
-  are validated against the declared type and `options` before the file is
-  written; clearing an optional field stores nothing, so its default applies.
-  A `sensitive: true` field lives in the OS keychain, so the panel shows it
-  read-only and leaves it to `/config`. Changes apply when a new session
-  starts.
+  `pluginConfigs[<spec>].options` to `~/.claude/settings.json`. Plugin options
+  are always user-level: Claude Code ignores `pluginConfigs` in a project's
+  `.claude/settings.json` and `.claude/settings.local.json`, so the card does
+  not follow the toolbar's scope selector. Values are validated against the
+  declared type and `options` before the file is written; clearing an
+  optional field stores nothing, so its default applies. A `sensitive: true`
+  field lives in the OS keychain, so the panel shows it read-only and leaves
+  it to `/config`. Changes apply when a new session starts.
 - The toolbar **tier** decides both where `enabledPlugins` is written and
   which `--scope` the install/add commands use.
 - Plugin **files** are never edited here: they live in the plugin cache and are

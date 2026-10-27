@@ -140,7 +140,8 @@ and adds marketplaces by running the `claude plugin` CLI in a terminal rather
 than reimplementing the fetcher, and clicking a plugin opens a detail page
 grouping the agents, skills, MCP servers, commands and hooks it ships. An
 installed plugin that declares `userConfig` also gets a Configuration card at
-the bottom, where its values are edited and saved to the selected tier.
+the bottom, where its values are edited and saved to the user settings file
+(Claude Code reads plugin options from that tier only).
 
 | Entry | Command |
 |---|---|

@@ -1143,14 +1143,8 @@
     tag.title = f.sensitive
       ? "Stored in the OS keychain by Claude Code; change it with /config."
       : from === "default"
-        ? "No value stored at this tier, so the plugin's default applies. Saving writes to " +
-          scopeLabel(state.scope) +
-          " settings."
-        : "Read from " +
-          scopeLabel(from) +
-          " settings. Saving writes to " +
-          scopeLabel(state.scope) +
-          " settings.";
+        ? "No stored value, so the plugin's default applies. Saving writes to ~/.claude/settings.json."
+        : "Stored in ~/.claude/settings.json.";
     label.appendChild(tag);
     row.appendChild(label);
 
@@ -1231,9 +1225,7 @@
       el(
         "div",
         "config-hint",
-        "Saving writes " +
-          scopeLabel(state.scope) +
-          " settings and applies when a new session starts.",
+        "Plugin options live in ~/.claude/settings.json and apply to every project; changes take effect in a new session.",
       ),
     );
 
@@ -1255,7 +1247,7 @@
       "save",
       state.detail.configSaving ? "Saving…" : "Save configuration",
       saveDetailConfig,
-      "Write these values to " + scopeLabel(state.scope) + " settings",
+      "Write these values to ~/.claude/settings.json",
       true,
     );
     save.disabled = state.detail.configSaving;
