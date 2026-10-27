@@ -10,7 +10,7 @@
 
 | 动作 | 入口 | 结果 |
 | --- | --- | --- |
-| **Generate Commit Message** | Source Control 消息框内的闪光按钮、Source Control 的 `…` → **Claude**、命令面板 | 写入消息框，不会提交 |
+| **Generate Commit Message** | Source Control 消息框内的闪光按钮、Source Control 的 `…` → **Claude**、命令面板 | 边生成边写入消息框，不会提交 |
 | **Review Changes** | Source Control 的 `…` → **Claude** | 在编辑器旁打开 Markdown 审阅报告 |
 | **Explain Selection** | 选中文本后右键 | 在编辑器旁打开 Markdown 解释 |
 | **Explain File** | 未选中时右键 | 在编辑器旁打开 Markdown 解释 |

@@ -182,28 +182,64 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
         `untracked=${changes.untrackedCount} chars=${changes.diff.length} cli=${cli}`,
     );
 
-    const raw = await runClaude({
-      cli,
-      cwd: root,
-      model: config.model,
-      systemPrompt: buildCommitSystemPrompt(),
-      userPrompt: prompt,
-      timeoutMs: config.timeoutSeconds * 1000,
-      cancellation: token,
-    });
-
-    const message = cleanCommitMessage(raw);
-    if (!message) {
-      throw new Error("Claude returned an empty commit message.");
-    }
-
     const inputBox = await findInputBox(root);
     if (!inputBox) {
       throw new Error("could not find the Source Control message box for this repository.");
     }
 
-    const existing = inputBox.value.trim();
-    inputBox.value = config.keepExisting && existing ? `${message}\n\n${existing}` : message;
+    // The message is written into the box as it streams, the way Copilot does
+    // it, so the wait is observable. Updates are throttled: setting the value
+    // re-renders the SCM input, and a delta can arrive per token.
+    const original = inputBox.value;
+    const compose = (text: string): string =>
+      config.keepExisting && original.trim() ? `${text}\n\n${original.trim()}` : text;
+    let pending: string | undefined;
+    let flushTimer: NodeJS.Timeout | undefined;
+    const flush = () => {
+      flushTimer = undefined;
+      if (pending !== undefined) {
+        inputBox.value = compose(pending);
+      }
+    };
+    const stopStreaming = () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = undefined;
+      }
+    };
+
+    let raw: string;
+    try {
+      raw = await runClaude({
+        cli,
+        cwd: root,
+        model: config.model,
+        systemPrompt: buildCommitSystemPrompt(),
+        userPrompt: prompt,
+        timeoutMs: config.timeoutSeconds * 1000,
+        cancellation: token,
+        onTextDelta: (textSoFar) => {
+          pending = textSoFar;
+          if (!flushTimer) {
+            flushTimer = setTimeout(flush, 60);
+          }
+        },
+      });
+    } catch (error) {
+      // A half-written message is not a commit message.
+      stopStreaming();
+      inputBox.value = original;
+      throw error;
+    }
+    stopStreaming();
+
+    const message = cleanCommitMessage(raw);
+    if (!message) {
+      inputBox.value = original;
+      throw new Error("Claude returned an empty commit message.");
+    }
+
+    inputBox.value = compose(message);
     await vscode.commands.executeCommand("workbench.view.scm");
 
     output.appendLine(`commit: generated in ${Date.now() - started} ms, ${message.length} characters`);

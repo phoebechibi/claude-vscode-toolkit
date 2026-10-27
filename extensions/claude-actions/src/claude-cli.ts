@@ -17,6 +17,11 @@ export interface GenerateRequest {
   userPrompt: string;
   timeoutMs: number;
   cancellation?: Cancellation;
+  /**
+   * When set, the CLI streams and this is called with the full text so far on
+   * every text delta. Thinking deltas are not reported.
+   */
+  onTextDelta?: (textSoFar: string) => void;
 }
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
@@ -168,17 +173,26 @@ function childEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-function baseArgs(request: GenerateRequest, safeMode: boolean): string[] {
-  const args = [
-    "--print",
-    "--output-format",
-    "text",
+function baseArgs(request: GenerateRequest, safeMode: boolean, streaming: boolean): string[] {
+  const args = ["--print"];
+  if (streaming) {
+    // --verbose is required by the CLI whenever --print meets stream-json.
+    args.push(
+      "--output-format",
+      "stream-json",
+      "--include-partial-messages",
+      "--verbose",
+    );
+  } else {
+    args.push("--output-format", "text");
+  }
+  args.push(
     "--no-session-persistence",
     // The message is written from the diff alone: no tools, no project
     // instructions, no hooks, no MCP servers, nothing to slow the start-up.
     "--tools",
     "",
-  ];
+  );
   if (safeMode) {
     args.push("--safe-mode");
   }
@@ -196,8 +210,9 @@ interface RunResult {
 }
 
 function runCli(request: GenerateRequest, safeMode: boolean): Promise<RunResult> {
+  const streaming = Boolean(request.onTextDelta);
   return new Promise((resolve, reject) => {
-    const child = spawn(request.cli, baseArgs(request, safeMode), {
+    const child = spawn(request.cli, baseArgs(request, safeMode, streaming), {
       cwd: request.cwd,
       env: childEnv(),
       stdio: ["pipe", "pipe", "pipe"],
@@ -205,6 +220,9 @@ function runCli(request: GenerateRequest, safeMode: boolean): Promise<RunResult>
 
     let stdout = "";
     let stderr = "";
+    let text = "";
+    let finalResult = "";
+    let pendingLine = "";
     let settled = false;
     let cancelled = false;
 
@@ -243,10 +261,54 @@ function runCli(request: GenerateRequest, safeMode: boolean): Promise<RunResult>
       return;
     }
 
+    const handleEvent = (line: string) => {
+      if (!line.trim()) {
+        return;
+      }
+      let event: {
+        type?: string;
+        result?: unknown;
+        event?: { type?: string; delta?: { type?: string; text?: unknown } };
+      };
+      try {
+        event = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (event.type === "stream_event") {
+        const inner = event.event;
+        // Thinking deltas are deliberately dropped: the box holds the message.
+        if (
+          inner?.type === "content_block_delta" &&
+          inner.delta?.type === "text_delta" &&
+          typeof inner.delta.text === "string" &&
+          inner.delta.text.length > 0
+        ) {
+          text += inner.delta.text;
+          request.onTextDelta?.(text);
+        }
+      } else if (event.type === "result" && typeof event.result === "string") {
+        finalResult = event.result;
+      }
+    };
+
+    const consume = (chunk: string) => {
+      pendingLine += chunk;
+      let index = pendingLine.indexOf("\n");
+      while (index >= 0) {
+        const line = pendingLine.slice(0, index);
+        pendingLine = pendingLine.slice(index + 1);
+        handleEvent(line);
+        index = pendingLine.indexOf("\n");
+      }
+    };
+
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
-      if (stdout.length < MAX_OUTPUT) {
+      if (streaming) {
+        consume(chunk);
+      } else if (stdout.length < MAX_OUTPUT) {
         stdout += chunk;
       }
     });
@@ -263,6 +325,11 @@ function runCli(request: GenerateRequest, safeMode: boolean): Promise<RunResult>
     child.on("close", (code) => {
       if (cancelled) {
         return;
+      }
+      if (streaming) {
+        handleEvent(pendingLine);
+        pendingLine = "";
+        stdout = finalResult || text;
       }
       finish(() => resolve({ stdout, stderr, code }));
     });
@@ -282,6 +349,19 @@ export async function runClaude(request: GenerateRequest): Promise<string> {
   // start-up faster and quieter, so dropping it is a safe degradation.
   if (result.code !== 0 && /unknown option.*--safe-mode/i.test(result.stderr)) {
     result = await runCli(request, false);
+  }
+
+  // Likewise for the streaming flags: ask again with plain text and deliver
+  // the whole answer in one update, so an older CLI still produces a message.
+  if (
+    result.code !== 0 &&
+    request.onTextDelta &&
+    /unknown option.*(include-partial-messages|stream-json|--verbose)/i.test(result.stderr)
+  ) {
+    result = await runCli({ ...request, onTextDelta: undefined }, true);
+    if (result.code === 0) {
+      request.onTextDelta(result.stdout.trim());
+    }
   }
 
   if (result.code !== 0) {

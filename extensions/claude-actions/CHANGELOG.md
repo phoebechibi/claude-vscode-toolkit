@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-10-27
+
+### Changed
+
+- The commit message now streams into the Source Control message box as Claude writes it, instead of appearing all at once when the request finishes. Updates are throttled to avoid re-rendering the input on every token; thinking deltas are not shown. If the run fails or is cancelled, the previous contents are restored.
+
 ## [0.2.0] - 2026-10-27
 
 ### Changed
