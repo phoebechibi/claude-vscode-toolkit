@@ -91,7 +91,9 @@ const HOST_CASE_MARKER = '/*cc-cf-host-case*/';
 const HOST_CASE_END =
   'case"open_file_diffs":return await this.openFileDiffs($.request.fileDiffs),{type:"open_file_diffs_response"};';
 const HOST_FN_MARKER = '/*cc-cf-host-fn*/';
-const HOST_FN_END = 'function fr1($,J,Q){';
+// The official minifier renames this function's parameters every release, so
+// the end of our block is matched by shape.
+const HOST_FN_END = /(?:async\s+)?function fr1\([^)]*\)\{/;
 
 function stripBundle(src) {
   let out = src;
@@ -212,8 +214,15 @@ function stripHost(src) {
     for (;;) {
       const at = out.indexOf(marker, from);
       if (at < 0) return;
-      const to = out.indexOf(end, at + marker.length);
-      if (to < 0) return;
+      let to;
+      if (end instanceof RegExp) {
+        const m = end.exec(out.slice(at + marker.length));
+        if (!m || m.index === 0) return;
+        to = at + marker.length + m.index;
+      } else {
+        to = out.indexOf(end, at + marker.length);
+        if (to < 0) return;
+      }
       out = out.slice(0, at) + out.slice(to);
       from = at;
     }

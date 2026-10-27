@@ -370,7 +370,10 @@ const HOST_CASE_SNIPPET =
   'return Object.assign({type:"cc_rewind_response",session:sid},rw);}';
 const HOST_REPLACE_CASE =
   HOST_MARKER_CASE + HOST_CASE_SNIPPET + HOST_CASE_ANCHOR;
-const HOST_FN_ANCHOR = "function fr1($,J,Q){";
+// The official minifier renames this function's parameters every release
+// (`function fr1($,J,Q)` became `function fr1($,J)` in 2.1.311), so the anchor
+// is matched by shape and the matched text is written back verbatim.
+const HOST_FN_ANCHOR_SHAPE = /(?:async\s+)?function fr1\([^)]*\)\{/;
 const HOST_FN = [
   "async function ccReviewDiffs(files,title){",
   'var fs=require("fs"),cp=require("child_process"),path=require("path");',
@@ -879,7 +882,6 @@ const HOST_FN = [
   "}",
   "out.tools=res;ccToolCache={k:ckey,r:out};return out;}",
 ].join("");
-const HOST_REPLACE_FN = HOST_MARKER_FN + HOST_FN + HOST_FN_ANCHOR;
 
 let output: vscode.OutputChannel;
 
@@ -1222,7 +1224,18 @@ function unpatchHost(src: string): string {
     }
   };
   cut(HOST_MARKER_CASE, HOST_CASE_ANCHOR);
-  cut(HOST_MARKER_FN, HOST_FN_ANCHOR);
+  // The helper block ends where the official function it was inserted before
+  // begins; that function's signature changes between builds, so find it by
+  // shape rather than by one spelling.
+  for (;;) {
+    const at = out.indexOf(HOST_MARKER_FN);
+    if (at < 0) break;
+    const rest = out.slice(at + HOST_MARKER_FN.length);
+    const hit = HOST_FN_ANCHOR_SHAPE.exec(rest);
+    if (!hit || hit.index === 0) break;
+    const to = at + HOST_MARKER_FN.length + hit.index;
+    out = out.slice(0, at) + out.slice(to);
+  }
   return out;
 }
 
@@ -1380,6 +1393,12 @@ function patchBundles(
       }
     }
     out = applyRowCap(out, rowCap);
+    // Identical output is not an install: rewriting the same bytes would ask
+    // for a reload on every activation (a setting that cannot be applied, such
+    // as polish off on a bundle that never had it, used to do exactly that).
+    if (out === onDisk) {
+      continue;
+    }
     if (!fs.existsSync(backup)) {
       fs.writeFileSync(backup, src);
     }
@@ -1399,7 +1418,16 @@ function patchBundles(
 // A marker check passes for every older body too, which pinned the host at
 // whatever was written the first time; the whole segment has to match.
 function hostPatchCurrent(onDisk: string): boolean {
-  return onDisk.includes(HOST_REPLACE_CASE) && onDisk.includes(HOST_REPLACE_FN);
+  // Compare our own text, not "our text plus the anchor we inserted it before":
+  // the anchor is renamed between official releases, and a stale anchor there
+  // made every activation look unfinished, which re-patched and re-prompted
+  // for a reload on every window start.
+  return (
+    onDisk.includes(HOST_MARKER_CASE) &&
+    onDisk.includes(HOST_CASE_SNIPPET) &&
+    onDisk.includes(HOST_MARKER_FN) &&
+    onDisk.includes(HOST_FN)
+  );
 }
 
 function patchHost(force = false): { patched: string[]; skipped: string[] } {
@@ -1430,17 +1458,24 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     let out = src;
     let anchorHit = false;
     const missing: string[] = [];
-    for (const [anchor, replacement, marker] of [
-      [HOST_CASE_ANCHOR, HOST_REPLACE_CASE, HOST_MARKER_CASE],
-      [HOST_FN_ANCHOR, HOST_REPLACE_FN, HOST_MARKER_FN],
-    ] as const) {
-      if (countOccurrences(out, anchor) === 1) {
-        out = out.replace(anchor, replacement);
-        anchorHit = true;
-      } else {
-        missing.push(marker);
-        log(`host anchor ${marker} ${countOccurrences(out, anchor)}× in ${name}`);
-      }
+    if (countOccurrences(out, HOST_CASE_ANCHOR) === 1) {
+      out = out.replace(HOST_CASE_ANCHOR, HOST_REPLACE_CASE);
+      anchorHit = true;
+    } else {
+      missing.push(HOST_MARKER_CASE);
+      log(`host anchor ${HOST_MARKER_CASE} ${countOccurrences(out, HOST_CASE_ANCHOR)}× in ${name}`);
+    }
+    // The helper block goes in front of an official function whose parameters
+    // the minifier renames each release; match it by shape, not by spelling.
+    const fnHits = out.match(new RegExp(HOST_FN_ANCHOR_SHAPE.source, "g")) || [];
+    if (fnHits.length === 1) {
+      const at = out.search(HOST_FN_ANCHOR_SHAPE);
+      const matched = fnHits[0];
+      out = out.slice(0, at) + HOST_MARKER_FN + HOST_FN + matched + out.slice(at + matched.length);
+      anchorHit = true;
+    } else {
+      missing.push(HOST_MARKER_FN);
+      log(`host anchor ${HOST_MARKER_FN} ${fnHits.length}× in ${name}`);
     }
     if (!anchorHit) {
       skipped.push(`${name} (host anchor missing — update the extension)`);
@@ -1448,6 +1483,12 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     }
     if (missing.length > 0) {
       skipped.push(`${name} (host anchor missing: ${missing.join(", ")})`);
+    }
+    // Nothing to write means nothing to reload: a build whose anchors are
+    // half-missing used to be rewritten (identically) on every activation and
+    // ask for a reload every time.
+    if (out === onDisk) {
+      continue;
     }
     if (!fs.existsSync(backup)) {
       fs.writeFileSync(backup, src);
@@ -1650,9 +1691,10 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
         const hostSrc = fs.readFileSync(hostFile, "utf8");
         const hostBase = isHostPatched(hostSrc) ? unpatchHost(hostSrc) : hostSrc;
         hostMarkers = hostSrc.includes(HOST_MARKER_CASE) && hostSrc.includes(HOST_MARKER_FN);
-        const hostAnchors = [HOST_CASE_ANCHOR, HOST_FN_ANCHOR].map((a) =>
-          countOccurrences(hostBase, a),
-        );
+        const hostAnchors = [
+          countOccurrences(hostBase, HOST_CASE_ANCHOR),
+          (hostBase.match(new RegExp(HOST_FN_ANCHOR_SHAPE.source, "g")) || []).length,
+        ];
         lines.push("host extension.js: present");
         lines.push(`host review markers: ${hostMarkers ? "present" : "missing"}`);
         lines.push(

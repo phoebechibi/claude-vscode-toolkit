@@ -16,7 +16,7 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D,
   REPLACE_A, REPLACE_B, REPLACE_D,
   CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D,
-  hostPatchCurrent, HOST_REPLACE_CASE, HOST_REPLACE_FN, HOST_MARKER_FN, HOST_FN_ANCHOR, HOST_MARKER_CASE,
+  hostPatchCurrent, HOST_REPLACE_CASE, HOST_CASE_SNIPPET, HOST_MARKER_FN, HOST_FN, HOST_MARKER_CASE, HOST_FN_ANCHOR_SHAPE,
   applyRowCap, stripRowCap, ROWCAP_MARK
 };`;
 
@@ -149,10 +149,31 @@ check('markers are gone after stripping the new generation', !X.isPatched(twice)
 
 // A stale host body must not count as current, or the host stays at whatever
 // was patched first while the webview keeps updating.
-const staleHost = X.HOST_MARKER_CASE + 'old-case' + X.HOST_MARKER_FN + 'function old(){}' + X.HOST_FN_ANCHOR;
+const staleHost = X.HOST_MARKER_CASE + 'old-case' + X.HOST_MARKER_FN + 'function old(){}' + 'function fr1($,J,Q){';
 check('an older host body is not current', X.hostPatchCurrent(staleHost) === false);
-check('a host carrying the current body is current',
-  X.hostPatchCurrent(X.HOST_REPLACE_CASE + X.HOST_REPLACE_FN) === true);
+// The anchor that follows the block is the official build's, not ours: the
+// minifier renames its parameters every release, and judging "is this patch
+// current" by that spelling made 2.1.311 look unfinished forever, which
+// re-patched it and asked for a reload on every window start.
+const hostWithNewSignature =
+  X.HOST_REPLACE_CASE + X.HOST_MARKER_FN + X.HOST_FN + 'function fr1($,J){';
+check('a host carrying the current body is current, whatever the next function is called',
+  X.hostPatchCurrent(hostWithNewSignature) === true);
+
+// ---- the host helper anchor survives the official minifier ---------------
+// 2.1.311 renamed the parameters and made the function async; inserting in
+// front of "function fr1(" instead of "async function fr1(" split the keyword
+// from the declaration and produced a bundle that would not parse.
+const asyncHost = 'x();async function fr1($,J){y()}';
+const asyncMatch = X.HOST_FN_ANCHOR_SHAPE.exec(asyncHost);
+check('the helper anchor includes a leading async',
+  !!asyncMatch && asyncMatch.index === 4 && asyncMatch[0] === 'async function fr1($,J){',
+  asyncMatch && asyncMatch[0]);
+const inserted = asyncHost.slice(0, asyncMatch.index) + X.HOST_MARKER_FN + X.HOST_FN + asyncMatch[0] +
+  asyncHost.slice(asyncMatch.index + asyncMatch[0].length);
+check('the patched async host still parses', (() => { try { new Function(inserted.replace(/\bawait\b/g, '')); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
+check('and the next activation sees it as current',
+  X.hostPatchCurrent(X.HOST_MARKER_CASE + X.HOST_CASE_SNIPPET + inserted) === true);
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
 process.exit(fails ? 1 : 0);

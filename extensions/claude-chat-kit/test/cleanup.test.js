@@ -113,7 +113,10 @@ if (/cc-cf-host-/.test(hlive)) {
     stripHost(hlive).length + ' vs ' + hbase.length);
 }
 const HC = konst('HOST_CASE_ANCHOR');
-const HF = konst('HOST_FN_ANCHOR');
+// The helper anchor's parameters differ per official build, so take whatever
+// the pristine bundle actually has.
+const HF = (/(?:async\s+)?function fr1\([^)]*\)\{/.exec(hbase) || [])[0];
+if (!HF) throw new Error('no host helper anchor in the pristine bundle');
 const HFN = konst('HOST_FN');
 const hpatched = hbase
   .replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC)

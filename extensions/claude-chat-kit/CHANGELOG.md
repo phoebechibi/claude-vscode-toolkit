@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.39] - 2026-10-27
+
+### Fixed
+
+- **An official update could make the reload prompt loop forever.** 2.1.311
+  renamed the parameters of the host function our helper block is inserted
+  before (`fr1($,J,Q)` became `async function fr1($,J)`), so that half of the
+  patch no longer applied. The patcher judged "is it applied" by the exact
+  spelling including that anchor, decided on every activation that the bundle
+  was still unpatched, rewrote it and asked for a reload again — endlessly.
+  The anchor is now matched by shape (optional `async`, any parameters), and
+  the currency check compares our own text instead of the official signature
+  beside it. A patch that would write identical bytes no longer counts as a
+  patch, so a build we cannot fully patch stops prompting after the first try.
+- The standalone cleanup script matches the same shape, so a bundle patched
+  against an `async` host still comes back pristine.
+
 ## [0.11.38] - 2026-10-27
 
 ### Fixed
