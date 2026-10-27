@@ -286,22 +286,22 @@ const HOST_CASE_SNIPPET =
   'case"cc_review":{const d=await ccReviewDiffs($.request.files,$.request.title),ks=Object.keys(d.diffs),n=ks.length;' +
   // One file gets a plain two-way diff: the multi-diff editor would add its
   // file navigator for a single entry, which is only noise there.
-  'if(n===1){const k=ks[0],c=d.diffs[k],u=D1.Uri.file(k),' +
+  'if(n===1){const k=ks[0],c=d.diffs[k],u=ccV().Uri.file(k),' +
   'l=this.leftTempFileProvider.createFile(k,c.oldContent===null?"":c.oldContent).uri,' +
   'r=c.newContent===null?this.readOnlyTempFileProvider.createFile(k,"").uri:u;' +
-  'await D1.commands.executeCommand("vscode.diff",l,r,d.title||k,{preview:!0});}' +
+  'await ccV().commands.executeCommand("vscode.diff",l,r,d.title||k,{preview:!0});}' +
   'else if(n>1){await this.openFileDiffs(d);}' +
   // Each changed hunk becomes one Information diagnostic on the new side, so
   // the review also lands in the Problems panel with clickable locations.
-  'if(D1.workspace.getConfiguration("claudeChatKit").get("reviewDiagnostics")!==false){try{' +
+  'if(ccV().workspace.getConfiguration("claudeChatKit").get("reviewDiagnostics")!==false){try{' +
   'const ms=await ccReviewMarkers($.request.files);' +
-  'if(!this.__ccDiag)this.__ccDiag=D1.languages.createDiagnosticCollection("claude-chat-kit");' +
+  'if(!this.__ccDiag)this.__ccDiag=ccV().languages.createDiagnosticCollection("claude-chat-kit");' +
   'const col=this.__ccDiag,by=Object.create(null);col.clear();' +
   'for(let i=0;i<ms.length&&i<600;i++){const m=ms[i];' +
   'if(!by[m.file])by[m.file]=[];if(by[m.file].length>=40)continue;' +
-  'const dg=new D1.Diagnostic(new D1.Range(m.line-1,0,m.line-1,200),m.text,D1.DiagnosticSeverity.Information);' +
+  'const dg=new(ccV().Diagnostic)(new(ccV().Range)(m.line-1,0,m.line-1,200),m.text,ccV().DiagnosticSeverity.Information);' +
   'dg.source="Claude Chat Kit";by[m.file].push(dg);}' +
-  'for(const f in by)col.set(D1.Uri.file(f),by[f]);' +
+  'for(const f in by)col.set(ccV().Uri.file(f),by[f]);' +
   '}catch(e){}}' +
   'return {type:"cc_review_response",opened:n};}' +
   'case"cc_stats":return {type:"cc_stats_response",stats:await ccFileStats($.request.files)};' +
@@ -329,7 +329,10 @@ const HOST_CASE_SNIPPET =
   'ch5=g5&&typeof this.channels.get==="function"?this.channels.get(g5):void 0,' +
   'sid5=ch5&&ch5.sessionId||$.request.sessionId,' +
   'cr=ccReadCards(sid5,$.request.after);' +
-  'if(cr.cards.length)ccLog("cards "+cr.cards.length+" sid "+String(sid5||"").slice(0,8));' +
+  // Logged only when the count changes: the view polls this every couple of
+  // seconds, and one line per poll filled the log in minutes.
+  'if(cr.cards.length!==ccCardLogN){ccCardLogN=cr.cards.length;' +
+  'if(cr.cards.length)ccLog("cards "+cr.cards.length+" sid "+String(sid5||"").slice(0,8));}' +
   'return Object.assign({type:"cc_cards_response"},cr);}' +
   // Sent by the page once it is running. The hook only stops asking the model
   // for the fence while this exists, so an old webview or a turned-off
@@ -349,7 +352,7 @@ const HOST_CASE_SNIPPET =
   // session id names the transcript on disk. ready:false means "no channel yet",
   // which the webview retries rather than treating as "nothing to show".
   'case"cc_history":{' +
-  'if(D1.workspace.getConfiguration("claudeChatKit").get("history")===false)return {type:"cc_history_response",ready:true,records:[],boundary:null};' +
+  'if(ccV().workspace.getConfiguration("claudeChatKit").get("history")===false)return {type:"cc_history_response",ready:true,records:[],boundary:null};' +
   'const g=$.channelId||$.request.channelId,' +
   'ch=g&&typeof this.channels.get==="function"?this.channels.get(g):void 0,' +
   'sid=ch&&ch.sessionId||$.request.sessionId;' +
@@ -366,7 +369,7 @@ const HOST_CASE_SNIPPET =
   // still holds the dropped turn in memory) and let the view relaunch, which
   // resumes from the shortened file under the same session id.
   'case"cc_rewind":{' +
-  'if(D1.workspace.getConfiguration("claudeChatKit").get("rewindEdit")===false)return {type:"cc_rewind_response",error:"rewind is off in settings"};' +
+  'if(ccV().workspace.getConfiguration("claudeChatKit").get("rewindEdit")===false)return {type:"cc_rewind_response",error:"rewind is off in settings"};' +
   'const g=$.channelId||$.request.channelId,' +
   'ch=g&&typeof this.channels.get==="function"?this.channels.get(g):void 0,' +
   'sid=ch&&ch.sessionId||$.request.session;' +
@@ -385,6 +388,13 @@ const HOST_REPLACE_CASE = HOST_MARKER_CASE + HOST_CASE_SNIPPET;
 // is matched by shape and the matched text is written back verbatim.
 const HOST_FN_ANCHOR_SHAPE = /(?:async\s+)?function fr1\([^)]*\)\{/;
 const HOST_FN = [
+  // The vscode module's local alias in the official bundle is minified and
+  // changes between releases (D1 in 2.1.310, S1 in 2.1.311) — a handler that
+  // referenced it threw on every request, which is what silently disabled the
+  // history splice. `require("vscode")` is what the bundle itself calls, so it
+  // cannot be renamed; lazy, because the suites evaluate this block standalone.
+  "function ccV(){return require(\"vscode\");}",
+  "var ccCardLogN=-1;",
   "async function ccReviewDiffs(files,title){",
   'var fs=require("fs"),cp=require("child_process"),path=require("path");',
   "var list=Array.isArray(files)?files.slice(0,120):[],diffs=Object.create(null);",

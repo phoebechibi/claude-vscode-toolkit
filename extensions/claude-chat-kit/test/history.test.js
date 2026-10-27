@@ -251,10 +251,10 @@ fs.writeFileSync(file, lines.join('\n'));
   // ---- the RPC case --------------------------------------------------------
   const runCase = (channels, request, enabled = true) => {
     const body = 'return (async()=>{switch("cc_history"){' + CASE + '}})()';
-    const fn = new Function('$', 'D1', 'ccReviewDiffs', 'ccFileStats', 'ccSessionHistory',
+    const fn = new Function('$', 'ccV', 'ccReviewDiffs', 'ccFileStats', 'ccSessionHistory',
       'ccLog', 'ccBlocks', body);
     const D1 = { workspace: { getConfiguration: () => ({ get: (k) => (k === 'history' ? enabled : undefined) }) } };
-    return fn.call({ channels }, { request }, D1, null, null, ccSessionHistory,
+    return fn.call({ channels }, { request }, () => D1, null, null, ccSessionHistory,
       () => {}, (recs) => (recs && recs.length ? 'blocks' : 'none'));
   };
   let r = await runCase(new Map([[ 'chan-1', { sessionId: SID } ]]), { channelId: 'chan-1' });

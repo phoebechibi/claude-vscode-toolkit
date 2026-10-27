@@ -25,6 +25,18 @@ mod.paths = Module._nodeModulePaths('/tmp');
 mod._compile(HOST_FN + '\nmodule.exports={ccReviewDiffs,ccFileStats,ccReviewMarkers,ccHunkMarkers,ccHistRecord,ccTruncateSession,ccReadCards,ccToolTimes,ccWriteCap,ccStateDir};\n', require('./helpers').ART + '/cc-host-fn.js');
 const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession, ccReadCards, ccToolTimes, ccWriteCap, ccStateDir } = mod.exports;
 
+// The vscode module's alias in the official bundle is a minified local that
+// changes between releases (D1 → S1 in 2.1.311). Referencing it made every
+// handler throw, which disabled the history splice without any error of ours.
+// `ccV()` is the indirection that keeps the handlers free of such names.
+check('case handlers name no compressed local', !/\b[A-Z][A-Za-z]?\d\./.test(CASE),
+  (CASE.match(/\b[A-Z][A-Za-z]?\d\./g) || []).join(' '));
+const vmod = new Module(require('./helpers').ART + '/cc-host-v.js');
+vmod.filename = require('./helpers').ART + '/cc-host-v.js';
+vmod.require = (id) => (id === 'vscode' ? { workspace: { getConfiguration: () => ({ get: () => undefined }) } } : require(id));
+vmod._compile(HOST_FN + '\nmodule.exports={ccV};\n', vmod.filename);
+check('ccV() resolves vscode at call time', vmod.exports.ccV().workspace.getConfiguration('x').get('y') === undefined);
+
 (async () => {
   // ---- temp repo -----------------------------------------------------------
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccf-stats-'));
@@ -112,11 +124,11 @@ const { ccFileStats, ccReviewMarkers, ccHistRecord, ccTruncateSession, ccReadCar
   };
   const run = (files, title) => {
     const body = 'return (async()=>{switch("cc_review"){' + CASE + '}})()';
-    const fn = new Function('$', 'D1', 'ccReviewDiffs', 'ccFileStats', 'ccReviewMarkers', body);
+    const fn = new Function('$', 'ccV', 'ccReviewDiffs', 'ccFileStats', 'ccReviewMarkers', body);
     return fn.call(
       host,
       { request: { files: files, title: title } },
-      D1,
+      () => D1,
       async () => {
         const diffs = {};
         for (const f of files) {

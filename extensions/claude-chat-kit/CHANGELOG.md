@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.41] - 2026-10-27
+
+### Fixed
+
+- **History recovery, the compaction divider and "Load earlier conversation"
+  stopped working on 2.1.311.** The injected handlers accessed the editor API
+  through the official bundle's own alias for it (`D1`), which the minifier
+  renamed to `S1` in that release. Every `cc_history` request threw
+  `Cannot read properties of undefined (reading 'getConfiguration')`, so the
+  page marked history as unavailable and hid everything that depends on it —
+  the splice, the rail's boundary and the paging button. Handlers now resolve
+  it with `require("vscode")` / `ccV()`, which cannot be renamed. This is the
+  same class of bug as the anchors: a minified local is never a stable name.
+- The card poll no longer writes one log line per poll; it logs only when the
+  count changes.
+
 ## [0.11.40] - 2026-10-27
 
 ### Changed
