@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import { resolveCli, runClaude } from "./claude-cli";
+import { resolveLanguage } from "./commit";
 import { collectChanges } from "./git";
 import { ResultDocuments } from "./result";
 import { Notice, locateRepository, settings, withProgress } from "./shared";
@@ -16,12 +17,14 @@ function buildPrompt(
   branch: string,
   diff: string,
   truncated: boolean,
+  language: string,
 ): string {
   const lines = [
     "Review the change below before it is committed.",
     "",
     "Report only real defects and risks: correctness, data loss, security, resource leaks, races, broken callers, missing error handling, or unintended behaviour changes.",
     "Do not report style, naming, or formatting preferences.",
+    `Write the review in ${language}.`,
     "",
     "For each finding use exactly this shape:",
     "### [blocker|major|minor] path/to/file:line — short title",
@@ -76,7 +79,13 @@ export async function runReview(
       cwd: root,
       model: config.model,
       systemPrompt: SYSTEM_PROMPT,
-      userPrompt: buildPrompt(rootName, changes.branch, changes.diff, changes.truncated),
+      userPrompt: buildPrompt(
+        rootName,
+        changes.branch,
+        changes.diff,
+        changes.truncated,
+        resolveLanguage(config.language, vscode.env.language),
+      ),
       timeoutMs: config.timeoutSeconds * 1000,
       cancellation: token,
     });

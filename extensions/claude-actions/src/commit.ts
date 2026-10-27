@@ -199,8 +199,10 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
     let target = "";
     let shown = 0;
     let revealTimer: NodeJS.Timeout | undefined;
+    let waitTicker: NodeJS.Timeout | undefined;
     let resultArrived = false;
     let caughtUp: (() => void) | undefined;
+    const waitStarted = Date.now();
 
     const paint = () => {
       inputBox.value = compose(target.slice(0, shown));
@@ -231,6 +233,10 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
         clearTimeout(revealTimer);
         revealTimer = undefined;
       }
+      if (waitTicker) {
+        clearInterval(waitTicker);
+        waitTicker = undefined;
+      }
       caughtUp?.();
       caughtUp = undefined;
       if (originalPlaceholder !== undefined) {
@@ -255,7 +261,15 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
       });
 
     if (inputBox.placeholder !== undefined) {
-      inputBox.placeholder = "Claude is writing a commit message…";
+      // The first token can take several seconds to arrive; a ticking counter
+      // shows the wait is progressing instead of looking stuck.
+      const describeWait = () => {
+        const seconds = Math.round((Date.now() - waitStarted) / 1000);
+        inputBox.placeholder = `Claude is writing a commit message… ${seconds}s`;
+      };
+      describeWait();
+      waitTicker = setInterval(describeWait, 1000);
+      waitTicker.unref?.();
     }
 
     let raw: string;

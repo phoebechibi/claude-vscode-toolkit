@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { resolveCli, runClaude } from "./claude-cli";
+import { resolveLanguage } from "./commit";
 import { ResultDocuments } from "./result";
 import {
   Notice,
@@ -25,6 +26,7 @@ function buildPrompt(
   text: string,
   lineRange: string,
   truncated: boolean,
+  language: string,
 ): string {
   const body = ["```" + languageId, text, "```"].join("\n");
   if (mode === "selection") {
@@ -33,6 +35,7 @@ function buildPrompt(
       body,
       truncated ? "(The selection was truncated; explain what is shown.)" : "",
       "Cover what it does, how it does it, and anything a reader would trip over: side effects, edge cases, error handling, hidden coupling.",
+      `Write the explanation in ${language}.`,
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -42,6 +45,7 @@ function buildPrompt(
     body,
     truncated ? "(The file was truncated; explain what is shown.)" : "",
     "Summarize its role, the main parts, and how they fit together. Note anything a new reader would trip over.",
+    `Write the explanation in ${language}.`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -97,6 +101,7 @@ export async function runExplain(
         limited.text,
         `lines ${shownLines}`,
         limited.truncated,
+        resolveLanguage(config.language, vscode.env.language),
       ),
       timeoutMs: config.timeoutSeconds * 1000,
       cancellation: token,

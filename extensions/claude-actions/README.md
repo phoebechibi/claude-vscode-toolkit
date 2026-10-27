@@ -46,7 +46,7 @@ Proposed APIs are unstable by definition. If a future VS Code release changes th
 | `claudeActions.cliPath` | `""` | Path to the `claude` executable. Empty means auto-detect as described above. |
 | `claudeActions.model` | `haiku` | Model passed to `claude --model`. Empty uses the CLI's configured default. |
 | `claudeActions.style` | `conventional` | `conventional` for `type(scope): summary`, `plain` for a bare subject line. |
-| `claudeActions.language` | `auto` | `auto` follows the VS Code display language; otherwise any language name, e.g. `English`, `Simplified Chinese`. |
+| `claudeActions.language` | `auto` | Language of commit messages, explanations and reviews: `auto` follows the VS Code display language; otherwise any language name, e.g. `English`, `Simplified Chinese`. |
 | `claudeActions.instructions` | `""` | Extra instructions appended to the commit-message prompt. |
 | `claudeActions.scope` | `auto` | `auto` = staged if any, else the working tree; `staged` = index only; `all` = everything. |
 | `claudeActions.maxDiffCharacters` | `100000` | Upper bound on the diff sent for a commit message or review. |

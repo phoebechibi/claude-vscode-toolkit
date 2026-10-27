@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-10-27
+
+### Changed
+
+- The message box placeholder counts the seconds spent waiting for the first token, so a slow request does not look stuck.
+- Explain and Review now follow `claudeActions.language` (default `auto`, which tracks the VS Code display language), the same as commit messages.
+
 ## [0.2.2] - 2026-10-27
 
 ### Fixed

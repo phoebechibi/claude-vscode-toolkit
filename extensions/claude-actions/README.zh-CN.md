@@ -46,7 +46,7 @@
 | `claudeActions.cliPath` | `""` | `claude` 可执行文件的路径。留空则按上文自动查找。 |
 | `claudeActions.model` | `haiku` | 传给 `claude --model` 的模型。留空使用 CLI 自身配置的默认值。 |
 | `claudeActions.style` | `conventional` | `conventional` 生成 `type(scope): summary`；`plain` 生成纯标题行。 |
-| `claudeActions.language` | `auto` | `auto` 跟随 VS Code 显示语言；也可填任意语言名。 |
+| `claudeActions.language` | `auto` | 提交信息、解释和审阅使用的语言：`auto` 跟随 VS Code 显示语言；也可填任意语言名。 |
 | `claudeActions.instructions` | `""` | 追加到提交信息提示中的额外要求。 |
 | `claudeActions.scope` | `auto` | `auto` = 有暂存用暂存，否则用工作区；`staged` = 只用暂存区；`all` = 全部。 |
 | `claudeActions.maxDiffCharacters` | `100000` | 提交信息/审阅发送的 diff 上限。 |

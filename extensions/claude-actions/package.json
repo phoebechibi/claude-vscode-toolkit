@@ -2,7 +2,7 @@
   "name": "claude-actions",
   "displayName": "Claude Actions",
   "description": "Claude where you already work: commit messages from the Source Control box, code explanations, quick fixes from diagnostics, and a review of the changes about to be committed.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -146,7 +146,7 @@
         "claudeActions.language": {
           "type": "string",
           "default": "auto",
-          "markdownDescription": "Language of the generated commit message: `auto` follows the VS Code display language, `English` and `Simplified Chinese` are common values, or give any language name the model understands."
+          "markdownDescription": "Language of what Claude writes (commit message, explanation, review): `auto` follows the VS Code display language, `English` and `Simplified Chinese` are common values, or give any language name the model understands."
         },
         "claudeActions.instructions": {
           "type": "string",
