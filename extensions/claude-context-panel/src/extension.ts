@@ -1373,6 +1373,18 @@ class PluginEditor {
   private static current: PluginEditor | null = null;
 
   /**
+   * CLI runs in flight. The webview locks the matching controls and shows a
+   * pending banner until the command ends and the panel re-reads the registry,
+   * so a slow install cannot be launched twice from a panel that still says
+   * "Install".
+   */
+  private readonly installing = new Set<string>();
+  /** Requests waiting on the trust dialog; these lock the button too. */
+  private readonly approving = new Set<string>();
+  private addingMarketplace: string | null = null;
+  private disposed = false;
+
+  /**
    * Open (or reveal) the plugin panel. `view` is optional so the launcher can
    * bring back the panel on the tab the user last used.
    */
@@ -1414,6 +1426,7 @@ class PluginEditor {
     this.panel.webview.html = this.renderShell();
     this.panel.webview.onDidReceiveMessage((msg) => void this.handle(msg));
     this.panel.onDidDispose(() => {
+      this.disposed = true;
       if (PluginEditor.current === this) {
         PluginEditor.current = null;
       }
@@ -1486,6 +1499,9 @@ class PluginEditor {
   }
 
   private pushState(): void {
+    if (this.disposed) {
+      return;
+    }
     const cwd = this.workspaceCwd();
     const listing = listPlugins(cwd, this.scope);
     void this.panel.webview.postMessage({
@@ -1497,11 +1513,144 @@ class PluginEditor {
       marketplace: listing.marketplace,
       marketplaces: listing.marketplaces,
       errors: listing.errors,
+      installing: [...this.approving, ...this.installing],
+      addingMarketplace: this.addingMarketplace !== null,
+      addSource: this.addingMarketplace ?? "",
     });
   }
 
   private log(m: string): void {
     outputChannel?.appendLine(`[${new Date().toISOString()}] ${m}`);
+  }
+
+  private isPluginInstalled(spec: string): boolean {
+    return listInstalledPlugins(this.workspaceCwd(), this.scope).some(
+      (p) => p.spec === spec,
+    );
+  }
+
+  /**
+   * Hold a control locked until the CLI command it launched finishes.
+   *
+   * Shell integration reports the exit code the moment the process ends, which
+   * is the only reliable "done" signal while the command is still painting the
+   * terminal. Profiles without shell integration never fire that event, so the
+   * same watcher also polls `isDone` — the registry change the command makes —
+   * and a timeout unlocks the panel if neither arrives.
+   */
+  private watchTerminal(
+    terminal: vscode.Terminal,
+    match: (commandLine: string) => boolean,
+    isDone: () => boolean,
+    onFinish: (ok: boolean) => void,
+  ): void {
+    let settled = false;
+    let pollTimer: NodeJS.Timeout | undefined;
+    let timeoutTimer: NodeJS.Timeout | undefined;
+    let shellSub: vscode.Disposable | undefined;
+
+    const settle = (ok: boolean): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+      }
+      if (timeoutTimer) {
+        clearTimeout(timeoutTimer);
+      }
+      shellSub?.dispose();
+      onFinish(ok);
+    };
+
+    const poll = (): void => {
+      if (settled) {
+        return;
+      }
+      if (isDone()) {
+        settle(true);
+        return;
+      }
+      pollTimer = setTimeout(poll, 1200);
+    };
+
+    shellSub = vscode.window.onDidEndTerminalShellExecution((e) => {
+      if (settled || e.terminal !== terminal) {
+        return;
+      }
+      const line = e.execution.commandLine?.value ?? "";
+      if (!match(line)) {
+        return;
+      }
+      // Give the CLI a moment to flush the files it wrote on exit.
+      setTimeout(() => settle(e.exitCode === 0 || isDone()), 400);
+    });
+
+    pollTimer = setTimeout(poll, 1200);
+    timeoutTimer = setTimeout(() => settle(isDone()), 3 * 60 * 1000);
+  }
+
+  /**
+   * The CLI can write its registry a moment after the process exits. Re-read
+   * a few times so the list settles without the user pressing Refresh.
+   */
+  private refreshSoon(): void {
+    for (const delay of [800, 2500, 5000]) {
+      setTimeout(() => this.pushState(), delay);
+    }
+  }
+
+  private finishInstall(spec: string, ok: boolean): void {
+    if (!this.installing.delete(spec) || this.disposed) {
+      return;
+    }
+    const installed = this.isPluginInstalled(spec);
+    this.log(
+      `${ok ? "finished" : "did not confirm"} installing ${spec}` +
+        (installed ? " (installed)" : ""),
+    );
+    void this.panel.webview.postMessage({
+      type: ok || installed ? "operationDone" : "operationError",
+      kind: "install",
+      spec,
+      message: installed
+        ? `Installed ${spec}.`
+        : ok
+          ? `Installing ${spec} finished. Use Refresh if it does not appear.`
+          : `Installing ${spec} did not finish. Check the terminal for the error.`,
+    });
+    this.pushState();
+    this.refreshSoon();
+  }
+
+  private finishMarketplace(
+    source: string,
+    before: Set<string>,
+    ok: boolean,
+  ): void {
+    if (this.addingMarketplace === null || this.disposed) {
+      return;
+    }
+    this.addingMarketplace = null;
+    const added = listMarketplacePlugins().marketplaces.some(
+      (m) => !before.has(m.name),
+    );
+    this.log(
+      `${ok ? "finished" : "did not confirm"} adding marketplace ${source}` +
+        (added ? " (added)" : ""),
+    );
+    void this.panel.webview.postMessage({
+      type: ok || added ? "operationDone" : "operationError",
+      kind: "marketplace",
+      message: added
+        ? `Added marketplace ${source}.`
+        : ok
+          ? `Adding ${source} finished. Use Refresh if it does not appear.`
+          : `Adding the marketplace ${source} did not finish. Check the terminal for the error.`,
+    });
+    this.pushState();
+    this.refreshSoon();
   }
 
   private async handle(msg: any): Promise<void> {
@@ -1648,29 +1797,52 @@ class PluginEditor {
             fail(`${spec} is already installed.`);
             return;
           }
-          const approval = await vscode.window.showWarningMessage(
-            `Install ${spec}?`,
-            {
-              modal: true,
-              detail:
-                `Runs "claude plugin install ${spec} --scope ${this.scope}" in a terminal. ` +
-                "A plugin ships code that can run with your permissions; only install ones you trust.",
-            },
-            "Install",
-          );
+          if (this.installing.has(spec) || this.approving.has(spec)) {
+            fail(`${spec} is already installing.`);
+            return;
+          }
+          // Lock from the click, not from the approval: the dialog is async,
+          // and a second click would otherwise start a second install.
+          this.approving.add(spec);
+          this.pushState();
+          let approval: string | undefined;
+          try {
+            approval = await vscode.window.showWarningMessage(
+              `Install ${spec}?`,
+              {
+                modal: true,
+                detail:
+                  `Runs "claude plugin install ${spec} --scope ${this.scope}" in a terminal. ` +
+                  "A plugin ships code that can run with your permissions; only install ones you trust.",
+              },
+              "Install",
+            );
+          } finally {
+            this.approving.delete(spec);
+          }
           if (approval !== "Install") {
+            this.pushState();
             return;
           }
           const terminal = vscode.window.createTerminal({
             name: `Install ${spec}`,
           });
           terminal.show();
+          this.log(`installing plugin ${spec} (${this.scope}) in a terminal`);
+          this.installing.add(spec);
+          this.pushState();
+          // Watch before sending: a command that exits immediately (already
+          // installed, bad spec) must still unlock the button.
+          this.watchTerminal(
+            terminal,
+            (line) => line.includes("plugin install") && line.includes(spec),
+            () => this.isPluginInstalled(spec),
+            (ok) => this.finishInstall(spec, ok),
+          );
           terminal.sendText(
             `claude plugin install '${spec}' --scope ${this.scope}`,
             true,
           );
-          this.log(`installing plugin ${spec} (${this.scope}) in a terminal`);
-          void webview.postMessage({ type: "pluginInstalling", spec });
           break;
         }
 
@@ -1701,19 +1873,36 @@ class PluginEditor {
             fail("The marketplace source contains control characters.");
             return;
           }
+          if (this.addingMarketplace !== null) {
+            fail("A marketplace is already being added.");
+            return;
+          }
           // Single-quote for the shell so paths with spaces survive; the
           // escape sequence is the POSIX way to embed a quote.
           const quoted = `'${source.replace(/'/g, `'\\''`)}'`;
+          const before = new Set(
+            listMarketplacePlugins().marketplaces.map((m) => m.name),
+          );
           const terminal = vscode.window.createTerminal({
             name: "Add marketplace",
           });
           terminal.show();
+          this.log(`adding marketplace ${source} (${this.scope}) in a terminal`);
+          this.addingMarketplace = source;
+          this.pushState();
+          this.watchTerminal(
+            terminal,
+            (line) => line.includes("marketplace") && line.includes("add"),
+            () =>
+              listMarketplacePlugins().marketplaces.some(
+                (m) => !before.has(m.name),
+              ),
+            (ok) => this.finishMarketplace(source, before, ok),
+          );
           terminal.sendText(
             `claude plugin marketplace add ${quoted} --scope ${this.scope}`,
             true,
           );
-          this.log(`adding marketplace ${source} (${this.scope}) in a terminal`);
-          void webview.postMessage({ type: "marketplaceAdding", source });
           break;
         }
 

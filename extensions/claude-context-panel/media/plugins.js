@@ -12,11 +12,12 @@
  * and cache writes stay in Claude Code itself.
  *
  * host -> webview : { type: "state", view, scope, scopes, installed,
- *                     marketplace, marketplaces, errors }
+ *                     marketplace, marketplaces, errors, installing,
+ *                     addingMarketplace, addSource }
  *                   { type: "pluginDetails", spec, details, error? }
  *                   { type: "marketplaceDir", path }
- *                   { type: "marketplaceAdding", source }
- *                   { type: "pluginInstalling", spec }
+ *                   { type: "operationDone" | "operationError", kind,
+ *                     spec?, message }
  *                   { type: "error", message }
  * webview -> host : { type: "ready" | "reload" | "setView" | "setScope" |
  *                     "setPluginEnabled" | "installPlugin" | "openPlugin" |
@@ -56,7 +57,12 @@
     modal: null, // { source: string }
     modalError: "",
     adding: false,
-    flash: null,
+    // CLI runs the host is waiting on; while these are set the matching
+    // controls stay locked so the same command cannot be launched twice.
+    installing: [],
+    addingMarketplace: false,
+    addSource: "",
+    flash: null, // { text: string, tone: "ok" | "error" }
   };
 
   var api = (function () {
@@ -85,6 +91,15 @@
       state.marketplace = msg.marketplace || [];
       state.marketplaces = msg.marketplaces || [];
       state.errors = msg.errors || [];
+      state.installing = Array.isArray(msg.installing) ? msg.installing : [];
+      state.addingMarketplace = !!msg.addingMarketplace;
+      state.addSource = msg.addSource || "";
+      if (!state.addingMarketplace) {
+        state.adding = false;
+      }
+      if (state.addingMarketplace && state.modal && !state.modal.source) {
+        state.modal.source = state.addSource;
+      }
       render();
       flashClear();
     } else if (msg.type === "pluginDetails") {
@@ -100,17 +115,22 @@
         state.modalError = "";
         render();
       }
-    } else if (msg.type === "marketplaceAdding") {
-      state.modal = null;
-      state.adding = false;
-      state.modalError = "";
-      state.flash =
-        "Adding marketplace " + (msg.source || "") + " in a terminal — refresh when it finishes.";
+    } else if (msg.type === "operationDone") {
+      if (msg.kind === "marketplace") {
+        state.modal = null;
+        state.modalError = "";
+        state.adding = false;
+      }
+      state.flash = { text: msg.message || "", tone: "ok" };
       render();
       flashClear();
-    } else if (msg.type === "pluginInstalling") {
-      state.flash =
-        "Installing " + msg.spec + " in a terminal — refresh when it finishes.";
+    } else if (msg.type === "operationError") {
+      if (msg.kind === "marketplace" && state.modal) {
+        state.adding = false;
+        state.modalError = msg.message || "";
+      } else {
+        state.flash = { text: msg.message || "", tone: "error" };
+      }
       render();
       flashClear();
     } else if (msg.type === "error") {
@@ -118,9 +138,10 @@
         state.adding = false;
         state.modalError = msg.message;
       } else {
-        state.errors = [msg.message];
+        state.flash = { text: msg.message || "", tone: "error" };
       }
       render();
+      flashClear();
     }
   });
 
@@ -132,13 +153,13 @@
     if (!state.flash) {
       return;
     }
-    var text = state.flash;
+    var flash = state.flash;
     setTimeout(function () {
-      if (state.flash === text) {
+      if (state.flash === flash) {
         state.flash = null;
         render();
       }
-    }, 5000);
+    }, 6000);
   }
 
   function el(tag, cls, text) {
@@ -542,6 +563,21 @@
   }
 
   function installButton(p) {
+    if (state.installing.indexOf(p.spec) >= 0) {
+      var pending = groupButton(
+        null,
+        "Installing…",
+        function () {},
+        "Waiting for the Claude Code CLI in the terminal; the panel updates when it finishes.",
+        true,
+      );
+      pending.disabled = true;
+      pending.classList.add("pending");
+      pending.setAttribute("aria-busy", "true");
+      var spinner = el("span", "spinner tiny");
+      pending.insertBefore(spinner, pending.firstChild);
+      return pending;
+    }
     return groupButton(
       null,
       "Install",
@@ -1051,10 +1087,17 @@
         submitMarketplace();
       }
     });
+    input.disabled = state.adding || state.addingMarketplace;
     modal.appendChild(input);
 
     modal.appendChild(
-      el("p", "modal-hint", "Drag a file or folder here, or choose a directory."),
+      el(
+        "p",
+        "modal-hint",
+        state.addingMarketplace
+          ? "Adding in a terminal — waiting for the Claude Code CLI to finish."
+          : "Drag a file or folder here, or choose a directory.",
+      ),
     );
 
     if (state.modalError) {
@@ -1072,16 +1115,22 @@
         "Choose a local marketplace directory or file",
       ),
     );
+    var busy = state.adding || state.addingMarketplace;
     var add = groupButton(
       "add",
-      state.adding ? "Adding…" : "Add marketplace",
+      busy ? "Adding…" : "Add marketplace",
       function () {
         submitMarketplace();
       },
       "Add this marketplace through the Claude Code CLI",
       true,
     );
-    add.disabled = state.adding;
+    add.disabled = busy;
+    add.classList.toggle("pending", busy);
+    if (busy) {
+      add.setAttribute("aria-busy", "true");
+      add.insertBefore(el("span", "spinner tiny"), add.firstChild);
+    }
     actions.appendChild(add);
     modal.appendChild(actions);
 
@@ -1090,7 +1139,7 @@
   }
 
   function submitMarketplace() {
-    if (!state.modal || state.adding) {
+    if (!state.modal || state.adding || state.addingMarketplace) {
       return;
     }
     var source = state.modal.source.trim();
@@ -1103,6 +1152,41 @@
     state.modalError = "";
     post({ type: "addMarketplace", source: source });
     render();
+  }
+
+  /**
+   * Persistent, non-dismissable banner while the CLI runs.
+   *
+   * The transient flash below reports outcomes; this one explains why the
+   * Install / Add controls are locked, so the wait is visible even after the
+   * terminal scrolls the command out of view.
+   */
+  function renderPendingBanner() {
+    var label;
+    if (state.installing.length && state.addingMarketplace) {
+      label =
+        "Installing " +
+        state.installing.join(", ") +
+        " and adding a marketplace…";
+    } else if (state.installing.length) {
+      label =
+        "Installing " +
+        (state.installing.length === 1
+          ? state.installing[0]
+          : state.installing.length + " plugins") +
+        "…";
+    } else {
+      label = "Adding marketplace " + (state.addSource || "") + "…";
+    }
+    var banner = el("div", "save-pending");
+    banner.setAttribute("role", "status");
+    banner.setAttribute("aria-live", "polite");
+    banner.appendChild(el("span", "spinner"));
+    banner.appendChild(el("span", null, label));
+    banner.appendChild(
+      el("span", "save-pending-hint", "Waiting for the Claude Code CLI in the terminal; this updates when it finishes."),
+    );
+    return banner;
   }
 
   // ---------- render ----------
@@ -1147,7 +1231,16 @@
     };
 
     if (state.flash) {
-      list.appendChild(el("div", "save-ok", state.flash));
+      list.appendChild(
+        el(
+          "div",
+          state.flash.tone === "error" ? "save-error" : "save-ok",
+          state.flash.text,
+        ),
+      );
+    }
+    if (state.installing.length || state.addingMarketplace) {
+      list.appendChild(renderPendingBanner());
     }
 
     if (state.detail) {
@@ -1329,7 +1422,7 @@
         renderNotes(
           [
             "Catalogues come from the marketplaces in ~/.claude/plugins/known_marketplaces.json; refresh re-reads them from disk.",
-            "Install and Add marketplace open a terminal and run the Claude Code CLI; reload this panel when they finish.",
+            "Install and Add marketplace run in a terminal; their buttons stay locked and this panel re-reads the result when the command finishes.",
             "Only install or add marketplaces you trust: their code can run with your permissions.",
           ],
           state.errors,

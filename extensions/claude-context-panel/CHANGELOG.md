@@ -4,6 +4,26 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.7] - 2026-10-27
+
+### Fixed
+
+- **The Plugins panel's banners show their text again.** The success banner
+  painted the same theme colour over both its background and its text, so
+  "Installed …" / "Added marketplace …" appeared as a solid green bar with no
+  words. The colour now tints the edge and background, and the message uses
+  the normal foreground.
+- **Install and Add marketplace lock while the CLI runs.** Clicking Install
+  used to leave the button live, so the same plugin could be queued several
+  times from a panel that had not refreshed yet. The button now switches to
+  a disabled "Installing…" with a spinner, the Add marketplace form does the
+  same, and a banner explains the wait.
+- **The panel refreshes when the command finishes.** Shell integration reports
+  the CLI's exit, with a registry poll as fallback for profiles without it;
+  the list, marketplace catalogue and detail page then re-read from disk
+  instead of waiting for a manual Refresh. Failures unlock the control and
+  show the reason.
+
 ## [0.20.6] - 2026-10-27
 
 ### Changed

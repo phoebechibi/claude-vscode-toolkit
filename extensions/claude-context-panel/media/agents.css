@@ -966,15 +966,73 @@ input.disabled-input {
   font-size: 11px;
 }
 
-.save-ok {
+/* Completion / in-flight banners. The accent colour paints the edge and a
+   translucent wash only: VS Code resolves the theme colour to a solid hex, so
+   using the same variable for `color` too left the text invisible against its
+   own background. */
+.save-ok,
+.save-pending,
+.save-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 8px 10px 0;
   padding: 6px 10px;
-  border-left: 2px solid var(--vscode-testing-iconPassed, #4ec07a);
-  background: var(--vscode-testing-iconPassed, #4ec07a22);
-  color: var(--vscode-testing-iconPassed, #4ec07a);
+  border-left: 2px solid var(--tone, #4ec07a);
+  border-radius: 3px;
+  background: var(--tone-fade, rgba(78, 192, 122, 0.14));
+  background: color-mix(in srgb, var(--tone, #4ec07a) 14%, transparent);
+  color: var(--fg);
   font-size: 11.5px;
   font-weight: 600;
-  border-radius: 3px;
+}
+
+.save-ok {
+  --tone: var(--vscode-testing-iconPassed, #4ec07a);
+  --tone-fade: rgba(78, 192, 122, 0.14);
+}
+
+.save-pending {
+  --tone: var(--accent, #4daafc);
+  --tone-fade: rgba(77, 170, 252, 0.14);
+}
+
+.save-error {
+  --tone: var(--vscode-errorForeground, #f14c4c);
+  --tone-fade: rgba(241, 76, 76, 0.14);
+}
+
+.save-pending-hint {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.spinner {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--tone-fade, rgba(77, 170, 252, 0.3));
+  border-top-color: var(--tone, var(--accent, #4daafc));
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.spinner.tiny {
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
 }
 
 /* ---------- footer notes ---------- */
