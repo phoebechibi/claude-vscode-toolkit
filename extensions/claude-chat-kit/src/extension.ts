@@ -30,6 +30,7 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import * as vm from "vm";
 import * as vscode from "vscode";
 import {
   migrateLegacyHooks,
@@ -63,6 +64,11 @@ const MARKER_E = "/*cc-cf-session*/";
 //    onCreateNewSession:Q,onRewindError:z}){ ... }
 const ANCHOR_E_SHAPE =
   /\{context:[A-Za-z_$][\w$]*,session:([A-Za-z_$][\w$]*),[^{}]{0,240}?onRewindError:[A-Za-z_$][\w$]*\}\)\{/;
+// If the component drops any of those props, the session prop and the rewind
+// callback are enough to identify it — both are named by the app, not by the
+// minifier.
+const ANCHOR_E_SHAPE_FALLBACK =
+  /\{session:([A-Za-z_$][\w$]*),[^{}]{0,300}?onRewindError:[A-Za-z_$][\w$]*\}\)\{/;
 const SESSION_CAPTURE_BODY = (local: string) => MARKER_E + "try{window.__ccSession=" + local + "}catch(e){}";
 // What older installs wrote, so stripping stays exact.
 const ANCHOR_E =
@@ -80,16 +86,24 @@ const LEGACY_E_BODY =
 const MARKER_THINK = "/*cc-think*/";
 const MARKER_THINK_FN = "/*cc-think-fn*/";
 const MARKER_THINK_FN_END = "/*cc-think-fn-end*/";
+// Live blocks hand us the duration the view measured; restored ones only have
+// the CLI's number. Under a second the official label reads "0s", so show
+// milliseconds instead — the two paths then read the same way.
 const THINK_FN =
-  "function ccThinkAlt(b){try{var d=b&&Number(b.thinkingDurationMs);" +
-  'if(isFinite(d)&&d>0)return "Thought for "+Math.round(d/1000)+"s";}catch(e){}' +
-  'return "Thinking";}';
+  "function ccThinkLabel(dur,b){try{var d=Number(dur);" +
+  "if(!(isFinite(d)&&d>0))d=b&&Number(b.thinkingDurationMs);" +
+  "if(isFinite(d)&&d>0){var ms=Math.round(d);" +
+  'return "Thought for "+(ms<1000?ms+"ms":Math.round(d/1000)+"s");}' +
+  '}catch(e){}return "Thinking";}';
 // Anchored on the label's own copy plus the component's prop names, never on
 // the minified locals: `Q` and `X8` are renamed every few releases.
 const ANCHOR_THINK =
   /\{thinkingBlock:([A-Za-z_$][\w$]*),[^{}]{0,300}?durationMillis:([A-Za-z_$][\w$]*)[^{}]{0,200}?\}\)\{[\s\S]{0,600}?\2!==null\?`Thought for \$\{Math\.round\(\2\/1000\)\}s`:"Thinking"/;
 const THINK_FALLBACK = ':"Thinking"';
-const THINK_REPLACE = (block: string) => ":" + MARKER_THINK + "ccThinkAlt(" + block + ")";
+const THINK_EXPR = (dur: string) =>
+  dur + "!==null?`Thought for ${Math.round(" + dur + "/1000)}s`" + THINK_FALLBACK;
+const THINK_REPLACE = (dur: string, block: string) =>
+  MARKER_THINK + "ccThinkLabel(" + dur + "," + block + ")";
 const THINK_TAIL =
   "\n;" + MARKER_THINK_FN + "\n;" + THINK_FN + "\n;" + MARKER_THINK_FN_END;
 // The host forwards a normalised copy of each transcript record to the view,
@@ -102,7 +116,7 @@ const ANCHOR_THINK_MS =
 const THINK_MS_INSERT = (src: string) =>
   MARKER_THINK_MS + "thinkingDurationMs:" + src + ".thinkingDurationMs,";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen47*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen48*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -303,6 +317,9 @@ const ANCHOR_C = "sendRequest($,J,Z,X=d$1()){";
 // cards can be clicked, so both bridges exist even in a resumed session that
 // has not sent a prompt yet.
 const ANCHOR_D = "async requestInit(){";
+// The method the view calls itself: no release has renamed it, and unlike the
+// declaration around it, the `async` keyword may come and go.
+const ANCHOR_D_SHAPE = /(?:async\s+)?requestInit\(\)\{/;
 const OPEN_HEAD = "window.__ccFileOpen=(p,l)=>";
 const EARLY_SNIPPET = CHANNEL_SNIPPET + SESSION_SNIPPET;
 const D_INSERT = MARKER_D + EARLY_SNIPPET + BRIDGE;
@@ -1150,6 +1167,21 @@ function extensionDirs(): string[] {
   return [ext.extensionPath];
 }
 
+/**
+ * A patch that produces code the engine cannot parse must never reach disk:
+ * a half-written bundle takes the whole chat down, and the only clue would be
+ * the next window failing to load. Parsing 6 MB costs ~0.3 s and only happens
+ * on the activation that actually writes.
+ */
+function parses(code: string): boolean {
+  try {
+    new vm.Script(code);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function countOccurrences(s: string, sub: string): number {
   return s.split(sub).length - 1;
 }
@@ -1200,6 +1232,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen47*/",
     "\n;/*cc-changed-files-card-gen46*/",
     "\n;/*cc-changed-files-card-gen45*/",
     "\n;/*cc-changed-files-card-gen44*/",
@@ -1263,7 +1296,12 @@ function unpatchSurgical(src: string): string {
     const to = next === "\n;" ? tailAt : out.charAt(tailAt) === "\n" ? tailAt + 1 : tailAt;
     out = out.slice(0, from >= 0 && from > at - 8 ? from : at) + out.slice(to);
   }
-  out = out.replace(/:\/\*cc-think\*\/ccThinkAlt\([A-Za-z_$][\w$]*\)/g, THINK_FALLBACK);
+  // 0.11.43 replaced only the fallback; 0.11.45 replaced the whole label.
+  out = out.replace(/\/\*cc-think\*\/ccThinkAlt\([A-Za-z_$][\w$]*\)/g, '"Thinking"');
+  out = out.replace(
+    /\/\*cc-think\*\/ccThinkLabel\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\)/g,
+    (_m, dur: string) => THINK_EXPR(dur),
+  );
   out = out.split(REPLACE_E).join(ANCHOR_E);
   // The shape-matched form (0.11.40 on): the marker plus the capture body,
   // wherever the component's locals happened to be named.
@@ -1484,7 +1522,7 @@ function patchBundles(
     }
     // D and E are matched by the names of things the official build cannot
     // rename: a method the view calls itself, and a component's prop names.
-    const dHit = applyShapeOnce(out, /(?:async\s+)?requestInit\(\)\{/, (m) => m + D_INSERT);
+    const dHit = applyShapeOnce(out, ANCHOR_D_SHAPE, (m) => m + D_INSERT);
     if (dHit) {
       out = dHit;
       anchorHit = true;
@@ -1492,7 +1530,9 @@ function patchBundles(
       missing.push(MARKER_D);
       log(`webview anchor ${MARKER_D} ${(out.match(/requestInit\(/g) || []).length}× in ${name}`);
     }
-    const eHit = applyShapeOnce(out, ANCHOR_E_SHAPE, (m, local) => m + SESSION_CAPTURE_BODY(local));
+    const eHit =
+      applyShapeOnce(out, ANCHOR_E_SHAPE, (m, local) => m + SESSION_CAPTURE_BODY(local)) ??
+      applyShapeOnce(out, ANCHOR_E_SHAPE_FALLBACK, (m, local) => m + SESSION_CAPTURE_BODY(local));
     if (eHit) {
       out = eHit;
       anchorHit = true;
@@ -1500,12 +1540,12 @@ function patchBundles(
       missing.push(MARKER_E);
       log(`webview anchor ${MARKER_E} ${(out.match(/onRewindError:/g) || []).length}× in ${name}`);
     }
-    const tHit = applyShapeOnce(
-      out,
-      ANCHOR_THINK,
-      (m, block) =>
-        m.slice(0, m.length - THINK_FALLBACK.length) + THINK_REPLACE(block),
-    );
+    const tHit = applyShapeOnce(out, ANCHOR_THINK, (m, block, dur) => {
+      const tail = "!==null?`Thought for ${Math.round(" + dur + "/1000)}s`" + THINK_FALLBACK;
+      return m.endsWith(dur + tail)
+        ? m.slice(0, m.length - (dur + tail).length) + THINK_REPLACE(dur, block)
+        : m;
+    });
     if (tHit) {
       out = tHit;
       anchorHit = true;
@@ -1544,6 +1584,11 @@ function patchBundles(
     // for a reload on every activation (a setting that cannot be applied, such
     // as polish off on a bundle that never had it, used to do exactly that).
     if (out === onDisk) {
+      continue;
+    }
+    if (!parses(out)) {
+      skipped.push(`${name} (patched bundle would not parse — left untouched)`);
+      log(`webview: patched ${name} failed to parse; rolled back`);
       continue;
     }
     if (!fs.existsSync(backup)) {
@@ -1643,6 +1688,11 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
     // half-missing used to be rewritten (identically) on every activation and
     // ask for a reload every time.
     if (out === onDisk) {
+      continue;
+    }
+    if (!parses(out)) {
+      skipped.push(`${name} (patched host would not parse — left untouched)`);
+      log(`host: patched ${name} failed to parse; rolled back`);
       continue;
     }
     if (!fs.existsSync(backup)) {
@@ -1780,15 +1830,19 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
       const anchorCounts = [ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D, ANCHOR_E].map((a) =>
         countOccurrences(baseline, a),
       );
-      const patchable = anchorCounts.some((n) => n === 1);
+      const shapeCounts = [ANCHOR_D_SHAPE, ANCHOR_E_SHAPE, ANCHOR_THINK].map((r) =>
+        (baseline.match(new RegExp(r.source, "g")) || []).length,
+      );
+      const patchable = shapeCounts.some((n) => n === 1) || anchorCounts.some((n) => n === 1);
       lines.push("webview/index.js: present");
       lines.push(
         `card-renderer markers: ${cardMarkers ? "present" : "missing"}`,
       );
       lines.push(`RPC bridge markers: ${bridgeMarkers ? "present" : "missing"}`);
       lines.push(
-        `anchors: A ${anchorCounts[0]}×, B ${anchorCounts[1]}×, ` +
-          `D ${anchorCounts[3]}× (legacy C ${anchorCounts[2]}×)` +
+        `anchors: init ${shapeCounts[0]}×, session ${shapeCounts[1]}×, ` +
+          `thinking ${shapeCounts[2]}× (legacy A ${anchorCounts[0]}×, ` +
+          `B ${anchorCounts[1]}×, C ${anchorCounts[2]}×)` +
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       // Every generation this build knows about, newest first. Built from the
@@ -1846,11 +1900,15 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
         const hostSrc = fs.readFileSync(hostFile, "utf8");
         const hostBase = isHostPatched(hostSrc) ? unpatchHost(hostSrc) : hostSrc;
         hostMarkers = hostSrc.includes(HOST_MARKER_CASE) && hostSrc.includes(HOST_MARKER_FN);
-        const hostAnchors = [countOccurrences(hostBase, HOST_CASE_INSERT), hostBase.includes(HOST_FN_TAIL) ? 1 : 0];
+        const hostAnchors = [
+          countOccurrences(hostBase, HOST_CASE_INSERT),
+          (hostBase.match(ANCHOR_THINK_MS) || []).length,
+          hostBase.includes(HOST_FN_TAIL) ? 1 : 0,
+        ];
         lines.push("host extension.js: present");
         lines.push(`host review markers: ${hostMarkers ? "present" : "missing"}`);
         lines.push(
-          `host anchors: dispatch ${hostAnchors[0]}×, helper ${hostAnchors[1]}×` +
+          `host anchors: dispatch ${hostAnchors[0]}×, record copy ${hostAnchors[1]}×, helper ${hostAnchors[2]}×` +
             `${hostAnchors.some((n) => n === 1) ? "" : " (no usable anchor)"}`,
         );
       }

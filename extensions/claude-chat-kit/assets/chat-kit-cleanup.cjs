@@ -133,6 +133,7 @@ function stripBundle(src) {
     '/*cc-cf-diffs*/' + OLD_DIFFS,
     '/*cc-cf-diffs-live*/' + OLD_DIFFS,
     '/*cc-cf-open*/' + OLD_OPEN,
+    '\n;/*cc-changed-files-card-gen48*/',
     '\n;/*cc-changed-files-card-gen47*/',
     '\n;/*cc-changed-files-card-gen46*/',
     '\n;/*cc-changed-files-card-gen45*/',
@@ -209,7 +210,11 @@ function stripBundle(src) {
     const to = next === '\n;' ? tailAt : out.charAt(tailAt) === '\n' ? tailAt + 1 : tailAt;
     out = out.slice(0, from >= 0 && from > at - 8 ? from : at) + out.slice(to);
   }
-  out = out.replace(/:\/\*cc-think\*\/ccThinkAlt\([A-Za-z_$][\w$]*\)/g, ':"Thinking"');
+  out = out.replace(/\/\*cc-think\*\/ccThinkAlt\([A-Za-z_$][\w$]*\)/g, '"Thinking"');
+  out = out.replace(
+    /\/\*cc-think\*\/ccThinkLabel\(([A-Za-z_$][\w$]*),[A-Za-z_$][\w$]*\)/g,
+    (_m, d) => d + '!==null?`Thought for ${Math.round(' + d + '/1000)}s`' + ':"Thinking"',
+  );
   // Catch-all for a bridge this list does not spell out (the set grows every
   // release, and a marker-less line is invisible to the checks above).
   out = out.replace(

@@ -7,6 +7,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.45] - 2026-10-27
+
+### Changed
+
+- **Sub-second thinking durations read in milliseconds.** The official label
+  rounds to whole seconds, so anything under half a second printed
+  `Thought for 0s`. The label now goes through one helper for both live and
+  restored blocks: `302ms` below a second, `3s` above, `Thinking` when there
+  is no measurement at all.
+
+### Fixed
+
+- **A patch that would break the bundle is no longer written.** Both the
+  webview and the host patch are parsed (`vm.Script`) before the write; a
+  build whose result does not parse is left untouched and reported instead of
+  being installed and reloading the window into a dead chat. Costs ~0.4 s on
+  the activation that actually patches.
+
+### Added
+
+- `test/rename.test.js` renames the identifiers that have broken these patches
+  before (`Zb1`→`Ab1`, `D1`→`S1`, `fr1`'s parameters) plus close neighbours
+  (`O_0`, `X8`, `T0`, `uW`, `Ga`, `pC0`) inside the pristine bundles, and
+  asserts every required anchor still resolves exactly once — a stand-in for
+  the next official re-minification.
+- The session-capture anchor has a looser fallback (`session` +
+  `onRewindError`) for a build that drops one of the other props.
+- `Chat Kit: Doctor` now names the shape anchors (init / session / thinking)
+  and the host record-copy anchor, and keeps the legacy literals as history.
+
 ## [0.11.44] - 2026-10-27
 
 ### Fixed

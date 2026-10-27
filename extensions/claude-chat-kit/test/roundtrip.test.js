@@ -16,7 +16,7 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D,
   REPLACE_A, REPLACE_B, MARKER_D, D_INSERT, ANCHOR_E_SHAPE, SESSION_CAPTURE_BODY,
   CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D,
-  ANCHOR_THINK, THINK_FALLBACK, THINK_REPLACE, THINK_TAIL, MARKER_THINK_FN,
+  ANCHOR_THINK, THINK_EXPR, THINK_REPLACE, THINK_TAIL, MARKER_THINK_FN, THINK_FN,
   ANCHOR_THINK_MS, THINK_MS_INSERT, MARKER_THINK_MS, unpatchHost,
   hostPatchCurrent, HOST_REPLACE_CASE, HOST_CASE_SNIPPET, HOST_MARKER_FN, HOST_FN, HOST_MARKER_CASE, HOST_FN_ANCHOR_SHAPE,
   applyRowCap, stripRowCap, ROWCAP_MARK
@@ -117,8 +117,10 @@ for (const [anchor, replacement] of [
 // The two live insertion points, both matched by shape.
 out = out.replace(/(?:async\s+)?requestInit\(\)\{/, (m) => m + X.D_INSERT);
 out = out.replace(X.ANCHOR_E_SHAPE, (m, local) => m + X.SESSION_CAPTURE_BODY(local));
-out = out.replace(X.ANCHOR_THINK, (m, block) =>
-  m.slice(0, m.length - X.THINK_FALLBACK.length) + X.THINK_REPLACE(block));
+out = out.replace(X.ANCHOR_THINK, (m, block, dur) => {
+  const tail = '!==null?`Thought for ${Math.round(' + dur + '/1000)}s`:"Thinking"';
+  return m.endsWith(dur + tail) ? m.slice(0, m.length - (dur + tail).length) + X.THINK_REPLACE(dur, block) : m;
+});
 const renderer = fs.readFileSync(path.join(EXT, 'media/card-renderer.js'), 'utf8').trim();
 let tail = '';
 if (!out.includes(X.CARD_OPEN)) tail += '\n;' + renderer;
@@ -137,9 +139,23 @@ if (tail) {
 
 check('re-patched bundle carries the new generation', out.includes(X.PATCH_GEN));
 check('the thinking label falls back to the stored duration',
-  X.countOccurrences(out, '/*cc-think*/ccThinkAlt(') === 1 &&
-  X.countOccurrences(out, 'function ccThinkAlt') === 1,
-  String(X.countOccurrences(out, '/*cc-think*/ccThinkAlt(')));
+  X.countOccurrences(out, '/*cc-think*/ccThinkLabel(') === 1 &&
+  X.countOccurrences(out, 'function ccThinkLabel') === 1,
+  String(X.countOccurrences(out, '/*cc-think*/ccThinkLabel(')));
+// ---- the label itself: live number, restored number, or nothing ---------
+const thinkLabel = new Function(X.THINK_FN + ';return ccThinkLabel;')();
+check('a live duration under a second reads in milliseconds',
+  thinkLabel(302, null) === 'Thought for 302ms', thinkLabel(302, null));
+check('a live duration over a second reads in seconds',
+  thinkLabel(3020, null) === 'Thought for 3s', thinkLabel(3020, null));
+check('a restored block uses the duration on the record',
+  thinkLabel(null, { thinkingDurationMs: 1500 }) === 'Thought for 2s',
+  thinkLabel(null, { thinkingDurationMs: 1500 }));
+check('no duration at all still says Thinking',
+  thinkLabel(null, {}) === 'Thinking' && thinkLabel(null, null) === 'Thinking');
+check('a zero duration is not reported as a measurement',
+  thinkLabel(0, null) === 'Thinking', thinkLabel(0, null));
+
 check('the thinking patch round-trips to the stripped baseline',
   X.unpatchSurgical(out).trimEnd() === stripped.trimEnd(),
   JSON.stringify(X.unpatchSurgical(out).length - stripped.trimEnd().length));
