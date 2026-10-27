@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.36] - 2026-10-27
+
+### Fixed
+
+- **The tool duration sat on a line of its own.** The header row is a flex
+  container, and the preview had a fixed 70% share: adding `· 61ms` pushed the
+  row past 100% and the duration wrapped under it. The preview now takes the
+  room that is left (`flex:1 1 0; min-width:0`) so the row stays one line.
+- **Durations are matched by tool id when the view exposes it.** Rows carry no
+  id attribute, but React keeps the component's props on the node, so the
+  `tool_use` id is readable; identical tool names in a row are no longer
+  ambiguous. When that lookup fails (a different tree), the name-based match
+  still applies.
+- **Reading the transcript is bounded by calls shown, not by file size.** The
+  host now walks the tail backwards and stops at the 600th pair: 43 MB session
+  went from 76 ms to ~50 ms per refresh, and an unchanged file is answered from
+  a mtime cache in ~3 ms.
+
 ## [0.11.35] - 2026-10-27
 
 ### Changed

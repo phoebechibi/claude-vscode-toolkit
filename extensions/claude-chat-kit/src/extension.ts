@@ -65,7 +65,7 @@ const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen42*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen43*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -857,28 +857,26 @@ const HOST_FN = [
   'try{fd=fs.openSync(file,"r");var buf=Buffer.alloc(len);fs.readSync(fd,buf,0,len,off);fs.closeSync(fd);text=buf.toString("utf8");}',
   "catch(e){try{fs.closeSync(fd);}catch(e2){}return out;}",
   "var lines=text.split(String.fromCharCode(10)),first=off>0?1:0,",
-  "byId=Object.create(null),order=[],j,b,c,o,L,use,res=[],max;",
-  "for(i=first;i<lines.length;i++){L=lines[i];",
+  "results=Object.create(null),res=[],max=limit>0&&limit<5000?limit:600,j,b,c,o,L,ts,ms;",
+  // Walk from the newest line backwards and stop once the page has enough
+  // pairs: the cost then depends on how many calls are shown, not on how long
+  // the session is. A result line is seen before the call it belongs to, so it
+  // waits in `results` until its tool_use goes past.
+  "for(i=lines.length-1;i>=first&&res.length<max;i--){L=lines[i];",
   'if(!L||(L.indexOf("tool_use")<0&&L.indexOf("tool_result")<0))continue;',
   "try{o=JSON.parse(L);}catch(e){continue;}",
-  // A subagent's calls are not the parent's rows; leaving them in would hand
-  // a child's duration to whichever parent row shares the tool name.
   "if(o.isSidechain||o.isCompactSummary||o.isMeta||o.isVisibleInTranscriptOnly)continue;",
   "c=o&&o.message&&o.message.content;if(!Array.isArray(c))continue;",
-  "for(j=0;j<c.length;j++){b=c[j];if(!b)continue;",
-  'if(b.type==="tool_use"&&typeof b.id==="string"&&b.id){',
-  "use=byId[b.id];",
-  'if(!use){use={id:b.id,name:String(b.name||"tool"),ts:o.timestamp||null,ms:null};byId[b.id]=use;order.push(b.id);}',
-  "else if(o.timestamp&&!use.ts)use.ts=o.timestamp;",
-  '}else if(b.type==="tool_result"&&typeof b.tool_use_id==="string"){',
-  "use=byId[b.tool_use_id];",
-  "if(use&&use.ms===null&&use.ts&&o.timestamp){",
-  "var el=new Date(o.timestamp)-new Date(use.ts);",
-  "if(el>=0&&el<3600000)use.ms=el;}}}",
+  "ts=o.timestamp||null;",
+  "for(j=c.length-1;j>=0;j--){b=c[j];if(!b)continue;",
+  'if(b.type==="tool_result"&&typeof b.tool_use_id==="string"&&ts){',
+  "if(!(b.tool_use_id in results))results[b.tool_use_id]=ts;",
+  '}else if(b.type==="tool_use"&&typeof b.id==="string"&&b.id){',
+  "var endTs=results[b.id];delete results[b.id];",
+  "if(!endTs||!ts)continue;",
+  "ms=new Date(endTs)-new Date(ts);",
+  "if(ms>=0&&ms<3600000)res.push({id:b.id,name:String(b.name||\"tool\"),ms:ms});}}",
   "}",
-  "max=limit>0&&limit<5000?limit:600;",
-  "for(i=order.length-1;i>=0&&res.length<max;i--){use=byId[order[i]];",
-  "if(use.ms===null)continue;res.push({id:use.id,name:use.name,ms:use.ms});}",
   "out.tools=res;ccToolCache={k:ckey,r:out};return out;}",
 ].join("");
 const HOST_REPLACE_FN = HOST_MARKER_FN + HOST_FN + HOST_FN_ANCHOR;
@@ -1140,6 +1138,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen42*/",
     "\n;/*cc-changed-files-card-gen41*/",
     "\n;/*cc-changed-files-card-gen40*/",
     "\n;/*cc-changed-files-card-gen39*/",
@@ -1594,9 +1593,13 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
           `D ${anchorCounts[3]}× (legacy C ${anchorCounts[2]}×)` +
           `${patchable ? "" : " (no usable anchor)"}`,
       );
-      const gens = [
-        PATCH_GEN_NAME, "gen41", "gen40", "gen39", "gen38", "gen37", "gen36", "gen35", "gen34", "gen33", "gen32", "gen31", "gen30", "gen29", "gen28", "gen27", "gen26", "gen25", "gen24", "gen23", "gen22", "gen21", "gen20", "gen19", "gen18", "gen17", "gen16", "gen15", "gen14", "gen13", "gen12", "gen11", "gen10", "gen9", "gen8", "gen7", "gen6", "gen5", "gen4", "gen3", "gen2",
-      ].filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
+      // Every generation this build knows about, newest first. Built from the
+      // marker rather than typed out: the old literal list silently stopped at
+      // whatever gen was current when it was written.
+      const genNow = parseInt(PATCH_GEN_NAME.replace("gen", ""), 10) || 2;
+      const allGens: string[] = [];
+      for (let g = genNow; g >= 2; g--) allGens.push("gen" + g);
+      const gens = allGens.filter((g) => onDisk.includes(`/*cc-changed-files-card-${g}*/`));
       lines.push(
         `patch generation: ${gens.length ? gens.join(" + ") : "none"} ` +
           `(this build writes ${PATCH_GEN_NAME})`,

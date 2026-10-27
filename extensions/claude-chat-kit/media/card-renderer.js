@@ -1241,9 +1241,12 @@
       "[" + TOOL_ATTR + "='1'] ." + TOOL_CARET + "{transform:rotate(90deg)}" +
       "." + TOOL_PREVIEW + "{display:none;margin-left:8px;font-size:11px;opacity:.45;" +
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-      "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;max-width:70%}" +
+      // The preview takes whatever room is left instead of a fixed share: with
+      // a hard max-width, adding the duration pushed the header past 100% and
+      // the duration wrapped onto a line of its own.
+      "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;flex:1 1 0;min-width:0}" +
       "[" + TOOL_ATTR + "='0'] > [class*='toolBody_']:not([class*='toolBodyGrid_']){display:none!important}" +
-      "." + TOOL_MS + "{margin-left:6px;font-size:10.5px;opacity:.45;" +
+      "." + TOOL_MS + "{flex:0 0 auto;margin-left:8px;font-size:10.5px;opacity:.45;" +
       "font-variant-numeric:tabular-nums;white-space:nowrap}";
     document.head.appendChild(style);
   }
@@ -1322,6 +1325,33 @@
     return nm ? String(nm.textContent || "").trim() : "";
   }
 
+  // The tool_use id is not an attribute of the row, but React keeps its props
+  // on the DOM node. Reading it makes the pairing exact instead of name-based;
+  // any failure (a different React, a different tree) just returns null and
+  // the name matching below takes over.
+  function reactToolId(root) {
+    try {
+      var fiber = null;
+      for (var k in root) {
+        if (k.indexOf("__reactFiber$") === 0) {
+          fiber = root[k];
+          break;
+        }
+      }
+      for (var depth = 0; fiber && depth < 6; depth++, fiber = fiber.return) {
+        var props = fiber.memoizedProps;
+        if (!props) continue;
+        var c = props.content;
+        if (c && typeof c.id === "string" && c.id) return c.id;
+        var t = props.toolUse;
+        if (t && typeof t.id === "string" && t.id) return t.id;
+      }
+    } catch (e) {
+      /* private API: the name fallback is the contract */
+    }
+    return null;
+  }
+
   function annotateToolTimes() {
     if (!TIMES.cache || !TIMES.cache.length) return;
     var rows;
@@ -1330,23 +1360,40 @@
     } catch (e) {
       return;
     }
-    // The host answers newest first, so both cursors start at the newest end.
-    var cur = 0;
+    // The host answers newest first; the rows are walked from the newest end
+    // too. Exact ids when React exposes them, otherwise the call of the same
+    // name nearest to the cursor.
+    var byId = Object.create(null);
+    var used = Object.create(null);
     var total = TIMES.cache.length;
+    var cur = 0;
+    for (var x = 0; x < total; x++) byId[TIMES.cache[x].id] = TIMES.cache[x];
+
     for (var i = rows.length - 1; i >= 0; i--) {
       var root = rows[i];
       var summary = root.querySelector ? root.querySelector("[class*='toolSummary_']") : null;
       if (!summary) continue;
-      var name = toolRowName(summary);
-      if (!name) continue;
-      var k = cur;
-      while (k < total && TIMES.cache[k].name !== name) k++;
-      // A row with no matching call left (still running, or not from this
-      // session) stays unlabelled; it must not steal the alignment of the
-      // older rows below it.
-      if (k >= total) continue;
-      var hit = TIMES.cache[k];
-      cur = k + 1;
+      var hit = null;
+      var id = reactToolId(root);
+      if (id) {
+        if (byId[id] && !used[id]) {
+          hit = byId[id];
+          used[id] = 1;
+        }
+      } else {
+        var name = toolRowName(summary);
+        if (!name) continue;
+        var k = cur;
+        while (k < total && (TIMES.cache[k].name !== name || used[TIMES.cache[k].id])) k++;
+        // A row with no matching call left (still running, or not from this
+        // session) stays unlabelled; it must not steal the alignment of the
+        // older rows below it.
+        if (k >= total) continue;
+        hit = TIMES.cache[k];
+        cur = k + 1;
+        used[hit.id] = 1;
+      }
+      if (!hit) continue;
       if (root.getAttribute("data-ccf-ms") === "1") continue;
       root.setAttribute("data-ccf-ms", "1");
       var span = document.createElement("span");

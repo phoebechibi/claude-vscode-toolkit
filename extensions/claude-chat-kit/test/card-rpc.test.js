@@ -264,6 +264,54 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check('the oldest row takes the remaining call',
     ms(r1) === '· 900ms', ms(r1));
 
+  // ---- exact ids when React exposes them ---------------------------------
+  // Same tool name three times: only the id can tell which call is which.
+  const exact = scenario();
+  const rowsById = ['id-1', 'id-2', 'id-3'].map((id) => {
+    const root = exact.toolRow('Read');
+    root['__reactFiber$abc'] = {
+      memoizedProps: {},
+      return: { memoizedProps: { content: { type: 'tool_use', id: id, name: 'Read' } }, return: null },
+    };
+    return root;
+  });
+  exact.window.__ccToolTimes = () => Promise.resolve({
+    tools: [
+      { id: 'id-3', name: 'Read', ms: 30 },
+      { id: 'id-2', name: 'Read', ms: 2000 },
+      { id: 'id-1', name: 'Read', ms: 500 },
+    ],
+  });
+  exact.cards.fetch();
+  await tick();
+  const byIdText = (root) => {
+    const span = root.querySelector("[class*='ccf-tool-ms']");
+    return span ? span.textContent : '';
+  };
+  check('ids beat names: the newest row takes its own call',
+    byIdText(rowsById[2]) === '· 30ms', byIdText(rowsById[2]));
+  check('ids beat names: the middle row takes its own call',
+    byIdText(rowsById[1]) === '· 2.0s', byIdText(rowsById[1]));
+  check('ids beat names: the oldest row takes its own call',
+    byIdText(rowsById[0]) === '· 500ms', byIdText(rowsById[0]));
+
+  // A row whose call is not in the list (still running) must not borrow a
+  // neighbour's time, and must not shift the ones below it.
+  const running = scenario();
+  const done = running.toolRow('Bash');
+  const live = running.toolRow('Bash');
+  live['__reactFiber$abc'] = {
+    memoizedProps: {},
+    return: { memoizedProps: { content: { type: 'tool_use', id: 'running-call' } }, return: null },
+  };
+  running.window.__ccToolTimes = () => Promise.resolve({ tools: [{ id: 'done-call', name: 'Bash', ms: 700 }] });
+  running.cards.fetch();
+  await tick();
+  check('a running call stays unlabelled', !live.querySelector("[class*='ccf-tool-ms']"));
+  check('and the finished call below it still gets its own time',
+    (done.querySelector("[class*='ccf-tool-ms']") || {}).textContent === '· 700ms',
+    (done.querySelector("[class*='ccf-tool-ms']") || {}).textContent);
+
   // ---- a re-render must not stack a second span ---------------------------
   t.cards.annotate();
   check('annotating twice does not add a second span',
