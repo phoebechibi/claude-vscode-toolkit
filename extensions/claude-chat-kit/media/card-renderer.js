@@ -1246,7 +1246,9 @@
       // Inline text next to the tool name, not a flex item: the row is a block
       // container, so anything appended after the preview wraps to a second
       // line as soon as the name, the preview and the duration fill the width.
-      "." + TOOL_MS + "{margin-left:5px;font-size:10.5px;opacity:.45;" +
+      // Spacing on both sides: the header's own gap only exists between the
+      // official spans, and this one is wedged between two of them.
+      "." + TOOL_MS + "{margin:0 6px;font-size:10.5px;font-weight:400;opacity:.5;" +
       "font-variant-numeric:tabular-nums;white-space:nowrap}";
     document.head.appendChild(style);
   }

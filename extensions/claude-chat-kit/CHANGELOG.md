@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.38] - 2026-10-27
+
+### Fixed
+
+- **The duration no longer runs into the tool description.** The header's gap
+  exists only between its own spans; the duration sits between two of them, so
+  it now carries its own spacing and a regular weight:
+  `Bash · 88ms  Bump to 0.11.38 / gen45`.
+
 ## [0.11.37] - 2026-10-27
 
 ### Fixed
