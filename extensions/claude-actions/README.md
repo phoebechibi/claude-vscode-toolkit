@@ -1,0 +1,66 @@
+# Claude Actions
+
+**English** | [简体中文](README.zh-CN.md)
+
+Claude where you already work: a commit message from the Source Control box, an explanation of the code you selected, a quick fix from a diagnostic, and a review of the change you are about to commit. Each action is one `claude -p` run; nothing stays resident.
+
+This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
+
+## What it does
+
+| Action | Where you find it | Result |
+| --- | --- | --- |
+| **Generate Commit Message** | Sparkle button in the Source Control message box, the Source Control `…` → **Claude** menu, or the Command Palette | Fills the message box; it does not commit |
+| **Review Changes** | Source Control `…` → **Claude** | Markdown review beside the editor |
+| **Explain Selection** | Right-click with text selected | Markdown explanation beside the editor |
+| **Explain File** | Right-click with nothing selected | Markdown explanation beside the editor |
+| **Fix with Claude** | Lightbulb (<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>.</kbd>) on an error or warning | Rewrites the block around the diagnostic as an undoable edit |
+
+The diff used by the commit message and the review is staged changes when there are any, otherwise the working tree plus untracked files; `claudeActions.scope` changes that. Explanations and fixes send the selected code, or the block around the diagnostic (±`fixContextLines`), only.
+
+## Requirements
+
+- The [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) installed and signed in. The extension looks for `claude` on `PATH`, then in the usual Homebrew and local-install locations, then through your login shell.
+- VS Code 1.94 or newer.
+
+## The button inside the message box
+
+A button *inside* the Source Control input box is only possible through a proposed VS Code API (`scm/inputBox`), which VS Code enables per extension in `argv.json`:
+
+```jsonc
+{
+  "enable-proposed-api": ["phoebechibi.claude-actions"]
+}
+```
+
+Run **Claude: Set Up the Message-Box Button (argv.json)** and confirm — the extension adds that entry for you, preserving your comments and other settings. Then **quit VS Code completely** (<kbd>Cmd</kbd>+<kbd>Q</kbd> on macOS) and reopen it; a window reload is not enough, because `argv.json` is read at startup.
+
+Without that entry the commit command still works from the Source Control menu and the Command Palette. The extension offers the setup once after installation.
+
+Proposed APIs are unstable by definition. If a future VS Code release changes this menu, the in-box button may stop appearing until the extension is updated; the other entry points and actions are unaffected.
+
+## Settings
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `claudeActions.cliPath` | `""` | Path to the `claude` executable. Empty means auto-detect as described above. |
+| `claudeActions.model` | `haiku` | Model passed to `claude --model`. Empty uses the CLI's configured default. |
+| `claudeActions.style` | `conventional` | `conventional` for `type(scope): summary`, `plain` for a bare subject line. |
+| `claudeActions.language` | `auto` | `auto` follows the VS Code display language; otherwise any language name, e.g. `English`, `Simplified Chinese`. |
+| `claudeActions.instructions` | `""` | Extra instructions appended to the commit-message prompt. |
+| `claudeActions.scope` | `auto` | `auto` = staged if any, else the working tree; `staged` = index only; `all` = everything. |
+| `claudeActions.maxDiffCharacters` | `100000` | Upper bound on the diff sent for a commit message or review. |
+| `claudeActions.maxContextCharacters` | `60000` | Upper bound on the code sent for an explanation or a fix. |
+| `claudeActions.fixContextLines` | `30` | Lines above and below a diagnostic that a fix may rewrite. |
+| `claudeActions.timeoutSeconds` | `90` | How long the CLI may take before the request is cancelled. |
+| `claudeActions.keepExisting` | `false` | Keep text already in the message box below the generated message instead of replacing it. |
+
+## Privacy
+
+Unlike the other extensions in this repository, this one is **not** local-only by design: the code and diffs it reads are sent to Anthropic through your own Claude Code installation, using that installation's authentication. Nothing is sent anywhere else, no telemetry is added, and nothing is stored by this extension. If you do not want a repository's code to leave the machine, do not run these actions there.
+
+Every action runs the CLI in `--safe-mode` with no tools and no session persistence, so no project instructions, hooks, plugins or MCP servers are loaded and no transcript is written to disk.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,0 +1,221 @@
+{
+  "name": "claude-actions",
+  "displayName": "Claude Actions",
+  "description": "Claude where you already work: commit messages from the Source Control box, code explanations, quick fixes from diagnostics, and a review of the changes about to be committed.",
+  "version": "0.2.0",
+  "publisher": "phoebechibi",
+  "license": "MIT",
+  "author": {
+    "name": "Phoebe Chibi"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit.git",
+    "directory": "extensions/claude-actions"
+  },
+  "bugs": {
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit/issues"
+  },
+  "homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-actions#readme",
+  "keywords": [
+    "claude",
+    "claude code",
+    "git",
+    "commit message",
+    "code explanation",
+    "quick fix",
+    "code review",
+    "source control",
+    "anthropic",
+    "ai coding"
+  ],
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "enabledApiProposals": [
+    "contribSourceControlInputBoxMenu"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionDependencies": [
+    "vscode.git"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeActions.generate",
+        "title": "Generate Commit Message",
+        "category": "Claude",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "claudeActions.reviewChanges",
+        "title": "Review Changes",
+        "category": "Claude",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "claudeActions.explainSelection",
+        "title": "Explain Selection",
+        "category": "Claude"
+      },
+      {
+        "command": "claudeActions.explainFile",
+        "title": "Explain File",
+        "category": "Claude"
+      },
+      {
+        "command": "claudeActions.setupInputBox",
+        "title": "Set Up the Message-Box Button (argv.json)",
+        "category": "Claude"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "claudeActions.scmMenu",
+        "label": "Claude"
+      }
+    ],
+    "menus": {
+      "scm/inputBox": [
+        {
+          "command": "claudeActions.generate",
+          "when": "scmProvider == git",
+          "group": "navigation@1"
+        }
+      ],
+      "scm/title": [
+        {
+          "submenu": "claudeActions.scmMenu",
+          "when": "scmProvider == git",
+          "group": "2_main@9"
+        }
+      ],
+      "claudeActions.scmMenu": [
+        {
+          "command": "claudeActions.generate"
+        },
+        {
+          "command": "claudeActions.reviewChanges"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "claudeActions.explainSelection",
+          "when": "editorHasSelection",
+          "group": "1_claude@1"
+        },
+        {
+          "command": "claudeActions.explainFile",
+          "when": "!editorHasSelection",
+          "group": "1_claude@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Claude Actions",
+      "properties": {
+        "claudeActions.cliPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `claude` executable. Leave empty to look it up on `PATH`, in the usual Homebrew and local-install locations, then through your login shell."
+        },
+        "claudeActions.model": {
+          "type": "string",
+          "default": "haiku",
+          "markdownDescription": "Model passed to `claude --model`. An alias (`haiku`, `sonnet`, `opus`, `fable`) or a full model name. Leave empty to use the CLI's configured default."
+        },
+        "claudeActions.style": {
+          "type": "string",
+          "enum": [
+            "conventional",
+            "plain"
+          ],
+          "enumDescriptions": [
+            "`type(scope): summary`, with type one of feat, fix, docs, refactor, perf, test, build, ci, chore.",
+            "A plain subject line with no type prefix."
+          ],
+          "default": "conventional",
+          "description": "Commit message format."
+        },
+        "claudeActions.language": {
+          "type": "string",
+          "default": "auto",
+          "markdownDescription": "Language of the generated commit message: `auto` follows the VS Code display language, `English` and `Simplified Chinese` are common values, or give any language name the model understands."
+        },
+        "claudeActions.instructions": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Extra instructions appended to the commit-message prompt, e.g. `Always mention the issue number`."
+        },
+        "claudeActions.scope": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "staged",
+            "all"
+          ],
+          "enumDescriptions": [
+            "Staged changes when there are any, otherwise every change in the working tree.",
+            "Only staged changes. Does nothing when nothing is staged.",
+            "Staged and unstaged changes together, plus untracked files."
+          ],
+          "default": "auto",
+          "description": "Which changes commit messages and reviews are generated from."
+        },
+        "claudeActions.maxDiffCharacters": {
+          "type": "number",
+          "default": 100000,
+          "minimum": 2000,
+          "maximum": 1000000,
+          "description": "Upper bound on the diff text sent for a commit message or review. Larger diffs are cut at a line boundary and marked as truncated."
+        },
+        "claudeActions.maxContextCharacters": {
+          "type": "number",
+          "default": 60000,
+          "minimum": 2000,
+          "maximum": 1000000,
+          "description": "Upper bound on the code sent when explaining or fixing."
+        },
+        "claudeActions.fixContextLines": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5,
+          "maximum": 200,
+          "description": "Lines of context above and below a diagnostic that Claude may rewrite when fixing it."
+        },
+        "claudeActions.timeoutSeconds": {
+          "type": "number",
+          "default": 90,
+          "minimum": 10,
+          "maximum": 600,
+          "description": "How long the Claude Code CLI may take before a request is cancelled."
+        },
+        "claudeActions.keepExisting": {
+          "type": "boolean",
+          "default": false,
+          "description": "When the commit message box already contains text, keep it below the generated message instead of replacing it."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "node esbuild.js --production",
+    "compile": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-actions",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.94.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

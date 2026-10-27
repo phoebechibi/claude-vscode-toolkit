@@ -1,0 +1,66 @@
+# Claude Actions
+
+**[English](README.md)** | 简体中文
+
+在你已经在工作的地方使用 Claude：在 Source Control 消息框里生成提交信息、解释选中的代码、根据诊断给出快速修复、在提交前审阅改动。每个动作都是一次独立的 `claude -p` 调用，没有常驻进程。
+
+这是一个非官方扩展，与 Anthropic 或 Microsoft 无关联，亦未获得其认可或赞助。
+
+## 功能
+
+| 动作 | 入口 | 结果 |
+| --- | --- | --- |
+| **Generate Commit Message** | Source Control 消息框内的闪光按钮、Source Control 的 `…` → **Claude**、命令面板 | 写入消息框，不会提交 |
+| **Review Changes** | Source Control 的 `…` → **Claude** | 在编辑器旁打开 Markdown 审阅报告 |
+| **Explain Selection** | 选中文本后右键 | 在编辑器旁打开 Markdown 解释 |
+| **Explain File** | 未选中时右键 | 在编辑器旁打开 Markdown 解释 |
+| **Fix with Claude** | 错误/警告的灯泡菜单（<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>.</kbd>） | 重写诊断附近的代码块，可撤销 |
+
+提交信息和审阅使用的 diff：有暂存改动时用暂存区，否则用工作区加未跟踪文件；由 `claudeActions.scope` 控制。解释和修复只发送选中的代码，或诊断前后 `fixContextLines` 行。
+
+## 前提
+
+- 已安装并登录 [Claude Code CLI](https://docs.claude.com/en/docs/claude-code)。扩展会依次在 `PATH`、常见的 Homebrew 与本地安装位置、以及你的登录 shell 中查找 `claude`。
+- VS Code 1.94 或更高版本。
+
+## 消息框内的按钮
+
+要在 Source Control 输入框**内部**放按钮，只能使用 VS Code 的预览版 API（`scm/inputBox`），而 VS Code 要求按扩展在 `argv.json` 中显式开启：
+
+```jsonc
+{
+  "enable-proposed-api": ["phoebechibi.claude-actions"]
+}
+```
+
+运行 **Claude: Set Up the Message-Box Button (argv.json)** 并确认即可——扩展会保留注释和其他配置，只补上这一项。然后**完全退出 VS Code**（macOS 上为 <kbd>Cmd</kbd>+<kbd>Q</kbd>）再重新打开；仅重载窗口不够，因为 `argv.json` 只在启动时读取。
+
+没有这一项时，提交命令仍可从 Source Control 菜单和命令面板使用。扩展在安装后会提示一次这项设置。
+
+预览版 API 本身不稳定。若未来 VS Code 改动该菜单，消息框内的按钮可能暂时不再出现，直到扩展跟进；其他入口和动作不受影响。
+
+## 设置
+
+| 设置 | 默认值 | 作用 |
+| --- | --- | --- |
+| `claudeActions.cliPath` | `""` | `claude` 可执行文件的路径。留空则按上文自动查找。 |
+| `claudeActions.model` | `haiku` | 传给 `claude --model` 的模型。留空使用 CLI 自身配置的默认值。 |
+| `claudeActions.style` | `conventional` | `conventional` 生成 `type(scope): summary`；`plain` 生成纯标题行。 |
+| `claudeActions.language` | `auto` | `auto` 跟随 VS Code 显示语言；也可填任意语言名。 |
+| `claudeActions.instructions` | `""` | 追加到提交信息提示中的额外要求。 |
+| `claudeActions.scope` | `auto` | `auto` = 有暂存用暂存，否则用工作区；`staged` = 只用暂存区；`all` = 全部。 |
+| `claudeActions.maxDiffCharacters` | `100000` | 提交信息/审阅发送的 diff 上限。 |
+| `claudeActions.maxContextCharacters` | `60000` | 解释/修复发送的代码上限。 |
+| `claudeActions.fixContextLines` | `30` | 修复时允许重写的诊断上下行数。 |
+| `claudeActions.timeoutSeconds` | `90` | CLI 超时时间，超时后取消请求。 |
+| `claudeActions.keepExisting` | `false` | 消息框已有内容时保留在生成结果下方，而不是覆盖。 |
+
+## 隐私
+
+与仓库中的其他扩展不同，这个扩展**并非**纯本地：它读取的代码和 diff 会通过你自己安装的 Claude Code 发送给 Anthropic，并使用该安装的登录凭据。除此之外不会发往任何地方，不包含遥测，本扩展也不保存任何内容。如果不希望某个仓库的代码离开本机，请不要在那里运行这些动作。
+
+所有动作都以 `--safe-mode` 运行，不启用工具、不持久化会话，因此不会加载项目指令、hooks、插件或 MCP 服务器，也不会在磁盘上留下 transcript。
+
+## 许可证
+
+MIT。参见 [LICENSE](LICENSE)。

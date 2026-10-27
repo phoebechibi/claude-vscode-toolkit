@@ -30,7 +30,7 @@ jobs:
           - claude-context-panel
           - claude-chat-kit
           - claude-ui-tweaks
-          - claude-commit-kit
+          - claude-actions
     defaults:
       run:
         working-directory: extensions/${{ matrix.extension }}

@@ -1,6 +1,18 @@
+import * as vscode from "vscode";
+import * as path from "path";
+import { resolveCli, runClaude } from "./claude-cli";
+import { collectChanges } from "./git";
+import {
+  Notice,
+  findInputBox,
+  locateRepository,
+  settings,
+  withProgress,
+} from "./shared";
+
 export type CommitStyle = "conventional" | "plain";
 
-export interface PromptOptions {
+interface PromptOptions {
   style: CommitStyle;
   /** `auto` or a language name. */
   language: string;
@@ -9,7 +21,7 @@ export interface PromptOptions {
   uiLanguage: string;
 }
 
-export interface PromptContext {
+interface PromptContext {
   rootName: string;
   branch: string;
   diff: string;
@@ -17,7 +29,6 @@ export interface PromptContext {
   truncated: boolean;
 }
 
-/** CLI flags that make the diff's language match the UI language. */
 const LANGUAGE_NAMES: Record<string, string> = {
   en: "English",
   "en-us": "English",
@@ -51,18 +62,18 @@ export function resolveLanguage(setting: string, uiLanguage: string): string {
   return LANGUAGE_NAMES[uiLanguage.toLowerCase()] ?? "English";
 }
 
-export function buildSystemPrompt(): string {
+export function buildCommitSystemPrompt(): string {
   return [
     "You write git commit messages.",
     "Reply with the commit message only: no preamble, no explanation, no markdown, no code fences, no surrounding quotes.",
   ].join(" ");
 }
 
-export function buildUserPrompt(context: PromptContext, options: PromptOptions): string {
+export function buildCommitUserPrompt(context: PromptContext, options: PromptOptions): string {
   const language = resolveLanguage(options.language, options.uiLanguage);
   const style =
     options.style === "conventional"
-      ? 'Use Conventional Commits: `type(scope): summary`, where type is one of feat, fix, docs, refactor, perf, test, build, ci, chore. Omit the scope when no single area fits.'
+      ? "Use Conventional Commits: `type(scope): summary`, where type is one of feat, fix, docs, refactor, perf, test, build, ci, chore. Omit the scope when no single area fits."
       : "Use a plain subject line, with no type or scope prefix.";
 
   const lines = [
@@ -71,10 +82,10 @@ export function buildUserPrompt(context: PromptContext, options: PromptOptions):
     "Requirements:",
     `- ${style}`,
     "- Subject line: at most 72 characters, imperative mood, no trailing period.",
-    "- Add a blank line and a body only when the change is not obvious from the subject: 1-4 bullet points starting with \"- \", each wrapped at 72 columns.",
+    '- Add a blank line and a body only when the change is not obvious from the subject: 1-4 bullet points starting with "- ", each wrapped at 72 columns.',
     "- Describe what changed and why, using only what the diff shows. Do not invent changes, files, or issue numbers.",
     `- Write the message in ${language}, including the body.`,
-    "- Output the commit message only; no labels such as \"Commit message:\".",
+    '- Output the commit message only; no labels such as "Commit message:".',
   ];
 
   const extra = options.instructions.trim();
@@ -128,4 +139,73 @@ export function cleanCommitMessage(raw: string): string {
   }
 
   return message.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export async function runCommit(output: vscode.OutputChannel): Promise<void> {
+  const root = await locateRepository();
+  if (!root) {
+    throw new Notice("open a workspace folder inside a git repository first.");
+  }
+
+  const config = settings();
+  const started = Date.now();
+
+  await withProgress("Claude is writing a commit message…", async (token) => {
+    const changes = await collectChanges(root, config.scope, config.maxDiffCharacters);
+    if (!changes.hasChanges) {
+      throw new Notice(
+        config.scope === "staged"
+          ? "nothing is staged, so there is no message to write. Stage some changes first."
+          : "there are no changes to describe in this repository.",
+      );
+    }
+
+    const cli = await resolveCli(config.cliPath);
+    const prompt = buildCommitUserPrompt(
+      {
+        rootName: path.basename(root),
+        branch: changes.branch,
+        diff: changes.diff,
+        recentSubjects: changes.recentSubjects,
+        truncated: changes.truncated,
+      },
+      {
+        style: config.style,
+        language: config.language,
+        instructions: config.instructions,
+        uiLanguage: vscode.env.language,
+      },
+    );
+
+    output.appendLine(
+      `commit: root=${root} branch=${changes.branch} staged=${changes.staged} ` +
+        `untracked=${changes.untrackedCount} chars=${changes.diff.length} cli=${cli}`,
+    );
+
+    const raw = await runClaude({
+      cli,
+      cwd: root,
+      model: config.model,
+      systemPrompt: buildCommitSystemPrompt(),
+      userPrompt: prompt,
+      timeoutMs: config.timeoutSeconds * 1000,
+      cancellation: token,
+    });
+
+    const message = cleanCommitMessage(raw);
+    if (!message) {
+      throw new Error("Claude returned an empty commit message.");
+    }
+
+    const inputBox = await findInputBox(root);
+    if (!inputBox) {
+      throw new Error("could not find the Source Control message box for this repository.");
+    }
+
+    const existing = inputBox.value.trim();
+    inputBox.value = config.keepExisting && existing ? `${message}\n\n${existing}` : message;
+    await vscode.commands.executeCommand("workbench.view.scm");
+
+    output.appendLine(`commit: generated in ${Date.now() - started} ms, ${message.length} characters`);
+  });
 }

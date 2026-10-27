@@ -65,7 +65,7 @@ export async function resolveCli(explicit: string): Promise<string> {
       return expanded;
     }
     throw new Error(
-      `claudeCommitKit.cliPath points at "${configured}", which is not an executable file.`,
+      `claudeActions.cliPath points at "${configured}", which is not an executable file.`,
     );
   }
 
@@ -86,6 +86,12 @@ export async function resolveCli(explicit: string): Promise<string> {
     }
   }
 
+  const fromNvm = findInNvm();
+  if (fromNvm) {
+    cachedCli = fromNvm;
+    return fromNvm;
+  }
+
   const fromShell = await lookupInLoginShell();
   if (fromShell) {
     cachedCli = fromShell;
@@ -93,22 +99,41 @@ export async function resolveCli(explicit: string): Promise<string> {
   }
 
   throw new Error(
-    "Could not find the Claude Code CLI. Install it and sign in, or set claudeCommitKit.cliPath to the executable.",
+    "Could not find the Claude Code CLI. Install it and sign in, or set claudeActions.cliPath to the executable.",
   );
 }
 
+/** npm-installed CLIs live under nvm's version directories, not on PATH. */
+function findInNvm(): string | undefined {
+  const root = path.join(os.homedir(), ".nvm", "versions", "node");
+  let versions: string[];
+  try {
+    versions = fs.readdirSync(root).sort().reverse();
+  } catch {
+    return undefined;
+  }
+  for (const version of versions) {
+    const candidate = path.join(root, version, "bin", "claude");
+    if (isExecutable(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 /**
- * GUI-launched VS Code inherits a minimal PATH, so a Homebrew or nvm install
- * is often invisible to it. Asking the user's login shell is the only reliable
- * fallback; it runs once and the result is cached.
+ * GUI-launched VS Code inherits a minimal PATH, so a Homebrew or profile-level
+ * install can be invisible to it. A *login* shell (not interactive) is enough
+ * to read `.zprofile` and `.zshenv`; skipping the interactive rc files keeps
+ * this fast on machines where `.zshrc` takes seconds to load.
  */
 function lookupInLoginShell(): Promise<string | undefined> {
   const shell = process.env.SHELL || "/bin/zsh";
   return new Promise((resolve) => {
     execFile(
       shell,
-      ["-ilc", "command -v claude"],
-      { encoding: "utf8", timeout: 10000, maxBuffer: 64 * 1024 },
+      ["-lc", "command -v claude"],
+      { encoding: "utf8", timeout: 5000, maxBuffer: 64 * 1024 },
       (error, stdout) => {
         if (error) {
           resolve(undefined);
@@ -250,7 +275,7 @@ function runCli(request: GenerateRequest, safeMode: boolean): Promise<RunResult>
   });
 }
 
-export async function generateCommitMessage(request: GenerateRequest): Promise<string> {
+export async function runClaude(request: GenerateRequest): Promise<string> {
   let result = await runCli(request, true);
 
   // Older Claude Code releases do not know --safe-mode; the flag only makes

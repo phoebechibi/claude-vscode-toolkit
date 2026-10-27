@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this extension are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-10-27
+
+### Changed
+
+- Renamed from `claude-commit-kit` to `claude-actions` (display name **Claude Actions**) because it now does more than commit messages. Command and setting prefixes changed from `claudeCommitKit.*` to `claudeActions.*`; the `argv.json` entry is now `phoebechibi.claude-actions`. Uninstall the old extension id to avoid running two copies.
+
+### Added
+
+- **Review Changes**: reviews the changes about to be committed and opens a Markdown report beside the editor. Entry: Source Control `…` → **Claude**.
+- **Explain Selection** and **Explain File**: right-click actions that open a Markdown explanation beside the editor.
+- **Fix with Claude**: a quick fix in the lightbulb for errors and warnings. It sends the diagnostics and the surrounding block, then replaces that block with Claude's revision; the result is a normal undoable edit and the notification offers **Undo**.
+- Settings `maxContextCharacters` and `fixContextLines`.
+- A **Claude** submenu in the Source Control `…` menu holding the commit and review commands.
+
+## [0.1.0] - 2026-10-27
+
+Initial release as `claude-commit-kit`.
+
+### Added
+
+- **Generate Commit Message** command that reads the repository's diff and fills the Source Control message box with a message written by the Claude Code CLI.
+- Sparkle action inside the Source Control message box through the proposed `scm/inputBox` menu, plus an entry in the Source Control `…` menu and the Command Palette for when the proposed menu is not enabled.
+- **Set Up the Message-Box Button (argv.json)** command that adds the extension id to `enable-proposed-api` in `argv.json` with the user's confirmation, preserving comments and other entries.
+- The CLI runs in `--safe-mode` with tools disabled and no session persistence.
