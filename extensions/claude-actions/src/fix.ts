@@ -4,11 +4,10 @@ import {
   Notice,
   displayPath,
   settings,
-  stripCodeFence,
-  truncate,
   withProgress,
   workingDirectoryFor,
 } from "./shared";
+import { stripCodeFence, truncate } from "./text";
 
 export const FIX_COMMAND = "claudeActions.fixDiagnostic";
 

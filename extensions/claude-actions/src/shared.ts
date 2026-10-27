@@ -128,27 +128,6 @@ export async function findInputBox(root: string): Promise<GitInputBox | undefine
   return repository?.inputBox;
 }
 
-export function truncate(text: string, max: number, label: string): { text: string; truncated: boolean } {
-  if (text.length <= max) {
-    return { text, truncated: false };
-  }
-  let cut = text.lastIndexOf("\n", max);
-  if (cut < max * 0.6) {
-    cut = max;
-  }
-  return {
-    text: `${text.slice(0, cut)}\n[... ${label} truncated at ${max} characters ...]`,
-    truncated: true,
-  };
-}
-
-/** Removes a Markdown code fence if the model wrapped its answer in one. */
-export function stripCodeFence(raw: string): string {
-  const trimmed = raw.replace(/\r\n?/g, "\n").trim();
-  const fenced = trimmed.match(/^```[^\n]*\n([\s\S]*?)\n?```$/);
-  return (fenced ? fenced[1] : trimmed).replace(/\s+$/, "");
-}
-
 export type ProgressReporter = vscode.Progress<{ message?: string }>;
 
 export function withProgress<T>(

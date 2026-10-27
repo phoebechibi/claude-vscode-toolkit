@@ -11,6 +11,7 @@ import { FixCodeActionProvider, FIX_COMMAND, runFix } from "./fix";
 import { ResultDocuments } from "./result";
 import { runReview } from "./review";
 import { guard } from "./shared";
+import { runTerminalAction, TerminalTracker } from "./terminal";
 
 const EXTENSION_ID = "phoebechibi.claude-actions";
 const COMMIT_COMMAND = "claudeActions.generate";
@@ -19,6 +20,8 @@ const EXPLAIN_SELECTION_COMMAND = "claudeActions.explainSelection";
 const EXPLAIN_FILE_COMMAND = "claudeActions.explainFile";
 const EXPLAIN_CHANGE_COMMAND = "claudeActions.explainChange";
 const RESOLVE_CONFLICTS_COMMAND = "claudeActions.resolveConflicts";
+const EXPLAIN_TERMINAL_COMMAND = "claudeActions.explainTerminal";
+const FIX_TERMINAL_COMMAND = "claudeActions.fixTerminal";
 const SETUP_COMMAND = "claudeActions.setupInputBox";
 const HINT_SHOWN_KEY = "inputBoxHintShown";
 
@@ -169,10 +172,12 @@ async function maybeShowSetupHint(
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel("Claude Actions");
   const results = new ResultDocuments();
+  const terminalTracker = new TerminalTracker();
 
   context.subscriptions.push(
     output,
     results,
+    terminalTracker,
     vscode.commands.registerCommand(COMMIT_COMMAND, () => guard(output, () => runCommit(output))),
     vscode.commands.registerCommand(REVIEW_COMMAND, () =>
       guard(output, () => runReview(output, results)),
@@ -188,6 +193,12 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand(RESOLVE_CONFLICTS_COMMAND, (...args: unknown[]) =>
       guard(output, () => runResolveConflicts(output, ...args)),
+    ),
+    vscode.commands.registerCommand(EXPLAIN_TERMINAL_COMMAND, (...args: unknown[]) =>
+      guard(output, () => runTerminalAction(output, results, terminalTracker, "explain", ...args)),
+    ),
+    vscode.commands.registerCommand(FIX_TERMINAL_COMMAND, (...args: unknown[]) =>
+      guard(output, () => runTerminalAction(output, results, terminalTracker, "fix", ...args)),
     ),
     vscode.commands.registerCommand(FIX_COMMAND, (uri?: vscode.Uri, diagnostics?: vscode.Diagnostic[]) =>
       guard(output, async () => {

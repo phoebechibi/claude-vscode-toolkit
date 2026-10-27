@@ -17,8 +17,12 @@
 | **Explain This Change** | 在 Source Control 中右键改动的文件 | 面向审阅的 `HEAD` diff 解释 |
 | **Resolve Merge Conflicts** | 右键冲突文件、Source Control 的 `…` → **Claude**，或命令面板 | 用解析后的内容替换冲突文件并保存 |
 | **Fix with Claude** | 错误/警告的灯泡菜单（<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>.</kbd>） | 重写诊断附近的代码块，可撤销 |
+| **Explain Last Command** | 在已启用 shell integration 的终端里右键 | 用 Markdown 解释上一条命令及其输出 |
+| **Fix Last Failed Command** | 在已启用 shell integration 的终端里右键 | 给出可能的原因和修正命令；不会执行任何命令 |
 
 提交信息和审阅使用的 diff：有暂存改动时用暂存区，否则用工作区加未跟踪文件；由 `claudeActions.scope` 控制。解释和修复只发送选中的代码，或诊断前后 `fixContextLines` 行。冲突解决发送整个冲突文件并要求返回完整结果；扩展不会替你执行暂存。
+
+终端动作通过 **shell integration** 读取上一条命令（VS Code 默认启用）。每个终端只保留最近一条命令，会去掉 ANSI 转义序列，长输出只保留末尾 20,000 字符。扩展不会向终端写入任何内容，也不会执行建议的命令；结果只出现在 Markdown 标签页里。
 
 ## 前提
 

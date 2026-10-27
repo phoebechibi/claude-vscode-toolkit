@@ -17,8 +17,12 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 | **Explain This Change** | Right-click a changed file in Source Control | Review-oriented explanation of the diff against `HEAD` |
 | **Resolve Merge Conflicts** | Right-click a conflicted file, the Source Control `…` → **Claude** menu, or the Command Palette | Replaces each conflicted file with the resolved contents and saves it |
 | **Fix with Claude** | Lightbulb (<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>.</kbd>) on an error or warning | Rewrites the block around the diagnostic as an undoable edit |
+| **Explain Last Command** | Right-click in a terminal with shell integration | Markdown explanation of the command and its output |
+| **Fix Last Failed Command** | Right-click in a terminal with shell integration | The likely cause plus a corrected command; nothing is executed |
 
 The diff used by the commit message and the review is staged changes when there are any, otherwise the working tree plus untracked files; `claudeActions.scope` changes that. Explanations and fixes send the selected code, or the block around the diagnostic (±`fixContextLines`), only. Conflict resolution sends the full conflicted file and asks for the full resolved file back; nothing is staged for you.
+
+Terminal actions read the last command through **shell integration**, which VS Code enables by default. The extension keeps only the most recent command per terminal, strips ANSI sequences, and keeps the end of a long output (20,000 characters). It never writes to the terminal or runs a suggested command; the answer is a Markdown tab.
 
 ## Requirements
 

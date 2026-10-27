@@ -13,7 +13,7 @@ A monorepo of four independent, unofficial VS Code extensions that extend the Cl
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | Context window breakdown, turn timing, cost, a status-bar brief and Token Usage page, and editors for subagents/skills/MCP/plugins. | Intended first public release. |
 | [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | Chat-window toolkit: collapsible changed-files card with per-file diffs and line counts, plus syntax highlighting and panel-tuned typography. | Pre-release. |
 | [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | Session manager tweaks: full-width Search button, date grouping, aligned session rows. | Pre-release. |
-| [`extensions/claude-actions`](extensions/claude-actions) | Claude in place: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, reviews of the changes about to be committed, and merge-conflict resolution. | Pre-release. |
+| [`extensions/claude-actions`](extensions/claude-actions) | Claude in place: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, reviews, merge-conflict resolution, and terminal command explanations. | Pre-release. |
 
 ## How these work
 

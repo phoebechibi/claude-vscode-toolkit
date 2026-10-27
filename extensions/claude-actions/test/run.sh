@@ -11,7 +11,7 @@ mkdir -p .artifacts
 ESBUILD="../node_modules/.bin/esbuild"
 [ -x "$ESBUILD" ] || { echo "esbuild missing: npm install first"; exit 1; }
 
-"$ESBUILD" ../src/argv.ts ../src/commit-prompt.ts ../src/git.ts \
+"$ESBUILD" ../src/argv.ts ../src/commit-prompt.ts ../src/git.ts ../src/text.ts \
   --format=cjs --platform=node --outdir=.artifacts --log-level=error || exit 1
 
 filter="${1:-}"

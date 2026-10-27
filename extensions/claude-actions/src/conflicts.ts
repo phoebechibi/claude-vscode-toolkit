@@ -8,10 +8,9 @@ import {
   normalizePath,
   resourceUris,
   settings,
-  stripCodeFence,
-  truncate,
   withProgress,
 } from "./shared";
+import { stripCodeFence, truncate } from "./text";
 
 /** A single resolution is one CLI run; keep a bulk resolve bounded. */
 const MAX_FILES = 10;

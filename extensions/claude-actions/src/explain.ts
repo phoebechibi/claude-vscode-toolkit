@@ -6,10 +6,10 @@ import {
   Notice,
   displayPath,
   settings,
-  truncate,
   withProgress,
   workingDirectoryFor,
 } from "./shared";
+import { truncate } from "./text";
 
 export type ExplainMode = "selection" | "file";
 

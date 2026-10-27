@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-10-27
+
+### Added
+
+- **Explain Last Command** and **Fix Last Failed Command** in the terminal's right-click menu, plus the Command Palette. Both use shell integration: the command line, exit code and output of the last command are sent to Claude, ANSI sequences are stripped, only the end of a long output is kept, and the answer opens in a Markdown tab. Nothing is ever executed for you. Requires a terminal with shell integration (the default in VS Code).
+- Test suite for the shared text helpers: ANSI stripping, head/tail truncation, and code-fence removal.
+
 ## [0.3.0] - 2026-10-27
 
 ### Added

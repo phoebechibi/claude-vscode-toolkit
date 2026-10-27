@@ -10,9 +10,9 @@ import {
   locateRepository,
   resourceUris,
   settings,
-  truncate,
   withProgress,
 } from "./shared";
+import { truncate } from "./text";
 
 const SYSTEM_PROMPT = [
   "You explain code changes to a reviewer.",

@@ -1,8 +1,8 @@
 {
   "name": "claude-actions",
   "displayName": "Claude Actions",
-  "description": "Claude where you already work: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, a review of the changes about to be committed, and merge-conflict resolution.",
-  "version": "0.3.0",
+  "description": "Claude where you already work: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, reviews and merge-conflict resolution, and terminal command explanations.",
+  "version": "0.4.0",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -81,6 +81,16 @@
         "icon": "$(git-merge)"
       },
       {
+        "command": "claudeActions.explainTerminal",
+        "title": "Explain Last Command",
+        "category": "Claude"
+      },
+      {
+        "command": "claudeActions.fixTerminal",
+        "title": "Fix Last Failed Command",
+        "category": "Claude"
+      },
+      {
         "command": "claudeActions.setupInputBox",
         "title": "Set Up the Message-Box Button (argv.json)",
         "category": "Claude"
@@ -127,6 +137,18 @@
         {
           "command": "claudeActions.resolveConflicts",
           "when": "scmProvider == git && scmResourceGroup == merge",
+          "group": "1_claude@2"
+        }
+      ],
+      "terminal/context": [
+        {
+          "command": "claudeActions.explainTerminal",
+          "when": "terminalShellIntegrationEnabled",
+          "group": "1_claude@1"
+        },
+        {
+          "command": "claudeActions.fixTerminal",
+          "when": "terminalShellIntegrationEnabled",
           "group": "1_claude@2"
         }
       ],
