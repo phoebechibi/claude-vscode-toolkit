@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import { resolveCli, runClaude } from "./claude-cli";
-import { resolveLanguage } from "./commit";
+import { resolveLanguage } from "./commit-prompt";
 import { collectChanges } from "./git";
 import { ResultDocuments } from "./result";
 import { Notice, locateRepository, settings, withProgress } from "./shared";

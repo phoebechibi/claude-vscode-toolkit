@@ -13,7 +13,7 @@
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | 上下文窗口用量明细、轮次耗时、成本、状态栏当日 token 用量与 Token Usage 页面，以及 subagents/skills/MCP/plugins 的编辑器。 | 计划首次公开发布。 |
 | [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | 聊天窗工具集：可折叠的变更文件卡片（逐文件 diff 与行数），以及语法高亮与窄面板排版优化。 | 预发布。 |
 | [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、按日期分组、会话行对齐。 | 预发布。 |
-| [`extensions/claude-actions`](extensions/claude-actions) | 就地使用 Claude：Source Control 消息框生成提交信息、解释代码、根据诊断快速修复、提交前审阅改动。 | 预发布。 |
+| [`extensions/claude-actions`](extensions/claude-actions) | 就地使用 Claude：Source Control 消息框生成提交信息、解释代码与改动、根据诊断快速修复、提交前审阅改动、解决合并冲突。 | 预发布。 |
 
 ## 工作原理
 

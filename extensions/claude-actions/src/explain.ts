@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { resolveCli, runClaude } from "./claude-cli";
-import { resolveLanguage } from "./commit";
+import { resolveLanguage } from "./commit-prompt";
 import { ResultDocuments } from "./result";
 import {
   Notice,

@@ -1,8 +1,8 @@
 {
   "name": "claude-actions",
   "displayName": "Claude Actions",
-  "description": "Claude where you already work: commit messages from the Source Control box, code explanations, quick fixes from diagnostics, and a review of the changes about to be committed.",
-  "version": "0.2.3",
+  "description": "Claude where you already work: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, a review of the changes about to be committed, and merge-conflict resolution.",
+  "version": "0.3.0",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -70,6 +70,17 @@
         "category": "Claude"
       },
       {
+        "command": "claudeActions.explainChange",
+        "title": "Explain This Change",
+        "category": "Claude"
+      },
+      {
+        "command": "claudeActions.resolveConflicts",
+        "title": "Resolve Merge Conflicts",
+        "category": "Claude",
+        "icon": "$(git-merge)"
+      },
+      {
         "command": "claudeActions.setupInputBox",
         "title": "Set Up the Message-Box Button (argv.json)",
         "category": "Claude"
@@ -102,6 +113,21 @@
         },
         {
           "command": "claudeActions.reviewChanges"
+        },
+        {
+          "command": "claudeActions.resolveConflicts"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "claudeActions.explainChange",
+          "when": "scmProvider == git",
+          "group": "1_claude@1"
+        },
+        {
+          "command": "claudeActions.resolveConflicts",
+          "when": "scmProvider == git && scmResourceGroup == merge",
+          "group": "1_claude@2"
         }
       ],
       "editor/context": [
@@ -209,7 +235,8 @@
     "compile": "node esbuild.js --production",
     "watch": "node esbuild.js --watch",
     "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-actions",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "bash test/run.sh"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

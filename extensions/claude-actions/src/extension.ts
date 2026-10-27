@@ -3,7 +3,9 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { addProposal, hasProposal } from "./argv";
+import { runExplainChange } from "./change";
 import { runCommit } from "./commit";
+import { runResolveConflicts } from "./conflicts";
 import { runExplain } from "./explain";
 import { FixCodeActionProvider, FIX_COMMAND, runFix } from "./fix";
 import { ResultDocuments } from "./result";
@@ -15,6 +17,8 @@ const COMMIT_COMMAND = "claudeActions.generate";
 const REVIEW_COMMAND = "claudeActions.reviewChanges";
 const EXPLAIN_SELECTION_COMMAND = "claudeActions.explainSelection";
 const EXPLAIN_FILE_COMMAND = "claudeActions.explainFile";
+const EXPLAIN_CHANGE_COMMAND = "claudeActions.explainChange";
+const RESOLVE_CONFLICTS_COMMAND = "claudeActions.resolveConflicts";
 const SETUP_COMMAND = "claudeActions.setupInputBox";
 const HINT_SHOWN_KEY = "inputBoxHintShown";
 
@@ -178,6 +182,12 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand(EXPLAIN_FILE_COMMAND, () =>
       guard(output, () => runExplain(output, results, "file")),
+    ),
+    vscode.commands.registerCommand(EXPLAIN_CHANGE_COMMAND, (...args: unknown[]) =>
+      guard(output, () => runExplainChange(output, results, ...args)),
+    ),
+    vscode.commands.registerCommand(RESOLVE_CONFLICTS_COMMAND, (...args: unknown[]) =>
+      guard(output, () => runResolveConflicts(output, ...args)),
     ),
     vscode.commands.registerCommand(FIX_COMMAND, (uri?: vscode.Uri, diagnostics?: vscode.Diagnostic[]) =>
       guard(output, async () => {

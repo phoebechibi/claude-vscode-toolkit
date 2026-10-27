@@ -14,9 +14,11 @@
 | **Review Changes** | Source Control 的 `…` → **Claude** | 在编辑器旁打开 Markdown 审阅报告 |
 | **Explain Selection** | 选中文本后右键 | 在编辑器旁打开 Markdown 解释 |
 | **Explain File** | 未选中时右键 | 在编辑器旁打开 Markdown 解释 |
+| **Explain This Change** | 在 Source Control 中右键改动的文件 | 面向审阅的 `HEAD` diff 解释 |
+| **Resolve Merge Conflicts** | 右键冲突文件、Source Control 的 `…` → **Claude**，或命令面板 | 用解析后的内容替换冲突文件并保存 |
 | **Fix with Claude** | 错误/警告的灯泡菜单（<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>.</kbd>） | 重写诊断附近的代码块，可撤销 |
 
-提交信息和审阅使用的 diff：有暂存改动时用暂存区，否则用工作区加未跟踪文件；由 `claudeActions.scope` 控制。解释和修复只发送选中的代码，或诊断前后 `fixContextLines` 行。
+提交信息和审阅使用的 diff：有暂存改动时用暂存区，否则用工作区加未跟踪文件；由 `claudeActions.scope` 控制。解释和修复只发送选中的代码，或诊断前后 `fixContextLines` 行。冲突解决发送整个冲突文件并要求返回完整结果；扩展不会替你执行暂存。
 
 ## 前提
 

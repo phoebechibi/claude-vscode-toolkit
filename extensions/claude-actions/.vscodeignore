@@ -1,5 +1,6 @@
 # Ship only what the running extension needs.
 src/**
+test/**
 README.zh-CN.md
 tsconfig.json
 esbuild.js

@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "path";
 import { findRepositoryRoot, type ChangeScope } from "./git";
-import type { CommitStyle } from "./commit";
+import type { CommitStyle } from "./commit-prompt";
 
 export const CFG = "claudeActions";
 
@@ -149,14 +149,59 @@ export function stripCodeFence(raw: string): string {
   return (fenced ? fenced[1] : trimmed).replace(/\s+$/, "");
 }
 
+export type ProgressReporter = vscode.Progress<{ message?: string }>;
+
 export function withProgress<T>(
   title: string,
-  task: (token: vscode.CancellationToken) => Promise<T>,
+  task: (token: vscode.CancellationToken, progress: ProgressReporter) => Promise<T>,
 ): Thenable<T> {
   return vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title, cancellable: true },
-    (_progress, token) => task(token),
+    (progress, token) => task(token, progress),
   );
+}
+
+function looksLikeUri(value: unknown): value is vscode.Uri {
+  const candidate = value as { fsPath?: unknown; scheme?: unknown } | null;
+  return (
+    typeof candidate === "object" &&
+    candidate !== null &&
+    typeof candidate.fsPath === "string" &&
+    typeof candidate.scheme === "string"
+  );
+}
+
+/**
+ * SCM context-menu commands receive whatever the provider put in the tree:
+ * a resource state, an array of them, or a Uri. Pull the files out of any mix.
+ */
+export function resourceUris(args: unknown[]): vscode.Uri[] {
+  const found: vscode.Uri[] = [];
+  const visit = (value: unknown): void => {
+    if (!value) {
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        visit(entry);
+      }
+      return;
+    }
+    if (looksLikeUri(value)) {
+      found.push(value);
+      return;
+    }
+    const candidate = value as { resourceUri?: unknown; uri?: unknown };
+    if (looksLikeUri(candidate.resourceUri)) {
+      found.push(candidate.resourceUri);
+    } else if (looksLikeUri(candidate.uri)) {
+      found.push(candidate.uri);
+    }
+  };
+  for (const arg of args) {
+    visit(arg);
+  }
+  return found;
 }
 
 /**

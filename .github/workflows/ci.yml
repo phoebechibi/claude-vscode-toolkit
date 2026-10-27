@@ -48,6 +48,9 @@ jobs:
       - name: Type check
         run: npm run typecheck --if-present
 
+      - name: Test
+        run: npm test --if-present
+
       - name: Package
         run: npm run package
 

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-10-27
+
+### Added
+
+- **Resolve Merge Conflicts**: available from the Source Control `…` → **Claude** menu, from the right-click menu on a conflicted file, and from the Command Palette. Each conflicted file is sent to Claude and replaced with the resolved contents; the file is saved, errors are reported per file, and a run is bounded to ten files.
+- **Explain This Change**: right-click a changed file (or several) in Source Control to get a review-oriented explanation of the diff against `HEAD`, in the same Markdown tab used by the other explanations. Untracked files fall back to their current contents.
+- Node test suites for `argv.json` editing, commit prompt assembly/cleanup, and git diff collection, run with `npm test` and in CI.
+
 ## [0.2.3] - 2026-10-27
 
 ### Changed
