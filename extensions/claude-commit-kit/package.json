@@ -1,0 +1,162 @@
+{
+  "name": "claude-commit-kit",
+  "displayName": "Claude Commit Kit",
+  "description": "Generate a commit message from the staged diff with Claude Code, from a sparkle button inside the Source Control message box.",
+  "version": "0.1.0",
+  "publisher": "phoebechibi",
+  "license": "MIT",
+  "author": {
+    "name": "Phoebe Chibi"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit.git",
+    "directory": "extensions/claude-commit-kit"
+  },
+  "bugs": {
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit/issues"
+  },
+  "homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-commit-kit#readme",
+  "keywords": [
+    "claude",
+    "claude code",
+    "git",
+    "commit message",
+    "source control",
+    "anthropic",
+    "ai coding"
+  ],
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "enabledApiProposals": [
+    "contribSourceControlInputBoxMenu"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "extensionDependencies": [
+    "vscode.git"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "claudeCommitKit.generate",
+        "title": "Generate Commit Message",
+        "category": "Claude Commit",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "claudeCommitKit.setupInputBox",
+        "title": "Set Up the Message-Box Button (argv.json)",
+        "category": "Claude Commit"
+      }
+    ],
+    "menus": {
+      "scm/inputBox": [
+        {
+          "command": "claudeCommitKit.generate",
+          "when": "scmProvider == git",
+          "group": "navigation@1"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "claudeCommitKit.generate",
+          "when": "scmProvider == git",
+          "group": "2_main@9"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Claude Commit Kit",
+      "properties": {
+        "claudeCommitKit.cliPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `claude` executable. Leave empty to look it up on `PATH`, in the usual Homebrew and local-install locations, then through your login shell."
+        },
+        "claudeCommitKit.model": {
+          "type": "string",
+          "default": "haiku",
+          "markdownDescription": "Model passed to `claude --model` for the commit message. An alias (`haiku`, `sonnet`, `opus`, `fable`) or a full model name. Leave empty to use the CLI's configured default."
+        },
+        "claudeCommitKit.style": {
+          "type": "string",
+          "enum": [
+            "conventional",
+            "plain"
+          ],
+          "enumDescriptions": [
+            "`type(scope): summary`, with type one of feat, fix, docs, refactor, perf, test, build, ci, chore.",
+            "A plain subject line with no type prefix."
+          ],
+          "default": "conventional",
+          "description": "Commit message format."
+        },
+        "claudeCommitKit.language": {
+          "type": "string",
+          "default": "auto",
+          "markdownDescription": "Language of the generated message: `auto` follows the VS Code display language, `English` and `Simplified Chinese` are common values, or give any language name the model understands."
+        },
+        "claudeCommitKit.instructions": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Extra instructions appended to the prompt, e.g. `Always mention the issue number` or `Group changes by area`."
+        },
+        "claudeCommitKit.scope": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "staged",
+            "all"
+          ],
+          "enumDescriptions": [
+            "Staged changes when there are any, otherwise every change in the working tree.",
+            "Only staged changes. Does nothing when nothing is staged.",
+            "Staged and unstaged changes together, plus untracked files."
+          ],
+          "default": "auto",
+          "description": "Which changes the message is generated from."
+        },
+        "claudeCommitKit.maxDiffCharacters": {
+          "type": "number",
+          "default": 100000,
+          "minimum": 2000,
+          "maximum": 1000000,
+          "description": "Upper bound on the diff text sent to the model. Larger diffs are cut at a line boundary and marked as truncated."
+        },
+        "claudeCommitKit.timeoutSeconds": {
+          "type": "number",
+          "default": 90,
+          "minimum": 10,
+          "maximum": 600,
+          "description": "How long the Claude Code CLI may take before the request is cancelled."
+        },
+        "claudeCommitKit.keepExisting": {
+          "type": "boolean",
+          "default": false,
+          "description": "When the message box already contains text, keep it below the generated message instead of replacing it."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "node esbuild.js --production",
+    "compile": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-commit-kit",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.94.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

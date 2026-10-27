@@ -28,8 +28,9 @@ jobs:
       matrix:
         extension:
           - claude-context-panel
-          - claude-changed-files-card
+          - claude-chat-kit
           - claude-ui-tweaks
+          - claude-commit-kit
     defaults:
       run:
         working-directory: extensions/${{ matrix.extension }}

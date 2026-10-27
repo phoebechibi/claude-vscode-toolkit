@@ -2,7 +2,7 @@
 
 **[English](README.md)** | 简体中文
 
-一个 monorepo，包含三个相互独立的非官方 VS Code 扩展，用于在 VS Code 中增强 Claude Code 的使用体验。每个扩展都是自包含的：拥有自己的 `package.json`、构建脚本和更新日志，可以单独构建、安装和卸载。
+一个 monorepo，包含四个相互独立的非官方 VS Code 扩展，用于在 VS Code 中增强 Claude Code 的使用体验。每个扩展都是自包含的：拥有自己的 `package.json`、构建脚本和更新日志，可以单独构建、安装和卸载。
 
 **本项目与 Anthropic 或 Microsoft 无关联，亦未获得其认可或赞助。**
 
@@ -13,6 +13,7 @@
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | 上下文窗口用量明细、轮次耗时、成本、状态栏当日 token 用量与 Token Usage 页面，以及 subagents/skills/MCP/plugins 的编辑器。 | 计划首次公开发布。 |
 | [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | 聊天窗工具集：可折叠的变更文件卡片（逐文件 diff 与行数），以及语法高亮与窄面板排版优化。 | 预发布。 |
 | [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、按日期分组、会话行对齐。 | 预发布。 |
+| [`extensions/claude-commit-kit`](extensions/claude-commit-kit) | 由 Claude Code CLI 生成提交信息，按钮位于 Source Control 消息框内。 | 预发布。 |
 
 ## 工作原理
 
@@ -21,12 +22,13 @@
 - 其中两个（`claude-chat-kit` 和 `claude-ui-tweaks`）以追加方式修改官方 `anthropic.claude-code` webview bundle，修改位于标记注释之间，因此原始 bundle 内容得以保留，新增代码也有清晰边界。`claude-chat-kit` 还独立拥有宿主 `extension.js` 补丁（审阅与聊天功能）。
 - 其中一个（`claude-context-panel`）读取 Claude Code 的本地 transcript 文件，以计算其上下文、耗时、成本和每日 token 用量数据。
 - `claude-ui-tweaks` 还可以向 VS Code 自身的 workbench 样式表追加一段带标记的样式（扁平化浮岛边框、隐藏接缝），并同步更新 `product.json` 中对应的校验和，使修改后的 workbench 仍能正常加载。这部分会写入 VS Code 安装目录，默认开启，可单独关闭。
+- `claude-commit-kit` 通过内置 git 扩展的 API 写入消息框，并通过 VS Code 的预览版 `scm/inputBox` 菜单把按钮放进消息框内部。启用该菜单需要在用户的 `argv.json` 中登记扩展 id，扩展会提示一次并代为添加。
 
 由于这些方案依赖于其他项目所发布文件的确切内容和布局，这些扩展对版本较为敏感：一次 Claude Code 或 VS Code 更新就可能改变它们所针对的文件，导致扩展失效或功能降级，直至扩展随之更新。
 
 ## 隐私
 
-三个扩展均完全在本地运行。它们都不会上传数据，也不包含任何遥测。
+四个扩展中有三个完全在本地运行：都不上传数据，也不包含任何遥测。例外是 `claude-commit-kit`：它读取的 diff 会通过用户自己的 Claude Code CLI 及其登录凭据发送给 Anthropic，除此之外不发送到任何地方。详见该扩展的 README。
 
 ## 开发
 

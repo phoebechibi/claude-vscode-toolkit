@@ -1,0 +1,272 @@
+import { execFile, spawn } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+
+/** Mirrors the subset of vscode.CancellationToken this module needs. */
+export interface Cancellation {
+  readonly isCancellationRequested: boolean;
+  onCancellationRequested(listener: () => void): { dispose(): void };
+}
+
+export interface GenerateRequest {
+  cli: string;
+  cwd: string;
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+  timeoutMs: number;
+  cancellation?: Cancellation;
+}
+
+const MAX_OUTPUT = 2 * 1024 * 1024;
+
+/** Homebrew, the native installer, and npm global locations, in that order. */
+function candidatePaths(): string[] {
+  const home = os.homedir();
+  return [
+    "/opt/homebrew/bin/claude",
+    "/usr/local/bin/claude",
+    path.join(home, ".local", "bin", "claude"),
+    path.join(home, ".claude", "local", "claude"),
+    path.join(home, ".npm-global", "bin", "claude"),
+  ];
+}
+
+function isExecutable(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function searchPath(name: string): string | undefined {
+  const entries = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+  for (const dir of entries) {
+    const file = path.join(dir, name);
+    if (isExecutable(file)) {
+      return file;
+    }
+  }
+  return undefined;
+}
+
+let cachedCli: string | undefined;
+
+/** Finds the `claude` executable without relying on the GUI app's short PATH. */
+export async function resolveCli(explicit: string): Promise<string> {
+  const configured = explicit.trim();
+  if (configured) {
+    const expanded = configured.startsWith("~/") ? path.join(os.homedir(), configured.slice(2)) : configured;
+    if (isExecutable(expanded)) {
+      cachedCli = expanded;
+      return expanded;
+    }
+    throw new Error(
+      `claudeCommitKit.cliPath points at "${configured}", which is not an executable file.`,
+    );
+  }
+
+  if (cachedCli && isExecutable(cachedCli)) {
+    return cachedCli;
+  }
+
+  const onPath = searchPath("claude");
+  if (onPath) {
+    cachedCli = onPath;
+    return onPath;
+  }
+
+  for (const candidate of candidatePaths()) {
+    if (isExecutable(candidate)) {
+      cachedCli = candidate;
+      return candidate;
+    }
+  }
+
+  const fromShell = await lookupInLoginShell();
+  if (fromShell) {
+    cachedCli = fromShell;
+    return fromShell;
+  }
+
+  throw new Error(
+    "Could not find the Claude Code CLI. Install it and sign in, or set claudeCommitKit.cliPath to the executable.",
+  );
+}
+
+/**
+ * GUI-launched VS Code inherits a minimal PATH, so a Homebrew or nvm install
+ * is often invisible to it. Asking the user's login shell is the only reliable
+ * fallback; it runs once and the result is cached.
+ */
+function lookupInLoginShell(): Promise<string | undefined> {
+  const shell = process.env.SHELL || "/bin/zsh";
+  return new Promise((resolve) => {
+    execFile(
+      shell,
+      ["-ilc", "command -v claude"],
+      { encoding: "utf8", timeout: 10000, maxBuffer: 64 * 1024 },
+      (error, stdout) => {
+        if (error) {
+          resolve(undefined);
+          return;
+        }
+        const found = stdout
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line.startsWith("/") && isExecutable(line))
+          .pop();
+        resolve(found);
+      },
+    );
+  });
+}
+
+/**
+ * Strips the variables that would make the child think it is itself running
+ * inside a Claude Code session with an IDE attached.
+ */
+function childEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const key of [
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_SSE_PORT",
+    "CLAUDE_CODE_IDE_SERVER_PORT",
+    "CLAUDE_CODE_AUTO_CONNECT_IDE",
+  ]) {
+    delete env[key];
+  }
+  return env;
+}
+
+function baseArgs(request: GenerateRequest, safeMode: boolean): string[] {
+  const args = [
+    "--print",
+    "--output-format",
+    "text",
+    "--no-session-persistence",
+    // The message is written from the diff alone: no tools, no project
+    // instructions, no hooks, no MCP servers, nothing to slow the start-up.
+    "--tools",
+    "",
+  ];
+  if (safeMode) {
+    args.push("--safe-mode");
+  }
+  if (request.model.trim()) {
+    args.push("--model", request.model.trim());
+  }
+  args.push("--system-prompt", request.systemPrompt);
+  return args;
+}
+
+interface RunResult {
+  stdout: string;
+  stderr: string;
+  code: number | null;
+}
+
+function runCli(request: GenerateRequest, safeMode: boolean): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(request.cli, baseArgs(request, safeMode), {
+      cwd: request.cwd,
+      env: childEnv(),
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    let cancelled = false;
+
+    const finish = (fn: () => void) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      subscription?.dispose();
+      fn();
+    };
+
+    const kill = () => {
+      child.kill("SIGTERM");
+      const stubborn = setTimeout(() => child.kill("SIGKILL"), 2000);
+      stubborn.unref();
+    };
+
+    const timer = setTimeout(() => {
+      cancelled = true;
+      kill();
+      finish(() => reject(new Error(`Claude did not answer within ${Math.round(request.timeoutMs / 1000)}s.`)));
+    }, request.timeoutMs);
+
+    const subscription = request.cancellation?.onCancellationRequested(() => {
+      cancelled = true;
+      kill();
+      finish(() => reject(new Error("Cancelled.")));
+    });
+
+    if (request.cancellation?.isCancellationRequested) {
+      cancelled = true;
+      kill();
+      finish(() => reject(new Error("Cancelled.")));
+      return;
+    }
+
+    child.stdout?.setEncoding("utf8");
+    child.stderr?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      if (stdout.length < MAX_OUTPUT) {
+        stdout += chunk;
+      }
+    });
+    child.stderr?.on("data", (chunk: string) => {
+      if (stderr.length < MAX_OUTPUT) {
+        stderr += chunk;
+      }
+    });
+
+    child.on("error", (error) => {
+      finish(() => reject(new Error(`Could not start the Claude Code CLI: ${error.message}`)));
+    });
+
+    child.on("close", (code) => {
+      if (cancelled) {
+        return;
+      }
+      finish(() => resolve({ stdout, stderr, code }));
+    });
+
+    child.stdin?.on("error", () => {
+      // The child may exit before reading stdin (bad flags, auth failure);
+      // the close handler reports the real error.
+    });
+    child.stdin?.end(request.userPrompt);
+  });
+}
+
+export async function generateCommitMessage(request: GenerateRequest): Promise<string> {
+  let result = await runCli(request, true);
+
+  // Older Claude Code releases do not know --safe-mode; the flag only makes
+  // start-up faster and quieter, so dropping it is a safe degradation.
+  if (result.code !== 0 && /unknown option.*--safe-mode/i.test(result.stderr)) {
+    result = await runCli(request, false);
+  }
+
+  if (result.code !== 0) {
+    const detail = result.stderr.trim().split("\n").slice(-6).join("\n");
+    throw new Error(detail || `The Claude Code CLI exited with code ${result.code ?? "unknown"}.`);
+  }
+
+  const output = result.stdout.trim();
+  if (!output) {
+    throw new Error("The Claude Code CLI returned an empty message.");
+  }
+  return output;
+}

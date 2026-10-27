@@ -1,0 +1,13 @@
+# Ship only what the running extension needs.
+src/**
+README.zh-CN.md
+tsconfig.json
+esbuild.js
+package-lock.json
+
+**/*.map
+*.vsix
+**/.DS_Store
+.git/**
+.github/**
+node_modules/**
