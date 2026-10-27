@@ -26,8 +26,9 @@ The two data views follow the active Claude Code tab, so switching tabs switches
 the data. They are separate views with separate providers and timers: either can
 be open or closed without affecting the other.
 
-A status-bar item at the right shows today's token usage across every project on
-the machine; clicking it opens the full [Token Usage page](#token-usage).
+A status-bar item at the right shows today's token usage for the current
+workspace; clicking it opens the full, machine-wide
+[Token Usage page](#token-usage).
 
 ### The Context view
 
@@ -57,11 +58,11 @@ rather than a confident `0`.
 
 ### Token usage
 
-The status bar carries a brief of **today**: total tokens and, when a price is
-known, the estimated cost. Its tooltip adds the input/output/cache split,
-requests, sessions, models and cache hit rate. Clicking it — or running
-`Claude Context Panel: Open Token Usage` from the Command Palette — opens an
-editor page:
+The status bar carries a brief of **today in the active workspace**: total
+tokens and, when a price is known, the estimated cost. Its tooltip names the
+project and adds the input/output/cache split, requests, sessions, models and
+cache hit rate. Clicking it — or running `Claude Context Panel: Open Token
+Usage` from the Command Palette — opens a machine-wide editor page:
 
 | Block | What it shows |
 |---|---|
@@ -170,7 +171,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.19.0.vsix
+npm run package        # produces claude-context-panel-0.20.5.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,

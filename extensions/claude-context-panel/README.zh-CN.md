@@ -22,7 +22,7 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 
 两个数据视图都跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。它们是彼此独立的视图，各自拥有独立的数据提供器和定时器：打开或关闭其中一个不会影响另一个。
 
-右侧状态栏会显示今天在本机所有项目中的 token 用量；点击即可打开完整的 [Token usage 页面](#token-usage)。
+右侧状态栏会显示今天在当前工作区中的 token 用量；点击即可打开覆盖整台机器的完整 [Token usage 页面](#token-usage)。
 
 ### Context 视图
 
@@ -42,7 +42,7 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 
 ### Token usage
 
-状态栏会显示**今日**用量简讯：token 总量，以及有价格时的预估成本。悬停提示还会给出输入/输出/缓存拆分、请求数、会话数、模型数和缓存命中率。点击状态栏项（或在命令面板运行 `Claude Context Panel: Open Token Usage`）会打开一个编辑器页面：
+状态栏会显示**当前工作区今日**的用量简讯：token 总量，以及有价格时的预估成本。悬停提示会显示项目名，并给出输入/输出/缓存拆分、请求数、会话数、模型数和缓存命中率。点击状态栏项（或在命令面板运行 `Claude Context Panel: Open Token Usage`）会打开一个覆盖整台机器的编辑器页面：
 
 | 区块 | 显示内容 |
 |---|---|
@@ -104,7 +104,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.19.0.vsix
+npm run package        # produces claude-context-panel-0.20.5.vsix
 ```
 
 然后用 `code --install-extension <file>.vsix` 安装生成的 `.vsix`，或者在 VS Code 中打开扩展目录并按 `F5` 启动 Extension Development Host。面板会以 **Claude Ctx** 出现在活动栏中。

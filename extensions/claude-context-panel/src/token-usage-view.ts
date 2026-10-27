@@ -82,6 +82,28 @@ function percent(ratio: number): string {
   return `${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
 }
 
+interface UsageScope {
+  /** Workspace root whose Claude project directory the status bar reports. */
+  cwd: string | null;
+  name: string;
+}
+
+/**
+ * The status bar follows the folder the user is working in, not the machine.
+ * With several roots, the active editor's folder wins; otherwise use the
+ * first. No folder open is the only time it falls back to all projects.
+ */
+function currentScope(): UsageScope {
+  const editor = vscode.window.activeTextEditor;
+  const folder =
+    (editor
+      ? vscode.workspace.getWorkspaceFolder(editor.document.uri)
+      : undefined) ?? vscode.workspace.workspaceFolders?.[0];
+  return folder
+    ? { cwd: folder.uri.fsPath, name: folder.name }
+    : { cwd: null, name: "All projects" };
+}
+
 /**
  * Today's usage at the right end of the status bar. It is a brief, not a
  * dashboard: tokens, cost, and a tooltip with the parts that do not fit.
@@ -96,14 +118,21 @@ export class TokenUsageStatusBar implements vscode.Disposable {
       vscode.StatusBarAlignment.Right,
       90,
     );
-    this.item.name = "Claude Token Usage";
+    const scope = currentScope();
+    this.item.name = `Claude Token Usage (${scope.name})`;
     this.item.command = TOKEN_USAGE_COMMAND;
-    this.item.text = `${CLAUDE_MARK} Today …`;
-    this.item.tooltip = "Reading Claude Code transcripts…";
+    this.item.text = `${CLAUDE_MARK} ${
+      scope.cwd ? "This project" : "All projects"
+    } …`;
+    this.item.tooltip = scope.cwd
+      ? `Reading ${scope.name} Claude Code transcripts…`
+      : "Reading Claude Code transcripts…";
     this.item.show();
     this.subscriptions = [
       service.onDidChange(() => this.paint()),
       service.onDidProgress(() => this.paint()),
+      vscode.window.onDidChangeActiveTextEditor(() => this.paint()),
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.paint()),
     ];
     this.timer = setInterval(() => void this.refresh(), POLL_MS);
   }
@@ -123,15 +152,25 @@ export class TokenUsageStatusBar implements vscode.Disposable {
   }
 
   private paint(): void {
-    const today = this.service.todayUsage();
+    const scope = currentScope();
+    const today = scope.cwd
+      ? this.service.todayUsageForProject(scope.cwd)
+      : this.service.todayUsage();
     const tokens = tokenAmount(today.tokens.total);
     const cost = today.costUsd === null ? "" : ` · ${formatCost(today.costUsd)}`;
     const scanning = this.service.snapshot === null ? " …" : "";
-    this.item.text = `${CLAUDE_MARK} Today ${tokens.text}${cost}${scanning}`;
-    this.item.tooltip = this.tooltip(today, scanning !== "");
+    this.item.name = `Claude Token Usage (${scope.name})`;
+    this.item.text = `${CLAUDE_MARK} ${
+      scope.cwd ? "This project" : "All projects"
+    } ${tokens.text}${cost}${scanning}`;
+    this.item.tooltip = this.tooltip(today, scanning !== "", scope);
   }
 
-  private tooltip(today: TodayUsage, scanning: boolean): vscode.MarkdownString {
+  private tooltip(
+    today: TodayUsage,
+    scanning: boolean,
+    scope: UsageScope,
+  ): vscode.MarkdownString {
     const cell = (label: string, value: string) =>
       `${label.padEnd(11)}${value.padStart(6)}`;
     const rows = [
@@ -167,8 +206,16 @@ export class TokenUsageStatusBar implements vscode.Disposable {
       .join("\n");
 
     const md = new vscode.MarkdownString();
-    md.appendMarkdown(`**${CLAUDE_MARK} Claude Code · today**\n\n`);
-    md.appendMarkdown(`*All projects · ${formatDate(today.date)}*\n\n`);
+    md.appendMarkdown(
+      `**${CLAUDE_MARK} Claude Code · ${
+        scope.cwd ? "this project" : "all projects"
+      }**\n\n`,
+    );
+    md.appendMarkdown(
+      `*${scope.cwd ? scope.name : "All projects"} · ${formatDate(
+        today.date,
+      )}*\n\n`,
+    );
     const cost =
       today.costUsd === null ? "" : ` · **${formatCost(today.costUsd)}**`;
     md.appendMarkdown(
@@ -185,7 +232,7 @@ export class TokenUsageStatusBar implements vscode.Disposable {
     if (scanning) {
       md.appendMarkdown("*Scanning transcripts…*\n\n");
     }
-    md.appendMarkdown("Click to open Token Usage.");
+    md.appendMarkdown("Click to open Token Usage for all projects.");
     return md;
   }
 

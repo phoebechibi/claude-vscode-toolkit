@@ -21,7 +21,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { estimateModelCost } from "./pricing";
 import { PricingSource } from "./pricing-source";
-import { claudeHome } from "./scanner";
+import { claudeHome, escapeCwd } from "./scanner";
 import {
   deserializeFile,
   localDateKey,
@@ -29,6 +29,7 @@ import {
   totalTokens,
   TranscriptUsageParser,
   type CachedFile,
+  type DayAggregate,
   type FileAggregate,
   type ModelAggregate,
   type TokenCounts,
@@ -149,6 +150,42 @@ const CACHE_WRITE_INTERVAL_MS = 60_000;
 
 function emptyCounts(): TokenCounts {
   return { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 };
+}
+
+function emptyGlobalDay(date: string): GlobalDay {
+  return {
+    date,
+    tokens: emptyCounts(),
+    requests: 0,
+    toolCalls: 0,
+    sessions: new Set(),
+    models: new Map(),
+  };
+}
+
+/** Fold one transcript-day into the whole-history day it belongs to. */
+function mergeFileDay(into: GlobalDay, from: DayAggregate): void {
+  addCounts(into.tokens, from.tokens);
+  into.requests += from.requests;
+  into.toolCalls += from.toolCalls;
+  for (const session of from.sessions) {
+    into.sessions.add(session);
+  }
+  for (const [model, usage] of from.models) {
+    let target = into.models.get(model);
+    if (!target) {
+      target = {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheCreation: 0,
+        requests: 0,
+      };
+      into.models.set(model, target);
+    }
+    addCounts(target, usage);
+    target.requests += usage.requests;
+  }
 }
 
 function summaryOf(t: TokenCounts): UsageTokenSummary {
@@ -334,6 +371,16 @@ export class TokenUsageService implements vscode.Disposable {
     return this.buildToday(localDateKey(Date.now()));
   }
 
+  /**
+   * Today's figure for one workspace, restricted to the Claude project
+   * directory that the CLI derives from its cwd. The page stays machine-wide;
+   * this is only the status bar's narrower question.
+   */
+  todayUsageForProject(cwd: string): TodayUsage {
+    const key = localDateKey(Date.now());
+    return this.buildTodayFrom(this.projectDay(key, escapeCwd(cwd)), key);
+  }
+
   async refresh(force = false): Promise<TokenUsageSnapshot> {
     if (this.disposed) {
       return this.lastSnapshot ?? this.emptySnapshot();
@@ -494,37 +541,10 @@ export class TokenUsageService implements vscode.Disposable {
       for (const [date, fileDay] of record.aggregate.days) {
         let day = days.get(date);
         if (!day) {
-          day = {
-            date,
-            tokens: emptyCounts(),
-            requests: 0,
-            toolCalls: 0,
-            sessions: new Set(),
-            models: new Map(),
-          };
+          day = emptyGlobalDay(date);
           days.set(date, day);
         }
-        addCounts(day.tokens, fileDay.tokens);
-        day.requests += fileDay.requests;
-        day.toolCalls += fileDay.toolCalls;
-        for (const session of fileDay.sessions) {
-          day.sessions.add(session);
-        }
-        for (const [model, usage] of fileDay.models) {
-          let target = day.models.get(model);
-          if (!target) {
-            target = {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheCreation: 0,
-              requests: 0,
-            };
-            day.models.set(model, target);
-          }
-          addCounts(target, usage);
-          target.requests += usage.requests;
-        }
+        mergeFileDay(day, fileDay);
       }
     }
     this.globalDays = days;
@@ -664,8 +684,45 @@ export class TokenUsageService implements vscode.Disposable {
     };
   }
 
+  /**
+   * Merge today's contribution of every transcript under one escaped project
+   * directory. Subagent transcripts sit several levels deeper but still carry
+   * the project slug as their first segment, so the path is the authority here
+   * rather than each record's cwd.
+   */
+  private projectDay(key: string, slug: string): GlobalDay | undefined {
+    const root = path.join(claudeHome(), "projects");
+    let day: GlobalDay | undefined;
+    for (const record of this.files.values()) {
+      const relative = path.relative(root, record.path);
+      if (
+        !relative ||
+        relative.startsWith("..") ||
+        path.isAbsolute(relative) ||
+        relative.split(path.sep)[0] !== slug
+      ) {
+        continue;
+      }
+      const fileDay = record.aggregate.days.get(key);
+      if (!fileDay) {
+        continue;
+      }
+      if (!day) {
+        day = emptyGlobalDay(key);
+      }
+      mergeFileDay(day, fileDay);
+    }
+    return day;
+  }
+
   private buildToday(key: string): TodayUsage {
-    const day = this.globalDays.get(key);
+    return this.buildTodayFrom(this.globalDays.get(key), key);
+  }
+
+  private buildTodayFrom(
+    day: GlobalDay | undefined,
+    key: string,
+  ): TodayUsage {
     if (!day) {
       return {
         date: key,

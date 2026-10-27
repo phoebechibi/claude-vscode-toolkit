@@ -20,10 +20,13 @@ plugins, and how many plugins are enabled out of installed.
 
 ## Token Usage page
 
-The status-bar item and the editor page are a machine-wide aggregate, not a
-session view. They scan every `.jsonl` under `~/.claude/projects` — main session
-transcripts plus direct and workflow subagent transcripts — and group unique
-assistant requests by the local date of their record timestamp.
+The status-bar item asks about today in the active workspace; the editor page
+is a machine-wide aggregate, not a session view. Both read one scan of every
+`.jsonl` under `~/.claude/projects` — main session transcripts plus direct and
+workflow subagent transcripts — and group unique assistant requests by the
+local date of their record timestamp. The status bar selects the Claude project
+directory whose escaped cwd matches the workspace root; clicking it opens the
+page, which includes every project.
 
 Each request contributes input, output, cache-read and cache-write tokens. A
 request is priced at the model that actually served it, using the same table as

@@ -4,6 +4,16 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.5] - 2026-10-27
+
+### Changed
+
+- **The status-bar brief follows the current workspace.** It now reports
+  today's usage from that workspace's Claude project directory instead of
+  every project on the machine, and its tooltip names the project. Clicking
+  the item still opens the machine-wide Token Usage page, and the tooltip says
+  so.
+
 ## [0.20.4] - 2026-10-27
 
 ### Changed
