@@ -119,11 +119,9 @@ export class TokenUsageStatusBar implements vscode.Disposable {
       90,
     );
     const scope = currentScope();
-    this.item.name = `Claude Token Usage (${scope.name})`;
+    this.item.name = `Claude Usage Stats (${scope.name})`;
     this.item.command = TOKEN_USAGE_COMMAND;
-    this.item.text = `${CLAUDE_MARK} ${
-      scope.cwd ? "This project" : "All projects"
-    } …`;
+    this.item.text = `${CLAUDE_MARK} Usage stats …`;
     this.item.tooltip = scope.cwd
       ? `Reading ${scope.name} Claude Code transcripts…`
       : "Reading Claude Code transcripts…";
@@ -159,10 +157,8 @@ export class TokenUsageStatusBar implements vscode.Disposable {
     const tokens = tokenAmount(today.tokens.total);
     const cost = today.costUsd === null ? "" : ` · ${formatCost(today.costUsd)}`;
     const scanning = this.service.snapshot === null ? " …" : "";
-    this.item.name = `Claude Token Usage (${scope.name})`;
-    this.item.text = `${CLAUDE_MARK} ${
-      scope.cwd ? "This project" : "All projects"
-    } ${tokens.text}${cost}${scanning}`;
+    this.item.name = `Claude Usage Stats (${scope.name})`;
+    this.item.text = `${CLAUDE_MARK} Usage stats ${tokens.text}${cost}${scanning}`;
     this.item.tooltip = this.tooltip(today, scanning !== "", scope);
   }
 

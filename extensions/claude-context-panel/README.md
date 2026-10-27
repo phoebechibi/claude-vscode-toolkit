@@ -171,7 +171,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.20.5.vsix
+npm run package        # produces claude-context-panel-0.20.6.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,
