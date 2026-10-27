@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-10-27
+
+### Fixed
+
+- The commit message is now revealed character by character instead of appearing in one burst. The CLI can deliver a whole short message in a single chunk, which made the previous per-delta writes look like a paste at the end. The message box also shows a "writing" placeholder while the run is in flight.
+
 ## [0.2.1] - 2026-10-27
 
 ### Changed

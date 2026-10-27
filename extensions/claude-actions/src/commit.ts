@@ -187,26 +187,76 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
       throw new Error("could not find the Source Control message box for this repository.");
     }
 
-    // The message is written into the box as it streams, the way Copilot does
-    // it, so the wait is observable. Updates are throttled: setting the value
-    // re-renders the SCM input, and a delta can arrive per token.
+    // The message is drawn into the box character by character, the way
+    // Copilot does it. A short message can arrive from the CLI in one burst,
+    // so writing each delta verbatim would look like a single paste; the
+    // reveal is paced instead, and the box fills while the request is running.
     const original = inputBox.value;
+    const originalPlaceholder = inputBox.placeholder;
     const compose = (text: string): string =>
       config.keepExisting && original.trim() ? `${text}\n\n${original.trim()}` : text;
-    let pending: string | undefined;
-    let flushTimer: NodeJS.Timeout | undefined;
-    const flush = () => {
-      flushTimer = undefined;
-      if (pending !== undefined) {
-        inputBox.value = compose(pending);
+
+    let target = "";
+    let shown = 0;
+    let revealTimer: NodeJS.Timeout | undefined;
+    let resultArrived = false;
+    let caughtUp: (() => void) | undefined;
+
+    const paint = () => {
+      inputBox.value = compose(target.slice(0, shown));
+    };
+    const reveal = () => {
+      revealTimer = undefined;
+      if (shown < target.length) {
+        // Catch up over roughly twenty ticks however much arrived at once:
+        // visible at any length, and never longer than the deadline below.
+        const chunk = Math.max(1, Math.ceil((target.length - shown) / 20));
+        shown = Math.min(target.length, shown + chunk);
+        paint();
+      }
+      if (shown < target.length) {
+        revealTimer = setTimeout(reveal, 30);
+      } else if (resultArrived) {
+        caughtUp?.();
+        caughtUp = undefined;
       }
     };
-    const stopStreaming = () => {
-      if (flushTimer) {
-        clearTimeout(flushTimer);
-        flushTimer = undefined;
+    const scheduleReveal = () => {
+      if (!revealTimer) {
+        revealTimer = setTimeout(reveal, 30);
       }
     };
+    const stopReveal = () => {
+      if (revealTimer) {
+        clearTimeout(revealTimer);
+        revealTimer = undefined;
+      }
+      caughtUp?.();
+      caughtUp = undefined;
+      if (originalPlaceholder !== undefined) {
+        inputBox.placeholder = originalPlaceholder;
+      }
+    };
+    const waitForReveal = () =>
+      new Promise<void>((resolve) => {
+        if (shown >= target.length) {
+          resolve();
+          return;
+        }
+        caughtUp = resolve;
+        scheduleReveal();
+        // Never hold the command open for the animation alone.
+        setTimeout(() => {
+          if (caughtUp) {
+            caughtUp = undefined;
+            resolve();
+          }
+        }, 1500).unref();
+      });
+
+    if (inputBox.placeholder !== undefined) {
+      inputBox.placeholder = "Claude is writing a commit message…";
+    }
 
     let raw: string;
     try {
@@ -219,26 +269,31 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
         timeoutMs: config.timeoutSeconds * 1000,
         cancellation: token,
         onTextDelta: (textSoFar) => {
-          pending = textSoFar;
-          if (!flushTimer) {
-            flushTimer = setTimeout(flush, 60);
-          }
+          target = textSoFar;
+          scheduleReveal();
         },
       });
     } catch (error) {
       // A half-written message is not a commit message.
-      stopStreaming();
+      stopReveal();
       inputBox.value = original;
       throw error;
     }
-    stopStreaming();
 
     const message = cleanCommitMessage(raw);
     if (!message) {
+      stopReveal();
       inputBox.value = original;
       throw new Error("Claude returned an empty commit message.");
     }
 
+    // Let the reveal catch up with the cleaned text so the box finishes
+    // filling visibly instead of snapping to the result.
+    resultArrived = true;
+    target = message;
+    shown = Math.min(shown, target.length);
+    await waitForReveal();
+    stopReveal();
     inputBox.value = compose(message);
     await vscode.commands.executeCommand("workbench.view.scm");
 

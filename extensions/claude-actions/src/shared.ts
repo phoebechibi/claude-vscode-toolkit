@@ -88,6 +88,8 @@ export function displayPath(uri: vscode.Uri): string {
 /** The subset of the built-in git extension's API that this extension uses. */
 export interface GitInputBox {
   value: string;
+  /** Present on the git extension's input box; used for transient hints. */
+  placeholder?: string;
 }
 
 interface GitRepository {
