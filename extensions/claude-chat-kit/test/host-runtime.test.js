@@ -94,6 +94,17 @@ check('ccV() resolves vscode at call time', vmod.exports.ccV().workspace.getConf
     type: 'assistant',
     message: { role: 'assistant', content: [{ type: 'tool_use', name: 'Edit', input: { file_path: 'b.ts' } }] },
   });
+  // The CLI stores the thinking duration on the record; the view's header
+  // reads it from the block, so a restored turn must carry it across or the
+  // row says "Thinking" where the live one said "Thought for 3s".
+  const timed = ccHistRecord({
+    type: 'assistant', uuid: 'u-timed', thinkingDurationMs: 3020,
+    message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'hmm' }] },
+  });
+  check('the thinking duration travels on the block',
+    timed && timed.message.content[0].thinkingDurationMs === 3020,
+    JSON.stringify(timed && timed.message.content[0]));
+
   check('a tool-only record still becomes a row',
     onlyTools && onlyTools.tools.length === 1 &&
     onlyTools.message.content.length === 1 && onlyTools.message.content[0].type === 'tool_use',

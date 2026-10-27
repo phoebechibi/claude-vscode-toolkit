@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.43] - 2026-10-27
+
+### Added
+
+- **Thinking blocks read back from disk now show their duration.** The official
+  header prints "Thought for 12s" only for blocks this window watched stream —
+  the view model starts its clock when a partial block arrives, so after a
+  reload every earlier block fell back to plain "Thinking". The transcript does
+  store the duration (`thinkingDurationMs`, on the record rather than on the
+  block), so the label's fallback now falls through to it: one anchored
+  replacement of `:"Thinking"` (matched by the "Thought for" copy and the
+  component's prop names, not by minified locals) plus a helper block at the
+  end of the file. Restored records carry the duration onto their thinking
+  block so the same header works in the history the extension splices in.
+  Uninstall/cleanup puts the plain fallback back.
+
 ## [0.11.42] - 2026-10-27
 
 ### Fixed

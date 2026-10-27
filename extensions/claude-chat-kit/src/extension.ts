@@ -73,8 +73,27 @@ const REPLACE_E =
 const LEGACY_E_ANCHOR = "onRestartClaude:async()=>{await J.restartClaude()}";
 const LEGACY_E_BODY =
   "onRestartClaude:(window.__ccSession=J,async()=>{await J.restartClaude()})";
+// The thinking header prints "Thought for 12s" only for blocks this window saw
+// streaming: the view model starts its clock when a partial arrives. Blocks
+// read back from disk (and the ones we restore) carry the duration on the
+// transcript record instead, so the label's fallback asks for it too.
+const MARKER_THINK = "/*cc-think*/";
+const MARKER_THINK_FN = "/*cc-think-fn*/";
+const MARKER_THINK_FN_END = "/*cc-think-fn-end*/";
+const THINK_FN =
+  "function ccThinkAlt(b){try{var d=b&&Number(b.thinkingDurationMs);" +
+  'if(isFinite(d)&&d>0)return "Thought for "+Math.round(d/1000)+"s";}catch(e){}' +
+  'return "Thinking";}';
+// Anchored on the label's own copy plus the component's prop names, never on
+// the minified locals: `Q` and `X8` are renamed every few releases.
+const ANCHOR_THINK =
+  /\{thinkingBlock:([A-Za-z_$][\w$]*),[^{}]{0,300}?durationMillis:([A-Za-z_$][\w$]*)[^{}]{0,200}?\}\)\{[\s\S]{0,600}?\2!==null\?`Thought for \$\{Math\.round\(\2\/1000\)\}s`:"Thinking"/;
+const THINK_FALLBACK = ':"Thinking"';
+const THINK_REPLACE = (block: string) => ":" + MARKER_THINK + "ccThinkAlt(" + block + ")";
+const THINK_TAIL =
+  "\n;" + MARKER_THINK_FN + "\n;" + THINK_FN + "\n;" + MARKER_THINK_FN_END;
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen46*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen47*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /**
@@ -204,6 +223,13 @@ const SESSION_SNIPPET =
   'window.__ccCardCap=function(){try{_ccSelf.sendRequest({type:"cc_cap",sessionId:sid});}catch(e){}};' +
   'window.__ccHistMore=false;window.__ccRowExtra=0;' +
   'return p.then(function(res){' +
+  // The CLI writes the thinking duration on the record; the header reads it
+  // from the block. Copy it across for the half the host loaded, so a resumed
+  // session shows "Thought for Ns" on turns it did not stream in this window.
+  'try{var _ms=res&&res.messages;for(var _i=0;_ms&&_i<_ms.length;_i++){var _r=_ms[_i],_d=_r&&Number(_r.thinkingDurationMs);' +
+  'if(!(_d>0))continue;var _cs=_r.message&&_r.message.content;if(!Array.isArray(_cs))continue;' +
+  'for(var _j=0;_j<_cs.length;_j++){var _b=_cs[_j];if(_b&&(_b.type==="thinking"||_b.type==="redacted_thinking")&&!(Number(_b.thinkingDurationMs)>0))_b.thinkingDurationMs=_d;}}' +
+  "}catch(e){}" +
   'if(!res||!Array.isArray(res.messages)||!res.messages.length){window.__ccHistState="none";_ccRp({why:"no-messages"});return res;}' +
   'return _ccSelf.sendRequest({type:"cc_history",sessionId:sid,page:window.__ccHistPage||1}).then(function(h){' +
   // How much of the lost half is still on disk and not in this splice.
@@ -561,7 +587,11 @@ const HOST_FN = [
   // Thinking is capped hard: it is the most verbose part of a transcript and a
   // restored row only needs its opening to be recognisable.
   'if(tx.length>(b.type==="text"?8000:400))tx=tx.slice(0,b.type==="text"?8000:400)+String.fromCharCode(10,8230);',
-  'o.push(b.type==="text"?{type:"text",text:tx}:{type:"thinking",thinking:tx,signature:typeof b.signature==="string"?b.signature:void 0});}}',
+  // The duration the CLI stored sits on the record, not on the block; the
+  // header reads it from the block, so carry it across (see ccThinkAlt).
+  'var tdm=Number(r.thinkingDurationMs);',
+  'o.push(b.type==="text"?{type:"text",text:tx}:{type:"thinking",thinking:tx,signature:typeof b.signature==="string"?b.signature:void 0,',
+  "thinkingDurationMs:tdm>0?tdm:void 0});}}",
   "if(!o.length&&!tools.length)return null;",
   // Everything else travels as it sits in the transcript. The view paints
   // these objects directly, and the fields it keys on (origin, is_meta,
@@ -1161,6 +1191,7 @@ function unpatchSurgical(src: string): string {
     "/*cc-cf-diffs-live*/" + OLD_DIFFS_SNIPPET,
     LEGACY_SNIPPET,
     "\n;" + PATCH_GEN,
+    "\n;/*cc-changed-files-card-gen46*/",
     "\n;/*cc-changed-files-card-gen45*/",
     "\n;/*cc-changed-files-card-gen44*/",
     "\n;/*cc-changed-files-card-gen43*/",
@@ -1209,6 +1240,21 @@ function unpatchSurgical(src: string): string {
     out = out.split(snip).join("");
   }
   out = stripRowCap(out);
+  // Helpers appended as a marked block at the end of the file (0.11.43 on).
+  for (;;) {
+    const at = out.indexOf(MARKER_THINK_FN);
+    if (at < 0) break;
+    const end = out.indexOf(MARKER_THINK_FN_END, at);
+    if (end < 0) break;
+    const from = out.lastIndexOf("\n;", at);
+    const tailAt = end + MARKER_THINK_FN_END.length;
+    // The block can sit before another extension's segment (we splice ours in
+    // front of it), where the following "\n;" belongs to that segment.
+    const next = out.slice(tailAt, tailAt + 2);
+    const to = next === "\n;" ? tailAt : out.charAt(tailAt) === "\n" ? tailAt + 1 : tailAt;
+    out = out.slice(0, from >= 0 && from > at - 8 ? from : at) + out.slice(to);
+  }
+  out = out.replace(/:\/\*cc-think\*\/ccThinkAlt\([A-Za-z_$][\w$]*\)/g, THINK_FALLBACK);
   out = out.split(REPLACE_E).join(ANCHOR_E);
   // The shape-matched form (0.11.40 on): the marker plus the capture body,
   // wherever the component's locals happened to be named.
@@ -1432,6 +1478,19 @@ function patchBundles(
       missing.push(MARKER_E);
       log(`webview anchor ${MARKER_E} ${(out.match(/onRewindError:/g) || []).length}× in ${name}`);
     }
+    const tHit = applyShapeOnce(
+      out,
+      ANCHOR_THINK,
+      (m, block) =>
+        m.slice(0, m.length - THINK_FALLBACK.length) + THINK_REPLACE(block),
+    );
+    if (tHit) {
+      out = tHit;
+      anchorHit = true;
+    } else {
+      missing.push(MARKER_THINK);
+      log(`webview anchor ${MARKER_THINK} ${(out.match(/Thought for/g) || []).length}× in ${name}`);
+    }
     if (!anchorHit) {
       skipped.push(`${name} (anchor missing — update the extension)`);
       log(`webview: no usable anchor in ${name}; left untouched`);
@@ -1443,6 +1502,7 @@ function patchBundles(
     let tail = "";
     if (!out.includes(CARD_OPEN)) tail += "\n;" + wanted;
     if (!out.includes(PATCH_GEN)) tail += "\n;" + PATCH_GEN;
+    if (!out.includes(MARKER_THINK_FN)) tail += THINK_TAIL;
     if (polishWanted && !out.includes(POLISH_OPEN)) tail += "\n;" + polishWanted;
     if (tail) {
       // claude-ui-tweaks removes its segment with an end-anchored regex, so

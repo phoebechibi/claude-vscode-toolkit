@@ -13,7 +13,7 @@ const vm = require('vm');
 
 const { ART } = require('./helpers');
 const compiled = fs.readFileSync(path.join(ART, 'extension.js'), 'utf8') +
-  ';globalThis.__X={ANCHOR_E_SHAPE,HOST_CASE_INSERT,isPatched,isHostPatched};';
+  ';globalThis.__X={ANCHOR_E_SHAPE,ANCHOR_THINK,HOST_CASE_INSERT,isPatched,isHostPatched};';
 
 let fails = 0;
 const check = (n, c, x) => {
@@ -81,8 +81,10 @@ for (const b of builds) {
   const d = count(web, D_SHAPE);
   const e = count(web, X.ANCHOR_E_SHAPE);
   const h = host.split(X.HOST_CASE_INSERT).length - 1;
+  const t = count(web, X.ANCHOR_THINK);
   check(`${b.name}: connection init anchor`, d === 1, d + '×');
   check(`${b.name}: session component anchor`, e === 1, e + '×');
+  check(`${b.name}: thinking label anchor`, t === 1, t + '×');
   check(`${b.name}: host dispatch anchor`, h === 1, h + '×');
 }
 

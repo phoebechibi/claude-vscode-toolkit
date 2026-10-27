@@ -133,6 +133,7 @@ function stripBundle(src) {
     '/*cc-cf-diffs*/' + OLD_DIFFS,
     '/*cc-cf-diffs-live*/' + OLD_DIFFS,
     '/*cc-cf-open*/' + OLD_OPEN,
+    '\n;/*cc-changed-files-card-gen47*/',
     '\n;/*cc-changed-files-card-gen46*/',
     '\n;/*cc-changed-files-card-gen45*/',
     '\n;/*cc-changed-files-card-gen44*/',
@@ -195,6 +196,20 @@ function stripBundle(src) {
   // Session capture written against whatever the component's locals were
   // called (0.11.40+), so it is removed by marker rather than by spelling.
   out = out.replace(/\/\*cc-cf-session\*\/try\{window\.__ccSession=[A-Za-z_$][\w$]*\}catch\(e\)\{\}/g, '');
+  // Thinking-duration helper: a marked block at end of file (0.11.43+), and
+  // the label fallback it replaced.
+  for (;;) {
+    const at = out.indexOf('/*cc-think-fn*/');
+    if (at < 0) break;
+    const end = out.indexOf('/*cc-think-fn-end*/', at);
+    if (end < 0) break;
+    const from = out.lastIndexOf('\n;', at);
+    const tailAt = end + '/*cc-think-fn-end*/'.length;
+    const next = out.slice(tailAt, tailAt + 2);
+    const to = next === '\n;' ? tailAt : out.charAt(tailAt) === '\n' ? tailAt + 1 : tailAt;
+    out = out.slice(0, from >= 0 && from > at - 8 ? from : at) + out.slice(to);
+  }
+  out = out.replace(/:\/\*cc-think\*\/ccThinkAlt\([A-Za-z_$][\w$]*\)/g, ':"Thinking"');
   // Catch-all for a bridge this list does not spell out (the set grows every
   // release, and a marker-less line is invisible to the checks above).
   out = out.replace(

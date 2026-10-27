@@ -16,6 +16,7 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D,
   REPLACE_A, REPLACE_B, MARKER_D, D_INSERT, ANCHOR_E_SHAPE, SESSION_CAPTURE_BODY,
   CARD_OPEN, FOREIGN_TAIL, OPEN_HEAD, MARKER_D,
+  ANCHOR_THINK, THINK_FALLBACK, THINK_REPLACE, THINK_TAIL, MARKER_THINK_FN,
   hostPatchCurrent, HOST_REPLACE_CASE, HOST_CASE_SNIPPET, HOST_MARKER_FN, HOST_FN, HOST_MARKER_CASE, HOST_FN_ANCHOR_SHAPE,
   applyRowCap, stripRowCap, ROWCAP_MARK
 };`;
@@ -115,10 +116,13 @@ for (const [anchor, replacement] of [
 // The two live insertion points, both matched by shape.
 out = out.replace(/(?:async\s+)?requestInit\(\)\{/, (m) => m + X.D_INSERT);
 out = out.replace(X.ANCHOR_E_SHAPE, (m, local) => m + X.SESSION_CAPTURE_BODY(local));
+out = out.replace(X.ANCHOR_THINK, (m, block) =>
+  m.slice(0, m.length - X.THINK_FALLBACK.length) + X.THINK_REPLACE(block));
 const renderer = fs.readFileSync(path.join(EXT, 'media/card-renderer.js'), 'utf8').trim();
 let tail = '';
 if (!out.includes(X.CARD_OPEN)) tail += '\n;' + renderer;
 if (!out.includes(X.PATCH_GEN)) tail += '\n;' + X.PATCH_GEN;
+if (!out.includes(X.MARKER_THINK_FN)) tail += X.THINK_TAIL;
 const foreign = out.indexOf(X.FOREIGN_TAIL);
 if (tail) {
   if (foreign >= 0) {
@@ -131,6 +135,13 @@ if (tail) {
 }
 
 check('re-patched bundle carries the new generation', out.includes(X.PATCH_GEN));
+check('the thinking label falls back to the stored duration',
+  X.countOccurrences(out, '/*cc-think*/ccThinkAlt(') === 1 &&
+  X.countOccurrences(out, 'function ccThinkAlt') === 1,
+  String(X.countOccurrences(out, '/*cc-think*/ccThinkAlt(')));
+check('the thinking patch round-trips to the stripped baseline',
+  X.unpatchSurgical(out).trimEnd() === stripped.trimEnd(),
+  JSON.stringify(X.unpatchSurgical(out).length - stripped.trimEnd().length));
 check('re-patched bundle embeds the current renderer',
   out.includes('data-ccf-rail') && out.includes('ccf-rail-pulse') && out.includes('scaleX('));
 check('the rail is embedded exactly once',
