@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-10-27
+
+### Fixed
+
+- The terminal actions are no longer hidden when `terminalShellIntegrationEnabled` is false; they always appear in the terminal context menu and explain what is missing when shell integration is unavailable. With the `when` clause they were invisible in terminals where the context key had not been set yet, which looked like the extension was not installed.
+
 ## [0.4.0] - 2026-10-27
 
 ### Added
