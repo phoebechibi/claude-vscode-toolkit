@@ -75,7 +75,7 @@ Knowledge 面板的标题栏有会话选择器（用于固定某个会话）和�
 
 ### 编辑器
 
-Agents、skills、MCP 服务器、Hooks 和斜杠命令是**一个编辑器带五个标签页**，共用一个作用域选择器；插件则是**另一个独立的编辑器，带两个标签页**，因为它们来自已安装记录加市场目录，而不是手写的配置文件。两个编辑器读写的文件与 Claude Code 完全一致，沿用 Claude Code 的 User / Project / Local 层级模型，因此这里做的任何修改都会在下一个会话中被 CLI 读取。启用/停用代理会重命名文件（`foo.md` ⇄ `foo.md.disabled`）；技能使用 `skillOverrides`；MCP 服务器覆盖 stdio、http、sse 和 ws，并遵循 `.mcp.json` 的批准列表。Hooks 标签页写入 `settings.json` 的 `hooks` 对象，支持 command、HTTP、MCP tool、prompt 和 agent 五种处理器；Commands 标签页写入 `commands/` 下的普通 `.md` 文件，支持命名空间（`frontend/component.md` → `/frontend:component`）。插件编辑器通过在终端中运行 `claude plugin` CLI 来安装插件和添加市场，而不是重新实现拉取逻辑；点击任意插件会打开只读明细页，按 Agents、Skills、MCP servers、Commands、Hooks 分组展示它包含的组件。
+Agents、skills、MCP 服务器、Hooks 和斜杠命令是**一个编辑器带五个标签页**，共用一个作用域选择器；插件则是**另一个独立的编辑器，带两个标签页**，因为它们来自已安装记录加市场目录，而不是手写的配置文件。两个编辑器读写的文件与 Claude Code 完全一致，沿用 Claude Code 的 User / Project / Local 层级模型，因此这里做的任何修改都会在下一个会话中被 CLI 读取。启用/停用代理会重命名文件（`foo.md` ⇄ `foo.md.disabled`）；技能使用 `skillOverrides`；MCP 服务器覆盖 stdio、http、sse 和 ws，并遵循 `.mcp.json` 的批准列表。Hooks 标签页写入 `settings.json` 的 `hooks` 对象，支持 command、HTTP、MCP tool、prompt 和 agent 五种处理器；Commands 标签页写入 `commands/` 下的普通 `.md` 文件，支持命名空间（`frontend/component.md` → `/frontend:component`）。插件编辑器通过在终端中运行 `claude plugin` CLI 来安装插件和添加市场，而不是重新实现拉取逻辑；点击任意插件会打开明细页，按 Agents、Skills、MCP servers、Commands、Hooks 分组展示它包含的组件。声明了 `userConfig` 的已安装插件还会在底部多出一块 Configuration，可在其中修改配置并保存到所选层级。
 
 | 入口 | 命令 |
 |---|---|

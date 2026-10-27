@@ -137,8 +137,10 @@ enable/disable renames the file (`foo.md` ⇄ `foo.md.disabled`); skills use
 the Commands tab writes plain `.md` files under `commands/`, with namespaces
 (`frontend/component.md` → `/frontend:component`). The plugin editor installs
 and adds marketplaces by running the `claude plugin` CLI in a terminal rather
-than reimplementing the fetcher, and clicking a plugin opens a read-only detail
-page grouping the agents, skills, MCP servers, commands and hooks it ships.
+than reimplementing the fetcher, and clicking a plugin opens a detail page
+grouping the agents, skills, MCP servers, commands and hooks it ships. An
+installed plugin that declares `userConfig` also gets a Configuration card at
+the bottom, where its values are edited and saved to the selected tier.
 
 | Entry | Command |
 |---|---|

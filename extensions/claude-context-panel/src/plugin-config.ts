@@ -74,6 +74,35 @@ export interface PluginHookInfo {
   commands: string[];
 }
 
+/** A value a plugin's `userConfig` can hold. */
+export type PluginConfigValue = string | number | boolean;
+
+/**
+ * One field a plugin declares in its manifest's `userConfig`.
+ *
+ * Claude Code stores the values in `settings.json` under
+ * `pluginConfigs[<spec>].options`; a string field with `options` is a picker,
+ * a stored value outside them counts as unset, and `sensitive: true` values
+ * live in the OS keychain instead of settings.
+ */
+export interface PluginConfigField {
+  key: string;
+  /** Normalized control kind: choice is a string with `options`. */
+  type: "string" | "number" | "boolean" | "choice";
+  title: string;
+  description: string;
+  required: boolean;
+  /** Keychain-backed; the panel cannot read or write it. */
+  sensitive: boolean;
+  default?: PluginConfigValue;
+  options?: string[];
+  /** The value that applies at the selected tier, when one is stored. */
+  value?: PluginConfigValue;
+  /** Where `value` came from: a settings tier, the manifest default, or the
+   *  OS keychain for sensitive fields. */
+  from: PluginSettingsScope | "default" | "secure";
+}
+
 /** Every component group a plugin ships, read from its installed directory. */
 export interface PluginDetails {
   root: string;
@@ -94,6 +123,9 @@ export interface PluginDetails {
   commands: PluginCommandInfo[];
   mcpServers: PluginMcpInfo[];
   hooks: PluginHookInfo[];
+  /** Declared options with the values that apply at the tier being edited.
+   *  Only present for an installed plugin. */
+  config?: PluginConfigField[];
 }
 
 export interface InstalledPlugin {
@@ -713,6 +745,237 @@ export function readPluginDetails(root: string): PluginDetails {
     mcpServers: readPluginMcp(root, manifest),
     hooks: readPluginHooks(root, manifest),
   };
+}
+
+/** Normalize a manifest's `userConfig` into editable fields, in the order the
+ *  manifest declares them. `choice` is a string field with `options`. */
+function userConfigFields(manifest: any): PluginConfigField[] {
+  const raw = manifest?.userConfig;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return [];
+  }
+  const out: PluginConfigField[] = [];
+  for (const [key, value] of Object.entries(raw as Record<string, any>)) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      continue;
+    }
+    const options = Array.isArray(value.options)
+      ? value.options.filter((o: unknown): o is string => typeof o === "string")
+      : [];
+    const declared = typeof value.type === "string" ? value.type : "string";
+    const type: PluginConfigField["type"] =
+      declared === "boolean"
+        ? "boolean"
+        : declared === "number"
+          ? "number"
+          : declared === "choice" || options.length
+            ? "choice"
+            : "string";
+    const fallback = value.default;
+    const field: PluginConfigField = {
+      key,
+      type,
+      title: typeof value.title === "string" && value.title ? value.title : key,
+      description: typeof value.description === "string" ? value.description : "",
+      required: value.required === true,
+      sensitive: value.sensitive === true,
+      from: value.sensitive === true ? "secure" : "default",
+    };
+    if (
+      typeof fallback === "string" ||
+      typeof fallback === "number" ||
+      typeof fallback === "boolean"
+    ) {
+      field.default = fallback;
+    }
+    if (options.length) {
+      field.options = options;
+    }
+    out.push(field);
+  }
+  return out;
+}
+
+/**
+ * The `pluginConfigs` map Claude Code reads at `scope`.
+ *
+ * Settings merge key by key: the last file that defines `pluginConfigs` wins
+ * wholesale. Mirroring that here means a project or local save does not show
+ * the user tier's values as if they were merged per plugin.
+ */
+function pluginConfigsAt(
+  cwd: string,
+  scope: PluginSettingsScope,
+): { configs: Record<string, any>; from: PluginSettingsScope | "default" } {
+  const upto = new Set<PluginSettingsScope>(tiersUpTo(scope));
+  let configs: Record<string, any> = {};
+  let from: PluginSettingsScope | "default" = "default";
+  for (const { p, scope: fileScope } of settingsPaths(cwd)) {
+    if (!upto.has(fileScope)) {
+      continue;
+    }
+    const map = readJsonFile(p)?.pluginConfigs;
+    if (map && typeof map === "object" && !Array.isArray(map)) {
+      configs = map;
+      from = fileScope;
+    }
+  }
+  return { configs, from };
+}
+
+/** A stored value, or undefined when it does not match the declared type (an
+ *  out-of-options string counts as unset, so its default applies). */
+function configValueFor(
+  field: PluginConfigField,
+  raw: unknown,
+): PluginConfigValue | undefined {
+  if (field.type === "boolean") {
+    return typeof raw === "boolean" ? raw : undefined;
+  }
+  if (field.type === "number") {
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      return raw;
+    }
+    if (
+      typeof raw === "string" &&
+      raw.trim() !== "" &&
+      Number.isFinite(Number(raw))
+    ) {
+      return Number(raw);
+    }
+    return undefined;
+  }
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  if (field.options?.length && !field.options.includes(raw)) {
+    return undefined;
+  }
+  return raw;
+}
+
+/**
+ * An installed plugin's declared options with the values that apply at
+ * `scope`, so the detail page can show and edit them in place.
+ */
+export function pluginConfigFor(
+  cwd: string,
+  scope: PluginSettingsScope,
+  spec: string,
+  root: string,
+): PluginConfigField[] {
+  const fields = userConfigFields(readManifest(root));
+  if (!fields.length) {
+    return [];
+  }
+  const { configs, from } = pluginConfigsAt(cwd, scope);
+  const entry = configs[spec];
+  const stored =
+    entry &&
+    typeof entry === "object" &&
+    !Array.isArray(entry) &&
+    entry.options &&
+    typeof entry.options === "object" &&
+    !Array.isArray(entry.options)
+      ? (entry.options as Record<string, unknown>)
+      : {};
+  return fields.map((field) => {
+    if (field.sensitive) {
+      return field;
+    }
+    const value = configValueFor(field, stored[field.key]);
+    return value === undefined ? field : { ...field, value, from };
+  });
+}
+
+/**
+ * Write this tier's `pluginConfigs[spec].options`.
+ *
+ * Values are validated against the manifest before anything touches disk:
+ * a wrong type or an out-of-options string would otherwise make Claude Code
+ * refuse to load the plugin. Sensitive fields are keychain-backed and are
+ * never written here.
+ */
+export function savePluginConfig(
+  cwd: string,
+  scope: PluginSettingsScope,
+  spec: string,
+  values: Record<string, unknown>,
+  root: string,
+): string {
+  const fields = userConfigFields(readManifest(root));
+  if (!fields.length) {
+    throw new Error("This plugin declares no configuration.");
+  }
+  const options: Record<string, PluginConfigValue> = {};
+  for (const field of fields) {
+    if (field.sensitive || !(field.key in values)) {
+      continue;
+    }
+    const raw = values[field.key];
+    if (field.type === "boolean") {
+      if (typeof raw !== "boolean") {
+        throw new Error(`${field.title} must be true or false.`);
+      }
+      options[field.key] = raw;
+      continue;
+    }
+    if (field.type === "number") {
+      const text = typeof raw === "number" ? String(raw) : String(raw ?? "").trim();
+      if (!text) {
+        // Number("") is 0; an empty field means "no override", not zero.
+        if (field.required) {
+          throw new Error(`${field.title} is required.`);
+        }
+        continue;
+      }
+      const n = Number(text);
+      if (!Number.isFinite(n)) {
+        throw new Error(`${field.title} must be a number.`);
+      }
+      options[field.key] = n;
+      continue;
+    }
+    const text = typeof raw === "string" ? raw : String(raw ?? "");
+    if (!text) {
+      // An empty optional value stores nothing, so the manifest default wins.
+      if (field.required) {
+        throw new Error(`${field.title} is required.`);
+      }
+      continue;
+    }
+    if (field.options?.length && !field.options.includes(text)) {
+      throw new Error(
+        `${field.title} must be one of: ${field.options.join(", ")}.`,
+      );
+    }
+    options[field.key] = text;
+  }
+
+  const file = settingsFileFor(cwd, scope);
+  const data = readJsonForWrite(file);
+  if (
+    !data.pluginConfigs ||
+    typeof data.pluginConfigs !== "object" ||
+    Array.isArray(data.pluginConfigs)
+  ) {
+    // The cascade takes `pluginConfigs` wholesale from the last file that has
+    // it, so seed this tier with what it currently inherits; otherwise saving
+    // here would hide every other plugin's lower-tier options.
+    data.pluginConfigs = pluginConfigsAt(cwd, scope).configs;
+  }
+  const configs = data.pluginConfigs as Record<string, any>;
+  const existing = configs[spec];
+  configs[spec] = {
+    ...(existing &&
+    typeof existing === "object" &&
+    !Array.isArray(existing)
+      ? existing
+      : {}),
+    options,
+  };
+  writeJsonAtomic(file, data);
+  return file;
 }
 
 function splitSpec(spec: string): { name: string; marketplace: string } {

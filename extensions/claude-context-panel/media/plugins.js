@@ -18,9 +18,12 @@
  *                   { type: "marketplaceDir", path }
  *                   { type: "operationDone" | "operationError", kind,
  *                     spec?, message }
+ *                   { type: "pluginConfigSaved", spec, file, config }
+ *                   { type: "pluginConfigError", spec, message }
  *                   { type: "error", message }
  * webview -> host : { type: "ready" | "reload" | "setView" | "setScope" |
  *                     "setPluginEnabled" | "installPlugin" | "openPlugin" |
+ *                     "savePluginConfig" |
  *                     "chooseMarketplaceDir" | "addMarketplace" }
  */
 (function () {
@@ -100,6 +103,20 @@
       if (state.addingMarketplace && state.modal && !state.modal.source) {
         state.modal.source = state.addSource;
       }
+      // Installing from a detail page makes the local manifest (and its
+      // configuration section) reachable: re-read it so the page fills in
+      // without the user having to go back and reopen it.
+      if (
+        state.detail &&
+        state.detail.details &&
+        !Array.isArray(state.detail.details.config) &&
+        state.installed.some(function (p) {
+          return p.spec === state.detail.spec;
+        })
+      ) {
+        state.detail.details.config = [];
+        post({ type: "openPlugin", spec: state.detail.spec });
+      }
       render();
       flashClear();
     } else if (msg.type === "pluginDetails") {
@@ -107,6 +124,29 @@
         state.detail.loading = false;
         state.detail.details = msg.details || null;
         state.detail.error = msg.error || "";
+        // Reseed the form from the new payload; anything typed before a
+        // second payload (catalogue, then remote) is discarded with it.
+        state.detail.configDraft = null;
+        state.detail.configSaved = false;
+        state.detail.configError = "";
+        render();
+      }
+    } else if (msg.type === "pluginConfigSaved") {
+      if (state.detail && state.detail.spec === msg.spec) {
+        state.detail.configSaving = false;
+        state.detail.configError = "";
+        state.detail.configSaved = true;
+        if (state.detail.details && msg.config) {
+          state.detail.details.config = msg.config;
+          state.detail.configDraft = null;
+        }
+        render();
+      }
+    } else if (msg.type === "pluginConfigError") {
+      if (state.detail && state.detail.spec === msg.spec) {
+        state.detail.configSaving = false;
+        state.detail.configSaved = false;
+        state.detail.configError = msg.message || "Could not save configuration.";
         render();
       }
     } else if (msg.type === "marketplaceDir") {
@@ -198,6 +238,7 @@
     folder:
       '<path d="M2.5 6.5a1 1 0 0 1 1-1h3l1.5 1.5h8.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1Z"/>',
     close: '<path d="m6 6 8 8"/><path d="m14 6-8 8"/>',
+    save: '<path d="M4 3.5h8.5L16 7v9.5a.5.5 0 0 1-.5.5h-11a.5.5 0 0 1-.5-.5Z"/><path d="M7 3.5v4h5v-4"/><path d="M7 17v-5h6v5"/>',
     info: '<circle cx="10" cy="10" r="7"/><path d="M10 9v4.5"/><path d="M10 6.6v.4"/>',
   };
 
@@ -431,7 +472,18 @@
   function openPluginDetail(p) {
     var oldList = app.querySelector(".list");
     state.listScroll = oldList ? oldList.scrollTop : 0;
-    state.detail = { spec: p.spec, loading: true, details: null, error: "" };
+    state.detail = {
+      spec: p.spec,
+      loading: true,
+      details: null,
+      error: "",
+      // Configuration form: seeded from the host's payload and edited in
+      // place (no re-render on input, so the field keeps focus).
+      configDraft: null,
+      configSaving: false,
+      configError: "",
+      configSaved: false,
+    };
     state.detailScroll = 0;
     post({ type: "openPlugin", spec: p.spec });
     render();
@@ -980,7 +1032,241 @@
         ),
       );
     }
+    // Declared options are editable only for an installed plugin; the host
+    // sends the schema with the values that apply at the selected tier.
+    var fields = d.details.config || [];
+    if (fields.length && p && typeof p.enabled === "boolean") {
+      wrap.appendChild(renderDetailConfig(fields));
+    }
     return wrap;
+  }
+
+  // ---------- plugin configuration ----------
+
+  function scopeLabel(scope) {
+    if (scope === "project") {
+      return "Project";
+    }
+    if (scope === "local") {
+      return "Local";
+    }
+    if (scope === "secure") {
+      return "Secure";
+    }
+    if (scope === "default") {
+      return "Default";
+    }
+    return "User";
+  }
+
+  function configFields() {
+    return (
+      (state.detail && state.detail.details && state.detail.details.config) || []
+    );
+  }
+
+  /** Editable values, seeded once per payload. Booleans stay booleans because
+   *  the checkbox reads them directly; everything else is a string. */
+  function configDraft() {
+    if (!state.detail.configDraft) {
+      var draft = {};
+      configFields().forEach(function (f) {
+        if (f.sensitive) {
+          return;
+        }
+        if (f.value !== undefined) {
+          draft[f.key] =
+            f.type === "boolean" ? f.value === true : String(f.value);
+        } else if (f.default !== undefined) {
+          draft[f.key] =
+            f.type === "boolean" ? f.default === true : String(f.default);
+        } else {
+          draft[f.key] = f.type === "boolean" ? false : "";
+        }
+      });
+      state.detail.configDraft = draft;
+    }
+    return state.detail.configDraft;
+  }
+
+  function configTouched() {
+    if (!state.detail) {
+      return;
+    }
+    state.detail.configSaved = false;
+    // Drop the previous "Saved." in place: a re-render here would steal focus
+    // from the field being typed into.
+    var status = app.querySelector(".config-status.ok");
+    if (status) {
+      status.remove();
+    }
+  }
+
+  function configValues() {
+    var draft = configDraft();
+    var out = {};
+    configFields().forEach(function (f) {
+      if (f.sensitive) {
+        return;
+      }
+      var v = draft[f.key];
+      out[f.key] =
+        f.type === "boolean"
+          ? v === true
+          : String(v === undefined || v === null ? "" : v);
+    });
+    return out;
+  }
+
+  function saveDetailConfig() {
+    if (!state.detail || state.detail.configSaving) {
+      return;
+    }
+    state.detail.configSaving = true;
+    state.detail.configSaved = false;
+    state.detail.configError = "";
+    post({
+      type: "savePluginConfig",
+      spec: state.detail.spec,
+      values: configValues(),
+    });
+    render();
+  }
+
+  function renderConfigField(f) {
+    var row = el("div", "config-field");
+    var label = el("div", "config-label");
+    label.appendChild(el("span", "config-name", f.title || f.key));
+
+    var from = f.sensitive ? "secure" : f.from;
+    var tag = el("span", "chip config-scope", scopeLabel(from));
+    tag.title = f.sensitive
+      ? "Stored in the OS keychain by Claude Code; change it with /config."
+      : from === "default"
+        ? "No value stored at this tier, so the plugin's default applies. Saving writes to " +
+          scopeLabel(state.scope) +
+          " settings."
+        : "Read from " +
+          scopeLabel(from) +
+          " settings. Saving writes to " +
+          scopeLabel(state.scope) +
+          " settings.";
+    label.appendChild(tag);
+    row.appendChild(label);
+
+    if (f.description) {
+      row.appendChild(el("div", "config-desc", f.description));
+    }
+
+    var draft = configDraft();
+    var control;
+    if (f.sensitive) {
+      control = document.createElement("input");
+      control.type = "text";
+      control.className = "config-input";
+      control.disabled = true;
+      control.placeholder = "Stored securely — change it with /config";
+    } else if (f.type === "boolean") {
+      control = el("label", "config-check");
+      var box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = draft[f.key] === true;
+      var boxText = el("span", null, box.checked ? "On" : "Off");
+      box.addEventListener("change", function () {
+        draft[f.key] = box.checked;
+        boxText.textContent = box.checked ? "On" : "Off";
+        configTouched();
+      });
+      control.appendChild(box);
+      control.appendChild(boxText);
+    } else if (f.type === "choice" && f.options && f.options.length) {
+      control = document.createElement("select");
+      control.className = "config-input";
+      var current = String(draft[f.key] === undefined ? "" : draft[f.key]);
+      if (!f.required && f.options.indexOf(current) < 0) {
+        var unset = document.createElement("option");
+        unset.value = "";
+        unset.textContent = f.default !== undefined
+          ? "Default (" + f.default + ")"
+          : "Not set";
+        control.appendChild(unset);
+      }
+      f.options.forEach(function (opt) {
+        var o = document.createElement("option");
+        o.value = opt;
+        o.textContent = opt;
+        if (opt === current) {
+          o.selected = true;
+        }
+        control.appendChild(o);
+      });
+      control.addEventListener("change", function () {
+        draft[f.key] = control.value;
+        configTouched();
+      });
+    } else {
+      control = document.createElement("input");
+      control.type = f.type === "number" ? "number" : "text";
+      control.className = "config-input";
+      control.value =
+        draft[f.key] === undefined || draft[f.key] === null
+          ? ""
+          : String(draft[f.key]);
+      if (f.default !== undefined && f.default !== "") {
+        control.placeholder = "Default: " + f.default;
+      }
+      control.addEventListener("input", function () {
+        draft[f.key] = control.value;
+        configTouched();
+      });
+    }
+    row.appendChild(control);
+    return row;
+  }
+
+  function renderDetailConfig(fields) {
+    var card = el("div", "config-card");
+    card.appendChild(el("h2", "config-title", "Configuration"));
+    card.appendChild(
+      el(
+        "div",
+        "config-hint",
+        "Saving writes " +
+          scopeLabel(state.scope) +
+          " settings and applies when a new session starts.",
+      ),
+    );
+
+    var grid = el("div", "config-grid");
+    fields.forEach(function (f) {
+      grid.appendChild(renderConfigField(f));
+    });
+    card.appendChild(grid);
+
+    var actions = el("div", "config-actions");
+    if (state.detail.configError) {
+      actions.appendChild(
+        el("span", "config-status err", state.detail.configError),
+      );
+    } else if (state.detail.configSaved) {
+      actions.appendChild(el("span", "config-status ok", "Saved."));
+    }
+    var save = groupButton(
+      "save",
+      state.detail.configSaving ? "Saving…" : "Save configuration",
+      saveDetailConfig,
+      "Write these values to " + scopeLabel(state.scope) + " settings",
+      true,
+    );
+    save.disabled = state.detail.configSaving;
+    save.classList.toggle("pending", state.detail.configSaving);
+    if (state.detail.configSaving) {
+      save.setAttribute("aria-busy", "true");
+      save.insertBefore(el("span", "spinner tiny"), save.firstChild);
+    }
+    actions.appendChild(save);
+    card.appendChild(actions);
+    return card;
   }
 
   // ---------- modal ----------

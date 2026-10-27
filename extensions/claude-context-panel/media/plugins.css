@@ -213,3 +213,122 @@
   gap: 8px;
   margin-top: 20px;
 }
+
+/* ---------- plugin configuration ---------- */
+
+/* The manifest's userConfig fields, edited in place on the detail page. The
+   card is deliberately quiet: it sits below the read-only inventory and only
+   appears when the plugin declares options. */
+.config-card {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card-bg);
+}
+
+.config-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.config-hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.config-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.config-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.config-scope {
+  flex: 0 0 auto;
+}
+
+.config-desc {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.config-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--fg);
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.config-input:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.config-input:disabled {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.config-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.config-check input {
+  accent-color: var(--accent);
+}
+
+.config-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.config-status {
+  font-size: 11.5px;
+}
+
+.config-status.ok {
+  color: var(--vscode-testing-iconPassed, #4ec07a);
+}
+
+.config-status.err {
+  color: var(--vscode-errorForeground, #f14c4c);
+}

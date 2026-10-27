@@ -4,6 +4,32 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.8] - 2026-10-27
+
+### Added
+
+- **Installed plugins can be configured from their detail page.** When a
+  plugin's manifest declares `userConfig` — the ios-simulator plugin's
+  `default_device` and `ui_backend`, for example — the detail page now ends
+  with a Configuration card: one control per field (text, number, checkbox, or
+  a picker when the manifest lists `options`), a chip naming the tier the
+  current value comes from, and **Save configuration**, which writes
+  `pluginConfigs[<spec>].options` to the tier selected in the toolbar. Values
+  are validated against the declared type before the file is written — a
+  wrong type or an out-of-options string would otherwise make Claude Code
+  refuse to load the plugin. Optional fields left empty store nothing, so the
+  manifest default applies, and `sensitive` fields are shown read-only because
+  Claude Code keeps them in the OS keychain. Saving at the project or local
+  tier seeds that file with the inherited `pluginConfigs` map, so other
+  plugins' lower-tier options stay visible under the cascade's key-level
+  replacement.
+
+### Fixed
+
+- Installing from a plugin's detail page re-reads that plugin once it is
+  installed, so the installed-state controls and the Configuration card appear
+  without going back and reopening the page.
+
 ## [0.20.7] - 2026-10-27
 
 ### Fixed

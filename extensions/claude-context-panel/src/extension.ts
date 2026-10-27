@@ -75,8 +75,10 @@ import {
   listInstalledPlugins,
   listMarketplacePlugins,
   listPlugins,
+  pluginConfigFor,
   readCatalogPluginDetails,
   readPluginDetails,
+  savePluginConfig,
   setPluginEnabled,
   type PluginSettingsScope,
 } from "./plugin-config";
@@ -1705,17 +1707,17 @@ class PluginEditor {
           // An installed copy is authoritative: the marketplace checkout can
           // lag behind the version the CLI actually installed. The unscoped
           // lookup finds installs that the selected tier does not list.
-          const root =
-            installed?.installPath ??
-            installedPluginPath(spec) ??
-            market?.sourcePath ??
-            "";
+          const installRoot =
+            installed?.installPath ?? installedPluginPath(spec) ?? "";
+          const root = installRoot || market?.sourcePath || "";
           if (root && fs.existsSync(root)) {
-            void webview.postMessage({
-              type: "pluginDetails",
-              spec,
-              details: readPluginDetails(root),
-            });
+            const details = readPluginDetails(root);
+            if (installRoot) {
+              // Declared `userConfig` values are shown and edited only for an
+              // installed plugin; they are read from the settings cascade.
+              details.config = pluginConfigFor(cwd, this.scope, spec, root);
+            }
+            void webview.postMessage({ type: "pluginDetails", spec, details });
             break;
           }
 
@@ -1775,6 +1777,59 @@ class PluginEditor {
             `${enabled ? "enabled" : "disabled"} plugin ${spec} (${this.scope}, ${file})`,
           );
           this.pushState();
+          break;
+        }
+
+        case "savePluginConfig": {
+          const spec = String(msg.spec || "");
+          const installed = listInstalledPlugins(cwd, this.scope).find(
+            (p) => p.spec === spec,
+          );
+          if (!installed) {
+            void webview.postMessage({
+              type: "pluginConfigError",
+              spec,
+              message: `No installed plugin named ${spec} in ${this.scope} scope`,
+            });
+            return;
+          }
+          const values =
+            msg.values &&
+            typeof msg.values === "object" &&
+            !Array.isArray(msg.values)
+              ? (msg.values as Record<string, unknown>)
+              : {};
+          try {
+            const file = savePluginConfig(
+              cwd,
+              this.scope,
+              spec,
+              values,
+              installed.installPath,
+            );
+            this.log(
+              `updated ${spec} configuration (${this.scope}, ${file})`,
+            );
+            void webview.postMessage({
+              type: "pluginConfigSaved",
+              spec,
+              file,
+              config: pluginConfigFor(
+                cwd,
+                this.scope,
+                spec,
+                installed.installPath,
+              ),
+            });
+          } catch (e) {
+            const message = e instanceof Error ? e.message : String(e);
+            this.log(`plugin configuration rejected: ${message}`);
+            void webview.postMessage({
+              type: "pluginConfigError",
+              spec,
+              message,
+            });
+          }
           break;
         }
 
