@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.63] - 2026-10-29
+
+### Changed
+
+- **The expanded record drops the `IN`/`OUT` words; colour carries the
+  distinction.** The labelled rows read as one record now: the command in the
+  foreground colour with a dim `$` in the gutter (a wrapped command stays
+  aligned with the first line), the output in the secondary colour, and no
+  divider between them. The label text is still read — it tags each row
+  (`data-ccf-io`) so the stylesheet knows which colour applies — and rows
+  without a label keep the official layout.
+
 ## [0.11.62] - 2026-10-29
 
 ### Fixed

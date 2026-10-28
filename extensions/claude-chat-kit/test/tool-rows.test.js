@@ -237,6 +237,21 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
       /data-ccf-haspv\] \.ccf-tool-preview\{[^}]*max-width:none/.test(styles(ctx)),
     'stylesheet');
 
+  // ---- the expanded record: colour instead of the IN/OUT words ------------
+  const ioRows = walk(bash.body, (n) => n !== bash.body && String(n.className).indexOf('toolBodyRow_') >= 0);
+  check('record rows are tagged with what their label says',
+    ioRows.length === 2 &&
+      ioRows[0].getAttribute('data-ccf-io') === 'in' &&
+      ioRows[1].getAttribute('data-ccf-io') === 'out',
+    ioRows.map((r) => r.getAttribute('data-ccf-io')).join(','));
+  const sheet = styles(ctx);
+  check('the label is hidden and the colours carry the distinction',
+    /\[data-ccf-io\] > \[class\*='toolBodyRowLabel_'\]\{display:none\}/.test(sheet) &&
+      /\[data-ccf-io='in'\][^{]*\{[^}]*color:var\(--vscode-foreground/.test(sheet) &&
+      /\[data-ccf-io='out'\][^{]*\{[^}]*color:var\(--app-secondary-foreground/.test(sheet) &&
+      /inputRow_[^{]*::before\{[^}]*content:"\$"/.test(sheet),
+    'stylesheet');
+
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);
 })();

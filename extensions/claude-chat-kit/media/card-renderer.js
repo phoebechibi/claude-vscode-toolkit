@@ -1512,6 +1512,24 @@
       "word-break:normal;overflow-wrap:normal}" +
       "[" + TOOL_ATTR + "='0'][data-ccf-haspv] ." + TOOL_PREVIEW + "{" +
       "flex:1 1 12ch;min-width:3ch;max-width:none}" +
+      // Expanded labelled records ("IN"/"OUT" rows): the words go away and the
+      // distinction moves into the type colour — the command bright with a
+      // gutter prompt, the output in the secondary colour. Rows carry
+      // data-ccf-io from syncToolIo; rows without a label are untouched.
+      "[" + TOOL_ATTR + "] [class*='toolBodyGrid_']{grid-template-columns:1fr}" +
+      "[data-ccf-io]{border-top:0;padding:2px 4px}" +
+      "[data-ccf-io] > [class*='toolBodyRowLabel_']{display:none}" +
+      "[data-ccf-io] > [class*='toolBodyRowContent_']{grid-column:auto;padding:2px 4px}" +
+      "[data-ccf-io='in'] > [class*='toolBodyRowContent_']{" +
+      "color:var(--vscode-foreground,inherit)}" +
+      "[data-ccf-io='out'] > [class*='toolBodyRowContent_']{" +
+      "color:var(--app-secondary-foreground,var(--vscode-descriptionForeground,inherit))}" +
+      // The shell prompt lives in the gutter, so a wrapped command stays
+      // aligned with the first line instead of under the "$".
+      "[data-ccf-io='in'][class*='inputRow_'] > [class*='toolBodyRowContent_']{" +
+      "position:relative;padding-left:2ch}" +
+      "[data-ccf-io='in'][class*='inputRow_'] > [class*='toolBodyRowContent_']::before{" +
+      "content:\"$\";position:absolute;left:0;opacity:.5}" +
       // Inline text next to the tool name, not a flex item: the row is a block
       // container, so anything appended after the preview wraps to a second
       // line as soon as the name, the preview and the duration fill the width.
@@ -1733,8 +1751,30 @@
     );
   }
 
+  // Tag each labelled record row with what its label says ("IN"/"OUT"), so the
+  // stylesheet can drop the words and carry the distinction in colour instead.
+  // Runs every pass: React re-creates the rows while a result streams in, and
+  // a fresh row must not fall back to the labelled look.
+  function syncToolIo() {
+    if (window.__ccfToolRows === false) return;
+    var rows;
+    try {
+      rows = document.querySelectorAll("[class*='toolBodyRow_']");
+    } catch (e) {
+      return;
+    }
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!row || !row.setAttribute || row.getAttribute("data-ccf-io")) continue;
+      var label = row.querySelector ? row.querySelector("[class*='toolBodyRowLabel_']") : null;
+      var t = label ? String(label.textContent || "").trim().toLowerCase() : "";
+      if (t) row.setAttribute("data-ccf-io", t);
+    }
+  }
+
   function syncToolRows() {
     if (window.__ccfToolRows === false) return;
+    syncToolIo();
     if (!document || !document.body) return;
     var rows;
     try {
