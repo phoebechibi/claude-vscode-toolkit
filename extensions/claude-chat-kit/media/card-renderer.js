@@ -583,7 +583,7 @@
   // tail and re-mounts whatever a React re-render dropped.
   var ROW_SEL = "[data-transcript-message]";
   var CARD_TS = "data-ccf-card-ts";
-  var CARDS = { last: 0, at: 0, fetching: false, announced: 0, announcedKey: "" };
+  var CARDS = { last: 0, at: 0, fetching: false, announced: 0, announcedKey: "", merged: 0 };
   var ANNOUNCE_MS = 60000;
   // Retries after the host says it could not name the session yet. Long enough
   // not to hammer the state file, short enough that the claim lands well before
@@ -627,6 +627,200 @@
     }
     var box = messagesBox();
     if (box) box.appendChild(card);
+  }
+
+  // ---- one card per run ---------------------------------------------------
+  // A single prompt can end more than once: the model yields while a background
+  // subagent works and the CLI resumes when it reports back, and the Stop hook
+  // writes a card at every one of those stops. Mounting each one immediately
+  // chopped the transcript into card-text-card-text, and the last card was only
+  // the tail of the same piece of work. Cards are therefore held while the
+  // session is still working and merged into ONE card once the run settles,
+  // placed under its final turn; a new prompt closes the run early. Turn the
+  // merge off with `window.__ccfCardMerge = false` (the cardPerTurn setting).
+  var HELD = [];
+  var HELD_AT = 0; // last time a card was held or the run was last busy
+  var BUSY_AT = 0; // last observation of the session working
+  var SETTLE_MS = 15000;
+
+  function heldHas(ts) {
+    for (var i = 0; i < HELD.length; i++) if (HELD[i].ts === ts) return true;
+    return false;
+  }
+
+  function cardsBusy() {
+    var s = window.__ccSession;
+    if (!s) return false;
+    try {
+      var b = s.busy;
+      if (b && (b.peek ? b.peek() : b.value)) return true;
+    } catch (e) { /* older view model */ }
+    // The main turn is over while a background subagent keeps running: the Stop
+    // hook has already written a card, but the run is not finished.
+    try {
+      if (typeof s.runningAgentCallIds === "function") {
+        var set = s.runningAgentCallIds();
+        if (set && typeof set.size === "number" && set.size > 0) return true;
+      }
+    } catch (e) { /* not exposed on this build */ }
+    return false;
+  }
+
+  function messageIndex() {
+    var s = window.__ccSession;
+    var ms = s && s.messages && s.messages.value;
+    if (!ms || !ms.length) return null;
+    var idx = Object.create(null);
+    var n = 0;
+    for (var i = 0; i < ms.length; i++) {
+      var r = ms[i];
+      if (r && typeof r.uuid === "string" && r.uuid) {
+        idx[r.uuid] = i;
+        n++;
+      }
+    }
+    return n ? { list: ms, idx: idx } : null;
+  }
+
+  // A user row that carries a real prompt (not a tool result) is the only thing
+  // that starts a new run.
+  function promptRow(r) {
+    if (!r || r.type !== "user") return false;
+    var c = r.message && r.message.content;
+    if (typeof c === "string") return !!String(c).trim();
+    if (!Array.isArray(c)) return false;
+    var hasText = false;
+    for (var i = 0; i < c.length; i++) {
+      var b = c[i];
+      if (!b) continue;
+      if (b.type === "tool_result") return false;
+      if (b.type === "text" && b.text && String(b.text).trim()) hasText = true;
+    }
+    return hasText;
+  }
+
+  // true only when a prompt can be ruled out between the two turns; an unknown
+  // uuid is treated as a different run, so nothing is ever merged on a guess.
+  function sameRun(m, a, b) {
+    if (!m || !a || !b || !a.uuid || !b.uuid) return false;
+    var ia = m.idx[a.uuid];
+    var ib = m.idx[b.uuid];
+    if (ia === undefined || ib === undefined) return false;
+    if (ia > ib) {
+      var t = ia;
+      ia = ib;
+      ib = t;
+    }
+    for (var i = ia + 1; i < ib; i++) {
+      if (promptRow(m.list[i])) return false;
+    }
+    return true;
+  }
+
+  // The run we are collecting was closed by a fresh prompt: there is a prompt
+  // row after the last held card's turn.
+  function runClosedByPrompt() {
+    var m = messageIndex();
+    if (!m || !HELD.length) return false;
+    var last = HELD[HELD.length - 1];
+    var from = last && last.uuid ? m.idx[last.uuid] : undefined;
+    if (from === undefined) return false;
+    for (var i = m.list.length - 1; i > from; i--) {
+      if (promptRow(m.list[i])) return true;
+    }
+    return false;
+  }
+
+  // Files are keyed by path so a run that touched the same file three times
+  // shows one row with the summed counts; the newest status wins.
+  function mergeRecords(recs) {
+    var byKey = Object.create(null);
+    var order = [];
+    var cwd = "";
+    var uuid = null;
+    var ts = 0;
+    var more = 0;
+    for (var i = 0; i < recs.length; i++) {
+      var r = recs[i];
+      var p = (r && r.payload) || {};
+      if (p.cwd) cwd = p.cwd;
+      if (r.uuid) uuid = r.uuid;
+      if (r.ts > ts) ts = r.ts;
+      if (typeof p.more === "number" && p.more > more) more = p.more;
+      var files = p.files || [];
+      for (var j = 0; j < files.length; j++) {
+        var f = files[j] || {};
+        var key = String(f.a || f.p || "");
+        var cur = byKey[key];
+        if (!cur) {
+          cur = {};
+          for (var k in f) cur[k] = f[k];
+          cur.__cwd = p.cwd || "";
+          byKey[key] = cur;
+          order.push(key);
+          continue;
+        }
+        if (f.s) cur.s = f.s;
+        if (f.e !== undefined) cur.e = f.e;
+        if (typeof f.add === "number" || typeof f.del === "number") {
+          cur.add = (cur.add || 0) + (f.add || 0);
+          cur.del = (cur.del || 0) + (f.del || 0);
+          if (!cur.add) delete cur.add;
+          if (!cur.del) delete cur.del;
+        }
+      }
+    }
+    var out = [];
+    for (var i = 0; i < order.length; i++) {
+      var cur = byKey[order[i]];
+      var home = cur.__cwd;
+      delete cur.__cwd;
+      // A file from another working directory must stay clickable after the
+      // merge folded it into the last card's cwd.
+      if (home && cwd && home !== cwd && !cur.a && cur.p) cur.a = home + "/" + cur.p;
+      out.push(cur);
+    }
+    if (out.length > 200) {
+      more = Math.max(more, out.length);
+      out = out.slice(0, 200);
+    }
+    var payload = { version: 2, cwd: cwd, files: out };
+    if (more) payload.more = more;
+    var rec = { ts: ts, payload: payload };
+    if (uuid) rec.uuid = uuid;
+    return rec;
+  }
+
+  function groupByRun(recs) {
+    var m = messageIndex();
+    var groups = [];
+    var cur = [];
+    for (var i = 0; i < recs.length; i++) {
+      if (!cur.length || sameRun(m, cur[cur.length - 1], recs[i])) {
+        cur.push(recs[i]);
+        continue;
+      }
+      groups.push(cur);
+      cur = [recs[i]];
+    }
+    if (cur.length) groups.push(cur);
+    return groups;
+  }
+
+  function flushHeld(newest) {
+    if (!HELD.length) return;
+    var groups = groupByRun(HELD);
+    var top = 0;
+    for (var i = 0; i < groups.length; i++) {
+      var rec = groups[i].length === 1 ? groups[i][0] : mergeRecords(groups[i]);
+      if (rec.ts > top) top = rec.ts;
+      mountPayloadCard(rec, !!newest && i === groups.length - 1);
+    }
+    // The watermark keeps the fetch tail from re-holding segments that have
+    // already been folded into a mounted summary.
+    if (top > CARDS.merged) CARDS.merged = top;
+    HELD = [];
+    HELD_AT = 0;
   }
 
   function pollCards() {
@@ -690,9 +884,43 @@
       function (res) {
         CARDS.fetching = false;
         var list = (res && res.cards) || [];
-        for (var i = 0; i < list.length; i++) {
-          mountPayloadCard(list[i], i === list.length - 1);
+        var now2 = new Date().getTime();
+        // Off: one card per Stop, mounted the moment it is fetched.
+        if (window.__ccfCardMerge === false) {
+          for (var i = 0; i < list.length; i++) {
+            mountPayloadCard(list[i], i === list.length - 1);
+          }
+          return;
         }
+        var busy = cardsBusy();
+        if (busy) BUSY_AT = now2;
+        for (var i = 0; i < list.length; i++) {
+          var rec = list[i];
+          if (!rec || typeof rec.ts !== "number" || !rec.payload) continue;
+          if (rec.ts > CARDS.last) CARDS.last = rec.ts;
+          if (rec.ts <= CARDS.merged) continue;
+          if (heldHas(rec.ts)) continue;
+          try {
+            if (document.querySelector("[" + CARD_TS + '="' + rec.ts + '"]')) continue;
+          } catch (e) {
+            continue;
+          }
+          HELD.push(rec);
+          HELD_AT = now2;
+        }
+        if (!HELD.length) return;
+        // A fresh prompt closed the run being collected: show it now rather
+        // than folding it into the next run's summary.
+        if (busy) {
+          if (runClosedByPrompt()) flushHeld(false);
+          return;
+        }
+        // Cards already older than the window (a page opened into a settled
+        // run) need no further waiting; a fresh card keeps the hold alive.
+        var newest = HELD[HELD.length - 1];
+        var touch = Math.max(HELD_AT, BUSY_AT, (newest && newest.ts) || 0);
+        if (now2 - touch < SETTLE_MS) return;
+        flushHeld(true);
       },
       function () {
         CARDS.fetching = false;
@@ -3404,6 +3632,15 @@
     annotate: annotateToolTimes,
     state: CARDS,
     times: TIMES,
+    // Run-summary internals, for tests: the held segments, their settle clock,
+    // and the merge itself.
+    hold: {
+      list: function () { return HELD; },
+      reset: function () { HELD = []; HELD_AT = 0; BUSY_AT = 0; },
+      at: function (h, b) { if (h !== undefined) HELD_AT = h; if (b !== undefined) BUSY_AT = b; },
+      flush: flushHeld,
+      settle: SETTLE_MS,
+    },
   };
 
   function start() {

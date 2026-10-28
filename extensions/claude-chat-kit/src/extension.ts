@@ -111,7 +111,7 @@ const ANCHOR_THINK_MS =
 const THINK_MS_INSERT = (src: string) =>
   MARKER_THINK_MS + "thinkingDurationMs:" + src + ".thinkingDurationMs,";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen56*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen57*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
@@ -219,6 +219,7 @@ const CHAT_POLISH = "chatPolish";
 const REVIEW_FILE_LIST = "reviewFileList";
 const COMPACT_ROWS = "compactToolRows";
 const REWIND_EDIT = "rewindEdit";
+const CARD_PER_TURN = "cardPerTurn";
 const VSCODE_MULTI_DIFF = "multiDiffEditor";
 const MULTI_DIFF_FILE_LIST = "experimental.fileList";
 const FILE_LIST_OWNED = "setMultiDiffFileList";
@@ -2473,6 +2474,9 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
     if (!vscode.workspace.getConfiguration(CFG).get<boolean>(REWIND_EDIT, true)) {
       renderer = renderer.replace(CARD_OPEN, `${CARD_OPEN}\nwindow.__ccfRewind=false;`);
     }
+    if (vscode.workspace.getConfiguration(CFG).get<boolean>(CARD_PER_TURN, false)) {
+      renderer = renderer.replace(CARD_OPEN, `${CARD_OPEN}\nwindow.__ccfCardMerge=false;`);
+    }
     let polish: string | null = null;
     if (vscode.workspace.getConfiguration(CFG).get<boolean>(CHAT_POLISH, true)) {
       polish = fs.readFileSync(
@@ -2663,7 +2667,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         }
       } else if (
         e.affectsConfiguration(`${CFG}.${COMPACT_ROWS}`) ||
-        e.affectsConfiguration(`${CFG}.${REWIND_EDIT}`)
+        e.affectsConfiguration(`${CFG}.${REWIND_EDIT}`) ||
+        e.affectsConfiguration(`${CFG}.${CARD_PER_TURN}`)
       ) {
         if (vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true)) {
           installAll(context, false);

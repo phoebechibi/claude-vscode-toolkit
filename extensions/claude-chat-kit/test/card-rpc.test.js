@@ -147,6 +147,9 @@ function scenario() {
   const window = {
     __ccCfCardInstalled: false,
     __ccSessionId: 'sid-12345678',
+    // The legacy suites exercise per-turn mounting; the run-summary suites
+    // below flip this back on.
+    __ccfCardMerge: false,
     addEventListener: () => {},
     getComputedStyle: () => ({ display: 'block' }),
     CSS: { highlights: { set: () => {}, delete: () => {} } },
@@ -276,6 +279,133 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check('a hidden page still announces, so its claim does not expire',
     hiddenAnnounced === 1, String(hiddenAnnounced));
   check('a hidden page does not fetch cards', hiddenAsked === 0, String(hiddenAsked));
+
+  // ---- one card per run ----------------------------------------------------
+  // A prompt answered in several turns (background subagents resuming the CLI)
+  // produced a card per Stop; the segments are held and merged into one card
+  // under the final turn.
+  const runView = {
+    messages: {
+      value: [
+        { type: 'user', uuid: 'u-run-1', message: { role: 'user', content: [{ type: 'text', text: 'go' }] } },
+        { type: 'assistant', uuid: 'a-run-1', message: { role: 'assistant', content: [{ type: 'text', text: 'part 1' }] } },
+        { type: 'assistant', uuid: 'a-run-2', message: { role: 'assistant', content: [{ type: 'text', text: 'part 2' }] } },
+      ],
+    },
+    busy: { value: false },
+    runningAgentCallIds: () => new Set(),
+  };
+  const fileA = { p: 'a.js', s: 'written', e: true, add: 10, del: 0 };
+  const fileB = { p: 'b.js', s: 'modified', e: true, add: 1, del: 2 };
+  const cardsOf = (ts, uuid, files) => ({ ts, uuid, payload: { version: 2, cwd: '/w', files } });
+
+  const merged = scenario();
+  merged.window.__ccfCardMerge = true;
+  merged.window.__ccSession = runView;
+  merged.window.__ccCards = () => Promise.resolve({
+    cards: [cardsOf(5000, 'a-run-1', [fileA]), cardsOf(6000, 'a-run-2', [fileB])],
+  });
+  // The second row is the run's final turn; the merged card belongs under it.
+  merged.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-2');
+  merged.cards.poll();
+  await tick();
+  check('a mid-run card is held back, not mounted',
+    merged.cards.hold.list().length === 2 && !merged.box.querySelector('[data-ccf-card-ts]'),
+    String(merged.cards.hold.list().length));
+  // Settle: the run has been idle longer than the hold window.
+  merged.cards.hold.at(Date.now() - merged.cards.hold.settle - 1000, Date.now() - merged.cards.hold.settle - 1000);
+  merged.cards.state.at = 0;
+  merged.cards.poll();
+  await tick();
+  const mergedCard = merged.box.querySelector('[data-ccf-card-ts="6000"]');
+  check('the run settles into one card under its final turn',
+    !!mergedCard && merged.box.children.indexOf(mergedCard) === 2,
+    String(mergedCard && merged.box.children.indexOf(mergedCard)));
+  check('the merged card carries no leftover per-turn cards',
+    !merged.box.querySelector('[data-ccf-card-ts="5000"]') &&
+      merged.box.querySelectorAll('[data-ccf-card-ts="6000"]').length === 1,
+    String(merged.box.querySelectorAll('[data-ccf-card-ts="6000"]').length));
+  const mergedText = mergedCard.textContent || '';
+  check('the merged card sums the per-turn counts',
+    mergedText.includes('+11') && mergedText.includes('-2') &&
+      mergedText.includes('a.js') && mergedText.includes('b.js'),
+    mergedText.slice(0, 120));
+
+  // While the session is busy (or a background subagent is running) the card
+  // stays held, even across a long quiet gap.
+  const busyRun = scenario();
+  busyRun.window.__ccfCardMerge = true;
+  busyRun.window.__ccSession = Object.assign({}, runView, {
+    runningAgentCallIds: () => new Set(['agent-1']),
+  });
+  busyRun.window.__ccCards = () => Promise.resolve({ cards: [cardsOf(5000, 'a-run-1', [fileA])] });
+  busyRun.cards.poll();
+  await tick();
+  check('a working background subagent keeps the card held',
+    busyRun.cards.hold.list().length === 1 && !busyRun.box.querySelector('[data-ccf-card-ts]'),
+    String(busyRun.cards.hold.list().length));
+  busyRun.cards.state.at = 0;
+  busyRun.cards.poll();
+  await tick();
+  check('and it is not mounted on a later poll while the agent runs',
+    busyRun.cards.hold.list().length === 1 && !busyRun.box.querySelector('[data-ccf-card-ts]'),
+    String(busyRun.cards.hold.list().length));
+
+  // A fresh prompt closes the run: the held card is shown even though the
+  // session is busy again.
+  const closedRun = scenario();
+  closedRun.window.__ccfCardMerge = true;
+  closedRun.window.__ccSession = {
+    messages: {
+      value: [
+        { type: 'user', uuid: 'u-1', message: { role: 'user', content: [{ type: 'text', text: 'go' }] } },
+        { type: 'assistant', uuid: 'a-run-1', message: { role: 'assistant', content: [{ type: 'text', text: 'part 1' }] } },
+        { type: 'user', uuid: 'u-2', message: { role: 'user', content: [{ type: 'text', text: 'next' }] } },
+      ],
+    },
+    busy: { value: true },
+    runningAgentCallIds: () => new Set(),
+  };
+  closedRun.window.__ccCards = () => Promise.resolve({ cards: [cardsOf(5000, 'a-run-1', [fileA])] });
+  closedRun.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-1');
+  closedRun.cards.poll();
+  await tick();
+  check('a new prompt flushes the run it closed',
+    !closedRun.cards.hold.list().length && !!closedRun.box.querySelector('[data-ccf-card-ts="5000"]'),
+    String(closedRun.cards.hold.list().length));
+
+  // Cards from two different runs (a prompt between them) never merge.
+  const twoRuns = scenario();
+  twoRuns.window.__ccfCardMerge = true;
+  twoRuns.window.__ccSession = {
+    messages: {
+      value: [
+        { type: 'user', uuid: 'u-1', message: { role: 'user', content: [{ type: 'text', text: 'go' }] } },
+        { type: 'assistant', uuid: 'a-run-1', message: { role: 'assistant', content: [{ type: 'text', text: 'part 1' }] } },
+        { type: 'user', uuid: 'u-2', message: { role: 'user', content: [{ type: 'text', text: 'again' }] } },
+        { type: 'assistant', uuid: 'a-run-2', message: { role: 'assistant', content: [{ type: 'text', text: 'part 2' }] } },
+      ],
+    },
+    busy: { value: false },
+    runningAgentCallIds: () => new Set(),
+  };
+  twoRuns.box.children[0].setAttribute('data-bookmark-uuid', 'a-run-1');
+  twoRuns.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-2');
+  twoRuns.window.__ccCards = () => Promise.resolve({
+    cards: [cardsOf(5000, 'a-run-1', [fileA]), cardsOf(6000, 'a-run-2', [fileB])],
+  });
+  twoRuns.cards.poll();
+  await tick();
+  // Settle: both runs are long over, but a prompt between the turns keeps
+  // them apart.
+  twoRuns.cards.hold.at(Date.now() - 60000, Date.now() - 60000);
+  twoRuns.cards.state.at = 0;
+  twoRuns.cards.poll();
+  await tick();
+  check('cards from separate runs stay separate',
+    !!twoRuns.box.querySelector('[data-ccf-card-ts="5000"]') &&
+      !!twoRuns.box.querySelector('[data-ccf-card-ts="6000"]'),
+    String(twoRuns.box.querySelectorAll('[data-ccf-card-ts]').length));
 
   // ---- tool durations -----------------------------------------------------
   const t = scenario();

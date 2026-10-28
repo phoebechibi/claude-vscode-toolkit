@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.61] - 2026-10-29
+
+### Changed
+
+- **One changed-files card per run.** A single prompt can end more than once —
+  the model yields while a background subagent works and the CLI resumes when
+  it reports back, and the Stop hook writes a card at every one of those stops,
+  so a long task was chopped into card–text–card–text and the last card was
+  only the tail of the same piece of work. Cards are now held while the session
+  is still working (the main turn running, or a background subagent alive) and
+  merged into one card once the run settles: files from every segment fold into
+  one row each with the summed `+N -M`, and the card lands under the run's
+  final reply. A new prompt closes the run early instead of being folded into
+  the next summary, and a prompt between two cards keeps them as separate runs.
+  Cards already older than the settle window (a tab reopened into a finished
+  run) mount immediately. The old per-reply behaviour is available as
+  `claudeChatKit.cardPerTurn`.
+
 ## [0.11.60] - 2026-10-28
 
 ### Fixed
