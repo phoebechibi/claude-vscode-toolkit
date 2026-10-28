@@ -82,6 +82,9 @@ Never commit a modified bundle or a `.ccbak` file; both are ignored.
 
 ## Pull requests
 
+- Commit messages follow
+  [Conventional Commits](https://www.conventionalcommits.org/) — the types,
+  scopes and body rules are spelled out in [`AGENTS.md`](AGENTS.md).
 - One topic per pull request. Separate a behaviour change from a reformat.
 - Describe what you observed before the change, not only what you changed.
 - If you touch a README, update both `README.md` and `README.zh-CN.md`.

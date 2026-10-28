@@ -33,11 +33,12 @@ take the scope `repo`.
    sibling `README.zh-CN.md` in the same commit. Same for user-visible setting
    descriptions and command titles.
 3. **Never commit generated or third-party state.** `dist/`, `*.vsix`,
-   `*.ccbak`, `node_modules/`, `test/.artifacts/` are gitignored. Two files
-   under `media/` are generated build output but *tracked* anyway — see the
-   per-file list in "Code conventions" before staging anything there. Never
-   commit a modified copy of the official Claude Code bundle or the workbench
-   CSS — those files live outside the repo and are patched in place.
+   `*.ccbak`, `node_modules/`, `test/.artifacts/` are gitignored. One file
+   under `media/` is generated build output but *tracked* anyway, so the three
+   `media/` files are not alike — see the per-file list in "Code conventions"
+   before staging anything there. Never commit a modified copy of the official
+   Claude Code bundle or the workbench CSS — those files live outside the repo
+   and are patched in place.
 4. **Never leave two copies of a patching extension active.** `chat-kit` and
    `ui-tweaks` both own a marker block in the same webview bundle and each
    removes the other's. When the publisher or version changes,
@@ -61,7 +62,7 @@ npm ci                 # install (per-extension lockfile)
 npm run compile        # one-shot build → dist/ (+ media/ for webview bundles)
 npm run watch          # rebuild on change
 npm run typecheck      # tsc --noEmit
-npm test               # node suites (chat-kit, actions only)
+npm test               # node suites; only chat-kit and actions have a test script
 npm test -- rail       # filter suites by name — see each test/run.sh header
 npm run package        # build the .vsix
 node ../../scripts/verify-vsix.mjs   # every manifest-referenced file made it in
@@ -146,8 +147,9 @@ docs or CI-only change, or an in-progress branch).
 ## Commit convention
 
 This repository uses [Conventional Commits](https://www.conventionalcommits.org/).
-The pre-2026-10-29 history is prose-only; ignore it as a template. New commits
-must be parseable.
+The history predating this file is prose-only ("Make the terminal panel read as
+the editor's surface"); treat it as good *prose* and ignore it as a *template*.
+New commits must be parseable.
 
 ```
 <type>(<scope>)[!]: <imperative summary, ≤72 chars>
@@ -224,7 +226,7 @@ Bumps nothing — tooling/docs only.
 ```
 
 ```
-refactor(chat-kit)!: anchor patches on protocol strings, not minified locals
+refactor(chat-kit)!: anchor patches on structure, not minified names
 
 A rename inside a future Claude Code build used to make the anchor match
 itself, which looped the "reload required" prompt forever. Anchors now
@@ -239,8 +241,11 @@ Bumps to 0.12.0; webview generation gen59.
 
 ## Code conventions
 
-- TypeScript, ES2022+, strict mode (`tsconfig.json`). Bundles built with the
-  vendored `esbuild.js` in each extension — no other bundler.
+- TypeScript, `target: ES2022`, `strict` with `noUnusedLocals` /
+  `noUnusedParameters` / `noFallthroughCasesInSwitch` on, `commonjs`,
+  `types: ["node"]`; only `src/**` is type-checked, so a `media-src/` file is
+  not covered by `npm run typecheck`. Bundles are built by the vendored
+  `esbuild.js` in each extension — no other bundler.
 - Webview code (`media-src/`, `media/`) is framework-free vanilla JS/CSS: no
   React/Vue/etc. without a very good reason and a matching README/CHANGELOG
   entry. The three files under `media/` are *not* alike — check which one you
@@ -261,13 +266,17 @@ Bumps to 0.12.0; webview generation gen59.
   `chat-kit`/`ui-tweaks`, bump the generation markers (`PATCH_GEN`, e.g.
   `/*cc-changed-files-card-genNN*/`, and `HOST_CASE_VERSION`, e.g. `vNN`) so a
   stale patched bundle cannot be mistaken for the current one, and record the
-  bump in the commit body. Add the new generation to the "every generation"
-  list so old blocks stay removable.
+  bump in the commit body. New markers are matched by the catch-all pattern
+  (`PATCH_ANY`, `cc-changed-files-card-gen\d+`), not by a growing list, so
+  adding a generation needs no second edit — do not introduce an enumerated
+  list of past generations, or the next release forgets to update it and old
+  blocks stop being removable.
 - `node:sqlite` (Node 22.5+, `context-panel`) opens VS Code's state databases
   **read-only in place**; never write them, and tolerate the editor's
   short write-lock by retrying.
-- File logging over `console.log`; keep user-facing output in the extension's
-  own Output channel.
+- No `console.log` in shipped paths: keep diagnostics in the extension's own
+  Output channel, and when a transcript-level log is asked for, write it to a
+  file (a `console` sink in a patched webview is not observable by anyone).
 - Transpile-free node tests live in `test/*.test.js` and run against hand-rolled
   DOM / `vscode` stubs from `test/.artifacts` — no VS Code needed. Add a suite
   alongside any patch-logic change; the convention is a test named after the
