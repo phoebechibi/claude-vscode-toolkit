@@ -33,12 +33,12 @@ take the scope `repo`.
    sibling `README.zh-CN.md` in the same commit. Same for user-visible setting
    descriptions and command titles.
 3. **Never commit generated or third-party state.** `dist/`, `*.vsix`,
-   `*.ccbak`, `node_modules/`, `test/.artifacts/` are gitignored. One file
-   under `media/` is generated build output but *tracked* anyway, so the three
-   `media/` files are not alike — see the per-file list in "Code conventions"
-   before staging anything there. Never commit a modified copy of the official
-   Claude Code bundle or the workbench CSS — those files live outside the repo
-   and are patched in place.
+   `*.ccbak`, `node_modules/`, `test/.artifacts/` are gitignored, as are the
+   esbuild webview payloads under `media/` — but `media/card-renderer.js` is
+   hand-written source and *is* tracked. See the per-file list in "Code
+   conventions" before staging anything under `media/`. Never commit a modified
+   copy of the official Claude Code bundle or the workbench CSS — those files
+   live outside the repo and are patched in place.
 4. **Never leave two copies of a patching extension active.** `chat-kit` and
    `ui-tweaks` both own a marker block in the same webview bundle and each
    removes the other's. When the publisher or version changes,
@@ -248,15 +248,20 @@ Bumps to 0.12.0; webview generation gen59.
   `esbuild.js` in each extension — no other bundler.
 - Webview code (`media-src/`, `media/`) is framework-free vanilla JS/CSS: no
   React/Vue/etc. without a very good reason and a matching README/CHANGELOG
-  entry. The three files under `media/` are *not* alike — check which one you
-  are editing before committing it:
-  - `claude-chat-kit/media/card-renderer.js` — hand-written source, tracked.
-  - `claude-chat-kit/media/chat-polish.js` — generated from `media-src/`,
-    gitignored. Do not stage it.
-  - `claude-ui-tweaks/media/session-tweaks.js` — generated from `media-src/`
-    but **tracked** (the ignore rule on it points at the old
-    `claude-session-tweaks` directory name and does not match today), so
-    `npm run compile` output must be committed with the source change.
+  entry. `media/` mixes two kinds — **generated output is ignored,
+  hand-written files are tracked** — so check which one you are in before
+  staging:
+  - `claude-chat-kit/media/chat-polish.js`,
+    `claude-ui-tweaks/media/session-tweaks.js` — esbuild output from
+    `media-src/`, gitignored. `npm run compile` and `vscode:prepublish`
+    regenerate them, so the VSIX is complete without them being committed.
+    Never force-add one.
+  - `claude-chat-kit/media/card-renderer.js` — hand-written source (it opens
+    with the `cc-changed-files-card-start` marker), tracked. Edit and commit
+    it directly; nothing generates it.
+  - `claude-chat-kit/media/third-party-licenses.txt` — hand-maintained,
+    tracked, and named by the banner `esbuild.js` writes into `chat-polish.js`,
+    so update it whenever a dependency joins the bundle.
 - VS Code theming: use the editor's own CSS variables
   (`--vscode-*`) and theme tokens. A panel must read as the editor's surface —
   hard-coded colours, one-off font stacks or a toolbar that wraps to a second
@@ -307,6 +312,7 @@ Bumps to 0.12.0; webview generation gen59.
 [ ] README.md and README.zh-CN.md both updated (user-facing change)
 [ ] patch generation markers bumped and named in the commit body
 [ ] commit message: <type>(<scope>): <imperative ≤72> + why-body
-[ ] no dist/, *.vsix, *.ccbak or chat-polish.js staged (card-renderer.js and
-    session-tweaks.js are tracked — those two do belong in the commit)
+[ ] no dist/, *.vsix, *.ccbak or media/ build output staged
+    (card-renderer.js and third-party-licenses.txt are source — they belong in
+    the commit)
 ```
