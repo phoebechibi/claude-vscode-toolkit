@@ -234,14 +234,48 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check('a dropped card is mounted again on the next poll',
     ctx.box.querySelectorAll('[data-ccf-card-ts="1000"]').length === 1);
 
-  // ---- no session id yet: stay quiet, so the hook keeps the fence path ----
+  // ---- a brand-new conversation has no session id yet ---------------------
+  // The host resolves the session from the request's channel, so the page must
+  // still ask and announce. Refusing to ask was what sent the first turn of
+  // every new conversation back through the model echo.
   const early = scenario();
   let earlyAsked = 0;
+  let earlyAnnounced = 0;
   early.window.__ccSessionId = undefined;
   early.window.__ccCards = () => { earlyAsked++; return Promise.resolve({ cards: [] }); };
+  early.window.__ccCardCap = () => { earlyAnnounced++; return Promise.resolve({ ok: false }); };
   early.cards.poll();
   await tick();
-  check('without a session id nothing is asked or announced', earlyAsked === 0);
+  check('without a session id the page still asks the host', earlyAsked === 1, String(earlyAsked));
+  check('and still announces card support', earlyAnnounced === 1, String(earlyAnnounced));
+  early.cards.state.at = 0;
+  early.cards.poll();
+  await tick();
+  check('an unconfirmed claim is not retried on the very next poll',
+    earlyAnnounced === 1, String(earlyAnnounced));
+
+  // A claim the host could not place stays due, so the next retry window lands
+  // as soon as the session gets its name.
+  early.window.__ccSessionId = 'sid-abcdefgh';
+  early.cards.state.at = 0;
+  early.cards.state.announced = Date.now() - 6000;
+  early.cards.poll();
+  await tick();
+  check('the claim is retried once the page learns its session id',
+    earlyAnnounced === 2, String(earlyAnnounced));
+
+  // ---- a hidden page keeps its claim fresh but does not fetch -------------
+  const hidden = scenario();
+  hidden.doc.hidden = true;
+  let hiddenAsked = 0;
+  let hiddenAnnounced = 0;
+  hidden.window.__ccCards = () => { hiddenAsked++; return Promise.resolve({ cards: [] }); };
+  hidden.window.__ccCardCap = () => { hiddenAnnounced++; return Promise.resolve({ ok: true }); };
+  hidden.cards.poll();
+  await tick();
+  check('a hidden page still announces, so its claim does not expire',
+    hiddenAnnounced === 1, String(hiddenAnnounced));
+  check('a hidden page does not fetch cards', hiddenAsked === 0, String(hiddenAsked));
 
   // ---- tool durations -----------------------------------------------------
   const t = scenario();

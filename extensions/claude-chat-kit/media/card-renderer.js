@@ -583,8 +583,12 @@
   // tail and re-mounts whatever a React re-render dropped.
   var ROW_SEL = "[data-transcript-message]";
   var CARD_TS = "data-ccf-card-ts";
-  var CARDS = { last: 0, at: 0, fetching: false, announced: 0 };
+  var CARDS = { last: 0, at: 0, fetching: false, announced: 0, announcedKey: "" };
   var ANNOUNCE_MS = 60000;
+  // Retries after the host says it could not name the session yet. Long enough
+  // not to hammer the state file, short enough that the claim lands well before
+  // the first turn of a new conversation ends.
+  var ANNOUNCE_RETRY_MS = 5000;
 
   function mountPayloadCard(rec, newest) {
     if (!rec || typeof rec.ts !== "number" || !rec.payload) return;
@@ -627,24 +631,46 @@
 
   function pollCards() {
     if (typeof window.__ccCards !== "function") return;
-    // No session id yet means getSession has not run: there is nothing to name
-    // and nothing to announce either.
-    if (!window.__ccSessionId) return;
-    if (document.hidden) return;
+    // No `window.__ccSessionId` guard here on purpose: a brand-new conversation
+    // has no session id until the CLI names it, and the view never re-enters
+    // getSession to learn it. The host resolves the session from the request's
+    // own channel, so asking without an id is valid — and refusing to ask was
+    // what made the first turn of every new conversation fall back to the model
+    // echo.
     var now = new Date().getTime();
-    // Re-announce periodically: the hook only trusts a recent claim, so a
-    // single dropped request would otherwise send every later turn back
-    // through the model.
-    if (!CARDS.announced || now - CARDS.announced > ANNOUNCE_MS) {
+    // Announce before the visibility check: the hook only trusts a claim for a
+    // few minutes, and a turn that runs longer than that with the tab in the
+    // background used to go back through the model. A hidden page stays alive
+    // and keeps its claim fresh; a closed one stops.
+    var key = String(window.__ccChannelId || "") + "|" + String(window.__ccSessionId || "");
+    // Re-announce periodically, and at once when the page finally learns which
+    // session it is (the id lands with the first prompt).
+    var due = !CARDS.announced || now - CARDS.announced > ANNOUNCE_MS;
+    if (!due && key !== CARDS.announcedKey && now - CARDS.announced > ANNOUNCE_RETRY_MS) due = true;
+    if (due) {
       CARDS.announced = now;
+      CARDS.announcedKey = key;
       if (typeof window.__ccCardCap === "function") {
         try {
-          window.__ccCardCap();
+          var cap = window.__ccCardCap();
+          // ok:false means the host could not name a session yet; drop the key
+          // so a later poll retries instead of waiting a whole interval.
+          if (cap && typeof cap.then === "function") {
+            cap.then(
+              function (r) {
+                if (!r || r.ok !== true) CARDS.announcedKey = "";
+              },
+              function () {
+                CARDS.announcedKey = "";
+              }
+            );
+          }
         } catch (e) {
           /* the fence path stays in place */
         }
       }
     }
+    if (document.hidden) return;
     if (CARDS.fetching) return;
     if (now - CARDS.at < 1200) return;
     CARDS.at = now;
@@ -1414,7 +1440,9 @@
   }
 
   function fetchToolTimes() {
-    if (typeof window.__ccToolTimes !== "function" || !window.__ccSessionId) return;
+    // Same rule as the cards: the host names the session from the channel, so
+    // a page that has not learned its own id yet can still ask.
+    if (typeof window.__ccToolTimes !== "function") return;
     if (TIMES.fetching) return;
     var now = new Date().getTime();
     if (TIMES.cache && now - TIMES.at < 20000) return;

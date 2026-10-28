@@ -110,6 +110,27 @@ function makeRpc(opts) {
   res = await rpc.getSession('s1', 'transcript_open');
   check('re-installing does not double-prepend', res.messages.length === 4, String(res.messages.length));
 
+  // The card bridges must exist before any getSession call: a brand-new
+  // conversation never makes one (the view takes its id from the CLI's init
+  // line and never re-enters getSession), and the hook's capability claim
+  // depends on the page being able to announce.
+  rpc = makeRpc();
+  check('the card bridges exist before getSession is ever called',
+    typeof window.__ccCards === 'function' && typeof window.__ccCardCap === 'function' &&
+      typeof window.__ccToolTimes === 'function');
+  rpc.sendRequest = (req) => { rpc.last = req; return Promise.resolve({ type: 'cc_cap_response', ok: true }); };
+  await window.__ccCardCap();
+  check('the announce asks the host for a capability claim',
+    !!rpc.last && rpc.last.type === 'cc_cap', JSON.stringify(rpc.last));
+  check('and carries no invented session id',
+    !!rpc.last && rpc.last.sessionId === undefined, String(rpc.last && rpc.last.sessionId));
+
+  // A session id learned later is remembered even by a diff_refresh call.
+  rpc = makeRpc();
+  await rpc.getSession('s9', 'diff_refresh');
+  check('a diff_refresh call still records the session id',
+    window.__ccSessionId === 's9', String(window.__ccSessionId));
+
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);
 })();

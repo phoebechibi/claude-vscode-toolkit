@@ -7,6 +7,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.60] - 2026-10-28
+
+### Fixed
+
+- **A brand-new conversation no longer gets its changed-files card through the
+  model.** The card bridges (`__ccCards` / `__ccCardCap`) were installed inside
+  the `getSession()` wrapper, but a newly created conversation never calls
+  `getSession` — the view learns its session id from the CLI's init line and
+  never re-reads it through that call. The page therefore never announced card
+  support, the Stop hook saw no claim for the session, and every turn of such a
+  tab (and the first turn of any new chat) fell back to asking the model to
+  echo the fence — the extra "Thinking" row with the card underneath. The
+  bridges now exist as soon as the page is patched, and the host resolves the
+  session from the request's own channel, so no session id is required to ask.
+- **A claim no longer expires while the tab is in the background.** The
+  capability announce sat behind `document.hidden`, so a turn that ran longer
+  than five minutes with the chat tab hidden sent the card back through the
+  model. The announce now runs before the visibility check (the card fetch
+  still waits until the page is visible), and re-runs as soon as the page
+  learns which session it is. The host answers the announce with whether it
+  could name the session, so the page retries moments later instead of waiting
+  a full interval — which is what a new conversation needs.
+
 ## [0.11.58] - 2026-10-28
 
 ### Added

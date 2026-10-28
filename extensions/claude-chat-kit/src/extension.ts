@@ -111,7 +111,7 @@ const ANCHOR_THINK_MS =
 const THINK_MS_INSERT = (src: string) =>
   MARKER_THINK_MS + "thinkingDurationMs:" + src + ".thinkingDurationMs,";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen55*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen56*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
@@ -252,6 +252,19 @@ const REWIND_SNIPPET =
 // this is a no-op once the transcript is complete.
 const SESSION_SNIPPET =
   'if(!this.__ccGsHooked){this.__ccGsHooked=1;var _ccSelf=this,_ccGs=this.getSession.bind(this);' +
+  // The card no longer travels back through the model: the hook writes it and
+  // the page fetches it. These bridges are installed HERE, not inside the
+  // getSession body, because a brand-new conversation never calls getSession:
+  // the view only learns its session id from the CLI's init line, which it
+  // writes into its own state and never re-reads through getSession. A bridge
+  // defined inside that call therefore did not exist for the whole first turn
+  // (and for every turn of a tab that was never reloaded), the page never
+  // announced support, and the hook fell back to asking the model for the
+  // fence. The session id is only a hint: the host resolves the session from
+  // the request's own channel when it is missing.
+  'window.__ccCards=function(a){return _ccSelf.sendRequest({type:"cc_cards",sessionId:window.__ccSessionId,after:a||0});};' +
+  'window.__ccToolTimes=function(l){return _ccSelf.sendRequest({type:"cc_tool_times",sessionId:window.__ccSessionId,limit:l||0});};' +
+  'window.__ccCardCap=function(){try{return _ccSelf.sendRequest({type:"cc_cap",sessionId:window.__ccSessionId});}catch(e){return null;}};' +
   // The splice can only be checked from inside the page: two seconds after a
   // load, report what the view's own message list ended up holding. Without
   // this every answer about "why is it empty" is a guess about minified code.
@@ -265,14 +278,10 @@ const SESSION_SNIPPET =
   'try{_ccSelf.sendRequest({type:"cc_hist_report",data:info});}catch(e){}' +
   '},2500);}catch(e){}};' +
   'this.getSession=function(sid,purpose){var p=_ccGs(sid,purpose);' +
+  // Remembered for the bridges above, which may already have run without one
+  // (the first poll after a prompt is what names the session).
+  'if(sid)window.__ccSessionId=sid;' +
   'if(!p||typeof p.then!=="function"||purpose==="diff_refresh")return p;' +
-  // The card no longer travels back through the model: the hook writes it and
-  // the page fetches it. These bridges carry the session id for that, and stay
-  // inside this snippet so an upgrade strips them with the rest of the hook.
-  'window.__ccSessionId=sid;' +
-  'window.__ccCards=function(a){return _ccSelf.sendRequest({type:"cc_cards",sessionId:sid,after:a||0});};' +
-  'window.__ccToolTimes=function(l){return _ccSelf.sendRequest({type:"cc_tool_times",sessionId:sid,limit:l||0});};' +
-  'window.__ccCardCap=function(){try{_ccSelf.sendRequest({type:"cc_cap",sessionId:sid});}catch(e){}};' +
   'window.__ccHistMore=false;window.__ccRowExtra=0;' +
   'return p.then(function(res){' +
   // The CLI writes the thinking duration on the record; the header reads it
@@ -454,7 +463,7 @@ const HOST_SWITCH_SHAPE_LOOSE = /switch\(([A-Za-z_$][\w$]*)\.request\.type\)\{/;
 const HOST_CASE_INSERT = 'case"open_file_diffs":';
 const HOST_MARKER_CASE_END = "/*cc-cf-host-case-end*/";
 /** Bumped when the case bodies change, so an old install is re-patched once. */
-const HOST_CASE_VERSION = "/*cc-cf-host-case-v10*/";
+const HOST_CASE_VERSION = "/*cc-cf-host-case-v11*/";
 // Returns how many diffs were actually opened: `openFileDiffs` silently does
 // nothing when every entry is unchanged, and the card turns that into
 // "open the file instead" rather than a click that appears to do nothing.
@@ -515,9 +524,13 @@ const HOST_CASE_SNIPPET =
   // renderer keeps the echo path instead of silently losing the card.
   'case"cc_cap":{' +
   'const g7=$.channelId||$.request.channelId,' +
-  'ch7=g7&&typeof this.channels.get==="function"?this.channels.get(g7):void 0;' +
-  'ccWriteCap(ch7&&ch7.sessionId||$.request.sessionId);' +
-  'return {type:"cc_cap_response",ok:true};}' +
+  'ch7=g7&&typeof this.channels.get==="function"?this.channels.get(g7):void 0,' +
+  'sid7=ch7&&ch7.sessionId||$.request.sessionId;' +
+  // ok:false means the page asked before the session had a name (a brand-new
+  // conversation: the channel exists but has not been bound yet). The page
+  // retries instead of waiting a full announce interval.
+  'ccWriteCap(sid7);' +
+  'return {type:"cc_cap_response",ok:typeof sid7==="string"&&/^[A-Za-z0-9_-]{8,64}$/.test(sid7)};}' +
   'case"cc_tool_times":{' +
   'const g6=$.channelId||$.request.channelId,' +
   'ch6=g6&&typeof this.channels.get==="function"?this.channels.get(g6):void 0,' +
@@ -1068,12 +1081,15 @@ const HOST_FN = [
   // cards must never suppress the fence for another window's session. The
   // timestamp keeps a stale claim from outliving the page that made it.
   "function ccWriteCap(id){",
-  'var fs=require("fs"),path=require("path"),dir=ccStateDir(),file=path.join(dir,"capability.json"),',
-  "data={cards:true,ts:Date.now(),sessions:Object.create(null)},cur=null,keys,i;",
+  'var fs=require("fs"),path=require("path"),dir=ccStateDir(),file=path.join(dir,"capability.json");',
+  // Nothing to claim yet: a brand-new conversation has a page but no session
+  // name. The page retries; rewriting the file on every retry would only churn.
+  'if(typeof id!=="string"||!/^[A-Za-z0-9_-]{8,64}$/.test(id))return;',
+  "var data={cards:true,ts:Date.now(),sessions:Object.create(null)},cur=null,keys,i;",
   'try{cur=JSON.parse(fs.readFileSync(file,"utf8"));}catch(e){}',
   "if(cur&&cur.sessions&&typeof cur.sessions===\"object\"){",
   "for(var k in cur.sessions){if(typeof cur.sessions[k]===\"number\")data.sessions[k]=cur.sessions[k];}}",
-  'if(typeof id==="string"&&/^[A-Za-z0-9_-]{8,64}$/.test(id))data.sessions[id]=Date.now();',
+  'data.sessions[id]=Date.now();',
   "keys=Object.keys(data.sessions).sort(function(a,b){return data.sessions[b]-data.sessions[a];});",
   "for(i=40;i<keys.length;i++)delete data.sessions[keys[i]];",
   "try{fs.mkdirSync(dir,{recursive:true});",
