@@ -13,4 +13,5 @@ extensions/claude-ui-tweaks/media/session-tweaks.js
 extensions/claude-chat-kit/test/.artifacts/
 extensions/claude-actions/test/.artifacts/
 extensions/claude-chat-kit/test/preview/card-renderer.js
+extensions/claude-chat-kit/test/preview/chat-polish.js
 extensions/claude-chat-kit/test/preview/shot.png

@@ -121,7 +121,9 @@ than assuming:
 
 Visual check without VS Code (chat-kit): `bash test/preview/shoot.sh` renders
 the webview against a stand-in transcript in headless Chrome →
-`test/preview/shot.png`.
+`test/preview/shot.png`. It copies `media/card-renderer.js` and
+`media/chat-polish.js` into `test/preview/` first — those two copies and the
+screenshot are build output, gitignored; never commit or hand-edit them.
 
 ## Definition of done
 
