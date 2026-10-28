@@ -111,7 +111,7 @@ const ANCHOR_THINK_MS =
 const THINK_MS_INSERT = (src: string) =>
   MARKER_THINK_MS + "thinkingDurationMs:" + src + ".thinkingDurationMs,";
 /** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen57*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen58*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */

@@ -54,6 +54,7 @@ class Elem {
     for (const f of (this.handlers[t] || []).slice()) f(e);
   }
   querySelector(sel) { return walk(this, (n) => n !== this && matches(n, sel))[0] || null; }
+  querySelectorAll(sel) { return walk(this, (n) => n !== this && matches(n, sel)); }
   set textContent(v) { this._text = String(v); this.children = []; }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
 }
@@ -90,7 +91,22 @@ function toolRow(opts) {
   if (o.body !== null) {
     const body = new Elem('div', 'toolBody_ZUQaOA');
     const grid = new Elem('div', 'toolBodyGrid_ZUQaOA');
-    grid.textContent = o.body === undefined ? 'src/a.ts · 120 lines' : o.body;
+    if (o.rows) {
+      // The way the official view paints a labelled record: "IN" beside the
+      // command, "OUT" beside what it wrote.
+      for (const r of o.rows) {
+        const row = new Elem('div', 'toolBodyRow_ZUQaOA');
+        const label = new Elem('div', 'toolBodyRowLabel_ZUQaOA');
+        label.textContent = r.label;
+        const content = new Elem('div', 'toolBodyRowContent_ZUQaOA');
+        content.textContent = r.text;
+        row.appendChild(label);
+        row.appendChild(content);
+        grid.appendChild(row);
+      }
+    } else {
+      grid.textContent = o.body === undefined ? 'src/a.ts · 120 lines' : o.body;
+    }
     body.appendChild(grid);
     root.appendChild(body);
     return { root, summary, body };
@@ -191,6 +207,35 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
     off.root.getAttribute('data-ccf-tool') === null &&
     !off.summary.children.some((c) => c.className === 'ccf-tool-caret'),
     String(off.root.getAttribute('data-ccf-tool')));
+
+  // ---- a labelled record (Bash: "IN" beside the command) -------------------
+  // The row label must not leak into the preview, and a previewed row is laid
+  // out as one flex line instead of the official two-line clamp.
+  const bash = toolRow({
+    name: 'Bash',
+    rows: [
+      { label: 'IN', text: "cat > /tmp/cardgap.js <<'EOF'\nconst fs=require('fs');" },
+      { label: 'OUT', text: 'written 40 bytes' },
+    ],
+  });
+  ctx = scenario([bash]);
+  ctx.timers.intervals[0]();
+  const bashPreview = bash.summary.children.find((c) => c.className === 'ccf-tool-preview');
+  check('the preview is the command, without the row label',
+    !!bashPreview && bashPreview.textContent.indexOf("cat > /tmp/cardgap.js") === 0 &&
+      bashPreview.textContent.indexOf('IN') !== 0 &&
+      bashPreview.textContent.indexOf('written') < 0,
+    bashPreview && bashPreview.textContent);
+  check('the previewed row is marked for the single-line layout',
+    bash.root.getAttribute('data-ccf-haspv') === '1',
+    String(bash.root.getAttribute('data-ccf-haspv')));
+  check('rows without a preview keep the official clamp',
+    running.root.getAttribute('data-ccf-haspv') === null,
+    String(running.root.getAttribute('data-ccf-haspv')));
+  check('the single-line rule sits in the stylesheet',
+    /data-ccf-haspv\][^{]*toolSummary_[^{]*\{[^}]*display:flex[^}]*align-items:baseline/.test(styles(ctx)) &&
+      /data-ccf-haspv\] \.ccf-tool-preview\{[^}]*max-width:none/.test(styles(ctx)),
+    'stylesheet');
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);

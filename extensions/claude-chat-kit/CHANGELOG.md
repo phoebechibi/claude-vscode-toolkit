@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.62] - 2026-10-29
+
+### Fixed
+
+- **The tool row's command preview sits on the row's own line again.** The
+  official summary is a two-line clamp box, so the appended preview landed on
+  its own second line — below the description's baseline, wrapping whenever the
+  description filled the first line. A row that carries a preview is now a
+  single flex line: name, duration, description and preview share one baseline
+  and clip at the right edge; rows without a preview keep the official
+  two-line clamp.
+- **The `IN` label no longer leaks into the preview.** Bash renders its command
+  as a labelled record, and the preview took the label with it — `INcat > …`.
+  The preview now reads the record's content (the command itself) and falls
+  back to the body text only where there is no labelled row.
+
 ## [0.11.61] - 2026-10-29
 
 ### Changed

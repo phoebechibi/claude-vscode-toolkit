@@ -1497,6 +1497,21 @@
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;max-width:70%}" +
       "[" + TOOL_ATTR + "='0'] > [class*='toolBody_']:not([class*='toolBodyGrid_']){display:none!important}" +
+      // A row with a preview becomes a single flex line: the official summary
+      // is a 2-line clamp box, so the inline-block preview landed on its own
+      // second line, below the description's baseline. Here the name, the
+      // duration, the description and the preview share one baseline and clip
+      // at the right edge instead of wrapping.
+      "[" + TOOL_ATTR + "='0'][data-ccf-haspv] > [class*='toolSummary_']{" +
+      "display:flex;flex-wrap:nowrap;align-items:baseline;overflow:hidden;" +
+      "-webkit-line-clamp:unset;line-clamp:unset}" +
+      "[" + TOOL_ATTR + "='0'][data-ccf-haspv] > [class*='toolSummary_'] > [class*='toolNameText_']{" +
+      "flex:0 0 auto;white-space:nowrap}" +
+      "[" + TOOL_ATTR + "='0'][data-ccf-haspv] > [class*='toolSummary_'] > [class*='toolNameTextSecondary']{" +
+      "flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" +
+      "word-break:normal;overflow-wrap:normal}" +
+      "[" + TOOL_ATTR + "='0'][data-ccf-haspv] ." + TOOL_PREVIEW + "{" +
+      "flex:1 1 12ch;min-width:3ch;max-width:none}" +
       // Inline text next to the tool name, not a flex item: the row is a block
       // container, so anything appended after the preview wraps to a second
       // line as soon as the name, the preview and the duration fill the width.
@@ -1508,7 +1523,21 @@
   }
 
   function toolPreviewText(body) {
-    var t = String(body.textContent || "").replace(/\s+/g, " ").trim();
+    // Labelled grids (Bash renders the command as an "IN" row) would leak the
+    // label into the preview and glue it to the command — "INcat …". The row's
+    // own content is what the preview is for; the first one is the input.
+    var t = "";
+    if (body && typeof body.querySelectorAll === "function") {
+      var rows = body.querySelectorAll("[class*='toolBodyRowContent_']");
+      for (var i = 0; i < rows.length; i++) {
+        var s = String((rows[i] && rows[i].textContent) || "").replace(/\s+/g, " ").trim();
+        if (s) {
+          t = s;
+          break;
+        }
+      }
+    }
+    if (!t) t = String((body && body.textContent) || "").replace(/\s+/g, " ").trim();
     if (!t) return "";
     return t.length > 90 ? t.slice(0, 90) + "…" : t;
   }
@@ -1542,7 +1571,12 @@
     var preview = document.createElement("span");
     preview.className = TOOL_PREVIEW;
     preview.textContent = toolPreviewText(body);
-    if (preview.textContent) summary.appendChild(preview);
+    if (preview.textContent) {
+      summary.appendChild(preview);
+      // Marks the single-line flex treatment in the stylesheet above; without
+      // a preview the official two-line clamp stays as it is.
+      if (root.setAttribute) root.setAttribute("data-ccf-haspv", "1");
+    }
 
     summary.setAttribute("role", "button");
     summary.tabIndex = 0;
