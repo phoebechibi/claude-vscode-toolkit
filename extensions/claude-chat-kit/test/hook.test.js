@@ -177,11 +177,49 @@ check('display paths share the first cwd as their root',
   file(mixed, 'a.js') && file(mixed, path.join('sub', 'd.js')),
   JSON.stringify(mixed && mixed.files.map((f) => f.p)));
 check('every row carries its absolute path',
-  file(mixed, 'a.js').a === path.join(work, 'a.js') &&
-    file(mixed, path.join('sub', 'd.js')).a === path.join(sub, 'd.js'),
+  file(mixed, 'a.js').a === fs.realpathSync(path.join(work, 'a.js')) &&
+    file(mixed, path.join('sub', 'd.js')).a === fs.realpathSync(path.join(sub, 'd.js')),
   JSON.stringify(mixed && mixed.files.map((f) => f.a)));
+
+// ---- deletions through Bash reach the card -------------------------------
+// `rm` never fires PostToolUse; Stop reconciles the worktree against the
+// per-session baseline (taken at SessionStart) and reports what appeared
+// since, struck through in the card with the line count read from git.
+const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ccf-git-'));
+const git = (...args) =>
+  cp.spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+fs.writeFileSync(path.join(repo, 'gone.md'), 'l1\nl2\nl3\n');
+fs.writeFileSync(path.join(repo, 'keep.md'), 'k\n');
+git('init');
+git('-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.');
+git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-m', 'init');
+
+run({ hook_event_name: 'SessionStart', session_id: 's2', cwd: repo });
+fs.rmSync(path.join(repo, 'gone.md'));
+post('Edit', { file_path: 'keep.md', old_string: 'k\n', new_string: 'K\n' },
+  { session_id: 's2', cwd: repo });
+const withDel = stop('s2');
+check('a Bash rm is reported as a deleted row beside the edits',
+  !!withDel && withDel.files.length === 2 &&
+    file(withDel, 'gone.md').s === 'deleted' && file(withDel, 'gone.md').e === false,
+  JSON.stringify(withDel && withDel.files));
+check('the deleted row counts the lines git remembers',
+  file(withDel, 'gone.md').del === 3 && !file(withDel, 'gone.md').add,
+  JSON.stringify(file(withDel, 'gone.md')));
+check('the deletion is not reported twice', stop('s2') === null);
+
+fs.rmSync(path.join(repo, 'keep.md'));
+const onlyDel = stop('s2');
+check('a turn that only deletes still gets a card',
+  !!onlyDel && onlyDel.files.length === 1 &&
+    file(onlyDel, 'keep.md').s === 'deleted' && file(onlyDel, 'keep.md').del === 1,
+  JSON.stringify(onlyDel && onlyDel.files));
+
+run({ hook_event_name: 'SessionStart', session_id: 's3', cwd: repo });
+check('a session starts from the worktree as it finds it', stop('s3') === null);
 
 fs.rmSync(home, { recursive: true, force: true });
 fs.rmSync(work, { recursive: true, force: true });
+fs.rmSync(repo, { recursive: true, force: true });
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
 process.exit(fails ? 1 : 0);

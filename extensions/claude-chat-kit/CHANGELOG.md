@@ -7,6 +7,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.65] - 2026-10-29
+
+### Added
+
+- **Files the turn deletes now make the card.** `rm` runs through Bash, which
+  the hook never sees, so a deleted file silently stayed off the card (for
+  example `cron_plan.md` in session 7b1fb491). Each session now keeps a
+  per-working-directory baseline of the worktree's deleted paths — taken at
+  SessionStart, or at the first edit of a session that never fired one — and
+  Stop reconciles against it: a path that appeared since the last report is
+  this turn's deletion, rendered struck through with the line count git
+  remembers (`HEAD`, then the index; an untracked file has nothing to count).
+  The baseline advances with every report, so nothing is reported twice.
+
+### Fixed
+
+- **One file answers to one name.** On macOS `/var` is a symlink to
+  `/private/var`, and git reports the `/private` form while the CLI hands out
+  the `/var` one — the status map missed the file and the worktree's deletions
+  were invisible. Paths are folded to their real form now.
+- The deletion baselines rode in the session state but `loadState` dropped
+  them on read, so every event re-snapshotted the worktree and a `rm` that
+  landed since the last read silently became part of the new baseline instead
+  of a card. Plugin 1.1.2.
+
 ## [0.11.64] - 2026-10-29
 
 ### Fixed

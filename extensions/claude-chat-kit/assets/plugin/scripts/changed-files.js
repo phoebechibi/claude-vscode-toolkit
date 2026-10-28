@@ -141,7 +141,11 @@ function loadState(file) {
   if (!Array.isArray(s.entries) || !Number.isInteger(s.reported)) {
     throw new Error('malformed state');
   }
-  return { entries: s.entries, reported: s.reported, fresh: false };
+  // The deletion baselines ride along: dropping them here would make every
+  // event re-snapshot the worktree, and a `rm` that landed since the last read
+  // would silently become part of the new baseline instead of a card.
+  const git = s.git && typeof s.git === 'object' && !Array.isArray(s.git) ? s.git : undefined;
+  return { entries: s.entries, reported: s.reported, fresh: false, git };
 }
 
 function saveState(file, state) {
@@ -166,44 +170,88 @@ function pruneOldState() {
   } catch { /* no state dir yet */ }
 }
 
-function isGitRepo(cwd) {
+// The worktree view of one cwd: the repo root, a map of absolute path ->
+// porcelain XY code, and the list of deleted paths. Deleted paths are the
+// hook's only sight of a removal — `rm` runs through Bash, which the hook
+// never sees — so they are reconciled against a per-session baseline at Stop.
+// This is intentionally a full-repo status rather than a pathspec query: a
+// scoped query that names only the new path of a rename cannot pair it with
+// the deleted old path and misreports it as "A" (added). Output is bounded: a
+// repo whose status is enormous (very large monorepo) skips git labels
+// entirely instead of consuming memory. Returns null when cwd is not inside a
+// worktree.
+function gitWorktree(cwd) {
+  let root;
   try {
-    const r = cp.spawnSync('git', ['-C', cwd, 'rev-parse', '--is-inside-work-tree'], {
+    const r = cp.spawnSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], {
       encoding: 'utf8', timeout: 5000,
     });
-    return r.status === 0 && r.stdout.trim() === 'true';
+    if (r.status !== 0) return null;
+    root = r.stdout.trim();
   } catch {
-    return false;
+    return null;
   }
-}
-
-// Map of absolute path -> porcelain XY code for every changed path in the
-// repo. This is intentionally a full-repo status rather than a pathspec
-// query: a scoped query that names only the new path of a rename cannot pair
-// it with the deleted old path and misreports it as "A" (added). Files
-// outside the worktree simply miss the map and fall back to tool/existence
-// labels. Output is bounded: a repo whose status is enormous (very large
-// monorepo) skips git badges entirely instead of consuming memory.
-function gitStatusMap(cwd) {
-  const out = new Map();
+  const map = new Map();
+  const deleted = [];
   try {
     const r = cp.spawnSync('git', [
       '-C', cwd, 'status', '--porcelain', '-z', '--untracked-files=all',
     ], { encoding: 'buffer', timeout: 10000, maxBuffer: 8 * 1024 * 1024 });
-    if (r.status !== 0 || !r.stdout) return out;
-    const tokens = r.stdout.toString('utf8').split('\0');
-    for (let i = 0; i < tokens.length; i++) {
-      const t = tokens[i];
-      if (t.length < 3) continue;
-      const xy = t.slice(0, 2);
-      // Renames/copies are emitted as "R  newpath\0oldpath\0" — the NEW path
-      // comes first; that is the key our entries carry.
-      const p = t.slice(3);
-      if (xy[0] === 'R' || xy[0] === 'C') i++; // consume old-path token
-      out.set(path.resolve(cwd, p), xy);
+    if (r.status === 0 && r.stdout) {
+      const tokens = r.stdout.toString('utf8').split('\0');
+      for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+        if (t.length < 3) continue;
+        const xy = t.slice(0, 2);
+        // Renames/copies are emitted as "R  newpath\0oldpath\0" — the NEW path
+        // comes first; that is the key our entries carry. A rename's old path
+        // is not a deletion: the file moved.
+        const p = t.slice(3);
+        const abs = path.resolve(root, p);
+        if (xy[0] === 'D' || xy[1] === 'D') deleted.push(abs);
+        if (xy[0] === 'R' || xy[0] === 'C') i++; // consume old-path token
+        map.set(abs, xy);
+      }
     }
   } catch { /* fall through to tool-based labels */ }
-  return out;
+  return { root, map, deleted };
+}
+
+// How many lines a deleted file had, read from git's memory of it: HEAD
+// first, then the index for a file that was never committed. An untracked
+// file leaves nothing to count.
+function deletedLineCount(root, rel) {
+  for (const ref of ['HEAD:' + rel, ':' + rel]) {
+    try {
+      const r = cp.spawnSync('git', ['-C', root, 'show', ref], {
+        encoding: 'buffer', timeout: 10000, maxBuffer: 8 * 1024 * 1024,
+      });
+      if (r.status !== 0) continue;
+      const b = r.stdout;
+      let n = 0;
+      for (let i = 0; i < b.length; i++) if (b[i] === 10) n++;
+      if (b.length && b[b.length - 1] !== 10) n++;
+      return n;
+    } catch { /* try the next ref */ }
+  }
+  return 0;
+}
+
+// /var is a symlink to /private/var on macOS, and git reports the /private
+// form while the CLI hands out the /var one. Without folding them, one file
+// answers to two names: the status map misses it and a deletion is invisible.
+// Resolves as much of the path as exists — the file itself may already be
+// gone (a deletion), its nearest living ancestor still fixes the prefix.
+function realPath(abs) {
+  try {
+    return fs.realpathSync(abs);
+  } catch {
+    try {
+      return fs.realpathSync(path.dirname(abs)) + path.sep + path.basename(abs);
+    } catch {
+      return abs;
+    }
+  }
 }
 
 function statusFor(xy, tool, exists) {
@@ -285,8 +333,8 @@ function handlePostToolUse(input) {
   if (!file || typeof file !== 'string') return;
   if (input.tool_response && input.tool_response.success === false) return;
 
-  const abs = path.resolve(input.cwd || process.cwd(), file);
-  const cwd = input.cwd || process.cwd();
+  const cwd = realPath(input.cwd || process.cwd());
+  const abs = realPath(path.resolve(cwd, file));
   const file2 = statePath(input.session_id);
   withLock(String(input.session_id || 'unknown'), () => {
     let state;
@@ -302,6 +350,10 @@ function handlePostToolUse(input) {
       entry.del = size.del;
     }
     state.entries.push(entry);
+    // A session that never fired SessionStart still needs its baseline taken
+    // before the first Stop, or the worktree's older deletions would be
+    // attributed to the turn that happens to edit first.
+    ensureGitBaseline(state, cwd);
     saveState(file2, state);
     pruneOldState();
   });
@@ -327,8 +379,8 @@ function buildPayload(fresh) {
 
   const groups = [];
   for (const [cwd, items] of byCwd) {
-    const git = isGitRepo(cwd);
-    const status = git ? gitStatusMap(cwd) : new Map();
+    const wt = gitWorktree(cwd);
+    const status = wt ? wt.map : new Map();
     const files = items.map(([file, meta]) => {
       const exists = fs.existsSync(file);
       const s = statusFor(status.get(file), meta.tool, exists);
@@ -470,6 +522,70 @@ function appendCard(sessionId, payload) {
   atomicWrite(file, JSON.stringify(data));
 }
 
+// ---- deletions the hook cannot see ----------------------------------------
+// `rm` runs through Bash and `git rm` through its own tool; the PostToolUse
+// matcher never fires for them. The worktree is the only record, so each
+// session keeps a per-cwd baseline of deleted paths and Stop reconciles
+// against it: what appeared since the last report is this turn's deletion.
+
+// Remember what was already gone when this cwd was first seen, so deletions
+// from before the session are never attributed to a turn. `false` marks a cwd
+// outside any worktree and stops re-probing it on every event.
+function ensureGitBaseline(state, cwd) {
+  if (!state.git) state.git = {};
+  if (state.git[cwd] !== undefined) return;
+  const wt = gitWorktree(cwd);
+  state.git[cwd] = wt ? wt.deleted : false;
+}
+
+// Pseudo-entries for deletions that happened since the baseline. The line
+// count comes from git's memory of the file (HEAD, then the index).
+function reconcileDeletions(state) {
+  const out = [];
+  if (!state.git) return out;
+  const now = Date.now();
+  for (const cwd of Object.keys(state.git)) {
+    const base = state.git[cwd];
+    if (!Array.isArray(base)) continue;
+    const wt = gitWorktree(cwd);
+    if (!wt) continue;
+    const was = new Set(base);
+    for (const abs of wt.deleted) {
+      if (was.has(abs)) continue;
+      const n = deletedLineCount(wt.root, path.relative(wt.root, abs));
+      out.push({ ts: now, cwd, file: abs, tool: 'rm', ...(n > 0 ? { del: n } : {}) });
+    }
+  }
+  return out;
+}
+
+// Everything reconciled has been reported: the baseline moves to now, so the
+// next turn only sees what it deleted itself.
+function advanceDeletionBaselines(state) {
+  if (!state.git) return;
+  for (const cwd of Object.keys(state.git)) {
+    if (!Array.isArray(state.git[cwd])) continue;
+    const wt = gitWorktree(cwd);
+    if (wt) state.git[cwd] = wt.deleted;
+  }
+}
+
+function handleSessionStart(input) {
+  const file = statePath(input.session_id);
+  const cwd = realPath(input.cwd || process.cwd());
+  withLock(String(input.session_id || 'unknown'), () => {
+    let state;
+    try {
+      state = loadState(file);
+    } catch {
+      return;
+    }
+    ensureGitBaseline(state, cwd);
+    saveState(file, state);
+    pruneOldState();
+  });
+}
+
 function handleStop(input) {
   const file = statePath(input.session_id);
   let output = null;
@@ -480,7 +596,9 @@ function handleStop(input) {
     } catch {
       return; // corrupt state: leave marker untouched, retry next turn
     }
-    const fresh = state.entries.slice(state.reported);
+    const fresh = state.entries
+      .slice(state.reported)
+      .concat(reconcileDeletions(state));
     if (fresh.length === 0) return;
 
     // Build FIRST: if git/file probing throws, the marker must not advance,
@@ -502,6 +620,7 @@ function handleStop(input) {
     }
 
     state.reported = state.entries.length;
+    advanceDeletionBaselines(state);
     saveState(file, state);
     pruneOldState();
     if (onDisk) return;
@@ -527,3 +646,4 @@ function handleStop(input) {
 const input = readInput();
 if (input.hook_event_name === 'PostToolUse') handlePostToolUse(input);
 else if (input.hook_event_name === 'Stop') handleStop(input);
+else if (input.hook_event_name === 'SessionStart') handleSessionStart(input);
