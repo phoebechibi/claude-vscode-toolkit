@@ -366,8 +366,11 @@ tab again*.
 
 Plugins have their own editor, separate from the Agents/Skills/MCP/Hooks/Commands panel (which
 is why choosing **Plugins** in the launcher opens a different editor tab). It
-has two tabs, **Plugins** and **Marketplace**, plus the same scope selector,
-search box and collapsed Notes footer.
+has two tabs, **Plugins** and **Marketplace**, a search box and collapsed
+Notes footer. The Plugins tab carries the tier selector, which decides whose
+`enabledPlugins` the toggle edits. The **Marketplace is locked to the user
+tier**: its toolbar shows a fixed **User** chip instead of the selector, and
+every install or marketplace add runs with `--scope user`.
 
 - **Plugins** — every plugin in `~/.claude/plugins/installed_plugins.json`
   visible in the selected tier, with its marketplace (`name@marketplace`),
@@ -383,8 +386,13 @@ search box and collapsed Notes footer.
 
   An `inherited` chip names where the effective value comes from —
   `default on/off`, or `from user settings` when this tier has no entry; a
-  project-scoped install needs an explicit `true` in a settings file before it
-  loads.
+  project- or local-scoped install needs an explicit `true` in a settings file
+  before it loads.
+
+  Project and local records only count in the workspace they were installed
+  for (`projectPath`), so one project's local install is never listed in
+  another project's view. The Agents, Skills and MCP tabs and the context
+  estimate use the same rule.
 - **Clicking a plugin** (in either tab) opens a read-only detail page: the full
   description and install facts, then one group per component kind — Agents,
   Skills, MCP servers, Commands, Hooks. Each item shows its name, description
@@ -404,19 +412,23 @@ search box and collapsed Notes footer.
   `~/.claude/plugins/known_marketplaces.json`, read from each marketplace's
   `.claude-plugin/marketplace.json` and merged with Anthropic's catalogue cache
   where it reports install counts and component sizes. Filter by marketplace
-  with the pills above the list; installed entries are marked instead of
-  offering Install.
+  with the pills above the list; user-installed entries are marked instead of
+  offering Install. Registrations are global (`known_marketplaces.json`), so
+  every project sees every registered marketplace even though the declaration
+  lives in one scope's settings; each group header has **Remove**, which runs
+  `claude plugin marketplace remove <name>` (from every scope) in a terminal.
+  A marketplace whose manifest cannot be read still gets a header with count 0
+  so it can be removed.
 - **Add marketplace** opens a modal with one source field (GitHub repo, git
   URL, file, or directory), a drag-and-drop target, and **Choose directory**.
-  Submitting runs
-  `claude plugin marketplace add <source> --scope <user|project|local>` in a
+  Submitting runs `claude plugin marketplace add <source> --scope user` in a
   terminal; the CLI performs the clone/fetch, validation and registration.
   The form locks while it runs and the catalogue re-reads when the command
   finishes; Refresh is there if you ran the CLI yourself.
 - **Install** does not reimplement the fetcher. It asks for confirmation, then
   opens a terminal and runs
-  `claude plugin install <name>@<marketplace> --scope <user|project|local>`, so
-  the CLI performs the download, trust checks and cache writes in full view.
+  `claude plugin install <name>@<marketplace> --scope user`, so the CLI
+  performs the download, trust checks and cache writes in full view.
   The button shows a locked "Installing…" until the command exits, then the
   list re-reads from disk; the same applies to **Add marketplace**.
 - **Configuration** — an installed plugin that declares `userConfig` in its
@@ -431,8 +443,10 @@ search box and collapsed Notes footer.
   optional field stores nothing, so its default applies. A `sensitive: true`
   field lives in the OS keychain, so the panel shows it read-only and leaves
   it to `/config`. Changes apply when a new session starts.
-- The toolbar **tier** decides both where `enabledPlugins` is written and
-  which `--scope` the install/add commands use.
+- **The Marketplace has no tier to pick**: installs and marketplace adds always
+  use `--scope user` and its "installed" mark follows user installs, so a
+  plugin fetched from the catalog works in every project. The Plugins tab
+  still decides where `enabledPlugins` is written.
 - Plugin **files** are never edited here: they live in the plugin cache and are
   replaced on update. The panel manages the installed/on/off layer and the
   marketplace catalogue only.

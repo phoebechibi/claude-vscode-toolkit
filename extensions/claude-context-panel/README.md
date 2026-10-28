@@ -127,9 +127,12 @@ refresh button.
 Agents, skills, MCP servers, hooks and slash commands are **one editor with
 five tabs**, sharing one scope selector; plugins are a **separate editor with
 two tabs** because they come from installed records plus marketplace catalogues
-rather than authored config files. Both editors read and write the same files
-Claude Code does, using Claude Code's User / Project / Local tier model, so
-anything changed here is what the CLI picks up on the next session. Agent
+rather than authored config files. Both editors use Claude Code's User /
+Project / Local tier model, so anything changed here is what the CLI picks up
+on the next session. The plugin editor's Plugins tab has the tier selector
+(which tier's `enabledPlugins` its toggle edits); the Marketplace tab is locked
+to the user tier, so a fetched plugin works in every project. Project- and
+local-scoped installs are only visible in the project they belong to. Agent
 enable/disable renames the file (`foo.md` ⇄ `foo.md.disabled`); skills use
 `skillOverrides`; MCP servers cover stdio, http, sse and ws and honour the
 `.mcp.json` approval lists. The Hooks tab writes the `hooks` object in

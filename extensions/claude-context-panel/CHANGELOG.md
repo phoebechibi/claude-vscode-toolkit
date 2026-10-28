@@ -4,6 +4,42 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-10-28
+
+### Added
+
+- **Marketplaces can be removed from the panel.** Every marketplace group
+  header now has **Remove**, which confirms and runs
+  `claude plugin marketplace remove <name>` in a terminal — the one operation
+  that clears the global `known_marketplaces.json` registration. Deleting a
+  project's `.claude/settings.local.json` by hand removed only that project's
+  declaration, so the marketplace kept appearing in every project with no way
+  to get rid of it from the UI. A marketplace whose manifest is missing or
+  unreadable is now listed with count 0 instead of being silently dropped, so
+  stale registrations stay removable.
+
+### Changed
+
+- **The Marketplace is locked to the user tier.** Its toolbar shows a fixed
+  **User** chip instead of the tier selector, installing or adding runs
+  `claude plugin ... --scope user`, and its "installed" mark means a user
+  install — so a plugin fetched from the catalog applies to every project.
+  The Plugins tab keeps the User / Project / Local selector for per-tier
+  `enabledPlugins`.
+
+### Fixed
+
+- **Another project's plugin installs no longer appear in this one.** Claude
+  Code records the owning workspace in each project/local record's
+  `projectPath`, and the panel ignored it: a plugin installed locally in one
+  project showed up in every project's list, and the panel called it enabled
+  even though the CLI reported it disabled there. Installed plugins, the
+  plugin inventory that feeds the Agents, Skills and MCP tabs and the context
+  estimate now only count a project/local record whose `projectPath` matches
+  the current workspace. Project and local installs also need an explicit
+  `true` in the settings cascade before they count as enabled, matching the
+  CLI.
+
 ## [0.20.9] - 2026-10-27
 
 ### Fixed

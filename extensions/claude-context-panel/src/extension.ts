@@ -1384,6 +1384,7 @@ class PluginEditor {
   /** Requests waiting on the trust dialog; these lock the button too. */
   private readonly approving = new Set<string>();
   private addingMarketplace: string | null = null;
+  private removingMarketplace: string | null = null;
   private disposed = false;
 
   /**
@@ -1500,23 +1501,40 @@ class PluginEditor {
 </html>`;
   }
 
+  /**
+   * The tier the active tab edits.
+   *
+   * The Marketplace installs at the user tier only, so that tab has no tier to
+   * choose: lookups and installs there always resolve against User, and the
+   * scope list it receives has a single entry. The Plugins tab keeps the full
+   * selector so per-tier enablement stays editable.
+   */
+  private viewScope(): PluginSettingsScope {
+    return this.view === "marketplace" ? "user" : this.scope;
+  }
+
   private pushState(): void {
     if (this.disposed) {
       return;
     }
     const cwd = this.workspaceCwd();
-    const listing = listPlugins(cwd, this.scope);
+    const scope = this.viewScope();
+    const listing = listPlugins(cwd, scope);
     void this.panel.webview.postMessage({
       type: "state",
       view: this.view,
-      scope: this.scope,
-      scopes: this.scopeOptions(cwd),
+      scope,
+      scopes:
+        this.view === "marketplace"
+          ? [{ v: "user", t: "User (all projects)", path: claudeHomeDir() }]
+          : this.scopeOptions(cwd),
       installed: listing.installed,
       marketplace: listing.marketplace,
       marketplaces: listing.marketplaces,
       errors: listing.errors,
       installing: [...this.approving, ...this.installing],
       addingMarketplace: this.addingMarketplace !== null,
+      removingMarketplace: this.removingMarketplace ?? "",
       addSource: this.addingMarketplace ?? "",
     });
   }
@@ -1526,7 +1544,7 @@ class PluginEditor {
   }
 
   private isPluginInstalled(spec: string): boolean {
-    return listInstalledPlugins(this.workspaceCwd(), this.scope).some(
+    return listInstalledPlugins(this.workspaceCwd(), this.viewScope()).some(
       (p) => p.spec === spec,
     );
   }
@@ -1655,6 +1673,31 @@ class PluginEditor {
     this.refreshSoon();
   }
 
+  private finishRemoveMarketplace(name: string, ok: boolean): void {
+    if (this.removingMarketplace !== name || this.disposed) {
+      return;
+    }
+    this.removingMarketplace = null;
+    const gone = !listMarketplacePlugins().marketplaces.some(
+      (m) => m.name === name,
+    );
+    this.log(
+      `${ok ? "finished" : "did not confirm"} removing marketplace ${name}` +
+        (gone ? " (removed)" : ""),
+    );
+    void this.panel.webview.postMessage({
+      type: ok || gone ? "operationDone" : "operationError",
+      kind: "marketplace",
+      message: gone
+        ? `Removed marketplace ${name}.`
+        : ok
+          ? `Removing ${name} finished. Use Refresh if it still appears.`
+          : `Removing the marketplace ${name} did not finish. Check the terminal for the error.`,
+    });
+    this.pushState();
+    this.refreshSoon();
+  }
+
   private async handle(msg: any): Promise<void> {
     const cwd = this.workspaceCwd();
     const webview = this.panel.webview;
@@ -1698,7 +1741,7 @@ class PluginEditor {
               vscode.workspace.getConfiguration("http").get<string>("proxy") ??
               "",
           });
-          const installed = listInstalledPlugins(cwd, this.scope).find(
+          const installed = listInstalledPlugins(cwd, this.viewScope()).find(
             (p) => p.spec === spec,
           );
           const market = listMarketplacePlugins().plugins.find(
@@ -1765,16 +1808,17 @@ class PluginEditor {
         case "setPluginEnabled": {
           const spec = String(msg.spec || "");
           const enabled = msg.enabled !== false;
-          const installed = listInstalledPlugins(cwd, this.scope).find(
+          const scope = this.viewScope();
+          const installed = listInstalledPlugins(cwd, scope).find(
             (p) => p.spec === spec,
           );
           if (!installed) {
-            fail(`No installed plugin named ${spec} in ${this.scope} scope`);
+            fail(`No installed plugin named ${spec} in ${scope} scope`);
             return;
           }
-          const file = setPluginEnabled(cwd, this.scope, spec, enabled);
+          const file = setPluginEnabled(cwd, scope, spec, enabled);
           this.log(
-            `${enabled ? "enabled" : "disabled"} plugin ${spec} (${this.scope}, ${file})`,
+            `${enabled ? "enabled" : "disabled"} plugin ${spec} (${scope}, ${file})`,
           );
           this.pushState();
           break;
@@ -1785,8 +1829,9 @@ class PluginEditor {
           // Options live at the user tier regardless of where the plugin is
           // installed, so look beyond the selected tier as the detail page did.
           const root =
-            listInstalledPlugins(cwd, this.scope).find((p) => p.spec === spec)
-              ?.installPath ?? installedPluginPath(spec);
+            listInstalledPlugins(cwd, this.viewScope()).find(
+              (p) => p.spec === spec,
+            )?.installPath ?? installedPluginPath(spec);
           if (!root) {
             void webview.postMessage({
               type: "pluginConfigError",
@@ -1856,7 +1901,7 @@ class PluginEditor {
               {
                 modal: true,
                 detail:
-                  `Runs "claude plugin install ${spec} --scope ${this.scope}" in a terminal. ` +
+                  `Runs "claude plugin install ${spec} --scope user" in a terminal. ` +
                   "A plugin ships code that can run with your permissions; only install ones you trust.",
               },
               "Install",
@@ -1872,7 +1917,7 @@ class PluginEditor {
             name: `Install ${spec}`,
           });
           terminal.show();
-          this.log(`installing plugin ${spec} (${this.scope}) in a terminal`);
+          this.log(`installing plugin ${spec} (user) in a terminal`);
           this.installing.add(spec);
           this.pushState();
           // Watch before sending: a command that exits immediately (already
@@ -1884,7 +1929,7 @@ class PluginEditor {
             (ok) => this.finishInstall(spec, ok),
           );
           terminal.sendText(
-            `claude plugin install '${spec}' --scope ${this.scope}`,
+            `claude plugin install '${spec}' --scope user`,
             true,
           );
           break;
@@ -1931,7 +1976,7 @@ class PluginEditor {
             name: "Add marketplace",
           });
           terminal.show();
-          this.log(`adding marketplace ${source} (${this.scope}) in a terminal`);
+          this.log(`adding marketplace ${source} (user) in a terminal`);
           this.addingMarketplace = source;
           this.pushState();
           this.watchTerminal(
@@ -1944,9 +1989,63 @@ class PluginEditor {
             (ok) => this.finishMarketplace(source, before, ok),
           );
           terminal.sendText(
-            `claude plugin marketplace add ${quoted} --scope ${this.scope}`,
+            `claude plugin marketplace add ${quoted} --scope user`,
             true,
           );
+          break;
+        }
+
+        case "removeMarketplace": {
+          const name = String(msg.name || "").trim();
+          // The name becomes part of a shell command; marketplace names use
+          // this alphabet.
+          if (!/^[A-Za-z0-9._-]+$/.test(name)) {
+            fail("Invalid marketplace name.");
+            return;
+          }
+          if (
+            !listMarketplacePlugins().marketplaces.some((m) => m.name === name)
+          ) {
+            fail(`No marketplace named ${name}.`);
+            return;
+          }
+          if (this.removingMarketplace !== null) {
+            fail("A marketplace is already being removed.");
+            return;
+          }
+          const approval = await vscode.window.showWarningMessage(
+            `Remove marketplace ${name}?`,
+            {
+              modal: true,
+              detail:
+                `Runs "claude plugin marketplace remove ${name}" in a terminal. ` +
+                "This removes the registration from every settings scope; plugins installed from it stay installed.",
+            },
+            "Remove",
+          );
+          if (approval !== "Remove") {
+            return;
+          }
+          const terminal = vscode.window.createTerminal({
+            name: `Remove ${name}`,
+          });
+          terminal.show();
+          this.log(`removing marketplace ${name} in a terminal`);
+          this.removingMarketplace = name;
+          this.pushState();
+          this.watchTerminal(
+            terminal,
+            (line) =>
+              line.includes("marketplace") &&
+              line.includes("remove") &&
+              line.includes(name),
+            () =>
+              !listMarketplacePlugins().marketplaces.some(
+                (m) => m.name === name,
+              ),
+            (ok) => this.finishRemoveMarketplace(name, ok),
+          );
+          terminal.sendText(`claude plugin marketplace remove '${name}'`, true);
           break;
         }
 

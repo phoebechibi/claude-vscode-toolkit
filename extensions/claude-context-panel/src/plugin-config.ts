@@ -961,6 +961,65 @@ export function savePluginConfig(
   return file;
 }
 
+/** Every install record for one spec, normalized to an array of objects. */
+export function pluginRecords(value: unknown): any[] {
+  return (Array.isArray(value) ? value : [value]).filter(
+    (r): r is any => !!r && typeof r === "object",
+  );
+}
+
+/** The scope a record claims; legacy records without one are user installs. */
+export function recordScope(record: any): PluginInstallScope | undefined {
+  const scope = record?.scope;
+  if (scope === "project" || scope === "local" || scope === "user") {
+    return scope;
+  }
+  return scope === undefined || scope === null ? "user" : undefined;
+}
+
+/**
+ * Whether an install record applies in `cwd`.
+ *
+ * A user install is available in every project. Project and local installs
+ * belong to the workspace they were installed for, which Claude Code records in
+ * `projectPath`; their files sit in the shared plugin cache, so without this
+ * check a local install made in one project would appear in every project.
+ */
+export function recordAppliesTo(cwd: string, record: any): boolean {
+  const scope = recordScope(record);
+  if (scope === "user") {
+    return true;
+  }
+  if (scope !== "project" && scope !== "local") {
+    return false;
+  }
+  const projectPath =
+    typeof record?.projectPath === "string" ? record.projectPath : "";
+  return !!projectPath && path.resolve(projectPath) === path.resolve(cwd);
+}
+
+/**
+ * The install record a view should use, most specific scope first. Records
+ * belonging to another project are never selected, so "installed" cannot leak
+ * across workspaces.
+ */
+export function pickPluginRecord(
+  cwd: string,
+  value: unknown,
+  scopes: PluginInstallScope[],
+): any | undefined {
+  const records = pluginRecords(value);
+  for (const scope of scopes) {
+    const hit = records.find(
+      (r) => recordScope(r) === scope && recordAppliesTo(cwd, r),
+    );
+    if (hit) {
+      return hit;
+    }
+  }
+  return undefined;
+}
+
 function splitSpec(spec: string): { name: string; marketplace: string } {
   const at = spec.lastIndexOf("@");
   return at > 0
@@ -976,9 +1035,11 @@ function splitSpec(spec: string): { name: string; marketplace: string } {
  *   Project view user + project installs (project is shared with the repo)
  *   Local view   user + project + local installs (local is private here)
  *
- * Enablement is resolved over the cascade up to the selected tier, so the
- * switch shows what that tier produces. A higher tier can still shadow it;
- * `effectiveFrom` names the file that supplied the value.
+ * Project and local records only count in the workspace they were installed
+ * for (`projectPath`), so one project's local install never appears in
+ * another's view. Enablement is resolved over the cascade up to the selected
+ * tier, so the switch shows what that tier produces. A higher tier can still
+ * shadow it; `effectiveFrom` names the file that supplied the value.
  */
 export function listInstalledPlugins(
   cwd: string,
@@ -1008,21 +1069,17 @@ export function listInstalledPlugins(
   const inScope = enabledMapAt(settingsFileFor(cwd, scope));
 
   const out: InstalledPlugin[] = [];
+  // Prefer the most specific install for this tier; fall back to a user
+  // install, which is available in every project. Project and local records
+  // only count in the workspace they were installed for.
+  const order: PluginInstallScope[] =
+    scope === "user"
+      ? ["user"]
+      : scope === "project"
+        ? ["project", "user"]
+        : ["local", "project", "user"];
   for (const [spec, value] of Object.entries(map as Record<string, unknown>)) {
-    const records = (Array.isArray(value) ? value : [value]).filter(
-      (r): r is any => !!r && typeof r === "object",
-    );
-    // Prefer the most specific install for this tier; fall back to a user
-    // install, which is available in every project.
-    const record =
-      scope === "user"
-        ? records.find((r) => r.scope === "user")
-        : scope === "project"
-          ? records.find((r) => r.scope === "project") ??
-            records.find((r) => r.scope === "user")
-          : records.find((r) => r.scope === "local") ??
-            records.find((r) => r.scope === "project") ??
-            records.find((r) => r.scope === "user");
+    const record = pickPluginRecord(cwd, value, order);
     if (!record) {
       continue;
     }
@@ -1035,11 +1092,11 @@ export function listInstalledPlugins(
     const manifest = readManifest(installPath);
     const installScope: PluginInstallScope =
       record.scope === "project" || record.scope === "local" ? record.scope : "user";
-    // A user install is on by default; a project-scoped install needs an
-    // explicit `true` in that project's settings (same rule the CLI uses).
+    // A user install is on by default; project and local installs need an
+    // explicit `true` in the settings cascade (same rule the CLI uses).
     const explicit = effective[spec];
     const enabled =
-      explicit === false ? false : explicit === true ? true : installScope !== "project";
+      explicit === false ? false : explicit === true ? true : installScope === "user";
     const own = inScope[spec];
     out.push({
       spec,
@@ -1096,7 +1153,16 @@ export function listMarketplacePlugins(): {
   const root = pluginRoot();
   const known = readJsonFile(path.join(root, "known_marketplaces.json"));
   const installedMap = readJsonFile(path.join(root, "installed_plugins.json"))?.plugins ?? {};
-  const installed = new Set(Object.keys(installedMap));
+  // The Marketplace tab is user-tier only: its Install writes --scope user, so
+  // "installed" means a user install. Project/local copies are managed from
+  // the Plugins tab and must not hide the Install button here.
+  const installed = new Set(
+    Object.keys(installedMap).filter((spec) =>
+      pluginRecords((installedMap as Record<string, unknown>)[spec]).some(
+        (r) => recordScope(r) === "user",
+      ),
+    ),
+  );
   const catalog =
     readJsonFile(path.join(root, "plugin-catalog-cache.json"))?.catalog?.plugins ?? {};
   const errors: string[] = [];
@@ -1110,24 +1176,27 @@ export function listMarketplacePlugins(): {
   for (const [marketplace, info] of Object.entries(known as Record<string, any>)) {
     const location =
       info && typeof info.installLocation === "string" ? info.installLocation : "";
-    if (!location) {
-      errors.push(`${marketplace}: no install location`);
-      continue;
-    }
-    const manifest = readJsonFile(
-      path.join(location, ".claude-plugin", "marketplace.json"),
-    );
+    const manifest = location
+      ? readJsonFile(path.join(location, ".claude-plugin", "marketplace.json"))
+      : null;
     const entries = Array.isArray(manifest?.plugins) ? manifest.plugins : [];
-    if (!entries.length) {
-      errors.push(`${marketplace}: marketplace.json missing or has no plugins`);
-      continue;
-    }
+    // A broken entry still belongs in the summary: the panel must be able to
+    // show it (with count 0) so the stale registration can be removed, rather
+    // than silently listing nothing while known_marketplaces.json keeps it.
     marketplaces.push({
       name: marketplace,
       description:
         typeof manifest?.description === "string" ? manifest.description : undefined,
       count: entries.length,
     });
+    if (!location) {
+      errors.push(`${marketplace}: no install location`);
+      continue;
+    }
+    if (!entries.length) {
+      errors.push(`${marketplace}: marketplace.json missing or has no plugins`);
+      continue;
+    }
     for (const entry of entries) {
       if (!entry || typeof entry.name !== "string") {
         continue;

@@ -3,6 +3,7 @@ import * as os from "os";
 import * as path from "path";
 import type { CategoryEstimate, ContextSources } from "./types";
 import { claudeHome } from "./scanner";
+import { pickPluginRecord, recordScope } from "./plugin-config";
 
 /**
  * Estimated 6-way context breakdown.
@@ -476,19 +477,29 @@ export function enumeratePlugins(cwd?: string): {
   let installed = 0;
 
   for (const [spec, value] of Object.entries(installedMap as Record<string, unknown>)) {
-    const list = Array.isArray(value) ? value : [value];
-    const rec = list[list.length - 1] as any;
+    // Project and local installs belong to the workspace they were installed
+    // for; another project's copy must not be counted, listed or shown as
+    // enabled here even though its files share the global plugin cache.
+    const rec = cwd
+      ? pickPluginRecord(cwd, value, ["local", "project", "user"])
+      : (Array.isArray(value) ? value : [value]).find(
+          (r: any) => r && recordScope(r) === "user",
+        );
+    if (!rec) {
+      continue;
+    }
     const installPath =
-      rec && typeof rec.installPath === "string" ? rec.installPath : "";
+      typeof rec.installPath === "string" ? rec.installPath : "";
     if (!installPath || !fs.existsSync(installPath)) {
       continue;
     }
     installed++;
     // Installing a plugin enables it, and only an explicit false disables it.
-    // The exception is a project-scoped install: it belongs to one workspace,
-    // so it needs an explicit `true` in that workspace's settings.
+    // The exception is a project or local install: it belongs to one
+    // workspace, so it needs an explicit `true` in that workspace's settings.
     const explicit = enabledMap[spec];
-    if (explicit === false || (explicit === undefined && rec?.scope === "project")) {
+    const scoped = recordScope(rec) !== "user";
+    if (explicit === false || (explicit === undefined && scoped)) {
       continue;
     }
     const name = spec.split("@")[0];

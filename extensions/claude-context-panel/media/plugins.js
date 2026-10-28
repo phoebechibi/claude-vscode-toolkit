@@ -64,6 +64,7 @@
     // controls stay locked so the same command cannot be launched twice.
     installing: [],
     addingMarketplace: false,
+    removingMarketplace: "",
     addSource: "",
     flash: null, // { text: string, tone: "ok" | "error" }
   };
@@ -96,6 +97,7 @@
       state.errors = msg.errors || [];
       state.installing = Array.isArray(msg.installing) ? msg.installing : [];
       state.addingMarketplace = !!msg.addingMarketplace;
+      state.removingMarketplace = msg.removingMarketplace || "";
       state.addSource = msg.addSource || "";
       if (!state.addingMarketplace) {
         state.adding = false;
@@ -320,15 +322,30 @@
   // ---------- header ----------
 
   function renderScopeControl() {
+    var opts = state.scopes.length
+      ? state.scopes
+      : [{ v: "user", t: "User", path: "" }];
+    // Plugins are user-level: there is only one tier to show, so a
+    // one-option dropdown would offer a choice that does not exist.
+    if (opts.length < 2) {
+      var only = opts[0];
+      var fixed = el("span", "chip", only.t || "User");
+      fixed.title =
+        only.v === "user"
+          ? "Locked to the user tier" +
+            (only.path ? " (" + only.path + ")" : "") +
+            " — applies to every project."
+          : "This view has a single settings tier" +
+            (only.path ? ": " + only.path : "") +
+            ".";
+      return fixed;
+    }
     var wrap = el("div", "scope");
     wrap.appendChild(iconWrap(SCOPE_ICON));
     var sel = document.createElement("select");
     sel.className = "scope-select";
     sel.title =
       "Claude Code tier to edit — Local (.claude/settings.local.json, private here) > Project (.claude/settings.json, shared) > User (all projects).";
-    var opts = state.scopes.length
-      ? state.scopes
-      : [{ v: "user", t: "User", path: "" }];
     opts.forEach(function (o) {
       var opt = document.createElement("option");
       opt.value = o.v;
@@ -634,13 +651,11 @@
       null,
       "Install",
       function () {
-        post({ type: "installPlugin", spec: p.spec, scope: state.scope });
+        post({ type: "installPlugin", spec: p.spec, scope: "user" });
       },
       "Runs claude plugin install " +
         p.spec +
-        " --scope " +
-        state.scope +
-        " in a terminal",
+        " --scope user in a terminal",
       true,
     );
   }
@@ -1600,7 +1615,8 @@
               pluginSettingsFile() +
               "; changes apply when a new session starts.",
             "Tiers are Claude Code's own, most specific first: Local (.claude/settings.local.json, private here) > Project (.claude/settings.json, shared) > User (all projects).",
-            "Project and Local installs belong to this project; a project-scoped install needs an explicit true in a settings file.",
+            "Project and Local installs belong to this project only; another project's copy is never listed here.",
+            "Marketplace installs and adds always target the user tier (--scope user), so they apply to every project.",
             "Components listed here come from the plugin's own files; edit them in the plugin, not in this panel.",
           ],
           state.errors,
@@ -1667,14 +1683,44 @@
         group.items.push(p);
       });
 
+      // With no filter active, a marketplace with no readable plugins still
+      // gets a group: that header is where its Remove button lives, and a
+      // stale registration is exactly the case with nothing to list.
+      var filtering = state.marketFilter !== "all" || !!q;
       var emitted = false;
       groups.forEach(function (group) {
-        if (!group.items.length) {
+        if (!group.items.length && filtering) {
           return;
         }
         emitted = true;
         var row = el("div", "group-head");
         row.appendChild(el("span", "group-label", group.label + " " + group.items.length));
+        row.appendChild(el("span", "group-grow"));
+        if (state.removingMarketplace === group.key) {
+          var removing = groupButton(
+            "close",
+            "Removing…",
+            function () {},
+            "Waiting for the Claude Code CLI in the terminal.",
+          );
+          removing.disabled = true;
+          removing.classList.add("pending");
+          removing.setAttribute("aria-busy", "true");
+          row.appendChild(removing);
+        } else {
+          row.appendChild(
+            groupButton(
+              "close",
+              "Remove",
+              function () {
+                post({ type: "removeMarketplace", name: group.key });
+              },
+              "Runs claude plugin marketplace remove " +
+                group.key +
+                " in a terminal",
+            ),
+          );
+        }
         list.appendChild(row);
         group.items
           .slice()
@@ -1699,8 +1745,10 @@
       app.appendChild(
         renderNotes(
           [
-            "Catalogues come from the marketplaces in ~/.claude/plugins/known_marketplaces.json; refresh re-reads them from disk.",
-            "Install and Add marketplace run in a terminal; their buttons stay locked and this panel re-reads the result when the command finishes.",
+            "This tab is locked to the user tier: Install and Add marketplace run with --scope user, so they apply to every project.",
+            "Marketplace registrations live in ~/.claude/plugins/known_marketplaces.json and are shared by every project; deleting a project's settings file does not unregister one. Remove runs the CLI's removal across all settings scopes.",
+            "Catalogues come from those registrations; refresh re-reads them from disk.",
+            "Install, Add marketplace and Remove run in a terminal; their buttons stay locked and this panel re-reads the result when the command finishes.",
             "Only install or add marketplaces you trust: their code can run with your permissions.",
           ],
           state.errors,
