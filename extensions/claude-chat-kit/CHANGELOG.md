@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.64] - 2026-10-29
+
+### Fixed
+
+- **A turn that edits through a `cd` reads as one list.** The CLI follows the
+  shell's `cd`, so one turn could record its edits under two working
+  directories: the payload then spliced two relative roots together (`…/ext/media/card-renderer.js` next to `src/extension.ts`), rows from the
+  second root carried a relative path where an absolute one was expected
+  (clicking them resolved to nothing), and the run merge could fold two
+  different files that shared a relative name into one row — under-reporting
+  the merged card's count. Every row now carries its absolute path, display
+  paths are all relative to the turn's first working directory (files outside
+  it stay absolute), and the merge keys on the absolute path. Plugin 1.1.1.
+
+- **What the card counts, stated plainly:** the files this turn changed
+  through the edit tools (Write/Edit/MultiEdit/NotebookEdit). Changes made
+  through `Bash` — `npm version`, `git restore`, build or codegen scripts —
+  never reach the hook, so they are not on the card, and files that were
+  already dirty before the turn are not either. A card showing 4 next to a
+  commit touching 5 is usually the version bump made through `npm version`.
+
 ## [0.11.63] - 2026-10-29
 
 ### Changed

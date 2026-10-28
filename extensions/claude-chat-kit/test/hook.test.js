@@ -161,6 +161,26 @@ check('another window\'s claim does not silence this session\'s fence',
 fs.unlinkSync(capPath);
 check('without the capability the fence comes back', stopContext() === null);
 
+// ---- a turn that edits through a cwd change stays one list ---------------
+// The CLI follows the shell's cd, so one turn can record entries under two
+// cwds. The payload keeps one display root, and every row carries the
+// absolute path so clicks and the run merge cannot be misled.
+const sub = path.join(work, 'sub');
+fs.mkdirSync(sub, { recursive: true });
+fs.writeFileSync(path.join(sub, 'd.js'), 'x\n');
+post('Edit', { file_path: 'a.js', old_string: 'one\nTWO\nTHREE\nfour\nfive\n', new_string: 'one\nTWO\nTHREE\nfour\nfive\nsix\n' });
+post('Edit', { file_path: 'd.js', old_string: 'x\n', new_string: 'y\n' }, { cwd: sub });
+const mixed = stop();
+check('a mixed-cwd turn reports every file once',
+  mixed && mixed.files.length === 2, JSON.stringify(mixed && mixed.files.map((f) => f.p)));
+check('display paths share the first cwd as their root',
+  file(mixed, 'a.js') && file(mixed, path.join('sub', 'd.js')),
+  JSON.stringify(mixed && mixed.files.map((f) => f.p)));
+check('every row carries its absolute path',
+  file(mixed, 'a.js').a === path.join(work, 'a.js') &&
+    file(mixed, path.join('sub', 'd.js')).a === path.join(sub, 'd.js'),
+  JSON.stringify(mixed && mixed.files.map((f) => f.a)));
+
 fs.rmSync(home, { recursive: true, force: true });
 fs.rmSync(work, { recursive: true, force: true });
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');

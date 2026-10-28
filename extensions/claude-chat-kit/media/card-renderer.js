@@ -750,7 +750,10 @@
       var files = p.files || [];
       for (var j = 0; j < files.length; j++) {
         var f = files[j] || {};
-        var key = String(f.a || f.p || "");
+        // Older payloads on disk have no absolute path: prefix the segment's
+        // own cwd, or two cwds that share a relative name would fold into one
+        // row and the merged count would under-report.
+        var key = String(f.a || ((p.cwd ? p.cwd + "/" : "") + (f.p || "")));
         var cur = byKey[key];
         if (!cur) {
           cur = {};

@@ -332,13 +332,10 @@ function buildPayload(fresh) {
     const files = items.map(([file, meta]) => {
       const exists = fs.existsSync(file);
       const s = statusFor(status.get(file), meta.tool, exists);
-      const rel = path.relative(cwd, file);
-      const f = {
-        p: clean(rel.startsWith('..') || path.isAbsolute(rel) ? file : rel),
-        s,
-        e: exists,
-      };
-      if (rel.startsWith('..') || path.isAbsolute(rel)) f.a = clean(file);
+      // Every row carries the absolute path: a turn can edit through a cwd
+      // change (the CLI follows the shell's cd), and a relative path from the
+      // other cwd resolves to nothing — or to the wrong file.
+      const f = { a: clean(file), s, e: exists };
       const size = sizes.get(file);
       if (size && (size.add > 0 || size.del > 0)) {
         f.add = size.add;
@@ -349,12 +346,18 @@ function buildPayload(fresh) {
     groups.push({ cwd: clean(cwd), files });
   }
 
+  // Display paths are all relative to ONE root — the first cwd — so a mixed
+  // turn reads as one list instead of splicing two relative roots together.
+  // Files outside it stay absolute; they already did.
   const mainCwd = (groups[0] && groups[0].cwd) || '';
   const all = [];
   for (const g of groups) {
     for (const f of g.files) {
-      if (g.cwd !== mainCwd) {
-        f.a = f.p;
+      if (mainCwd) {
+        const rel = path.relative(mainCwd, f.a);
+        f.p = clean(!rel.startsWith('..') && !path.isAbsolute(rel) ? rel : f.a);
+      } else {
+        f.p = f.a;
       }
       all.push(f);
     }
