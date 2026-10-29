@@ -65,6 +65,13 @@ export interface McpEntry {
   headerKeys: string[];
   /** Effective for THIS project, which is what Claude Code loads. */
   enabled: boolean;
+  /**
+   * Other projects' records that disable this server, by absolute path.
+   * A toggle writes the current project's record only — `/mcp disable` has
+   * no global form — so an "enabled" row is not a global state; the card
+   * shows where the server is off.
+   */
+  disabledInProjects?: string[];
   /** `.mcp.json` only: whether this project approved the server. */
   approval?: "approved" | "rejected" | "pending";
   /**
@@ -171,6 +178,44 @@ function disableKey(scope: McpScope, name: string, plugin?: string): string {
   return scope === "plugin" && plugin ? `plugin:${plugin}:${name}` : name;
 }
 
+/**
+ * Which project records other than `cwd`'s disable a server, keyed by the
+ * disable key.
+ *
+ * Claude Code stores no global disable: `/mcp disable` writes the current
+ * project's record only, so the same server can be off here and on
+ * elsewhere. The listing carries the other projects' paths so the card can
+ * say "off in N projects" instead of an enabled row reading as global.
+ */
+function disabledElsewhere(cj: any, cwd: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const projects = cj?.projects;
+  if (!projects || typeof projects !== "object") {
+    return out;
+  }
+  const here = path.resolve(cwd);
+  for (const [key, value] of Object.entries(
+    projects as Record<string, { disabledMcpServers?: unknown }>,
+  )) {
+    try {
+      if (path.resolve(key) === here) {
+        continue;
+      }
+    } catch {
+      /* not a path */
+    }
+    for (const name of stringArray(value?.disabledMcpServers)) {
+      const paths = out.get(name);
+      if (paths) {
+        paths.push(key);
+      } else {
+        out.set(name, [key]);
+      }
+    }
+  }
+  return out;
+}
+
 function objectKeys(v: unknown): string[] {
   return v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v).sort() : [];
 }
@@ -270,6 +315,7 @@ export function listMcpServers(cwd: string, scope: McpViewScope): McpListing {
   }
   const record = projectRecord(cj, cwd);
   const disabled = new Set(stringArray(record?.disabledMcpServers));
+  const elsewhere = disabledElsewhere(cj, cwd);
   const all = scope === "all";
   // The User store loads in every project, so every view lists it. Toggling a
   // user server writes this project's disabledMcpServers, which is what makes
@@ -279,7 +325,19 @@ export function listMcpServers(cwd: string, scope: McpViewScope): McpListing {
   const userServers = cj?.mcpServers;
   if (userServers && typeof userServers === "object") {
     for (const [name, cfg] of Object.entries(userServers)) {
-      servers.push(makeEntry(name, cfg, "user", !disabled.has(name), cjPath, undefined));
+      const entry = makeEntry(
+        name,
+        cfg,
+        "user",
+        !disabled.has(name),
+        cjPath,
+        undefined,
+      );
+      const offIn = elsewhere.get(name);
+      if (offIn) {
+        entry.disabledInProjects = offIn;
+      }
+      servers.push(entry);
     }
   }
 
@@ -318,9 +376,19 @@ export function listMcpServers(cwd: string, scope: McpViewScope): McpListing {
     const localServers = record?.mcpServers;
     if (localServers && typeof localServers === "object") {
       for (const [name, cfg] of Object.entries(localServers)) {
-        servers.push(
-          makeEntry(name, cfg, "local", !disabled.has(name), cjPath, undefined),
+        const entry = makeEntry(
+          name,
+          cfg,
+          "local",
+          !disabled.has(name),
+          cjPath,
+          undefined,
         );
+        const offIn = elsewhere.get(name);
+        if (offIn) {
+          entry.disabledInProjects = offIn;
+        }
+        servers.push(entry);
       }
     }
   }
@@ -333,16 +401,20 @@ export function listMcpServers(cwd: string, scope: McpViewScope): McpListing {
   }
   for (const plugin of plugins?.enabled ?? []) {
     for (const { name, cfg } of pluginServers(plugin)) {
-      servers.push(
-        makeEntry(
-          name,
-          cfg,
-          "plugin",
-          !disabled.has(disableKey("plugin", name, plugin.name)),
-          undefined,
-          plugin.name,
-        ),
+      const key = disableKey("plugin", name, plugin.name);
+      const entry = makeEntry(
+        name,
+        cfg,
+        "plugin",
+        !disabled.has(key),
+        undefined,
+        plugin.name,
       );
+      const offIn = elsewhere.get(key);
+      if (offIn) {
+        entry.disabledInProjects = offIn;
+      }
+      servers.push(entry);
     }
   }
   errors.push(...(plugins?.errors ?? []));

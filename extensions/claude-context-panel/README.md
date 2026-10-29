@@ -135,7 +135,11 @@ to the user tier, so a fetched plugin works in every project. Project- and
 local-scoped installs are only visible in the project they belong to. Agent
 enable/disable renames the file (`foo.md` ⇄ `foo.md.disabled`); skills use
 `skillOverrides`; MCP servers cover stdio, http, sse and ws and honour the
-`.mcp.json` approval lists. The Hooks tab writes the `hooks` object in
+`.mcp.json` approval lists. The MCP enable toggle is per project — it writes
+this project's `disabledMcpServers` in `~/.claude.json`, the same key
+`/mcp disable` writes, because user-scope servers have no global off switch;
+a card shows *off in N projects* when other projects keep the server
+disabled. The Hooks tab writes the `hooks` object in
 `settings.json`, including command, HTTP, MCP-tool, prompt and agent handlers;
 the Commands tab writes plain `.md` files under `commands/`, with namespaces
 (`frontend/component.md` → `/frontend:component`). The plugin editor installs

@@ -1560,6 +1560,33 @@
       titleRow.appendChild(fc);
     }
 
+    if (Array.isArray(m.disabledInProjects) && m.disabledInProjects.length) {
+      // A toggle writes only the current project's record, so an "on" row can
+      // still be off elsewhere — say where, or the state reads as global.
+      var count = m.disabledInProjects.length;
+      var names = m.disabledInProjects
+        .map(function (p) {
+          return p.split("/").pop() || p;
+        })
+        .slice(0, 4)
+        .join(", ");
+      var oc = el(
+        "span",
+        "chip",
+        "off in " + count + " project" + (count === 1 ? "" : "s"),
+      );
+      oc.title =
+        "Disabled in " +
+        count +
+        " other project" +
+        (count === 1 ? "" : "s") +
+        " (" +
+        names +
+        (count > 4 ? ", …" : "") +
+        "). A toggle writes only the current project's disabledMcpServers in ~/.claude.json, like /mcp disable — user-scope servers have no global off switch, so other projects keep the server enabled.";
+      titleRow.appendChild(oc);
+    }
+
     if (m.typeMissing) {
       var missing = el("span", "chip warn", "missing type");
       missing.title =

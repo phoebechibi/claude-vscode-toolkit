@@ -4,6 +4,20 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-10-30
+
+### Fixed
+
+- **An MCP toggle no longer reads as a global switch.** Disabling a
+  user-scope server in one project writes that project's
+  `disabledMcpServers` in `~/.claude.json` — the same key `/mcp disable`
+  writes; Claude Code has no global off switch for user-scope servers.
+  Another project's User or Local view then showed the same server enabled
+  with nothing on the card explaining why, which read as User / Project /
+  Local state getting mixed up. Every user/local/plugin server now carries
+  an *off in N projects* chip naming the projects that disable it, and both
+  READMEs spell out the per-project toggle semantics.
+
 ## [0.21.0] - 2026-10-28
 
 ### Added
