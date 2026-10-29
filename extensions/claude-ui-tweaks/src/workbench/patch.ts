@@ -24,6 +24,9 @@
  * describes the stylesheet, so a failed large write leaves product.json still
  * vouching for the untouched file. The reverse order would leave the manifest
  * vouching for bytes that were never written.
+ *
+ * This file is the stylesheet only; the settings side (the `workbenchLayout`
+ * migration, the side-bar pinning, apply/remove on change) is `layout.ts`.
  */
 import * as crypto from "crypto";
 import * as fs from "fs";

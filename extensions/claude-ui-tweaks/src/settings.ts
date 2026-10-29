@@ -1,0 +1,47 @@
+/**
+ * Setting names and the one place they are read from.
+ *
+ * The webview patch bakes its options into the bundle as a prelude line, so
+ * these keys also appear in `preludeFor()` — the string has to match on disk
+ * byte for byte for the patch to recognise itself as current.
+ */
+import * as vscode from "vscode";
+import type { PatchOptions } from "./session-patch/splice";
+
+export const CFG = "claudeUiTweaks";
+export const ENABLED = "enabled";
+export const SEARCH_BUTTON = "searchButton";
+export const MODE_SWITCHER = "modeSwitcher";
+export const DEFAULT_MODE = "defaultMode";
+export const INACTIVE_INDICATOR = "inactiveIndicator";
+export const WORKBENCH = "workbenchLayout";
+export const LEGACY_WORKBENCH = "workbenchBorders";
+
+/** The options the injected IIFE reads from `window.__ccStweaksOpts`. */
+export type { PatchOptions } from "./session-patch/splice";
+
+export function readEnabled(): boolean {
+  return vscode.workspace.getConfiguration(CFG).get<boolean>(ENABLED, true);
+}
+
+export function readWorkbenchEnabled(): boolean {
+  return vscode.workspace.getConfiguration(CFG).get<boolean>(WORKBENCH, false);
+}
+
+/**
+ * `force` is the re-apply command's "put everything on": every sub-setting is
+ * treated as on so an official update cannot leave a half-patched panel.
+ */
+export function readPatchOptions(force = false): PatchOptions {
+  const cfg = vscode.workspace.getConfiguration(CFG);
+  return {
+    searchButton: force ? true : cfg.get<boolean>(SEARCH_BUTTON, true),
+    modeSwitcher: force ? true : cfg.get<boolean>(MODE_SWITCHER, true),
+    inactiveIndicator: force ? true : cfg.get<boolean>(INACTIVE_INDICATOR, true),
+    defaultMode: force
+      ? "timeline"
+      : cfg.get<string>(DEFAULT_MODE, "timeline") === "group"
+        ? "group"
+        : "timeline",
+  };
+}
