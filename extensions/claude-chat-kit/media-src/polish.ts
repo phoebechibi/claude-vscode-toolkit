@@ -237,7 +237,13 @@ const MARK_CSS = `
   left:9px;
   top:var(--cc-mark-top,calc(var(--message-padding-top,8px) + 3px));
 }[class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
-[class*="timelineMessage_"][data-cc-tool]:focus-within .cc-mark{display:none}
+[class*="timelineMessage_"][data-cc-tool]:focus-within .cc-mark,
+[class*="timelineMessage_"][data-cc-row]:hover .cc-mark,
+[class*="timelineMessage_"][data-cc-row]:focus-within .cc-mark,
+[class*="timelineMessage_"][data-testid="focus-fold-row"]:hover .cc-mark,
+[class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within .cc-mark,
+[class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:hover .cc-mark,
+[class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:focus-within .cc-mark{display:none}
 [data-testid="focus-fold-row"] > svg:not(.cc-mark),
 [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){display:none!important}
 `;
@@ -466,14 +472,7 @@ function injectMarkStyle(): void {
 type FoldMsg = {
   msg?: {
     type?: string;
-    content?: Array<{
-      content?: { type?: string; name?: string; input?: { file_path?: string } };
-      // Host records wrap blocks as {content:...}; our restored records keep
-      // them raw. Both shapes reach a fold, so the fields sit on either.
-      type?: string;
-      durationMillis?: number;
-      thinkingDurationMs?: number;
-    }>;
+    content?: Array<{ content?: { type?: string; name?: string; input?: { file_path?: string } } }>;
   };
 };
 type FoldLike = { messages?: FoldMsg[]; toolCallCount?: number; errorCount?: number };
@@ -609,28 +608,6 @@ function foldForRow(el: Element, headerIndex: number): FoldLike | null {
 // through React, which restores them on re-render; the scan runs again and
 // writes only when the text differs, so the two reach agreement instead of
 // fighting.
-// Sums the thinking durations a fold carries. Restored records keep the
-// duration under our field name on a raw block; live records keep it under
-// the host's name on a wrapped block — the host's own fold builder reads
-// only the wrapped shape, which is why a restored thinking-only fold can
-// still say a bare "Thinking" after the bridge feeds it durationMillis.
-function foldThinking(fold: FoldLike): { ms: number; blocks: number } {
-  const messages = fold && Array.isArray(fold.messages) ? fold.messages : [];
-  let ms = 0;
-  let blocks = 0;
-  for (const entry of messages) {
-    const msg = entry && entry.msg;
-    if (!msg || msg.type !== "assistant" || !Array.isArray(msg.content)) continue;
-    for (const block of msg.content) {
-      const raw = block && block.content ? block.content : block;
-      if (!raw || (raw.type !== "thinking" && raw.type !== "redacted_thinking")) continue;
-      blocks++;
-      ms += Number(raw.durationMillis) || Number(raw.thinkingDurationMs) || 0;
-    }
-  }
-  return { ms, blocks };
-}
-
 // Centre line helper: measures the row's text and publishes --cc-mark-top so
 // the hover chevron (a pseudo-element that cannot be measured) shares the
 // line. Returns the offset for callers that also position a real mark.
@@ -652,26 +629,13 @@ function dressFoldRow(row: HTMLElement, headerIndex: number): void {
     publishLine(row);
     return;
   }
-  let sentence = foldSentence(fold);
+  // A thinking-only fold keeps the host's own label. Rewriting it to the
+  // inner block's "Thought for Ns" duplicated that line — the host shows the
+  // fold summary while collapsed and the block header while expanded, and
+  // both said the same words. "Thinking" is the host's word for the run;
+  // the brain mark and the duration live on the block row below it.
+  const sentence = foldSentence(fold);
   const label = row.querySelector("label");
-  if (!sentence) {
-    // A thinking-only fold: no tool_use blocks, so the verb sentence has
-    // nothing to say and the host's own label falls back to a bare
-    // "Thinking" whenever its wrapped duration never arrives — which is the
-    // rule, not the exception, for restored runs. Sum the durations here
-    // under either name and say what the block inside says.
-    const think = foldThinking(fold);
-    if (think.blocks === 1 && think.ms > 0) {
-      sentence = "Thought for " + (think.ms < 1000 ? Math.round(think.ms) + "ms" : Math.round(think.ms / 1000) + "s");
-    } else if (think.blocks > 1) {
-      sentence = "Thought " + think.blocks + " times";
-    }
-    if (sentence && label && label.textContent !== sentence) label.textContent = sentence;
-    if (think.blocks > 0) {
-      if (row.dataset.ccRow !== "think") row.dataset.ccRow = "think";
-      markRow(row);
-    }
-  }
   if (sentence && label && label.textContent !== sentence) label.textContent = sentence;
   if (sentence) {
     // The count is now inside the sentence: the collapsed header keeps a bare

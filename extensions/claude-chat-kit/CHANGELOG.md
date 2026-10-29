@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.77] - 2026-10-30
+
+### Changed
+
+- **A thinking-only fold keeps the host's "Thinking" label.** 0.11.76
+  rewrote it to the inner block's "Thought for Ns", which read well while
+  collapsed and doubled itself the moment the fold was expanded — the host
+  shows the fold summary and the block header at the same time, and both
+  said the same words. The fold row now keeps the host's label and carries
+  no mark, so there is nothing to overlap with the hover chevron; the brain
+  and the duration stay on the block row below, where they were already
+  right. The measured line is still published for every fold row, so the
+  chevron stays on the text line.
+
 ## [0.11.76] - 2026-10-30
 
 ### Fixed
