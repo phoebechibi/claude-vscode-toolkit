@@ -205,108 +205,30 @@ const MARK_CSS = `
   width:0;height:0;
   background-color:transparent;
 }
-[class*="timelineMessage_"][class*="dotSuccess_"][class*="timelineMessage_"]:before{
-  content:"\\2713";
-  width:auto;height:auto;border-radius:0;
-  background-color:transparent;
-  color:var(--app-secondary-foreground);
-  font-size:11px;line-height:1;
-  left:7px;
-  top:calc(var(--message-padding-top,8px) + 3px);
+[class*="timelineMessage_"] .cc-mark{
+  position:absolute;z-index:1;
+  left:6px;
+  top:calc(var(--message-padding-top,8px) + 4px);
+  width:13px;height:13px;
+  color:var(--app-secondary-foreground,var(--vscode-descriptionForeground,#8b949e));
 }
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-row="think"]:before{
-  content:"\\273B";
-  width:auto;height:auto;border-radius:0;
-  background-color:transparent;
-  color:var(--app-secondary-foreground);
-  font-size:11px;line-height:1;
-  left:8px;
-  top:calc(var(--message-padding-top,8px) + 3px);
-}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:before{
-  content:"";width:0;height:0;background:transparent;
-}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="bash"]:before{
-  content:">_";
-  width:auto;height:auto;border-radius:0;
-  background-color:transparent;
-  color:var(--app-secondary-foreground);
-  font-family:var(--app-monospace-font-family,monospace);
-  font-size:9px;font-weight:700;letter-spacing:-1px;line-height:1;
-  left:7px;
-  top:calc(var(--message-padding-top,8px) + 5px);
-}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="read"]:before{
-  content:"\\25A4";width:auto;height:auto;border-radius:0;background:transparent;
-  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
-  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="write"]:before{
-  content:"\\002B";width:auto;height:auto;border-radius:0;background:transparent;
-  color:var(--app-secondary-foreground);font-size:13px;line-height:1;
-  left:8px;top:calc(var(--message-padding-top,8px) + 3px)}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="edit"]:before{
-  content:"\\270E";width:auto;height:auto;border-radius:0;background:transparent;
-  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
-  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="search"]:before{
-  content:"\\2315";width:auto;height:auto;border-radius:0;background:transparent;
-  color:var(--app-secondary-foreground);font-size:13px;line-height:1;
-  left:8px;top:calc(var(--message-padding-top,8px) + 3px)}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="agent"]:before{
-  content:"\\25C8";width:auto;height:auto;border-radius:0;background:transparent;
-  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
-  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="todo"]:before{
-  content:"\\2611";width:auto;height:auto;border-radius:0;background:transparent;
-  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
-  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="web"]:before{
-  content:"\\25CB";width:auto;height:auto;border-radius:0;background:transparent;
-  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
-  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="skill"]:before{
-  content:"\\25A3";width:auto;height:auto;border-radius:0;background:transparent;
-  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
-  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool]:hover:before,
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool]:focus-within:before{
-  content:"\\203A";
-  color:var(--app-primary-foreground,var(--vscode-foreground));
-  font-size:12px;
-  left:9px;
-}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:hover:before,
-[class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within:before{
-  content:"\\203A";width:auto;height:auto;
+.cc-mark-err{color:var(--app-error-foreground,var(--vscode-errorForeground,#c74e39))!important}
+.cc-mark-warn{color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow,#e1c08d))!important}
+.cc-mark-run{color:var(--vscode-progressBar-background,var(--app-accent-color,#3b82f6))!important;animation:cc-mark-spin 1s linear infinite}
+@keyframes cc-mark-spin{to{transform:rotate(360deg)}}
+[class*="timelineMessage_"][data-cc-tool]:hover:before,
+[class*="timelineMessage_"][data-cc-tool]:focus-within:before{
+  content:"\u203A";
+  position:absolute;
   color:var(--app-primary-foreground,var(--vscode-foreground));
   font-size:12px;line-height:1;
-  left:9px;top:calc(var(--message-padding-top,8px) + 3px);
-}
-[class*="timelineMessage_"][class*="dotFailure_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
-  content:"\\2715";
-  width:auto;height:auto;border-radius:0;
-  background-color:transparent;
-  color:var(--app-error-foreground,var(--vscode-errorForeground,#c74e39));
-  font-size:11px;line-height:1;
-  left:7px;
+  left:9px;
   top:calc(var(--message-padding-top,8px) + 3px);
 }
-[class*="timelineMessage_"][class*="dotWarning_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
-  content:"!";
-  width:auto;height:auto;border-radius:0;
-  background-color:transparent;
-  color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow,#e1c08d));
-  font-size:11px;font-weight:700;line-height:1;
-  left:9px;
-  top:calc(var(--message-padding-top,8px) + 2px);
-}
-[class*="timelineMessage_"][class*="dotProgress_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
-  content:"";
-  width:7px;height:7px;border-radius:50%;
-  background-color:var(--vscode-progressBar-background,var(--app-accent-color,#3b82f6));
-  animation:cc-mark-pulse 1s linear infinite;
-}
-@keyframes cc-mark-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+[class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
+[class*="timelineMessage_"][data-cc-tool]:focus-within .cc-mark{display:none}
+[data-testid="focus-fold-row"] > svg:not(.cc-mark),
+[class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){display:none!important}
 `;
 
 const STYLE_ID = "cc-chat-polish-style";
@@ -395,6 +317,7 @@ function tagToolRows(scope: ParentNode): void {
     const row = node.closest('[class*="timelineMessage_"]');
     if (!row || !(row as HTMLElement).dataset) continue;
     (row as HTMLElement).dataset.ccTool = kind;
+    markRow(row as HTMLElement);
   }
   // Thinking rows: the host marks them with a toggle/summary class, not a
   // tool name, so they get their own attribute and the ✻ glyph.
@@ -410,6 +333,7 @@ function tagToolRows(scope: ParentNode): void {
     const row = thinks[i].closest('[class*="timelineMessage_"]');
     if (!row || !(row as HTMLElement).dataset) continue;
     (row as HTMLElement).dataset.ccRow = "think";
+    markRow(row as HTMLElement);
   }
   // Fold rows: the counted sentence. Two host variants share the treatment —
   // the focus fold row (data-testid) and the collapsed "Explored" header.
@@ -430,6 +354,76 @@ function tagToolRows(scope: ParentNode): void {
     // dressFoldRow writes only when the text differs, so the two settle.
     dressFoldRow(row, i);
   }
+}
+
+// Icon paths from Lucide (ISC license) — the same open set cc-haha renders
+// through lucide-react. Stroke-based, 24x24, drawn at 13px in the gutter.
+const MARK_ICONS: Record<string, string[]> = {
+  bash: ["m7 11 2-2-2-2", "M11 13h4", "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"],
+  read: ["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", "M14 2v4a2 2 0 0 0 2 2h4", "M10 9H8", "M16 13H8", "M16 17H8"],
+  write: ["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", "M14 2v4a2 2 0 0 0 2 2h4", "M12 12v6", "M9 15h6"],
+  edit: ["M12.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v10", "M14 2v4a2 2 0 0 0 2 2h4", "M13.378 15.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"],
+  search: ["M11 3a8 8 0 1 0 0 16 8 8 0 1 0 0-16Z", "m21 21-4.3-4.3"],
+  agent: ["M12 8V4H8", "M5 8h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z", "M2 14h2", "M20 14h2", "M15 13v2", "M9 13v2"],
+  web: ["M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20Z", "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20", "M2 12h20"],
+  todo: ["M4 5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z", "m3 17 2 2 4-4", "M13 6h8", "M13 12h8", "M13 18h8"],
+  skill: ["M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z", "m3.3 7 8.7 5 8.7-5", "M12 22V12"],
+  think: ["M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z", "M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z", "M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"],
+  err: ["M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20Z", "m15 9-6 6", "m9 9 6 6"],
+  warn: ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 20h16a2 2 0 0 0 1.73-2Z", "M12 9v4", "M12 17h.01"],
+  run: ["M21 12a9 9 0 1 1-6.219-8.56"],
+  wrench: ["M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"],
+};
+
+// Installs or refreshes the gutter icon on a row. `key` picks the glyph,
+// `state` the tone class; a row with neither loses its mark. The svg is
+// absolutely positioned, so its DOM order among the row's children does not
+// matter to the host's layout — and React leaves unknown children alone.
+function ensureMark(row: HTMLElement, key: string | null, state: string): void {
+  let mark = row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null;
+  if (!key) {
+    if (mark) mark.remove();
+    return;
+  }
+  const paths = MARK_ICONS[key] || MARK_ICONS.wrench;
+  if (!mark) {
+    mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    mark.setAttribute("class", "cc-mark");
+    mark.setAttribute("viewBox", "0 0 24 24");
+    mark.setAttribute("fill", "none");
+    mark.setAttribute("stroke", "currentColor");
+    mark.setAttribute("stroke-width", "2");
+    mark.setAttribute("stroke-linecap", "round");
+    mark.setAttribute("stroke-linejoin", "round");
+    mark.setAttribute("aria-hidden", "true");
+    if (row.firstChild) row.insertBefore(mark, row.firstChild);
+    else row.appendChild(mark);
+  }
+  if (mark.dataset.ccKind !== key) {
+    while (mark.firstChild) mark.removeChild(mark.firstChild);
+    for (const d of paths) {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      mark.appendChild(path);
+    }
+    mark.dataset.ccKind = key;
+  }
+  const cls = "cc-mark" + (state ? " cc-mark-" + state : "");
+  if (mark.getAttribute("class") !== cls) mark.setAttribute("class", cls);
+}
+
+// A row's mark: the attention states outrank the family glyph — a failed row
+// must say so before it says what ran. A row with neither keeps no mark.
+function markRow(row: HTMLElement): void {
+  let state = "";
+  let key: string | null = null;
+  if (row.className.indexOf("dotFailure_") >= 0) state = "err";
+  else if (row.className.indexOf("dotWarning_") >= 0) state = "warn";
+  else if (row.className.indexOf("dotProgress_") >= 0) state = "run";
+  if (state) key = state;
+  else if (row.dataset.ccTool) key = row.dataset.ccTool;
+  else if (row.dataset.ccRow) key = row.dataset.ccRow;
+  ensureMark(row, key, state);
 }
 
 function injectMarkStyle(): void {
@@ -605,6 +599,7 @@ function dressFoldRow(row: HTMLElement, headerIndex: number): void {
     }
     const kind = foldKind(fold);
     if (kind && row.dataset.ccTool !== kind) row.dataset.ccTool = kind;
+    markRow(row);
   }
 }
 

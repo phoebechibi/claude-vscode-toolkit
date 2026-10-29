@@ -7,6 +7,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.72] - 2026-10-30
+
+### Changed
+
+- **The rail marks are now real icons, not characters.** The marks drew
+  Unicode glyphs — `>_` for a command, `▤` for a read — which rendered with
+  whatever the theme's font had for those code points and read as two marks
+  stacked where one was meant. Each mark is now an inline SVG from Lucide,
+  the same open icon set (ISC-licensed, credited in
+  `media/third-party-licenses.txt`) the reference implementation uses:
+  SquareTerminal, FileText, FilePlus, FilePen, Search, Bot, Globe, ListTodo,
+  Box, and Brain for thinking. Failure and running borrow the set too —
+  CircleX in red, LoaderCircle in blue, spinning — replacing the character
+  cross and the pulsing dot. Rows with no classification still carry no
+  mark at all.
+
+### Fixed
+
+- **The fold row no longer shows two arrows.** The host renders its own
+  chevron inside the collapsed group row, and the mark layer added a second
+  one in the gutter — a command run showed both. The host's chevron is now
+  hidden on the two fold-row variants (the mark plus hover affordance takes
+  over), and the fold row itself gains its first family's icon, which it had
+  been missing.
+
 ## [0.11.71] - 2026-10-30
 
 ### Added
