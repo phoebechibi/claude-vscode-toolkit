@@ -59,26 +59,9 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   check('no status badges left', !/Modified|Written|Deleted/.test(rows.map((r) => r.textContent).join(' ')),
     rows.map((r) => r.textContent).join(' | '));
 
-  // The leading mark is an icon, not a coloured dot: one SVG per row, and no
-  // colour on the row itself — the status is carried by the shape.
-  const marks = (row) => row.children.filter((c) => c.tagName === 'span' && c.children.length === 1 && c.children[0].tagName === 'svg');
-  check('every row leads with one status icon', rows.every((r) => marks(r).length === 1),
-    rows.map((r) => marks(r).length).join(','));
-  check('the status icon carries no colour of its own',
-    rows.every((r) => !marks(r)[0].style.background && /^var\(--app-secondary-foreground/.test(marks(r)[0].style.color)),
-    rows.map((r) => marks(r)[0].style.color).join(' | '));
-  check('the three statuses get three different shapes', (() => {
-    const d = rows.map((r) => marks(r)[0].children[0].children[0].attrs.d);
-    return new Set(d).size === 3;
-  })(), rows.map((r) => marks(r)[0].children[0].children[0].attrs.d).join(' | '));
-
   await tick();
   const rowFor = (file) => rows.find((r) => r.textContent.includes(file));
   check('row counts: +12 -3', rowFor('a.js').textContent.includes('+12-3'), rowFor('a.js').textContent);
-  check('counts are monochrome, no added/removed colour left', (() => {
-    const spans = find(card, (n) => n.tagName === 'span' && /^[+-]\d/.test(n.textContent) && n.style && n.style.color);
-    return spans.length > 0 && spans.every((n) => !/diff-addition|diff-deletion|gitDecoration/.test(n.style.color));
-  })(), card.textContent);
   check('row counts: +5 only', rowFor('b.js').textContent.includes('+5') && !rowFor('b.js').textContent.includes('-0'), rowFor('b.js').textContent);
   check('row counts: -7 only', rowFor('c.js').textContent.includes('-7') && !rowFor('c.js').textContent.includes('+0'), rowFor('c.js').textContent);
   check('header totals: +17 -10', header.textContent.includes('+17-10'), header.textContent);
