@@ -29,16 +29,6 @@
     copied: "Copied",
     conflict: "Conflict",
   };
-  var STATUS_COLORS = {
-    added: "var(--app-diff-addition-foreground,#2ea043)",
-    modified: "var(--app-claude-orange,var(--app-accent-color,#d29922))",
-    written: "var(--app-accent-color,#2f81f7)",
-    deleted: "var(--app-diff-deletion-foreground,#cf222e)",
-    renamed: "var(--app-accent-color,#2f81f7)",
-    copied: "var(--app-accent-color,#2f81f7)",
-    conflict: "var(--app-error-foreground,#cf222e)",
-  };
-
   var SVG_NS = "http://www.w3.org/2000/svg";
 
   function el(tag, style) {
@@ -62,12 +52,22 @@
   }
 
   var ICON_CHEVRON = "M6 4l4 4-4 4";
-  // Theme text colors, not the editor's diff backgrounds: gitDecoration is
-  // tuned per theme for legibility on any background.
-  var ADD_COLOR =
-    "var(--vscode-gitDecoration-addedResourceForeground,var(--app-diff-addition-foreground,#2ea043))";
-  var DEL_COLOR =
-    "var(--vscode-gitDecoration-deletedResourceForeground,var(--app-diff-deletion-foreground,#cf222e))";
+  // Status marks, drawn as outlines in the theme's own foreground. The shape
+  // says what happened to the file; nothing here is coloured, so a reader who
+  // cannot tell the diff green from the diff red still reads the same list.
+  var ICON_STATUS = {
+    added: "M8 3v10M3 8h10",
+    written: "M8 3v10M3 8h10",
+    modified: "M2.5 13.5l1-3.5 6.6-6.6a1.4 1.4 0 012 2L5.5 12l-3 .5z",
+    deleted: "M3.5 3.5l9 9M12.5 3.5l-9 9",
+    renamed: "M2 8h9M8 5l3 3-3 3",
+    copied: "M5.5 5.5h7v7h-7zM3.5 3.5h6v1.5",
+    conflict: "M8 2.5v6M8 11.5v1",
+  };
+  // Counts stay monochrome for the same reason: +12 next to a plus mark needs
+  // no second colour to be read, and the mark already carries the sign.
+  var COUNT_COLOR =
+    "var(--app-secondary-foreground,var(--vscode-descriptionForeground,#8b949e))";
   var LINK_COLOR =
     "var(--app-link-foreground,var(--vscode-textLink-foreground,#4daafc))";
   var MONO =
@@ -82,8 +82,8 @@
       fontSize: size || "11px",
       whiteSpace: "nowrap",
     });
-    var add = el("span", { color: ADD_COLOR });
-    var del = el("span", { color: DEL_COLOR, marginLeft: "4px" });
+    var add = el("span", { color: COUNT_COLOR });
+    var del = el("span", { color: COUNT_COLOR, marginLeft: "4px" });
     wrap.appendChild(add);
     wrap.appendChild(del);
     return {
@@ -117,16 +117,36 @@
     );
   }
 
-  function dot(color) {
-    return el("span", {
-      display: "inline-block",
-      width: "7px",
-      height: "7px",
-      borderRadius: "50%",
-      marginRight: "9px",
+  // A status mark in front of the name. The wrapper keeps the row's leading
+  // rhythm identical to the old 7px dot (14px box + 7px gap) so nothing else
+  // in the row had to move.
+  function statusIcon(status) {
+    var wrap = el("span", {
+      display: "inline-flex",
+      alignItems: "center",
+      justifyContent: "center",
+      width: "14px",
+      height: "14px",
+      marginRight: "7px",
       flex: "0 0 auto",
-      background: color,
+      color: "var(--app-secondary-foreground,var(--vscode-descriptionForeground,#8b949e))",
+      opacity: ".9",
     });
+    var svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("width", "12");
+    svg.setAttribute("height", "12");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.6");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    var p = document.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", ICON_STATUS[status] || ICON_STATUS.modified);
+    svg.appendChild(p);
+    wrap.appendChild(svg);
+    return wrap;
   }
 
   function openFile(abs, row) {
@@ -397,7 +417,6 @@
       if (!f || typeof f.abs !== "string") return;
       var status = typeof f.status === "string" ? f.status : "modified";
       var label = STATUS_LABELS[status] || status;
-      var color = STATUS_COLORS[status] || "var(--app-secondary-foreground,#8b949e)";
       var gone = f.exists === false || status === "deleted";
       var rel = typeof f.rel === "string" && f.rel ? f.rel : f.abs;
 
@@ -419,7 +438,7 @@
         label + ": " + f.abs + (gone ? "" : "\nClick opens the file; Review shows its diff")
       );
 
-      row.appendChild(dot(color));
+      row.appendChild(statusIcon(status));
 
       var name = el("span", {
         flex: "1 1 auto",
