@@ -15,9 +15,17 @@
  * declared type — `mainThreadWebview-claudeVSCodePanel` — so both spellings
  * are accepted; `describeSessionTabTypes` is the tripwire if that format
  * changes again.
+ *
+ * The cap is per project: the sidebar's list can open a session of any
+ * project into this window, and the tab API offers no way to tell those tabs
+ * apart, so a tab is attributed by joining its label against the titles of
+ * the transcripts under this window's workspace folders
+ * (`session-titles.ts` / `projects.ts`). Unattributable tabs are never
+ * counted and never closed.
  */
 import * as vscode from "vscode";
 import type { Log } from "../log";
+import { matchesTitle } from "../session-titles";
 import { victimsOf } from "./select";
 
 /** The official conversation panel's declared webview view type. */
@@ -54,6 +62,12 @@ export function describeSessionTabTypes(): string {
 export interface SessionTabsOptions {
   /** How many session tabs may stay open; 0 turns the cap off. */
   cap: () => number;
+  /**
+   * Titles of the conversations that belong to this window's workspace
+   * folders, or `null` when they cannot be determined. Only attributed tabs
+   * count toward the cap; `null` closes nothing.
+   */
+  titles: () => string[] | null;
   log: Log;
 }
 
@@ -66,7 +80,7 @@ export interface SessionTabsOptions {
  * cannot know which restored tab is the least recently used, so it closes
  * nothing on a guess; a window load never rearranges tabs by itself.
  */
-export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Disposable {
+export function watchSessionTabs({ cap, titles, log }: SessionTabsOptions): vscode.Disposable {
   // The tab API exposes no recency and Tab objects cannot be compared across
   // events, so ordering is ours: a counter bumped when a tab opens or becomes
   // active. A Map (not a WeakMap) because the policy has to enumerate it;
@@ -75,6 +89,7 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
   let tick = 0;
   let closing = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let loggedIdle: string | number | null = null;
 
   const isSession = (tab: vscode.Tab): boolean =>
     tab.input instanceof vscode.TabInputWebview && isSessionViewType(tab.input.viewType);
@@ -97,8 +112,23 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
   const enforce = async (): Promise<void> => {
     if (closing) return;
     const limit = cap();
-    const tabs = sessionTabs();
 
+    // Attribution first: without a title index for this workspace nothing may
+    // be closed, because a session tab could belong to any project.
+    const known = titles();
+    if (known === null || known.length === 0) {
+      const reason =
+        known === null
+          ? "transcript index unavailable (~/.claude/projects missing)"
+          : "no transcripts found for this workspace yet";
+      if (loggedIdle !== reason) {
+        log(`session-tab cap idle: ${reason}`);
+        loggedIdle = reason;
+      }
+      return;
+    }
+
+    const tabs = sessionTabs();
     if (tabs.length === 0) {
       // A touch scheduled this pass, yet no tab matched. That is a detection
       // failure, not an empty desk: say what the webview tabs call themselves.
@@ -109,7 +139,18 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
       return;
     }
 
-    const facts = tabs.map((tab, index) => ({
+    // Only tabs whose conversation lives in this workspace count. Sessions of
+    // other projects opened from the global list are neither counted nor
+    // closed; an unattributable tab is left alone rather than guessed at.
+    const own = tabs.filter((tab) => matchesTitle(tab.label, known));
+    const foreign = tabs.length - own.length;
+    if (foreign > 0 && foreign !== loggedIdle) {
+      log(`${foreign} session tab(s) belong to other projects; left alone`);
+      loggedIdle = foreign;
+    }
+    if (own.length === 0) return;
+
+    const facts = own.map((tab, index) => ({
       index,
       lastUsed: lastUsed.get(tab) ?? 0,
       isActive: tab.isActive,
@@ -119,29 +160,33 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
       soleInGroup: tab.group.tabs.length === 1,
     }));
 
-    const victims = victimsOf(facts, limit).map((index) => tabs[index]);
+    const victims = victimsOf(facts, limit).map((index) => own[index]);
     if (victims.length === 0) {
       // Only reachable when every tab is protected; say why once, so an
       // all-pinned pile is a log line rather than silence.
-      const tally = new Map<string, number>();
-      for (const f of facts) {
-        const reason = f.isActive
-          ? "active"
-          : f.isPinned
-            ? "pinned"
-            : f.isPreview
-              ? "preview"
-              : f.isDirty
-                ? "dirty"
-                : "sole in group";
-        tally.set(reason, (tally.get(reason) ?? 0) + 1);
+      if (loggedIdle !== "protected") {
+        const tally = new Map<string, number>();
+        for (const f of facts) {
+          const reason = f.isActive
+            ? "active"
+            : f.isPinned
+              ? "pinned"
+              : f.isPreview
+                ? "preview"
+                : f.isDirty
+                  ? "dirty"
+                  : "sole in group";
+          tally.set(reason, (tally.get(reason) ?? 0) + 1);
+        }
+        log(
+          `session tabs over cap: ${own.length} open (cap ${limit}), nothing closable — ` +
+            [...tally].map(([reason, n]) => `${reason}×${n}`).join(", "),
+        );
+        loggedIdle = "protected";
       }
-      log(
-        `session tabs over cap: ${tabs.length} open (cap ${limit}), nothing closable — ` +
-          [...tally].map(([reason, n]) => `${reason}×${n}`).join(", "),
-      );
       return;
     }
+    loggedIdle = null;
 
     closing = true;
     try {

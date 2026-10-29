@@ -5,6 +5,12 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-10-30
+
+### Added
+
+- The session-tab cap is per project. The sidebar's list can open a session of any project into this window, and the tab API offers no per-tab project field, so a tab is attributed by joining its label against the titles of the local transcripts under this window's workspace folders (`~/.claude/projects/<escaped-cwd>/…`, read-only; the same title chain the official host resolves: custom title, ai title, summary, last prompt, first user message). Only attributed tabs count toward the cap and only they are closed; sessions of other projects and tabs that cannot be attributed are left alone. Worktree sessions of a workspace folder (`<folder>/.claude/worktrees/…`) count as that folder's project.
+
 ## [0.2.2] - 2026-10-30
 
 ### Fixed

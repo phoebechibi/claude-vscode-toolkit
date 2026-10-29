@@ -11,9 +11,11 @@ mkdir -p .artifacts
 ESBUILD="../node_modules/.bin/esbuild"
 [ -x "$ESBUILD" ] || { echo "esbuild missing: npm install first"; exit 1; }
 
-# The policy module has no `vscode` import, so it bundles standalone.
+# The policy and title modules have no `vscode` import, so they bundle standalone.
 "$ESBUILD" ../src/session-tabs/select.ts --format=cjs --platform=node \
   --outfile=.artifacts/select.js --log-level=error || exit 1
+"$ESBUILD" ../src/session-titles.ts --format=cjs --platform=node \
+  --outfile=.artifacts/titles.js --log-level=error || exit 1
 
 filter="${1:-}"
 fail=0

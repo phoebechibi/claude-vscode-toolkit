@@ -52,6 +52,8 @@ The placeholder appears in both modes; Group mode uses the row's name span, Time
 
 Keeps at most `claudeUiTweaks.maxOpenSessionTabs` session tabs open (default 3). When you open one tab too many, the least recently active session tabs are closed until the count fits — the ones you have not looked at in the longest time go first.
 
+The cap is per project. The session list can open a session of any project into this window, and a tab carries no project marker of its own, so a tab is attributed by joining its label against the titles of the local transcripts that belong to this window's workspace folders (`~/.claude/projects/<escaped-folder>/…`, read from disk only, never written). The title chain is the one the official host itself resolves: a custom title ("rename session"), an ai title, a summary, the last prompt, or the first user message. Sessions of other projects, and tabs whose title cannot be attributed, are never counted and never closed. Worktree sessions of a workspace folder (`<folder>/.claude/worktrees/…`) count as that folder's project.
+
 This part of the extension patches nothing. It watches the public tab API (`vscode.window.tabGroups`), recognises a session tab by the official conversation panel's webview view type (`claudeVSCodePanel`, which the tab API reports with the main process's `mainThreadWebview-` handle prefix — both spellings are accepted), and applies immediately — changing the setting or the master switch takes effect without a reload.
 
 Tabs in use are never closed:
@@ -60,7 +62,7 @@ Tabs in use are never closed:
 - pinned, preview and dirty tabs;
 - a tab that is alone in its editor group, because closing it would close the group and rearrange the window.
 
-Only session tabs count. Other editors, the session manager panel in the sidebar, and the plan preview are untouched, and other settings such as `workbench.editor.limit.*` keep working beside it.
+Only session tabs of the current window's project count. Other editors, the session manager panel in the sidebar, the plan preview, and other projects' session tabs are untouched, and other settings such as `workbench.editor.limit.*` keep working beside it.
 
 Enforcing starts the next time you touch a session tab — opening one, or bringing an already-open one to the front from the session list, which creates no `opened` event of its own. Tabs that are already open when the window loads are left alone until then, so a reload never closes tabs on its own. Setting the cap to `0` turns it off.
 
@@ -124,7 +126,7 @@ All settings live under `claudeUiTweaks`. Changing any of them re-applies or rem
 | `claudeUiTweaks.modeSwitcher` | `true` | Add the Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date. A reload is required after changing this. |
 | `claudeUiTweaks.defaultMode` | `"timeline"` | Which grouping mode the session manager starts in: `"timeline"` (group sessions by date) or `"group"` (use the panel's own session groups). Can be switched in the panel at any time. A reload is required after changing this. |
 | `claudeUiTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
-| `claudeUiTweaks.maxOpenSessionTabs` | `3` | Close the least recently active session tabs when more than this many are open. Active, pinned, preview and dirty tabs and tabs alone in their group are never closed; other editors do not count; `0` turns the cap off. Applies without a reload. |
+| `claudeUiTweaks.maxOpenSessionTabs` | `3` | Close the least recently active session tabs when more than this many are open. Only tabs of the current window's project(s) count — other projects' sessions are untouched — and active, pinned, preview and dirty tabs and tabs alone in their group are never closed; other editors do not count; `0` turns the cap off. Applies without a reload. |
 | `claudeUiTweaks.workbenchLayout` | `false` | Pin the primary side bar right and the secondary side bar left, then write a marked flat-border block into VS Code's workbench stylesheet and update `product.json`'s checksum. Changes the window layout, needs a writable installation, and only takes full effect after quitting and reopening VS Code. Turning it off does not move the side bars back. |
 
 ## Install and requirements
@@ -152,6 +154,7 @@ Files read:
 - The installed official extension's `webview/index.js`, located through the VS Code Extension API (no folder scan).
 - VS Code configuration values for `claudeUiTweaks.*`.
 - Which editor tabs are Claude Code sessions — their webview view type and title, read through the public tab API to enforce the open-session-tab cap. Titles appear only in the output channel.
+- The transcripts of this window's workspace folders under `~/.claude/projects/<escaped-folder>/`, read-only, head and tail windows per file, to attribute session tabs to the current project for the open-session-tab cap. Never written to.
 
 Files written:
 
@@ -169,6 +172,7 @@ What it relies on:
 - The official extension id `anthropic.claude-code`, resolved through `vscode.extensions.getExtension`, and the `webview/index.js` inside its extension path.
 - The webview bundle exposing `window.IS_SESSION_LIST_ONLY === true` on the session-list page; the payload does nothing on any other page.
 - The conversation panel's webview view type `claudeVSCodePanel`, which is how the open-session-tab cap recognises session tabs. The tab API reports it with the main process's `mainThreadWebview-` handle prefix; both spellings are accepted. If the type changes, the watcher sees no session tabs and the cap stops applying — without touching anything else. **UI Tweaks: Check Compatibility** prints the view types it actually sees, so this names itself rather than failing silently.
+- The transcript store under `~/.claude/projects` for the open-session-tab cap's project attribution: directory names are workspace paths with non-alphanumerics escaped to dashes, and titles are resolved from the transcript's own entries (custom title, ai title, summary, last prompt, first user message). If the store's layout changes, tabs become unattributable and the cap goes idle — logged, and nothing is closed.
 - The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`.
 - The host's `[data-status-dot]` marker for real status lights.
 - Group headers labelled `title="Expand …"` / `title="Collapse …"`, which are clicked programmatically to reveal collapsed sections in Timeline mode.
