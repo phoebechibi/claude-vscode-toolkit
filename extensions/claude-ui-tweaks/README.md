@@ -62,7 +62,7 @@ Tabs in use are never closed:
 
 Only session tabs count. Other editors, the session manager panel in the sidebar, and the plan preview are untouched, and other settings such as `workbench.editor.limit.*` keep working beside it.
 
-Enforcing starts on the next session tab you open. Tabs that are already open when the window loads (or when you raise the limit) are left alone until then, so a reload never closes tabs on its own. Setting the cap to `0` turns it off.
+Enforcing starts the next time you touch a session tab — opening one, or bringing an already-open one to the front from the session list, which creates no `opened` event of its own. Tabs that are already open when the window loads are left alone until then, so a reload never closes tabs on its own. Setting the cap to `0` turns it off.
 
 A closed session is not deleted: it stays in the session manager panel and can be reopened from there. A session that was in the middle of a response, though, loses that response when its tab closes — keep the cap above the number of sessions you keep running.
 

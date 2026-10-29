@@ -5,6 +5,13 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-10-30
+
+### Fixed
+
+- The session-tab cap now also enforces when a session tab is brought to the front, not only when a new one is created. Opening a session from the session list usually re-reveals its existing tab — a `changed` event, not an `opened` one — so a pile of already-open sessions grew past the cap without ever triggering a close. Tabs restored when the window loads are still left alone until you touch one.
+- The watcher logs the webview view types it sees on registration, and logs when a pass finds every tab protected (naming the reasons) or a close is refused, so a quiet cap is diagnosable from the output channel.
+
 ## [0.2.0] - 2026-10-30
 
 ### Added
