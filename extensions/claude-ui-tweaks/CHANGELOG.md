@@ -5,6 +5,12 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-10-30
+
+### Fixed
+
+- The session-tab cap never matched any session: the tab API reports webview tabs by the main process's handle (`mainThreadWebview-claudeVSCodePanel`), not the bare view type the panel is created with (`claudeVSCodePanel`), so the watcher counted zero session tabs no matter how many were open. Both spellings are accepted now, and the compatibility command and the activation log report the view types actually seen, so a future format change names itself instead of failing silently.
+
 ## [0.2.1] - 2026-10-30
 
 ### Fixed

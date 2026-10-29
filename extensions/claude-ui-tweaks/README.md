@@ -52,7 +52,7 @@ The placeholder appears in both modes; Group mode uses the row's name span, Time
 
 Keeps at most `claudeUiTweaks.maxOpenSessionTabs` session tabs open (default 3). When you open one tab too many, the least recently active session tabs are closed until the count fits — the ones you have not looked at in the longest time go first.
 
-This part of the extension patches nothing. It watches the public tab API (`vscode.window.tabGroups`), recognises a session tab by the official conversation panel's webview view type (`claudeVSCodePanel`), and applies immediately — changing the setting or the master switch takes effect without a reload.
+This part of the extension patches nothing. It watches the public tab API (`vscode.window.tabGroups`), recognises a session tab by the official conversation panel's webview view type (`claudeVSCodePanel`, which the tab API reports with the main process's `mainThreadWebview-` handle prefix — both spellings are accepted), and applies immediately — changing the setting or the master switch takes effect without a reload.
 
 Tabs in use are never closed:
 
@@ -168,7 +168,7 @@ What it relies on:
 
 - The official extension id `anthropic.claude-code`, resolved through `vscode.extensions.getExtension`, and the `webview/index.js` inside its extension path.
 - The webview bundle exposing `window.IS_SESSION_LIST_ONLY === true` on the session-list page; the payload does nothing on any other page.
-- The conversation panel's webview view type `claudeVSCodePanel`, which is how the open-session-tab cap recognises session tabs. If the type changes, the watcher sees no session tabs and the cap stops applying — without touching anything else.
+- The conversation panel's webview view type `claudeVSCodePanel`, which is how the open-session-tab cap recognises session tabs. The tab API reports it with the main process's `mainThreadWebview-` handle prefix; both spellings are accepted. If the type changes, the watcher sees no session tabs and the cap stops applying — without touching anything else. **UI Tweaks: Check Compatibility** prints the view types it actually sees, so this names itself rather than failing silently.
 - The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`.
 - The host's `[data-status-dot]` marker for real status lights.
 - Group headers labelled `title="Expand …"` / `title="Collapse …"`, which are clicked programmatically to reveal collapsed sections in Timeline mode.

@@ -8,16 +8,48 @@
  * dependency on how the official extension lays out its panel — and an
  * official update can only change which tabs exist, never break the watcher.
  *
- * The tab is a Claude session when its webview input uses the official
- * panel's view type, `claudeVSCodePanel` (the plan preview, `claudePlanPreview`,
- * is a different type and is never touched).
+ * The tab is a Claude session when its webview input reports the official
+ * conversation panel's type, `claudeVSCodePanel` (the plan preview,
+ * `claudePlanPreview`, is a different type and is never touched). The tab API
+ * reports webview inputs by the main process's handle, which prefixes the
+ * declared type — `mainThreadWebview-claudeVSCodePanel` — so both spellings
+ * are accepted; `describeSessionTabTypes` is the tripwire if that format
+ * changes again.
  */
 import * as vscode from "vscode";
 import type { Log } from "../log";
 import { victimsOf } from "./select";
 
-/** The official conversation panel's webview view type. */
+/** The official conversation panel's declared webview view type. */
 const VIEW_TYPE = "claudeVSCodePanel";
+/**
+ * How the tab API actually spells it: the main process's webview handle, not
+ * the type the panel was created with. Accept both.
+ */
+const HANDLE_PREFIX = "mainThreadWebview-";
+
+function isSessionViewType(viewType: string): boolean {
+  return viewType === VIEW_TYPE || viewType === HANDLE_PREFIX + VIEW_TYPE;
+}
+
+/**
+ * Every webview view type currently open, as the tab API reports it, with
+ * counts. One line at registration and in the compatibility command: if the
+ * cap ever goes quiet again, this is the line that says what the tabs call
+ * themselves now.
+ */
+export function describeSessionTabTypes(): string {
+  const types = new Map<string, number>();
+  for (const group of vscode.window.tabGroups.all) {
+    for (const tab of group.tabs) {
+      if (tab.input instanceof vscode.TabInputWebview) {
+        types.set(tab.input.viewType, (types.get(tab.input.viewType) ?? 0) + 1);
+      }
+    }
+  }
+  const parts = [...types].map(([type, n]) => `${type}×${n}`);
+  return parts.length > 0 ? parts.join(", ") : "no webview tabs open";
+}
 
 export interface SessionTabsOptions {
   /** How many session tabs may stay open; 0 turns the cap off. */
@@ -45,7 +77,7 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const isSession = (tab: vscode.Tab): boolean =>
-    tab.input instanceof vscode.TabInputWebview && tab.input.viewType === VIEW_TYPE;
+    tab.input instanceof vscode.TabInputWebview && isSessionViewType(tab.input.viewType);
 
   const sessionTabs = (): vscode.Tab[] => {
     const tabs: vscode.Tab[] = [];
@@ -55,22 +87,7 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
     return tabs;
   };
 
-  // One line per registration naming every webview view type currently open.
-  // If the official build renames its panel type, this is where the cap going
-  // quiet shows: the session count reads 0 instead of silently never firing.
-  const describeViewTypes = (): string => {
-    const types = new Map<string, number>();
-    for (const group of vscode.window.tabGroups.all) {
-      for (const tab of group.tabs) {
-        if (tab.input instanceof vscode.TabInputWebview) {
-          types.set(tab.input.viewType, (types.get(tab.input.viewType) ?? 0) + 1);
-        }
-      }
-    }
-    const parts = [...types].map(([type, n]) => `${type}×${n}`);
-    return parts.length > 0 ? parts.join(", ") : "no webview tabs open";
-  };
-  log(`session tab detection: ${describeViewTypes()}`);
+  log(`session tab detection: ${describeSessionTabTypes()}`);
 
   /**
    * One pass. Debounced, and the close awaits settle first: the host opens a
@@ -81,6 +98,17 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
     if (closing) return;
     const limit = cap();
     const tabs = sessionTabs();
+
+    if (tabs.length === 0) {
+      // A touch scheduled this pass, yet no tab matched. That is a detection
+      // failure, not an empty desk: say what the webview tabs call themselves.
+      const webviewTypes = describeSessionTabTypes();
+      if (webviewTypes !== "no webview tabs open") {
+        log(`session-tab cap found no session tabs; webview types seen: ${webviewTypes}`);
+      }
+      return;
+    }
+
     const facts = tabs.map((tab, index) => ({
       index,
       lastUsed: lastUsed.get(tab) ?? 0,

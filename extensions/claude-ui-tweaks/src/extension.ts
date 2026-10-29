@@ -25,7 +25,7 @@
 import * as vscode from "vscode";
 import { offerReload, offerRestart } from "./notify";
 import * as sessionPatch from "./session-patch/install";
-import { watchSessionTabs } from "./session-tabs/watch";
+import { describeSessionTabTypes, watchSessionTabs } from "./session-tabs/watch";
 import {
   CFG,
   DEFAULT_MODE,
@@ -130,7 +130,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       void vscode.window.showInformationMessage("UI Tweaks: re-synced.");
     }),
     vscode.commands.registerCommand(`${CFG}.checkCompatibility`, () =>
-      sessionPatch.checkCompatibility(context, log, describeWorkbench),
+      sessionPatch.checkCompatibility(context, log, () => {
+        log(`session tabs: ${describeSessionTabTypes()}`);
+        return describeWorkbench();
+      }),
     ),
     vscode.commands.registerCommand(`${CFG}.repairWorkbench`, () => {
       // Respect the switch: a command must not write to the installation while

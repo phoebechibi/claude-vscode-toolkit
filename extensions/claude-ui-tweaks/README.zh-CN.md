@@ -52,7 +52,7 @@
 
 最多保留 `claudeUiTweaks.maxOpenSessionTabs` 个会话标签页（默认 3）。当你打开超出上限的一个时，最近最少活跃的会话标签页会被关闭，直到数量重新符合上限——最久没看过的先关闭。
 
-这一部分不做任何补丁：它监视公开的标签页 API（`vscode.window.tabGroups`），通过官方会话面板的 webview view type（`claudeVSCodePanel`）识别会话标签页，并且立即生效——修改设置或总开关都不需要重载。
+这一部分不做任何补丁：它监视公开的标签页 API（`vscode.window.tabGroups`），通过官方会话面板的 webview view type（`claudeVSCodePanel`——标签页 API 会以主进程的 `mainThreadWebview-` 句柄前缀报告它，两种写法都接受）识别会话标签页，并且立即生效——修改设置或总开关都不需要重载。
 
 正在使用的标签页永远不会被关闭：
 
