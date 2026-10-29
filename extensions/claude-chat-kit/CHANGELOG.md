@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.76] - 2026-10-30
+
+### Fixed
+
+- **A restored thinking-only fold now says what the block inside it says.**
+  The bare "Thinking" survived 0.11.74 because the host's fold builder reads
+  the duration off its own wrapper shape (`block.durationMillis` on the
+  `{content:…}` wrapper), while the bridge had written it onto the raw block
+  — the wrapper construction does not carry it across, so the sum stayed
+  empty and the generic label returned. Rather than chase the wrapper, the
+  fold dressing now sums the durations itself, under either name and either
+  shape: one block reads "Thought for 568ms", several read "Thought N
+  times", and a fold with no duration anywhere keeps the official label.
+
+- **Every fold row publishes its measured line, mark or not.** The row-level
+  `--cc-mark-top` was only set when a glyph was installed, so a
+  thinking-only fold — the one row shape that got no mark — also had no
+  measurement, and its hover chevron fell back to the fixed offset. The
+  measurement now runs for every fold row, and thinking-only folds gain the
+  brain mark their inner block already had.
+
 ## [0.11.75] - 2026-10-30
 
 ### Fixed

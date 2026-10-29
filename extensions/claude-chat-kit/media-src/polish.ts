@@ -421,25 +421,10 @@ function ensureMark(row: HTMLElement, key: string | null, state: string): void {
   }
   const cls = "cc-mark" + (state ? " cc-mark-" + state : "");
   if (mark.getAttribute("class") !== cls) mark.setAttribute("class", cls);
-  // Centre the mark on the row's own text line. Rows do not share geometry —
-  // the fold header centres its label in a taller row, tool rows and thinking
-  // rows pad differently — so a fixed offset drifts off the line. Measure the
-  // text element and pin the mark to it; the CSS top stays as the fallback
-  // for rows that measure to nothing.
-  const text =
-    row.querySelector("[class*='toolNameText_'],label,[class*='thinkingToggle_'],[class*='thinkingSummary_']");
-  if (text) {
-    const r = row.getBoundingClientRect();
-    const t = text.getBoundingClientRect();
-    if (t.height > 0 && r.height > 0) {
-      const top = Math.round((t.top - r.top + t.height / 2 - 6.5) * 2) / 2;
-      (mark as HTMLElement).style.top = top + "px";
-      // The hover chevron is a pseudo-element, so it cannot be measured —
-      // but it can read a custom property. Publish the same line here and
-      // both marks share it whatever the row's shape.
-      row.style.setProperty("--cc-mark-top", top + "px");
-    }
-  }
+  // Centre the mark on the row's own text line; publishLine also hands the
+  // same offset to the hover chevron through the row's custom property.
+  const top = publishLine(row);
+  if (top !== null) (mark as HTMLElement).style.top = top + "px";
 }
 
 // A row's mark: the attention states outrank the family glyph — a failed row
@@ -478,7 +463,19 @@ function injectMarkStyle(): void {
 // fiber (props.fold for the focus fold row; an ancestor's fold array for the
 // collapsed header). A fold the walk cannot reach keeps the official label.
 
-type FoldMsg = { msg?: { type?: string; content?: Array<{ content?: { type?: string; name?: string; input?: { file_path?: string } } }> } };
+type FoldMsg = {
+  msg?: {
+    type?: string;
+    content?: Array<{
+      content?: { type?: string; name?: string; input?: { file_path?: string } };
+      // Host records wrap blocks as {content:...}; our restored records keep
+      // them raw. Both shapes reach a fold, so the fields sit on either.
+      type?: string;
+      durationMillis?: number;
+      thinkingDurationMs?: number;
+    }>;
+  };
+};
 type FoldLike = { messages?: FoldMsg[]; toolCallCount?: number; errorCount?: number };
 
 const FOLD_FAMILY: Array<[RegExp, string]> = [
@@ -612,11 +609,69 @@ function foldForRow(el: Element, headerIndex: number): FoldLike | null {
 // through React, which restores them on re-render; the scan runs again and
 // writes only when the text differs, so the two reach agreement instead of
 // fighting.
+// Sums the thinking durations a fold carries. Restored records keep the
+// duration under our field name on a raw block; live records keep it under
+// the host's name on a wrapped block — the host's own fold builder reads
+// only the wrapped shape, which is why a restored thinking-only fold can
+// still say a bare "Thinking" after the bridge feeds it durationMillis.
+function foldThinking(fold: FoldLike): { ms: number; blocks: number } {
+  const messages = fold && Array.isArray(fold.messages) ? fold.messages : [];
+  let ms = 0;
+  let blocks = 0;
+  for (const entry of messages) {
+    const msg = entry && entry.msg;
+    if (!msg || msg.type !== "assistant" || !Array.isArray(msg.content)) continue;
+    for (const block of msg.content) {
+      const raw = block && block.content ? block.content : block;
+      if (!raw || (raw.type !== "thinking" && raw.type !== "redacted_thinking")) continue;
+      blocks++;
+      ms += Number(raw.durationMillis) || Number(raw.thinkingDurationMs) || 0;
+    }
+  }
+  return { ms, blocks };
+}
+
+// Centre line helper: measures the row's text and publishes --cc-mark-top so
+// the hover chevron (a pseudo-element that cannot be measured) shares the
+// line. Returns the offset for callers that also position a real mark.
+function publishLine(row: HTMLElement): number | null {
+  const text =
+    row.querySelector("[class*='toolNameText_'],label,[class*='thinkingToggle_'],[class*='thinkingSummary_']");
+  if (!text) return null;
+  const r = row.getBoundingClientRect();
+  const t = text.getBoundingClientRect();
+  if (!(t.height > 0 && r.height > 0)) return null;
+  const top = Math.round((t.top - r.top + t.height / 2 - 6.5) * 2) / 2;
+  row.style.setProperty("--cc-mark-top", top + "px");
+  return top;
+}
+
 function dressFoldRow(row: HTMLElement, headerIndex: number): void {
   const fold = foldForRow(row, headerIndex);
-  if (!fold) return;
-  const sentence = foldSentence(fold);
+  if (!fold) {
+    publishLine(row);
+    return;
+  }
+  let sentence = foldSentence(fold);
   const label = row.querySelector("label");
+  if (!sentence) {
+    // A thinking-only fold: no tool_use blocks, so the verb sentence has
+    // nothing to say and the host's own label falls back to a bare
+    // "Thinking" whenever its wrapped duration never arrives — which is the
+    // rule, not the exception, for restored runs. Sum the durations here
+    // under either name and say what the block inside says.
+    const think = foldThinking(fold);
+    if (think.blocks === 1 && think.ms > 0) {
+      sentence = "Thought for " + (think.ms < 1000 ? Math.round(think.ms) + "ms" : Math.round(think.ms / 1000) + "s");
+    } else if (think.blocks > 1) {
+      sentence = "Thought " + think.blocks + " times";
+    }
+    if (sentence && label && label.textContent !== sentence) label.textContent = sentence;
+    if (think.blocks > 0) {
+      if (row.dataset.ccRow !== "think") row.dataset.ccRow = "think";
+      markRow(row);
+    }
+  }
   if (sentence && label && label.textContent !== sentence) label.textContent = sentence;
   if (sentence) {
     // The count is now inside the sentence: the collapsed header keeps a bare
@@ -631,6 +686,8 @@ function dressFoldRow(row: HTMLElement, headerIndex: number): void {
     if (kind && row.dataset.ccTool !== kind) row.dataset.ccTool = kind;
     markRow(row);
   }
+  // Whatever the label says, the hover chevron needs the measured line.
+  publishLine(row);
 }
 
 function isMarkdownRoot(el: Element): boolean {
