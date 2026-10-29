@@ -52,7 +52,7 @@
 
 最多保留 `claudeUiTweaks.maxOpenSessionTabs` 个会话标签页（默认 3）。当你打开超出上限的一个时，最近最少活跃的会话标签页会被关闭，直到数量重新符合上限——最久没看过的先关闭。
 
-上限按项目区分。会话列表可以把任何项目的会话开进当前窗口，而标签页本身不带项目标记，因此扩展通过"标签页标题 ↔ 本窗口工作区文件夹的本地会话记录标题"来归属标签页（只读 `~/.claude/projects/<转义文件夹>/…`，从不写入）。标题解析链与官方宿主一致：自定义标题（重命名）、ai 标题、摘要、最后一次提问、首条用户消息。其他项目的会话，以及无法归属的标签页，既不计入上限也绝不会被关闭。某个工作区文件夹的 worktree 会话（`<文件夹>/.claude/worktrees/…`）算作该项目。
+上限按窗口区分，而窗口即项目：会话管理器的列表按窗口的工作区文件夹查询，因此一个窗口能持有的会话标签页就是该项目的会话。其他项目的窗口永远不会被影响。
 
 这一部分不做任何补丁：它监视公开的标签页 API（`vscode.window.tabGroups`），通过官方会话面板的 webview view type（`claudeVSCodePanel`——标签页 API 会以主进程的 `mainThreadWebview-` 句柄前缀报告它，两种写法都接受）识别会话标签页，并且立即生效——修改设置或总开关都不需要重载。
 
@@ -62,7 +62,7 @@
 - 已固定（pinned）、预览（preview）或有未保存更改（dirty）的标签页；
 - 独自占据一个编辑器分组的标签页，因为关闭它会把整个分组一起关掉，打乱窗口布局。
 
-只有属于当前窗口项目的会话标签页计入上限。其他编辑器、侧边栏中的会话管理面板、plan 预览，以及其他项目的会话标签页，都不受影响；`workbench.editor.limit.*` 等其他设置也可以与它同时工作。
+只有会话标签页计入上限。其他编辑器、侧边栏中的会话管理面板、plan 预览都不受影响；`workbench.editor.limit.*` 等其他设置也可以与它同时工作。
 
 强制执行从你下一次触碰会话标签页开始——打开一个新的，或从会话列表把一个已打开的标签页带到前台（后者本身不会产生任何 `opened` 事件）。窗口加载时已经打开的标签页在那之前不会被改动，因此重载窗口本身绝不会关闭标签页。把上限设为 `0` 即可关闭该功能。
 
@@ -107,7 +107,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 | `claudeUiTweaks.defaultMode` | `"timeline"` | 会话管理器启动时使用的分组模式：`"timeline"`（按日期分组会话）或 `"group"`（使用面板自己的会话分组）。可以随时在面板中切换。更改后需要重载。 |
 | `claudeUiTweaks.workbenchLayout` | `false` | 默认关闭。开启后会改变窗口布局（primary 侧边栏固定右侧、secondary 固定左侧），并写入你的 VS Code 安装目录：向 workbench 样式表追加一段带标记的扁平边框样式，同时修改 `product.json` 的校验和。需要可写的安装目录，且必须完全退出并重新打开 VS Code 才生效；每次 VS Code 更新都会覆盖，直到扩展下次启动重新应用。关闭后会恢复样式和校验和，但不会把侧边栏移回原位。 |
 | `claudeUiTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
-| `claudeUiTweaks.maxOpenSessionTabs` | `3` | 当前项目打开的会话标签页超过该数量时，关闭其中最近最少活跃的那些。只有属于本窗口工作区文件夹的会话计入——其他项目的会话不受影响；激活中、已固定、预览、有未保存更改以及独占一个分组的标签页永远不会被关闭；其他编辑器不计入；`0` 关闭该功能。立即生效，无需重载。 |
+| `claudeUiTweaks.maxOpenSessionTabs` | `3` | 打开的会话标签页超过该数量时，关闭其中最近最少活跃的那些。一个窗口的会话标签页就是该窗口项目的会话，因此每个窗口只管理自己，其他窗口不受影响；激活中、已固定、预览、有未保存更改以及独占一个分组的标签页永远不会被关闭；其他编辑器不计入；`0` 关闭该功能。立即生效，无需重载。 |
 
 ## 安装与要求
 
@@ -134,7 +134,6 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - 已安装官方扩展的 `webview/index.js`，通过 VS Code Extension API 定位（不再扫描目录）。
 - `claudeUiTweaks.*` 的 VS Code 配置值。
 - 哪些编辑器标签页是 Claude Code 会话——通过公开的标签页 API 读取它们的 webview view type 和标题，用于执行打开的会话标签页上限。标题只会出现在输出通道中。
-- 本窗口工作区文件夹在 `~/.claude/projects/<转义文件夹>/` 下的会话记录——只读，每个文件只读头部和尾部窗口，用于把会话标签页归属到当前项目。绝不写入。
 
 写入的文件：
 
@@ -152,7 +151,6 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - 官方扩展 id `anthropic.claude-code`（通过 `vscode.extensions.getExtension` 解析）及其扩展路径中的 `webview/index.js`。
 - webview bundle 在会话列表页面上暴露 `window.IS_SESSION_LIST_ONLY === true`；载荷在任何其他页面上都不做任何事。
 - 会话面板的 webview view type `claudeVSCodePanel`，打开的会话标签页上限据此识别会话标签页。标签页 API 会以主进程的 `mainThreadWebview-` 句柄前缀报告它，两种写法都接受。如果该类型发生变化，监视器就看不到会话标签页，上限随之不再生效——不会影响其他任何东西。**UI Tweaks: Check Compatibility** 会打印实际看到的 view type，因此这种变化会自己暴露，而不是静默失效。
-- `~/.claude/projects` 下的会话记录存储，用于打开的会话标签页上限的项目归属：目录名是工作区路径转义（非字母数字替换为短横线）后的结果，标题从记录自身的条目解析（自定义标题、ai 标题、摘要、最后一次提问、首条用户消息）。如果该存储的布局变化，标签页将无法归属，上限进入空闲——会写日志，且不会关闭任何东西。
 - 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`。
 - 宿主用于真实状态灯的 `[data-status-dot]` 标记。
 - 标记为 `title="Expand …"` / `title="Collapse …"` 的分组标题，在 Timeline 模式下会以程序方式点击它们来展开折叠的区块。

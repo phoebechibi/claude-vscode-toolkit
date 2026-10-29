@@ -5,6 +5,14 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-10-30
+
+### Fixed
+
+- The session-tab cap counts every session tab of the window again. The 0.3.0 transcript-title attribution misclassified the common case: a brand-new session has no transcript yet, so its tab shows the placeholder title and matched nothing, and was counted as "another project" and never closed. The window is already the project boundary — the official session list queries sessions by the window's workspace folder, so a window's session tabs are that project's — and the tab API is per window anyway, so attribution added nothing but failure. (Transcript titles were also an unsafe join: the host mirrors titles into stub files of other candidate project dirs, so one title can live in two projects.)
+- The output channel no longer reports "over cap" when the count is exactly at the cap.
+- Removed the `~/.claude/projects` reads that 0.3.0 introduced; the extension no longer reads anything outside its own folder, the official extension's bundle, and VS Code's own stylesheet.
+
 ## [0.3.0] - 2026-10-30
 
 ### Added

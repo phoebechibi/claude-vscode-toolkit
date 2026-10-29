@@ -22,12 +22,9 @@
  * keys), `notify.ts` (the reload/restart prompts) and `log.ts` (the output
  * channel).
  */
-import * as os from "os";
-import * as path from "path";
 import * as vscode from "vscode";
 import { offerReload, offerRestart } from "./notify";
 import * as sessionPatch from "./session-patch/install";
-import { collectProjectTitles } from "./session-tabs/projects";
 import { describeSessionTabTypes, watchSessionTabs } from "./session-tabs/watch";
 import {
   CFG,
@@ -64,11 +61,6 @@ function syncTabWatch(): void {
   if (readEnabled() && cap > 0) {
     tabWatch = watchSessionTabs({
       cap: () => readMaxOpenSessionTabs(),
-      titles: () =>
-        collectProjectTitles(
-          (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
-          path.join(os.homedir(), ".claude", "projects"),
-        ),
       log,
     });
     log(`watching session tabs (cap ${cap})`);
