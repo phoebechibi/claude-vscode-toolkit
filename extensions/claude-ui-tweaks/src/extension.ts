@@ -22,9 +22,12 @@
  * keys), `notify.ts` (the reload/restart prompts) and `log.ts` (the output
  * channel).
  */
+import * as os from "os";
+import * as path from "path";
 import * as vscode from "vscode";
 import { offerReload, offerRestart } from "./notify";
 import * as sessionPatch from "./session-patch/install";
+import { latestWriteMsAgo, projectDirs } from "./session-tabs/activity";
 import { describeSessionTabTypes, watchSessionTabs } from "./session-tabs/watch";
 import {
   CFG,
@@ -59,8 +62,18 @@ function syncTabWatch(): void {
   tabWatch = undefined;
   const cap = readMaxOpenSessionTabs();
   if (readEnabled() && cap > 0) {
+    // A live turn appends to the session's transcript, so the newest mtime
+    // under this workspace's transcript directories is the "still running"
+    // signal the tab API lacks.
+    const projectsRoot = path.join(os.homedir(), ".claude", "projects");
+    const folders = () =>
+      (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
     tabWatch = watchSessionTabs({
       cap: () => readMaxOpenSessionTabs(),
+      projectWriteMsAgo: () => {
+        const dirs = projectDirs(folders(), projectsRoot);
+        return dirs.length === 0 ? null : latestWriteMsAgo(dirs, Date.now());
+      },
       log,
     });
     log(`watching session tabs (cap ${cap})`);

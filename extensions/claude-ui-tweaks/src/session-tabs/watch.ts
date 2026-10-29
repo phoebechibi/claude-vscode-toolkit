@@ -23,6 +23,12 @@
  * tried to attribute tabs by joining labels against transcript titles and
  * failed on the common case — a brand-new session has no transcript yet, so
  * its tab shows the placeholder title and can never match anything.
+ *
+ * The LRU has a blind spot the tab API cannot see: which session is still
+ * generating. A turn the user left running in the background keeps writing
+ * its transcript, so a freshly written transcript outranks recency — the
+ * pass defers and retries on a short cadence until the project goes quiet
+ * (`projectWriteMsAgo`, fed from session-tabs/activity.ts).
  */
 import * as vscode from "vscode";
 import type { Log } from "../log";
@@ -62,8 +68,20 @@ export function describeSessionTabTypes(): string {
 export interface SessionTabsOptions {
   /** How many session tabs may stay open; 0 turns the cap off. */
   cap: () => number;
+  /**
+   * Milliseconds since this project's newest transcript write, or `null` when
+   * unknown. A conversation in progress writes to its transcript constantly,
+   * so a fresh write means a session may be streaming and no tab may be
+   * closed until it goes quiet.
+   */
+  projectWriteMsAgo: () => number | null;
   log: Log;
 }
+
+/** A transcript written more recently than this means a turn may be live. */
+const BUSY_MS = 45_000;
+/** While over the cap and busy, re-check at this cadence instead of waiting for a touch. */
+const RETRY_MS = 8_000;
 
 /**
  * Watches tabs until disposed. Enforcing starts only after the user touches a
@@ -74,7 +92,11 @@ export interface SessionTabsOptions {
  * cannot know which restored tab is the least recently used, so it closes
  * nothing on a guess; a window load never rearranges tabs by itself.
  */
-export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Disposable {
+export function watchSessionTabs({
+  cap,
+  projectWriteMsAgo,
+  log,
+}: SessionTabsOptions): vscode.Disposable {
   // The tab API exposes no recency and Tab objects cannot be compared across
   // events, so ordering is ours: a counter bumped when a tab opens or becomes
   // active. A Map (not a WeakMap) because the policy has to enumerate it;
@@ -82,8 +104,24 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
   const lastUsed = new Map<vscode.Tab, number>();
   let tick = 0;
   let closing = false;
+  let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let lastIdleLog: string | null = null;
+
+  /**
+   * Over the cap with a turn still live: re-check on a short cadence instead
+   * of waiting for the next touch, so the cap resolves itself once the
+   * conversation goes quiet. Cleared by dispose and superseded by any
+   * touch-scheduled pass.
+   */
+  const armRetry = (): void => {
+    if (retryTimer || disposed) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      void enforce();
+    }, RETRY_MS);
+  };
 
   const isSession = (tab: vscode.Tab): boolean =>
     tab.input instanceof vscode.TabInputWebview && isSessionViewType(tab.input.viewType);
@@ -157,12 +195,34 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
       }
       return;
     }
+
+    // Never close a conversation that may still be streaming: a running turn
+    // keeps writing its transcript. This is the one protection that outranks
+    // the LRU — the tab the user left in the background can be the one doing
+    // the work. Wait and re-check instead.
+    const write = projectWriteMsAgo();
+    if (write !== null && write < BUSY_MS) {
+      const message = `session-tab cap deferred: a session of this project wrote its transcript ${Math.round(write / 1000)}s ago and may still be running`;
+      if (message !== lastIdleLog) {
+        log(message);
+        lastIdleLog = message;
+      }
+      armRetry();
+      return;
+    }
     lastIdleLog = null;
 
     closing = true;
     try {
       for (const tab of victims) {
         if (sessionTabs().length <= limit) break;
+        // A turn can start between the pass and this close; re-check per tab.
+        const writeNow = projectWriteMsAgo();
+        if (writeNow !== null && writeNow < BUSY_MS) {
+          log("session-tab cap deferred mid-pass: a session started producing output");
+          armRetry();
+          break;
+        }
         try {
           if (await vscode.window.tabGroups.close(tab, true)) {
             lastUsed.delete(tab);
@@ -215,10 +275,12 @@ export function watchSessionTabs({ cap, log }: SessionTabsOptions): vscode.Dispo
   });
 
   return new vscode.Disposable(() => {
+    disposed = true;
     listener.dispose();
-    if (timer) {
-      clearTimeout(timer);
-      timer = undefined;
+    for (const t of [timer, retryTimer]) {
+      if (t) clearTimeout(t);
     }
+    timer = undefined;
+    retryTimer = undefined;
   });
 }

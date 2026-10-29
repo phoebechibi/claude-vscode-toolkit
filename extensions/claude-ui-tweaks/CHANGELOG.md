@@ -5,6 +5,12 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-10-30
+
+### Fixed
+
+- A session that is still generating is never closed. The LRU could not see that a backgrounded tab was mid-turn and closed it when another session was opened; the tab API has no "running" signal, but a live conversation keeps appending to its transcript, so the cap now defers whenever this workspace's newest transcript write is under 45 seconds old (read-only mtime stat under `~/.claude/projects`), re-checks per tab during a pass, and retries on its own every 8 seconds while over the cap until the project goes quiet.
+
 ## [0.3.1] - 2026-10-30
 
 ### Fixed

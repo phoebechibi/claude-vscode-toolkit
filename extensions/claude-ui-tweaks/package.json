@@ -2,7 +2,7 @@
   "name": "claude-ui-tweaks",
   "displayName": "Claude UI Tweaks",
   "description": "Claude Code UI tweaks: a full-width Search button, a Group/Timeline session switch, aligned session rows, a cap on open session tabs, and optional flat workbench borders (VS Code native UI only).",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -56,7 +56,7 @@
           "type": "number",
           "default": 3,
           "minimum": 0,
-          "description": "When more session tabs are open than this, the least recently active ones are closed until the count fits. A window's session tabs are that window's project's sessions (the session list is scoped to the workspace folder), so each window manages only itself; other windows and other editors are untouched. Tabs in use are never closed: the active tab of any group, pinned, preview and dirty tabs, and a tab that is alone in its editor group (closing it would close the group). 0 turns the cap off. Enforcing starts the next time you open a session tab or bring one to the front, so tabs already open are left alone until then. Applies without a reload."
+          "description": "When more session tabs are open than this, the least recently active ones are closed until the count fits. A window's session tabs are that window's project's sessions (the session list is scoped to the workspace folder), so each window manages only itself; other windows and other editors are untouched. Tabs in use are never closed: the active tab of any group, pinned, preview and dirty tabs, a tab that is alone in its editor group (closing it would close the group), and a session that is still writing its transcript — a turn in progress defers the pass until the conversation goes quiet. 0 turns the cap off. Enforcing starts the next time you open a session tab or bring one to the front, so tabs already open are left alone until then. Applies without a reload."
         },
         "claudeUiTweaks.inactiveIndicator": {
           "type": "boolean",
