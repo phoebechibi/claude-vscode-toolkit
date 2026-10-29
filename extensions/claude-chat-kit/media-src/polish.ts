@@ -410,6 +410,21 @@ function ensureMark(row: HTMLElement, key: string | null, state: string): void {
   }
   const cls = "cc-mark" + (state ? " cc-mark-" + state : "");
   if (mark.getAttribute("class") !== cls) mark.setAttribute("class", cls);
+  // Centre the mark on the row's own text line. Rows do not share geometry —
+  // the fold header centres its label in a taller row, tool rows and thinking
+  // rows pad differently — so a fixed offset drifts off the line. Measure the
+  // text element and pin the mark to it; the CSS top stays as the fallback
+  // for rows that measure to nothing.
+  const text =
+    row.querySelector("[class*='toolNameText_'],label,[class*='thinkingToggle_'],[class*='thinkingSummary_']");
+  if (text) {
+    const r = row.getBoundingClientRect();
+    const t = text.getBoundingClientRect();
+    if (t.height > 0 && r.height > 0) {
+      const top = t.top - r.top + t.height / 2 - 6.5;
+      (mark as HTMLElement).style.top = (Math.round(top * 2) / 2) + "px";
+    }
+  }
 }
 
 // A row's mark: the attention states outrank the family glyph — a failed row

@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.73] - 2026-10-30
+
+### Fixed
+
+- **The rail mark sits on the row's own text line.** The mark was pinned to a
+  fixed offset from the row top, which held for plain tool rows and drifted
+  everywhere else: the fold header centres its label in a taller row, thinking
+  rows pad differently. The offset is now measured from the row's text
+  element each pass, so the glyph and the words share a line whatever the row
+  shape.
+
+- **The expand caret in front of the tool name is gone.** compactToolRows
+  prefixed every collapsed header with its own small chevron; with the rail
+  mark already in the gutter, a command row carried two arrows. The caret is
+  removed — the gutter mark says what ran, and hover or keyboard focus turns
+  it into the reveal chevron.
+
 ## [0.11.72] - 2026-10-30
 
 ### Changed

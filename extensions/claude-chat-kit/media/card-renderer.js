@@ -1620,7 +1620,6 @@
   // full record. Rows still running have no body yet and stay as they are.
   var TOOL_ATTR = "data-ccf-tool";
   var TOOL_PREVIEW = "ccf-tool-preview";
-  var TOOL_CARET = "ccf-tool-caret";
   var TOOL = { open: Object.create(null), order: [], styled: false };
 
   function toolStyles() {
@@ -1631,9 +1630,6 @@
     style.id = "ccf-tool-style";
     style.textContent =
       "[" + TOOL_ATTR + "] > [class*='toolSummary_']{cursor:pointer}" +
-      "." + TOOL_CARET + "{display:inline-flex;vertical-align:-1px;margin-right:5px;opacity:.5;" +
-      "transition:transform .12s ease}" +
-      "[" + TOOL_ATTR + "='1'] ." + TOOL_CARET + "{transform:rotate(90deg)}" +
       "." + TOOL_PREVIEW + "{display:none;margin-left:8px;font-size:11px;opacity:.45;" +
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;max-width:70%}" +
@@ -1721,11 +1717,10 @@
   function applyToolRow(root, summary, body) {
     var sig = toolSignature(summary, body);
     var open = TOOL.open[sig] === true;
-    var caret = icon(ICON_CHEVRON, 10);
-    caret.setAttribute("class", TOOL_CARET);
-    caret.setAttribute("aria-hidden", "true");
-    if (summary.insertBefore) summary.insertBefore(caret, summary.firstChild);
-    else summary.appendChild(caret);
+    // The expand caret that used to sit before the tool name is gone: the
+    // rail mark in the gutter now says what ran, and the row's own cursor +
+    // aria-expanded carry the affordance. Two arrows for one row read as
+    // clutter once both exist.
 
     var preview = document.createElement("span");
     preview.className = TOOL_PREVIEW;

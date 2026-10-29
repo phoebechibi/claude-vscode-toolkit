@@ -161,9 +161,9 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
     /\[data-ccf-tool='0'\] > \[class\*='toolBody_'\][^}]*display:none!important/.test(styles(ctx)) &&
     read.root.children.length === 2,
     String(read.root.children.length));
-  check('a caret is added in front of the header',
-    read.summary.children[0].attrs.class === 'ccf-tool-caret',
-    read.summary.children[0].attrs.class);
+  check('no caret sits in front of the header — the rail mark owns that slot',
+    !read.summary.children.some((c) => c.attrs && c.attrs.class === 'ccf-tool-caret'),
+    JSON.stringify(read.summary.children.map((c) => c.attrs && c.attrs.class)));
   check('the header becomes a real button',
     read.summary.attrs.role === 'button' && read.summary.tabIndex === 0 &&
     read.summary.attrs['aria-expanded'] === 'false');
@@ -197,7 +197,7 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
   ctx.timers.intervals[0]();
   ctx.timers.intervals[0]();
   const carets = walk(ctx.body, (n) => n.attrs && n.attrs.class === 'ccf-tool-caret');
-  check('re-running the pass does not stack carets', carets.length === 3, String(carets.length));
+  check('re-running the pass adds no carets at all', carets.length === 0, String(carets.length));
 
   // ---- the setting turns it off -------------------------------------------
   const off = toolRow({ body: 'src/c.ts' });
