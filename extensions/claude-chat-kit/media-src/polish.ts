@@ -223,9 +223,20 @@ const MARK_CSS = `
   color:var(--app-primary-foreground,var(--vscode-foreground));
   font-size:12px;line-height:1;
   left:9px;
-  top:calc(var(--message-padding-top,8px) + 3px);
+  top:var(--cc-mark-top,calc(var(--message-padding-top,8px) + 3px));
 }
-[class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
+
+[class*="timelineMessage_"][data-testid="focus-fold-row"]:hover:before,
+[class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within:before,
+[class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:hover:before,
+[class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:focus-within:before{
+  content:"\u203A";
+  position:absolute;
+  color:var(--app-primary-foreground,var(--vscode-foreground));
+  font-size:12px;line-height:1;
+  left:9px;
+  top:var(--cc-mark-top,calc(var(--message-padding-top,8px) + 3px));
+}[class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
 [class*="timelineMessage_"][data-cc-tool]:focus-within .cc-mark{display:none}
 [data-testid="focus-fold-row"] > svg:not(.cc-mark),
 [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){display:none!important}
@@ -421,8 +432,12 @@ function ensureMark(row: HTMLElement, key: string | null, state: string): void {
     const r = row.getBoundingClientRect();
     const t = text.getBoundingClientRect();
     if (t.height > 0 && r.height > 0) {
-      const top = t.top - r.top + t.height / 2 - 6.5;
-      (mark as HTMLElement).style.top = (Math.round(top * 2) / 2) + "px";
+      const top = Math.round((t.top - r.top + t.height / 2 - 6.5) * 2) / 2;
+      (mark as HTMLElement).style.top = top + "px";
+      // The hover chevron is a pseudo-element, so it cannot be measured —
+      // but it can read a custom property. Publish the same line here and
+      // both marks share it whatever the row's shape.
+      row.style.setProperty("--cc-mark-top", top + "px");
     }
   }
 }

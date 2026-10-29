@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.75] - 2026-10-30
+
+### Fixed
+
+- **The hover chevron shares the mark's measured line.** The rail mark's
+  vertical position is measured from the row's text, but the chevron that
+  replaces it on hover or keyboard focus was still pinned to a fixed offset —
+  so on a tall centred fold row the arrow drifted off the words it pointed
+  at. The measurement now publishes a `--cc-mark-top` custom property on the
+  row, and every chevron rule reads it; the fixed offset remains only as the
+  fallback for rows nothing was measured on.
+
+  Also restores the fold row's hover affordance, lost in the SVG migration:
+  a collapsed group row the script could not classify had its host chevron
+  hidden and nothing put back, leaving it with no visible way to expand.
+
 ## [0.11.74] - 2026-10-30
 
 ### Fixed
