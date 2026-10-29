@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.71] - 2026-10-30
+
+### Added
+
+- **A collapsed run of tool calls reads as a sentence, not a count.** The
+  focus-mode group row said "Explored 12" — twelve of what? The label now
+  summarizes the run the way cc-haha's activity header does: "Read 5 files,
+  searched 2 patterns, found files", "edited a file, ran 2 commands, 1
+  failed". The verb table and both counting rules are ported from its
+  activityGroupModel: Edit counts *files*, not operations — an agent
+  refining one file through five Edit calls is "edited a file" — and a tool
+  with no verb keeps its own name, because "used 2 tools" hides which ones.
+  The row also takes the first family's glyph, so the mark outside and the
+  sentence inside agree.
+
+  The fold data comes from the row's React fiber, which the page can read
+  but a CSS rule cannot; a row whose fold cannot be reached keeps the
+  official label. React restores its text on re-render, so the scan rewrites
+  only when the words differ and the two settle instead of fighting.
+
 ## [0.11.70] - 2026-10-30
 
 ### Fixed

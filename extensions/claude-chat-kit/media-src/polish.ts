@@ -223,6 +223,9 @@ const MARK_CSS = `
   left:8px;
   top:calc(var(--message-padding-top,8px) + 3px);
 }
+[class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:before{
+  content:"";width:0;height:0;background:transparent;
+}
 [class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="bash"]:before{
   content:">_";
   width:auto;height:auto;border-radius:0;
@@ -271,9 +274,6 @@ const MARK_CSS = `
   color:var(--app-primary-foreground,var(--vscode-foreground));
   font-size:12px;
   left:9px;
-}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:before{
-  content:"";width:0;height:0;background:transparent;
 }
 [class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:hover:before,
 [class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within:before{
@@ -411,6 +411,25 @@ function tagToolRows(scope: ParentNode): void {
     if (!row || !(row as HTMLElement).dataset) continue;
     (row as HTMLElement).dataset.ccRow = "think";
   }
+  // Fold rows: the counted sentence. Two host variants share the treatment —
+  // the focus fold row (data-testid) and the collapsed "Explored" header.
+  // Both are zipped against their fold data in document order, which is the
+  // order the host renders them in.
+  let headers: NodeListOf<Element>;
+  try {
+    headers = scope.querySelectorAll(
+      '[data-testid="focus-fold-row"],[class*="collapsibleToolCallsHeader_"]',
+    );
+  } catch {
+    return;
+  }
+  for (let i = 0; i < headers.length; i++) {
+    const row = headers[i] as HTMLElement;
+    if (!row.dataset) continue;
+    // Runs on every scan: React restores the official label on re-render, and
+    // dressFoldRow writes only when the text differs, so the two settle.
+    dressFoldRow(row, i);
+  }
 }
 
 function injectMarkStyle(): void {
@@ -419,6 +438,174 @@ function injectMarkStyle(): void {
   el.id = MARK_STYLE_ID;
   el.textContent = MARK_CSS;
   (document.head || document.documentElement).appendChild(el);
+}
+
+// ---- fold-row summary: a counted sentence instead of "Explored N" ---------
+//
+// The focus-mode group row says "Explored 12" or "12 tool calls" — a count
+// with no shape. cc-haha's activity header summarizes the run as a sentence
+// instead: "Read 2 files, edited 3 files, ran 4 commands". The verb table and
+// the two rules that matter are ported from its activityGroupModel: Edit
+// counts *files*, not operations (an agent refining one file through five
+// Edit calls is one file edited), and tools with no verb keep their own name
+// because "used 2 tools" hides which ones.
+//
+// The data comes from the fold object the host keeps on the row's React
+// fiber (props.fold for the focus fold row; an ancestor's fold array for the
+// collapsed header). A fold the walk cannot reach keeps the official label.
+
+type FoldMsg = { msg?: { type?: string; content?: Array<{ content?: { type?: string; name?: string; input?: { file_path?: string } } }> } };
+type FoldLike = { messages?: FoldMsg[]; toolCallCount?: number; errorCount?: number };
+
+const FOLD_FAMILY: Array<[RegExp, string]> = [
+  [/^Read$/i, "read"],
+  [/^Write$/i, "created"],
+  [/^(Edit|MultiEdit|NotebookEdit|StrReplace|ApplyPatch)$/i, "edited"],
+  [/^(Bash|PowerShell|BashOutput|KillShell)$/i, "ran"],
+  [/^Glob$/i, "found"],
+  [/^Grep$/i, "searched"],
+  [/^(Agent|Task|Workflow)$/i, "agent"],
+  [/^WebSearch$/i, "web"],
+  [/^WebFetch$/i, "fetched"],
+  [/^TodoWrite$/i, "todos"],
+  [/^(TaskCreate|TaskUpdate|TaskList|TaskGet)$/i, "tasks"],
+  [/^Skill$/i, "skill"],
+];
+
+const FOLD_KIND: Record<string, string> = {
+  read: "read",
+  created: "write",
+  edited: "edit",
+  ran: "bash",
+  found: "search",
+  searched: "search",
+  agent: "agent",
+  web: "web",
+  fetched: "web",
+  todos: "todo",
+  tasks: "todo",
+  skill: "skill",
+};
+
+function foldFamily(name: string): string {
+  for (const [re, key] of FOLD_FAMILY) if (re.test(name)) return key;
+  return name;
+}
+
+function foldSentence(fold: FoldLike): string | null {
+  const messages = fold && Array.isArray(fold.messages) ? fold.messages : [];
+  const order: string[] = [];
+  const counts = new Map<string, number>();
+  const editedPaths = new Set<string>();
+  let total = 0;
+  for (const entry of messages) {
+    const msg = entry && entry.msg;
+    if (!msg || msg.type !== "assistant" || !Array.isArray(msg.content)) continue;
+    for (const block of msg.content) {
+      const use = block && block.content;
+      if (!use || use.type !== "tool_use" || typeof use.name !== "string" || !use.name) continue;
+      const key = foldFamily(use.name);
+      if (!counts.has(key)) order.push(key);
+      // Edit counts files, not operations: the path dedupes, and calls whose
+      // input carries no usable path still count rather than vanish.
+      if (key === "edited") {
+        const path = use.input && typeof use.input.file_path === "string" ? use.input.file_path : "";
+        if (path) {
+          if (editedPaths.has(path)) continue;
+          editedPaths.add(path);
+        }
+      }
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      total++;
+    }
+  }
+  if (!total) return null;
+  const parts = order.map((key) => {
+    const n = counts.get(key) ?? 0;
+    switch (key) {
+      case "read": return n === 1 ? "Read 1 file" : "Read " + n + " files";
+      case "created": return n === 1 ? "created a file" : "created " + n + " files";
+      case "edited": return n === 1 ? "edited a file" : "edited " + n + " files";
+      case "ran": return n === 1 ? "ran a command" : "ran " + n + " commands";
+      case "found": return "found files";
+      case "searched": return n === 1 ? "searched code" : "searched " + n + " patterns";
+      case "agent": return n === 1 ? "dispatched an agent" : "dispatched " + n + " agents";
+      case "web": return "searched the web";
+      case "fetched": return n === 1 ? "fetched a page" : "fetched " + n + " pages";
+      case "todos": return "updated the todo list";
+      case "tasks": return "managed tasks";
+      default: return n === 1 ? key : key + " (" + n + ")";
+    }
+  });
+  const failed = typeof fold.errorCount === "number" && fold.errorCount > 0 ? fold.errorCount : 0;
+  if (failed) parts.push(failed === 1 ? "1 failed" : failed + " failed");
+  return parts.join(", ");
+}
+
+function foldKind(fold: FoldLike): string | null {
+  const messages = fold && Array.isArray(fold.messages) ? fold.messages : [];
+  for (const entry of messages) {
+    const msg = entry && entry.msg;
+    if (!msg || msg.type !== "assistant" || !Array.isArray(msg.content)) continue;
+    for (const block of msg.content) {
+      const use = block && block.content;
+      if (!use || use.type !== "tool_use" || typeof use.name !== "string" || !use.name) continue;
+      return FOLD_KIND[foldFamily(use.name)] || null;
+    }
+  }
+  return null;
+}
+
+// The fold rides the row's React fiber. props.fold covers the focus fold row;
+// for the collapsed "Explored" header the fold list sits on an ancestor's
+// props, so the walk scans the return chain for an array of fold-shaped
+// objects. Finding nothing is fine: the row keeps the official label.
+function foldForRow(el: Element, headerIndex: number): FoldLike | null {
+  const fiberKey = Object.keys(el).find((k) => k.indexOf("__reactFiber$") === 0);
+  if (!fiberKey) return null;
+  let fiber = (el as Record<string, unknown>)[fiberKey] as
+    | { memoizedProps?: Record<string, unknown>; return?: unknown }
+    | null;
+  for (let hops = 0; fiber && hops < 12; hops++, fiber = fiber.return as typeof fiber) {
+    const props = fiber.memoizedProps;
+    if (!props || typeof props !== "object") continue;
+    const fold = props.fold as FoldLike | undefined;
+    if (fold && Array.isArray(fold.messages) && fold.messages.length) return fold;
+    for (const key of Object.keys(props)) {
+      const value = props[key] as unknown;
+      if (
+        Array.isArray(value) && value.length > 0 && headerIndex < value.length &&
+        (value[headerIndex] as FoldLike)?.messages && typeof (value[headerIndex] as FoldLike).toolCallCount === "number"
+      ) {
+        return value[headerIndex] as FoldLike;
+      }
+    }
+  }
+  return null;
+}
+
+// Rewrites one fold row's label to the sentence. The host renders these labels
+// through React, which restores them on re-render; the scan runs again and
+// writes only when the text differs, so the two reach agreement instead of
+// fighting.
+function dressFoldRow(row: HTMLElement, headerIndex: number): void {
+  const fold = foldForRow(row, headerIndex);
+  if (!fold) return;
+  const sentence = foldSentence(fold);
+  const label = row.querySelector("label");
+  if (sentence && label && label.textContent !== sentence) label.textContent = sentence;
+  if (sentence) {
+    // The count is now inside the sentence: the collapsed header keeps a bare
+    // number in a span, the focus fold row keeps "N tool calls" in one. The
+    // chevron renders as an svg, so a plain-text span is always the count.
+    for (const child of Array.from(row.children)) {
+      if (child.tagName === "SPAN" && (child.textContent || "").trim() !== "") {
+        child.textContent = "";
+      }
+    }
+    const kind = foldKind(fold);
+    if (kind && row.dataset.ccTool !== kind) row.dataset.ccTool = kind;
+  }
 }
 
 function isMarkdownRoot(el: Element): boolean {
