@@ -32,13 +32,20 @@ export interface TabFacts {
    * take the group with it and rearrange the user's window.
    */
   soleInGroup: boolean;
+  /**
+   * True when this tab's conversation is still producing output — its
+   * transcript was written moments ago. Closing it would kill the turn, so
+   * recency loses to this: a backgrounded session mid-run outranks the
+   * least-recently-used rule.
+   */
+  isBusy: boolean;
 }
 
 /**
  * Indices of the tabs to close, oldest first, so the count drops to `cap`.
  *
- * Protected tabs (active, pinned, preview, dirty, alone in their group) are
- * never candidates, so the cap is a best effort: when everything is
+ * Protected tabs (active, pinned, preview, dirty, busy, alone in their group)
+ * are never candidates, so the cap is a best effort: when everything is
  * protected, nothing is closed.
  */
 export function victimsOf(tabs: readonly TabFacts[], cap: number): number[] {
@@ -50,7 +57,12 @@ export function victimsOf(tabs: readonly TabFacts[], cap: number): number[] {
     .map((t, index) => ({ t, index }))
     .filter(
       ({ t }) =>
-        !t.isActive && !t.isPinned && !t.isPreview && !t.isDirty && !t.soleInGroup,
+        !t.isActive &&
+        !t.isPinned &&
+        !t.isPreview &&
+        !t.isDirty &&
+        !t.isBusy &&
+        !t.soleInGroup,
     )
     .sort((a, b) => a.t.lastUsed - b.t.lastUsed || a.index - b.index);
 

@@ -27,7 +27,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { offerReload, offerRestart } from "./notify";
 import * as sessionPatch from "./session-patch/install";
-import { latestWriteMsAgo, projectDirs } from "./session-tabs/activity";
+import { sessionFiles } from "./session-tabs/projects";
 import { describeSessionTabTypes, watchSessionTabs } from "./session-tabs/watch";
 import {
   CFG,
@@ -62,18 +62,17 @@ function syncTabWatch(): void {
   tabWatch = undefined;
   const cap = readMaxOpenSessionTabs();
   if (readEnabled() && cap > 0) {
-    // A live turn appends to the session's transcript, so the newest mtime
-    // under this workspace's transcript directories is the "still running"
-    // signal the tab API lacks.
+    // A live turn appends to its transcript, so the per-session title join
+    // (tab label → transcript titles → that file's mtime) is the "still
+    // running" signal the tab API lacks. Kept per session on purpose: a
+    // project-wide check would freeze the cap while any session — including
+    // the one the user is typing into — is live.
     const projectsRoot = path.join(os.homedir(), ".claude", "projects");
     const folders = () =>
       (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
     tabWatch = watchSessionTabs({
       cap: () => readMaxOpenSessionTabs(),
-      projectWriteMsAgo: () => {
-        const dirs = projectDirs(folders(), projectsRoot);
-        return dirs.length === 0 ? null : latestWriteMsAgo(dirs, Date.now());
-      },
+      sessionFiles: () => sessionFiles(folders(), projectsRoot),
       log,
     });
     log(`watching session tabs (cap ${cap})`);

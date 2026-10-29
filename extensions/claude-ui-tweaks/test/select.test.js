@@ -16,6 +16,7 @@ function facts(list) {
     isPreview: false,
     isDirty: false,
     soleInGroup: false,
+    isBusy: false,
     ...flags,
   }));
 }
@@ -56,6 +57,14 @@ check('a tab alone in its group is never closed',
 const allProt = facts([[9, { isActive: true }], [8, { isActive: true }]]);
 check('everything protected closes nothing even far over the cap',
   victimsOf(allProt.map((t, index) => ({ ...t, index })), 0).length === 0);
+
+check('a running session is never closed even when oldest',
+  indices([[0, { isBusy: true }], [1], [2], [3]], 2).join(',') === '1,2',
+  'closed ' + indices([[0, { isBusy: true }], [1], [2], [3]], 2).join(','));
+
+const allBusy = facts([[9, { isBusy: true }], [8, { isBusy: true }]]);
+check('everything running closes nothing even far over the cap',
+  victimsOf(allBusy.map((t, index) => ({ ...t, index })), 0).length === 0);
 
 // 5 open, cap 3, index 1 active and index 3 pinned: closable are 0 (7),
 // 2 (5), 4 (6) — the two oldest by recency are 2 and 4, and closing them

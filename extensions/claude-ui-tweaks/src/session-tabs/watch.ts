@@ -19,19 +19,21 @@
  * Scoping: the tab API is per window, and the official session list queries
  * sessions by the window's workspace folder, so the session tabs of this
  * window are this window's project's sessions. Counting them all *is* the
- * project scoping; other windows are never touched. An earlier revision
- * tried to attribute tabs by joining labels against transcript titles and
- * failed on the common case — a brand-new session has no transcript yet, so
- * its tab shows the placeholder title and can never match anything.
+ * project scoping; other windows are never touched.
  *
  * The LRU has a blind spot the tab API cannot see: which session is still
- * generating. A turn the user left running in the background keeps writing
- * its transcript, so a freshly written transcript outranks recency — the
- * pass defers and retries on a short cadence until the project goes quiet
- * (`projectWriteMsAgo`, fed from session-tabs/activity.ts).
+ * generating. The sidebar's status light knows, but it lives inside the
+ * official panel's webview where no other extension can reach it, so the
+ * proxy is the conversation's own transcript: a live turn appends to it
+ * continuously, and `session-titles.ts` + `projects.ts` join a tab's label to
+ * its file to ask "is THIS one hot?" — per session, never project-wide, or
+ * the conversation the user is typing into right now would freeze the cap
+ * forever.
  */
 import * as vscode from "vscode";
 import type { Log } from "../log";
+import { matchesTitle } from "../session-titles";
+import type { SessionFile } from "./projects";
 import { victimsOf } from "./select";
 
 /** The official conversation panel's declared webview view type. */
@@ -69,18 +71,17 @@ export interface SessionTabsOptions {
   /** How many session tabs may stay open; 0 turns the cap off. */
   cap: () => number;
   /**
-   * Milliseconds since this project's newest transcript write, or `null` when
-   * unknown. A conversation in progress writes to its transcript constantly,
-   * so a fresh write means a session may be streaming and no tab may be
-   * closed until it goes quiet.
+   * The transcript files of this window's project: titles and last-write per
+   * session. Empty when nothing can be read — the busy check then finds no
+   * session busy and the cap falls back to recency alone.
    */
-  projectWriteMsAgo: () => number | null;
+  sessionFiles: () => SessionFile[];
   log: Log;
 }
 
 /** A transcript written more recently than this means a turn may be live. */
 const BUSY_MS = 45_000;
-/** While over the cap and busy, re-check at this cadence instead of waiting for a touch. */
+/** While over the cap with only busy candidates, re-check at this cadence. */
 const RETRY_MS = 8_000;
 
 /**
@@ -94,7 +95,7 @@ const RETRY_MS = 8_000;
  */
 export function watchSessionTabs({
   cap,
-  projectWriteMsAgo,
+  sessionFiles,
   log,
 }: SessionTabsOptions): vscode.Disposable {
   // The tab API exposes no recency and Tab objects cannot be compared across
@@ -109,20 +110,6 @@ export function watchSessionTabs({
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let lastIdleLog: string | null = null;
 
-  /**
-   * Over the cap with a turn still live: re-check on a short cadence instead
-   * of waiting for the next touch, so the cap resolves itself once the
-   * conversation goes quiet. Cleared by dispose and superseded by any
-   * touch-scheduled pass.
-   */
-  const armRetry = (): void => {
-    if (retryTimer || disposed) return;
-    retryTimer = setTimeout(() => {
-      retryTimer = undefined;
-      void enforce();
-    }, RETRY_MS);
-  };
-
   const isSession = (tab: vscode.Tab): boolean =>
     tab.input instanceof vscode.TabInputWebview && isSessionViewType(tab.input.viewType);
 
@@ -132,6 +119,19 @@ export function watchSessionTabs({
       for (const tab of group.tabs) if (isSession(tab)) tabs.push(tab);
     }
     return tabs;
+  };
+
+  /**
+   * Is THIS tab's conversation still producing output? Only the matched
+   * transcript's own mtime counts — a project-wide check would freeze the cap
+   * whenever any session, including the one the user is typing into, is live.
+   */
+  const isBusy = (tab: vscode.Tab, files: readonly SessionFile[]): boolean => {
+    const now = Date.now();
+    return files.some(
+      (file) =>
+        now - file.mtimeMs < BUSY_MS && matchesTitle(tab.label, file.titles),
+    );
   };
 
   log(`session tab detection: ${describeSessionTabTypes()}`);
@@ -156,6 +156,7 @@ export function watchSessionTabs({
       return;
     }
 
+    const files = sessionFiles();
     const facts = tabs.map((tab, index) => ({
       index,
       lastUsed: lastUsed.get(tab) ?? 0,
@@ -164,25 +165,28 @@ export function watchSessionTabs({
       isPreview: tab.isPreview,
       isDirty: tab.isDirty,
       soleInGroup: tab.group.tabs.length === 1,
+      isBusy: isBusy(tab, files),
     }));
 
     const victims = victimsOf(facts, limit).map((index) => tabs[index]);
     if (victims.length === 0) {
       // Two ways here: at the cap (nothing to do), or over it with every tab
-      // protected. Only the second deserves a log line, and only once, so an
-      // all-pinned pile is a line rather than a stream.
+      // protected. Only the second deserves a log line, and only once per
+      // identical state, so a pinned pile is a line rather than a stream.
       if (tabs.length > limit) {
         const tally = new Map<string, number>();
         for (const f of facts) {
           const reason = f.isActive
             ? "active"
-            : f.isPinned
-              ? "pinned"
-              : f.isPreview
-                ? "preview"
-                : f.isDirty
-                  ? "dirty"
-                  : "sole in group";
+            : f.isBusy
+              ? "running"
+              : f.isPinned
+                ? "pinned"
+                : f.isPreview
+                  ? "preview"
+                  : f.isDirty
+                    ? "dirty"
+                    : "sole in group";
           tally.set(reason, (tally.get(reason) ?? 0) + 1);
         }
         const message =
@@ -192,22 +196,11 @@ export function watchSessionTabs({
           log(message);
           lastIdleLog = message;
         }
+        // A running session is a temporary protection: re-check on a cadence
+        // so the cap resolves itself when the turn finishes, without needing
+        // another touch.
+        if (facts.some((f) => f.isBusy)) armRetry();
       }
-      return;
-    }
-
-    // Never close a conversation that may still be streaming: a running turn
-    // keeps writing its transcript. This is the one protection that outranks
-    // the LRU — the tab the user left in the background can be the one doing
-    // the work. Wait and re-check instead.
-    const write = projectWriteMsAgo();
-    if (write !== null && write < BUSY_MS) {
-      const message = `session-tab cap deferred: a session of this project wrote its transcript ${Math.round(write / 1000)}s ago and may still be running`;
-      if (message !== lastIdleLog) {
-        log(message);
-        lastIdleLog = message;
-      }
-      armRetry();
       return;
     }
     lastIdleLog = null;
@@ -217,9 +210,8 @@ export function watchSessionTabs({
       for (const tab of victims) {
         if (sessionTabs().length <= limit) break;
         // A turn can start between the pass and this close; re-check per tab.
-        const writeNow = projectWriteMsAgo();
-        if (writeNow !== null && writeNow < BUSY_MS) {
-          log("session-tab cap deferred mid-pass: a session started producing output");
+        if (isBusy(tab, sessionFiles())) {
+          log(`session-tab cap deferred: "${tab.label}" started producing output`);
           armRetry();
           break;
         }
@@ -245,6 +237,19 @@ export function watchSessionTabs({
       timer = undefined;
       void enforce();
     }, 300);
+  };
+
+  /**
+   * Over the cap with only running sessions left: re-check on a short cadence
+   * instead of waiting for the next touch. Cleared by dispose and superseded
+   * by any touch-scheduled pass.
+   */
+  const armRetry = (): void => {
+    if (retryTimer || disposed) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      void enforce();
+    }, RETRY_MS);
   };
 
   const listener = vscode.window.tabGroups.onDidChangeTabs((e) => {

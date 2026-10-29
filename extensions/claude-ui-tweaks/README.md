@@ -61,7 +61,7 @@ Tabs in use are never closed:
 - the active tab of any editor group;
 - pinned, preview and dirty tabs;
 - a tab that is alone in its editor group, because closing it would close the group and rearrange the window;
-- a session that is still generating. A running turn keeps appending to its transcript, and the cap reads only that file's mtime (read-only stat under `~/.claude/projects`) to see it: while this project's newest transcript write is under 45 seconds old, the pass defers and re-checks on its own every 8 seconds until the conversation goes quiet.
+- a session that is still generating. The sidebar's status light knows this, but it lives inside the official panel's webview where no other extension can reach it, so the proxy is the conversation's own transcript: the cap joins a tab's title to its transcript file under `~/.claude/projects` (read-only) and checks that file's mtime — per session, so a turn running in the background is spared while quiet sessions around it are closed normally. When every tab past the cap is still running, the pass re-checks on its own every 8 seconds until one goes quiet.
 
 Only session tabs count. Other editors, the session manager panel in the sidebar, and the plan preview are untouched, and other settings such as `workbench.editor.limit.*` keep working beside it.
 
@@ -155,7 +155,7 @@ Files read:
 - The installed official extension's `webview/index.js`, located through the VS Code Extension API (no folder scan).
 - VS Code configuration values for `claudeUiTweaks.*`.
 - Which editor tabs are Claude Code sessions — their webview view type and title, read through the public tab API to enforce the open-session-tab cap. Titles appear only in the output channel.
-- Transcript file mtimes (never contents) under `~/.claude/projects/<escaped-folder>/`, read-only, to see whether a session of this project is still generating before the open-session-tab cap closes anything.
+- Transcript files under `~/.claude/projects/<escaped-folder>/`, read-only, to attribute a session tab to its conversation and see whether it is still generating (only title entries are parsed; the files are never written to).
 
 Files written:
 
