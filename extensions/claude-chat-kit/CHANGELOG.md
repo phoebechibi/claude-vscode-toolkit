@@ -7,6 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.74] - 2026-10-30
+
+### Fixed
+
+- **A restored thinking-only fold no longer says a bare "Thinking" over a
+  block that says "Thought for Ns".** The host's fold builder sums each
+  thinking block's `durationMillis` to label the collapsed run, and the
+  header inside the block reads the same duration — but the restore bridge
+  copied the CLI's stored duration onto the block under our own field name
+  only. Same number, two names, and the outer row was the one left blind:
+  the fold said "Thinking" while the block it folded said "Thought for 3s".
+  The bridge now sets the host's field alongside ours, so the host's own
+  summing produces the right label for every fold — thinking-only runs and
+  the thinking-plus-tools mixes alike — with no new display patching.
+
 ## [0.11.73] - 2026-10-30
 
 ### Fixed

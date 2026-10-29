@@ -288,9 +288,15 @@ const SESSION_SNIPPET =
   // The CLI writes the thinking duration on the record; the header reads it
   // from the block. Copy it across for the half the host loaded, so a resumed
   // session shows "Thought for Ns" on turns it did not stream in this window.
+  // The block gets both names: thinkingDurationMs is our own field (the
+  // ccThinkLabel patch falls back to it), durationMillis is the host's — its
+  // fold builder sums durationMillis across a run to label the collapsed row,
+  // and without it a restored thinking-only fold says a bare "Thinking" while
+  // the block inside it says "Thought for Ns". Same number, two names, and
+  // the outer row was the one left blind.
   'try{var _ms=res&&res.messages;for(var _i=0;_ms&&_i<_ms.length;_i++){var _r=_ms[_i],_d=_r&&Number(_r.thinkingDurationMs);' +
   'if(!(_d>0))continue;var _cs=_r.message&&_r.message.content;if(!Array.isArray(_cs))continue;' +
-  'for(var _j=0;_j<_cs.length;_j++){var _b=_cs[_j];if(_b&&(_b.type==="thinking"||_b.type==="redacted_thinking")&&!(Number(_b.thinkingDurationMs)>0))_b.thinkingDurationMs=_d;}}' +
+  'for(var _j=0;_j<_cs.length;_j++){var _b=_cs[_j];if(_b&&(_b.type==="thinking"||_b.type==="redacted_thinking")&&!(Number(_b.thinkingDurationMs)>0)){_b.thinkingDurationMs=_d;_b.durationMillis=_d;}}}' +
   "}catch(e){}" +
   'if(!res||!Array.isArray(res.messages)||!res.messages.length){window.__ccHistState="none";_ccRp({why:"no-messages"});return res;}' +
   'return _ccSelf.sendRequest({type:"cc_history",sessionId:sid,page:window.__ccHistPage||1}).then(function(h){' +

@@ -267,6 +267,14 @@ fs.writeFileSync(file, lines.join('\n'));
   r = await runCase(new Map([['chan-1', { sessionId: SID }]]), { channelId: 'chan-1' }, false);
   check('claudeChatKit.history=false returns nothing', r.ready === true && r.boundary === null && r.records.length === 0);
 
+  // The restore bridge copies the record's thinking duration onto the block
+  // under both names: ours (thinkingDurationMs, for the ccThinkLabel patch)
+  // and the host's (durationMillis, which its fold builder sums to label the
+  // collapsed row). Miss the second and a restored thinking-only fold says a
+  // bare "Thinking" while the block inside it says "Thought for Ns".
+  check('restored blocks carry the host duration field too',
+    /_b\.thinkingDurationMs=_d;_b\.durationMillis=_d/.test(src));
+
   fs.rmSync(root, { recursive: true, force: true });
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);
