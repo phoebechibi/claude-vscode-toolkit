@@ -2477,13 +2477,16 @@ function installAll(context: vscode.ExtensionContext, force = false): void {
     if (vscode.workspace.getConfiguration(CFG).get<boolean>(CARD_PER_TURN, false)) {
       renderer = renderer.replace(CARD_OPEN, `${CARD_OPEN}\nwindow.__ccfCardMerge=false;`);
     }
-    let polish: string | null = null;
-    if (vscode.workspace.getConfiguration(CFG).get<boolean>(CHAT_POLISH, true)) {
-      polish = fs.readFileSync(
-        path.join(context.extensionPath, "media", "chat-polish.js"),
-        "utf8",
-      );
-    }
+    // Chat Polish carries two independent layers: the typography/highlighting
+    // pass (what the setting means) and the transcript rail marks. The marks
+    // are structural chrome, not polish, so they are installed even where the
+    // setting is off — otherwise turning highlighting off silently restores
+    // the coloured status dots. The bundle reads `__ccCfMarksOnly` itself, so
+    // this only has to say which layer to run.
+    const polishOn = vscode.workspace.getConfiguration(CFG).get<boolean>(CHAT_POLISH, true);
+    const polish =
+      "window.__ccCfMarksOnly=" + (polishOn ? "0" : "1") + ";\n" +
+      fs.readFileSync(path.join(context.extensionPath, "media", "chat-polish.js"), "utf8");
     const rowCap = vscode.workspace.getConfiguration(CFG).get<number>("historyRows", 1200);
     const webviewPatch = patchBundles(renderer, polish, rowCap, force);
     const hostPatch = patchHost(force);

@@ -7,21 +7,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.70] - 2026-10-30
+
+### Fixed
+
+- **The rail marks no longer depend on Chat Polish.** The marks shipped inside
+  the polish bundle, so a user with `claudeChatKit.chatPolish: false` — where
+  this extension's whole reason to exist is the card, not the typography —
+  never saw a single glyph and kept the coloured dots. The bundle now learns
+  `__ccCfMarksOnly` from the setting: with polish off it installs the marks
+  and nothing else, with it on the full typography pass runs as before.
+  Verified by rendering both modes in headless Chrome; they differ only in
+  the typography.
+
 ## [0.11.69] - 2026-10-30
 
 ### Added
 
 - **The transcript rail draws what ran, not just whether it finished.** Every
-  row of the conversation paints a 7px dot in the left gutter, tinted by state
-  — green finished, red failed, amber warned, blinking while running. Colour
-  was the only carrier of that meaning. The dot is now a glyph: `›` a command,
-  `▤` a read, `+` a write, `✎` an edit, `⌕` a search, `◈` a subagent, and so
-  on for nine tool families. A failure keeps its red `✕` and a warning its
-  amber `!` — they outrank the tool glyph, because a finished row can afford
-  to say *what* ran while a failed one must first say *that it failed*. A row
-  still in progress keeps a pulsing mark. Rows the script cannot classify
-  keep the official dot, so an upstream rename degrades to the stock look
-  instead of an empty gutter.
+  row of the conversation painted a 7px dot in its left gutter, tinted by
+  state — green finished, red failed, amber warned, blinking while running —
+  and colour was the only carrier of that meaning. The dot is gone. Each row
+  now shows a glyph for its kind: `>_` for a command, a page for a read, `+`
+  for a write, a pencil for an edit, a lens for a search, a diamond for a
+  subagent, plus todo, web and skill marks; a thinking row shows `✻`. A
+  failed row keeps its red `✕` and a warning its amber `!`, and a row still
+  running keeps a pulsing mark — those outrank the kind glyph, because a
+  failed row must say so before it says what ran.
+
+  An expandable group — the focus-mode `Explored 12` row — shows no mark at
+  rest and turns into `›` on hover or keyboard focus, so the affordance
+  appears when it is usable instead of sitting there permanently.
+
+  Plain prose rows and rows the script cannot classify get no mark at all;
+  the official dot is suppressed rather than left behind, so a partial
+  match never leaves a coloured dot beside the new glyphs.
 
 ## [0.11.68] - 2026-10-30
 

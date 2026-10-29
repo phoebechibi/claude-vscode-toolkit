@@ -90,6 +90,8 @@ hljs.registerAliases(["jsonc"], { languageName: "json" });
 declare global {
   interface Window {
     __ccChatPolish?: boolean;
+    /** 1 = install only the rail marks (Chat Polish setting is off). */
+    __ccCfMarksOnly?: number;
   }
 }
 
@@ -200,9 +202,8 @@ ${SCOPE} table::-webkit-scrollbar-thumb{background:var(--app-widget-border);bord
 const MARK_CSS = `
 [class*="timelineMessage_"]:before{
   content:"";
-  width:7px;height:7px;border-radius:50%;
-  background-color:var(--app-secondary-foreground);
-  top:calc(var(--message-padding-top,8px) + 6px);
+  width:0;height:0;
+  background-color:transparent;
 }
 [class*="timelineMessage_"][class*="dotSuccess_"][class*="timelineMessage_"]:before{
   content:"\\2713";
@@ -213,35 +214,25 @@ const MARK_CSS = `
   left:7px;
   top:calc(var(--message-padding-top,8px) + 3px);
 }
-[class*="timelineMessage_"][class*="dotFailure_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
-  content:"\\2715";
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-row="think"]:before{
+  content:"\\273B";
   width:auto;height:auto;border-radius:0;
   background-color:transparent;
-  color:var(--app-error-foreground,var(--vscode-errorForeground,#c74e39));
+  color:var(--app-secondary-foreground);
   font-size:11px;line-height:1;
-  left:7px;
+  left:8px;
   top:calc(var(--message-padding-top,8px) + 3px);
 }
-[class*="timelineMessage_"][class*="dotWarning_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
-  content:"!";
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="bash"]:before{
+  content:">_";
   width:auto;height:auto;border-radius:0;
   background-color:transparent;
-  color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow,#e1c08d));
-  font-size:11px;font-weight:700;line-height:1;
-  left:9px;
-  top:calc(var(--message-padding-top,8px) + 2px);
+  color:var(--app-secondary-foreground);
+  font-family:var(--app-monospace-font-family,monospace);
+  font-size:9px;font-weight:700;letter-spacing:-1px;line-height:1;
+  left:7px;
+  top:calc(var(--message-padding-top,8px) + 5px);
 }
-[class*="timelineMessage_"][class*="dotProgress_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
-  content:"";
-  width:7px;height:7px;border-radius:50%;
-  background-color:var(--vscode-progressBar-background,var(--app-accent-color,#3b82f6));
-  animation:cc-mark-pulse 1s linear infinite;
-}
-@keyframes cc-mark-pulse{0%,100%{opacity:1}50%{opacity:.35}}
-[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="bash"]:before{
-  content:"\\203A";width:auto;height:auto;border-radius:0;background:transparent;
-  color:var(--app-secondary-foreground);font-size:12px;line-height:1;
-  left:9px;top:calc(var(--message-padding-top,8px) + 4px)}
 [class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="read"]:before{
   content:"\\25A4";width:auto;height:auto;border-radius:0;background:transparent;
   color:var(--app-secondary-foreground);font-size:11px;line-height:1;
@@ -274,6 +265,48 @@ const MARK_CSS = `
   content:"\\25A3";width:auto;height:auto;border-radius:0;background:transparent;
   color:var(--app-secondary-foreground);font-size:11px;line-height:1;
   left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool]:hover:before,
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool]:focus-within:before{
+  content:"\\203A";
+  color:var(--app-primary-foreground,var(--vscode-foreground));
+  font-size:12px;
+  left:9px;
+}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:before{
+  content:"";width:0;height:0;background:transparent;
+}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:hover:before,
+[class*="timelineMessage_"][class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within:before{
+  content:"\\203A";width:auto;height:auto;
+  color:var(--app-primary-foreground,var(--vscode-foreground));
+  font-size:12px;line-height:1;
+  left:9px;top:calc(var(--message-padding-top,8px) + 3px);
+}
+[class*="timelineMessage_"][class*="dotFailure_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
+  content:"\\2715";
+  width:auto;height:auto;border-radius:0;
+  background-color:transparent;
+  color:var(--app-error-foreground,var(--vscode-errorForeground,#c74e39));
+  font-size:11px;line-height:1;
+  left:7px;
+  top:calc(var(--message-padding-top,8px) + 3px);
+}
+[class*="timelineMessage_"][class*="dotWarning_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
+  content:"!";
+  width:auto;height:auto;border-radius:0;
+  background-color:transparent;
+  color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow,#e1c08d));
+  font-size:11px;font-weight:700;line-height:1;
+  left:9px;
+  top:calc(var(--message-padding-top,8px) + 2px);
+}
+[class*="timelineMessage_"][class*="dotProgress_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
+  content:"";
+  width:7px;height:7px;border-radius:50%;
+  background-color:var(--vscode-progressBar-background,var(--app-accent-color,#3b82f6));
+  animation:cc-mark-pulse 1s linear infinite;
+}
+@keyframes cc-mark-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 `;
 
 const STYLE_ID = "cc-chat-polish-style";
@@ -310,12 +343,18 @@ function injectStyle(): void {
 
 // A tool row's mark says *what* ran, not only whether it finished. The tool
 // name exists only as text in the host's markup, so `tagToolRows` writes a
-// `data-cc-tool` attribute onto each row and the `:has()` rules in MARK_CSS
-// draw the matching glyph. The state rules win on specificity, so a running
-// or failed row still reads as running or failed.
+// `data-cc-tool` attribute onto each row (and `data-cc-row="think"` onto
+// thinking rows) and the attribute rules in MARK_CSS draw the matching glyph.
 //
-// Anchored on the tool-name class the host gives every tool header. A missing
-// or renamed class means no attribute and the official dot stays — the same
+// Precedence in MARK_CSS, by specificity then sheet order: failure, warning
+// and running win over everything — a failed row must say so before it says
+// what ran; hover/focus comes next, turning an expandable row's glyph into
+// the `›` affordance; then the family glyphs; and a bare success checkmark
+// only for green rows the script could not classify. The base rule removes
+// the official dot outright, so an unclassified plain row simply has no mark.
+//
+// Anchored on classes the host gives every tool header and thinking block. A
+// missing or renamed class means no attribute and no mark — the same
 // detect-and-degrade contract as the rest of this extension.
 const TOOL_NAME_SELECTOR = '[class*="toolNameText_"]';
 const TOOL_KIND: Array<[RegExp, string]> = [
@@ -356,6 +395,21 @@ function tagToolRows(scope: ParentNode): void {
     const row = node.closest('[class*="timelineMessage_"]');
     if (!row || !(row as HTMLElement).dataset) continue;
     (row as HTMLElement).dataset.ccTool = kind;
+  }
+  // Thinking rows: the host marks them with a toggle/summary class, not a
+  // tool name, so they get their own attribute and the ✻ glyph.
+  let thinks: NodeListOf<Element>;
+  try {
+    thinks = scope.querySelectorAll(
+      '[class*="thinkingToggle_"],[class*="thinkingSummary_"]',
+    );
+  } catch {
+    return;
+  }
+  for (let i = 0; i < thinks.length; i++) {
+    const row = thinks[i].closest('[class*="timelineMessage_"]');
+    if (!row || !(row as HTMLElement).dataset) continue;
+    (row as HTMLElement).dataset.ccRow = "think";
   }
 }
 
@@ -555,8 +609,30 @@ function boot(): void {
   setInterval(schedule, 1500);
 }
 
+// The extension sets `__ccCfMarksOnly` before this bundle runs: with Chat
+// Polish off, only the rail marks install — the typography, the highlighter
+// and the markdown tagging are skipped, and the observer that drives them
+// never starts. With it on, the flag stays 0 and everything runs.
 if (!window.__ccChatPolish) {
   window.__ccChatPolish = true;
-  if (document.body) boot();
-  else document.addEventListener("DOMContentLoaded", boot, { once: true });
+  const marksOnly = window.__ccCfMarksOnly === 1;
+  const start = () => {
+    if (marksOnly) {
+      injectMarkStyle();
+      tagToolRows(document);
+      try {
+        new MutationObserver(() => tagToolRows(document)).observe(document.body, {
+          childList: true,
+          subtree: true,
+        });
+      } catch {
+        /* body not ready; interval below covers it */
+      }
+      setInterval(() => tagToolRows(document), 1500);
+    } else {
+      boot();
+    }
+  };
+  if (document.body) start();
+  else document.addEventListener("DOMContentLoaded", start, { once: true });
 }
