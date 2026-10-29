@@ -7,19 +7,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.69] - 2026-10-30
+
+### Added
+
+- **The transcript rail draws what ran, not just whether it finished.** Every
+  row of the conversation paints a 7px dot in the left gutter, tinted by state
+  — green finished, red failed, amber warned, blinking while running. Colour
+  was the only carrier of that meaning. The dot is now a glyph: `›` a command,
+  `▤` a read, `+` a write, `✎` an edit, `⌕` a search, `◈` a subagent, and so
+  on for nine tool families. A failure keeps its red `✕` and a warning its
+  amber `!` — they outrank the tool glyph, because a finished row can afford
+  to say *what* ran while a failed one must first say *that it failed*. A row
+  still in progress keeps a pulsing mark. Rows the script cannot classify
+  keep the official dot, so an upstream rename degrades to the stock look
+  instead of an empty gutter.
+
 ## [0.11.68] - 2026-10-30
 
 ### Changed
 
 - **A changed file is marked by an icon, not a coloured dot.** Each row in the
   card used to lead with a 7px dot tinted per status — green for added, red for
-  deleted, orange for modified — and the `+N −N` counts were tinted the same
-  way. The row now leads with a small outline mark instead: `+` added or
-  written, a pencil for modified, `×` for deleted, an arrow for renamed, and
-  `!` for a conflict. The counts are monochrome. Shape carries the status, so
-  the list reads the same to a colour-blind reader, on a light theme, and in a
-  theme whose diff colours are low-contrast against the panel. The status word
-  stays in the row's tooltip, so nothing is lost to screen readers.
+  deleted, orange for modified. The row now leads with a small outline mark
+  instead: `+` added or written, a pencil for modified, `×` for deleted, an
+  arrow for renamed, and `!` for a conflict. Shape carries the status; the
+  `+N −N` counts keep their diff colours, which the reader already knows from
+  the editor and which remain the fastest way to scan the size of a change.
+  The status word stays in the row's tooltip, so nothing is lost to screen
+  readers.
 
 ## [0.11.67] - 2026-10-29
 

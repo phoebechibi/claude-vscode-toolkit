@@ -75,9 +75,13 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   await tick();
   const rowFor = (file) => rows.find((r) => r.textContent.includes(file));
   check('row counts: +12 -3', rowFor('a.js').textContent.includes('+12-3'), rowFor('a.js').textContent);
-  check('counts are monochrome, no added/removed colour left', (() => {
+  check('counts keep their added/deleted colours', (() => {
     const spans = find(card, (n) => n.tagName === 'span' && /^[+-]\d/.test(n.textContent) && n.style && n.style.color);
-    return spans.length > 0 && spans.every((n) => !/diff-addition|diff-deletion|gitDecoration/.test(n.style.color));
+    const add = spans.filter((n) => n.textContent[0] === '+');
+    const del = spans.filter((n) => n.textContent[0] === '-');
+    return add.length > 0 && del.length > 0 &&
+      add.every((n) => /addedResourceForeground|diff-addition/.test(n.style.color)) &&
+      del.every((n) => /deletedResourceForeground|diff-deletion/.test(n.style.color));
   })(), card.textContent);
   check('row counts: +5 only', rowFor('b.js').textContent.includes('+5') && !rowFor('b.js').textContent.includes('-0'), rowFor('b.js').textContent);
   check('row counts: -7 only', rowFor('c.js').textContent.includes('-7') && !rowFor('c.js').textContent.includes('+0'), rowFor('c.js').textContent);

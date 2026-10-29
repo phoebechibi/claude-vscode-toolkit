@@ -181,7 +181,103 @@ ${SCOPE} table::-webkit-scrollbar-thumb{background:var(--app-widget-border);bord
 .vscode-high-contrast .cc-md code [class^="hljs-"]{color:inherit!important;background:0 0!important}
 `;
 
+// ---- transcript rail marks: a glyph instead of a coloured dot -------------
+//
+// Every row of the transcript draws a 7px dot in its left gutter and tints it
+// by state: green for a finished turn, red for a failure, amber for a warning
+// and a blinking dot while running. The hue is the only carrier of that
+// meaning, so a reader who cannot separate the green from the red loses it.
+//
+// The mark is replaced by a glyph in the same slot. The base rule is anchored
+// on the row class that every transcript row shares; the state rules are
+// anchored on the semantic class *prefix* (`dotSuccess_`, …) rather than on
+// the full hashed name, so a hash change does not silently drop them.
+//
+// `content` is what makes the swap safe to layer on top of the official CSS:
+// where the official dot paints a background, we draw a character instead and
+// clear the background, so a theme that overrides the colours cannot bring the
+// dot back on top of the glyph.
+const MARK_CSS = `
+[class*="timelineMessage_"]:before{
+  content:"";
+  width:7px;height:7px;border-radius:50%;
+  background-color:var(--app-secondary-foreground);
+  top:calc(var(--message-padding-top,8px) + 6px);
+}
+[class*="timelineMessage_"][class*="dotSuccess_"][class*="timelineMessage_"]:before{
+  content:"\\2713";
+  width:auto;height:auto;border-radius:0;
+  background-color:transparent;
+  color:var(--app-secondary-foreground);
+  font-size:11px;line-height:1;
+  left:7px;
+  top:calc(var(--message-padding-top,8px) + 3px);
+}
+[class*="timelineMessage_"][class*="dotFailure_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
+  content:"\\2715";
+  width:auto;height:auto;border-radius:0;
+  background-color:transparent;
+  color:var(--app-error-foreground,var(--vscode-errorForeground,#c74e39));
+  font-size:11px;line-height:1;
+  left:7px;
+  top:calc(var(--message-padding-top,8px) + 3px);
+}
+[class*="timelineMessage_"][class*="dotWarning_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
+  content:"!";
+  width:auto;height:auto;border-radius:0;
+  background-color:transparent;
+  color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow,#e1c08d));
+  font-size:11px;font-weight:700;line-height:1;
+  left:9px;
+  top:calc(var(--message-padding-top,8px) + 2px);
+}
+[class*="timelineMessage_"][class*="dotProgress_"][class*="timelineMessage_"][class*="timelineMessage_"]:before{
+  content:"";
+  width:7px;height:7px;border-radius:50%;
+  background-color:var(--vscode-progressBar-background,var(--app-accent-color,#3b82f6));
+  animation:cc-mark-pulse 1s linear infinite;
+}
+@keyframes cc-mark-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="bash"]:before{
+  content:"\\203A";width:auto;height:auto;border-radius:0;background:transparent;
+  color:var(--app-secondary-foreground);font-size:12px;line-height:1;
+  left:9px;top:calc(var(--message-padding-top,8px) + 4px)}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="read"]:before{
+  content:"\\25A4";width:auto;height:auto;border-radius:0;background:transparent;
+  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
+  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="write"]:before{
+  content:"\\002B";width:auto;height:auto;border-radius:0;background:transparent;
+  color:var(--app-secondary-foreground);font-size:13px;line-height:1;
+  left:8px;top:calc(var(--message-padding-top,8px) + 3px)}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="edit"]:before{
+  content:"\\270E";width:auto;height:auto;border-radius:0;background:transparent;
+  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
+  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="search"]:before{
+  content:"\\2315";width:auto;height:auto;border-radius:0;background:transparent;
+  color:var(--app-secondary-foreground);font-size:13px;line-height:1;
+  left:8px;top:calc(var(--message-padding-top,8px) + 3px)}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="agent"]:before{
+  content:"\\25C8";width:auto;height:auto;border-radius:0;background:transparent;
+  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
+  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="todo"]:before{
+  content:"\\2611";width:auto;height:auto;border-radius:0;background:transparent;
+  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
+  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="web"]:before{
+  content:"\\25CB";width:auto;height:auto;border-radius:0;background:transparent;
+  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
+  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
+[class*="timelineMessage_"][class*="timelineMessage_"][data-cc-tool="skill"]:before{
+  content:"\\25A3";width:auto;height:auto;border-radius:0;background:transparent;
+  color:var(--app-secondary-foreground);font-size:11px;line-height:1;
+  left:8px;top:calc(var(--message-padding-top,8px) + 4px)}
+`;
+
 const STYLE_ID = "cc-chat-polish-style";
+const MARK_STYLE_ID = "cc-chat-mark-style";
 const BLOCK_TAGS = {
   P: 1,
   PRE: 1,
@@ -209,6 +305,65 @@ function injectStyle(): void {
   const el = document.createElement("style");
   el.id = STYLE_ID;
   el.textContent = CSS;
+  (document.head || document.documentElement).appendChild(el);
+}
+
+// A tool row's mark says *what* ran, not only whether it finished. The tool
+// name exists only as text in the host's markup, so `tagToolRows` writes a
+// `data-cc-tool` attribute onto each row and the `:has()` rules in MARK_CSS
+// draw the matching glyph. The state rules win on specificity, so a running
+// or failed row still reads as running or failed.
+//
+// Anchored on the tool-name class the host gives every tool header. A missing
+// or renamed class means no attribute and the official dot stays — the same
+// detect-and-degrade contract as the rest of this extension.
+const TOOL_NAME_SELECTOR = '[class*="toolNameText_"]';
+const TOOL_KIND: Array<[RegExp, string]> = [
+  [/^(Bash|PowerShell|BashOutput|KillShell)$/i, "bash"],
+  [/^Read$/i, "read"],
+  [/^(Write|NotebookEdit)$/i, "write"],
+  [/^(Edit|MultiEdit|StrReplace|ApplyPatch)$/i, "edit"],
+  [/^(Glob|Grep|ToolSearch|Search)$/i, "search"],
+  [/^(Agent|Task|Workflow)$/i, "agent"],
+  [/^(TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet)$/i, "todo"],
+  [/^(WebSearch|WebFetch)$/i, "web"],
+  [/^Skill$/i, "skill"],
+];
+
+function toolKind(name: string): string | null {
+  const n = name.trim();
+  if (!n) return null;
+  for (let i = 0; i < TOOL_KIND.length; i++) {
+    if (TOOL_KIND[i][0].test(n)) return TOOL_KIND[i][1];
+  }
+  return null;
+}
+
+function tagToolRows(scope: ParentNode): void {
+  let names: NodeListOf<Element>;
+  try {
+    names = scope.querySelectorAll(TOOL_NAME_SELECTOR);
+  } catch {
+    return;
+  }
+  for (let i = 0; i < names.length; i++) {
+    const node = names[i] as HTMLElement;
+    if (node.dataset.ccTool) continue;
+    const kind = toolKind(node.textContent || "");
+    if (!kind) continue;
+    // The mark paints on the row, so tag the nearest ancestor that owns the
+    // rail's ::before rather than the name span itself.
+    const row = node.closest('[class*="timelineMessage_"]');
+    if (!row || !(row as HTMLElement).dataset) continue;
+    (row as HTMLElement).dataset.ccTool = kind;
+  }
+}
+
+function injectMarkStyle(): void {
+  if (document.getElementById(MARK_STYLE_ID)) return;
+  const el = document.createElement("style");
+  el.id = MARK_STYLE_ID;
+  el.textContent = MARK_CSS;
   (document.head || document.documentElement).appendChild(el);
 }
 
@@ -370,6 +525,8 @@ function scanCode(scope: ParentNode): void {
 function scan(): void {
   rafPending = false;
   injectStyle();
+  injectMarkStyle();
+  tagToolRows(document);
   tagRoots(document);
   scanCode(document);
 }
@@ -382,6 +539,8 @@ function schedule(): void {
 
 function boot(): void {
   injectStyle();
+  injectMarkStyle();
+  tagToolRows(document);
   schedule();
   try {
     new MutationObserver(schedule).observe(document.body, {

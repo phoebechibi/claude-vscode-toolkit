@@ -64,10 +64,13 @@
     copied: "M5.5 5.5h7v7h-7zM3.5 3.5h6v1.5",
     conflict: "M8 2.5v6M8 11.5v1",
   };
-  // Counts stay monochrome for the same reason: +12 next to a plus mark needs
-  // no second colour to be read, and the mark already carries the sign.
-  var COUNT_COLOR =
-    "var(--app-secondary-foreground,var(--vscode-descriptionForeground,#8b949e))";
+  // Counts keep the diff colours the reader already knows from the editor:
+  // the mark says what happened, the counts say how much, and the familiar
+  // green/red pair is the fastest way to scan the size of a change.
+  var ADD_COLOR =
+    "var(--vscode-gitDecoration-addedResourceForeground,var(--app-diff-addition-foreground,#2ea043))";
+  var DEL_COLOR =
+    "var(--vscode-gitDecoration-deletedResourceForeground,var(--app-diff-deletion-foreground,#cf222e))";
   var LINK_COLOR =
     "var(--app-link-foreground,var(--vscode-textLink-foreground,#4daafc))";
   var MONO =
@@ -82,8 +85,8 @@
       fontSize: size || "11px",
       whiteSpace: "nowrap",
     });
-    var add = el("span", { color: COUNT_COLOR });
-    var del = el("span", { color: COUNT_COLOR, marginLeft: "4px" });
+    var add = el("span", { color: ADD_COLOR });
+    var del = el("span", { color: DEL_COLOR, marginLeft: "4px" });
     wrap.appendChild(add);
     wrap.appendChild(del);
     return {
