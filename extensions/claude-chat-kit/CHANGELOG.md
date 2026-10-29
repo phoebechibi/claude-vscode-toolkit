@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.68] - 2026-10-30
+
+### Changed
+
+- **A changed file is marked by an icon, not a coloured dot.** Each row in the
+  card used to lead with a 7px dot tinted per status — green for added, red for
+  deleted, orange for modified — and the `+N −N` counts were tinted the same
+  way. The row now leads with a small outline mark instead: `+` added or
+  written, a pencil for modified, `×` for deleted, an arrow for renamed, and
+  `!` for a conflict. The counts are monochrome. Shape carries the status, so
+  the list reads the same to a colour-blind reader, on a light theme, and in a
+  theme whose diff colours are low-contrast against the panel. The status word
+  stays in the row's tooltip, so nothing is lost to screen readers.
+
 ## [0.11.67] - 2026-10-29
 
 ### Fixed
