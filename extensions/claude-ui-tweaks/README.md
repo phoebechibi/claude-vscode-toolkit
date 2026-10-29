@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, placeholder dots that keep session rows aligned, and a cap on how many session tabs stay open.
+A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, a pinned Account & usage bar, placeholder dots that keep session rows aligned, and a cap on how many session tabs stay open.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
@@ -41,6 +41,16 @@ In **Timeline** mode, sessions are grouped by calendar date with these buckets, 
 Grouping is based on a calendar-day comparison (not a 24-hour division), so a session labelled "10h" at 09:00 is correctly placed in Yesterday. Within a bucket, sessions are ordered strictly newest-first. The panel's own group headers are hidden in Timeline, and any section the user had collapsed is expanded automatically so its sessions are not lost; those sections are re-collapsed when switching back to Group.
 
 The layout changes are done with attributes, CSS `order` and pseudo-elements only — no session row is inserted, removed or physically moved, which keeps React's reconciliation for the panel intact.
+
+### Pinned Account & usage bar
+
+The panel's **Account & usage** section becomes a bar fixed to the bottom of the panel — it no longer sits above the list and scroll away with it. Clicking the bar expands the usage details upward as a floating overlay above it, so opening usage never pushes the session list down; clicking again folds it back. **View details** still opens the full usage dialog.
+
+While the list is shorter than the panel, the bar rests on its floor; once the list overflows, the bar stays pinned and the list scrolls beneath it.
+
+The **SESSION MANAGER** title above the list is hidden with it — **New session** and the toolbar are the top of the panel now. That header owns the list's only collapse toggle, so a session list the host has collapsed is expanded again through the same toggle; hiding the header can never leave the list unreachable.
+
+Both changes are made with attributes and CSS on the panel's own section rows — `order`, `position:sticky` and an out-of-flow overlay — so nothing is inserted into or moved inside the panel's React tree. They engage independently: the hidden header applies as soon as the panel renders, and the bar appears when the usage section does (right after a reload the host renders no usage section until the account data resolves). If the host renames the section labels or restructures the panel, the panel falls back to its original layout.
 
 ### Aligned session rows (placeholder dots)
 
@@ -173,7 +183,8 @@ What it relies on:
 - The official extension id `anthropic.claude-code`, resolved through `vscode.extensions.getExtension`, and the `webview/index.js` inside its extension path.
 - The webview bundle exposing `window.IS_SESSION_LIST_ONLY === true` on the session-list page; the payload does nothing on any other page.
 - The conversation panel's webview view type `claudeVSCodePanel`, which is how the open-session-tab cap recognises session tabs. The tab API reports it with the main process's `mainThreadWebview-` handle prefix; both spellings are accepted. If the type changes, the watcher sees no session tabs and the cap stops applying — without touching anything else. **UI Tweaks: Check Compatibility** prints the view types it actually sees, so this names itself rather than failing silently.
-- The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`.
+- The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`, `sectionHeader_`, `sectionLabel_`, `sectionToggle_`, `sectionChevron_`, `accountUsageBody_`.
+- The panel section labels `Account & usage` and `Session manager`, matched by visible text: they place the pinned Account & usage bar and hide the Session manager header. If the copy changes, the panel keeps its original layout.
 - The host's `[data-status-dot]` marker for real status lights.
 - Group headers labelled `title="Expand …"` / `title="Collapse …"`, which are clicked programmatically to reveal collapsed sections in Timeline mode.
 - The host's relative time labels (`Now`, `5m`, `2h`, `3d`, `2mo`, `1y`) for date bucketing.

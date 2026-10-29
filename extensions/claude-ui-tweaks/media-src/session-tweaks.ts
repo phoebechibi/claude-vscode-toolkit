@@ -21,7 +21,11 @@
  *   - ONE wrapper of our own appended after React's last child, positioned
  *     with inline `order` (React never reconciles a trailing node it did not
  *     render);
- *   - clicking the host's own unmoved buttons to run their real handlers.
+ *   - clicking the host's own unmoved buttons to run their real handlers;
+ *   - attributes + CSS `order`/`position:sticky` on the host's own section
+ *     rows: the Account & usage header becomes a bar pinned to the panel
+ *     floor, its expanded body floats above it, and the Session manager
+ *     header is hidden (annotatePanel below).
  *
  * Date grouping in particular is pure CSS: the first row of each bucket is
  * switched to `flex-direction:column`, which turns its `::before` into a
@@ -44,6 +48,11 @@
   var SEARCH_INPUT = '[class*="searchInput_"]';
   var STATUS_FILTER_BUTTON = '[class*="statusFilterMenuButton_"]';
   var GROUP_HEADER = '[class*="groupHeader_"]';
+  // The panel's own section chrome, above the session list.
+  var SECTION_HEADER = '[class*="sectionHeader_"]';
+  var SECTION_LABEL = '[class*="sectionLabel_"]';
+  var SECTION_TOGGLE = '[class*="sectionToggle_"]';
+  var USAGE_BODY = '[class*="accountUsageBody_"]';
   var STATUS_DOT = "[data-status-dot]";
   // New group lives in the host's searchRowTail, not searchRowActions, so the
   // lookup has to span the whole search row.
@@ -332,9 +341,106 @@
         "}",
       );
     }
+    css.push(panelCss());
     css.push(timelineCss());
     style.textContent = css.join("");
     (document.head || document.documentElement).appendChild(style);
+  }
+
+  /**
+   * The pinned Account & usage bar and the hidden Session manager header.
+   *
+   * Every rule is keyed on attributes annotatePanel() sets after finding the
+   * host's section rows by their label text, so a host update that renames or
+   * restructures them degrades to the untouched panel instead of a broken
+   * one: without the attributes nothing here matches.
+   *
+   * The bar is the host's own first section row, reordered to the bottom of
+   * the scrolling root (`order` + `position:sticky`). The host's own
+   * `flex:1 0 auto` on the sessions body keeps the bar on the floor while the
+   * list is shorter than the panel; once the list overflows, sticky pins the
+   * bar to the scrollport's bottom edge.
+   */
+  function panelCss(): string {
+    var barBorder =
+      "1px solid var(--app-primary-border-color,var(--vscode-panel-border,transparent))";
+    var barBg =
+      "var(--app-primary-background,var(--vscode-sideBar-background,#252526))";
+    var r: string[] = [
+      // The scroll container has no position of its own; it must become the
+      // overlay's containing block.
+      "[" + TAG + '-panel]{position:relative;}',
+      // Sessions body first, the usage bar last: with both in flow, the bar
+      // is the panel's bottom edge.
+      "[" + TAG + "-panel] > [class*=\"sessionsBody_\"]{order:1;}",
+      "[" + TAG + "-panel] [" + TAG + "-usage-bar]{",
+      "order:3;",
+      "flex-shrink:0;",
+      "position:sticky;",
+      "bottom:0;",
+      "z-index:20;",
+      "background:" + barBg + " !important;",
+      // The host strips the border from :first-child — this header row is
+      // still the DOM's first child even though order moves it last.
+      "border-top:" + barBorder + " !important;",
+      "}",
+      // Bottom-anchored disclosure: collapsed points up, expanded down. The
+      // expanded chevron carries both classes, so the later rule wins.
+      "[" + TAG + "-panel] [" + TAG + "-usage-bar] [class*=\"sectionChevron_\"]{" +
+        "transform:rotate(-90deg);}",
+      "[" + TAG + "-panel] [" + TAG + "-usage-bar] [class*=\"sectionChevronExpanded_\"]{" +
+        "transform:rotate(90deg);}",
+      // The expanded usage body floats UP from the bar as an overlay: out of
+      // flow, so opening it never pushes the session list down. Height comes
+      // from the content, capped inside the panel. The background is OURS,
+      // not the host's: the body's own container class paints nothing in the
+      // panel (its padding is the only declaration), so an overlay without a
+      // background showed the session list straight through it.
+      //
+      // position:FIXED, not absolute: the panel root is the list's scroll
+      // container, and an absolute box anchored to it scrolls away with the
+      // content — the overlay used to ride the list instead of staying put.
+      // Fixed anchors to the webview viewport, which is exactly the panel
+      // here (the root is the page's top component filling it), and matches
+      // the coordinate space the host itself uses for its filter popup. The
+      // established ancestor-opacity hazard applies to parkOver() already
+      // and is accepted there.
+      //
+      // The bottom edge sits ON the bar (bottom = the bar's measured height,
+      // no extra gap), with squared-off bottom corners and no bottom border,
+      // so the card reads as growing out of the bar rather than hovering
+      // above it.
+      "[" + TAG + "-panel] [" + TAG + "-usage-body]{",
+      "position:fixed;",
+      "left:6px;",
+      "right:6px;",
+      "top:auto;",
+      "bottom:var(--stw-usage-bar,27px);",
+      "height:auto;",
+      "max-height:calc(100vh - var(--stw-usage-bar,27px) - 12px);",
+      "z-index:30;",
+      "background:" + barBg + " !important;",
+      "border-radius:8px 8px 0 0;",
+      "border:" + barBorder + ";",
+      "border-bottom:none;",
+      "box-shadow:0 8px 24px #0003,0 2px 6px #0002;",
+      "overflow-y:auto;",
+      // Scrolling inside the overlay must not chain into the list beneath.
+      "overscroll-behavior:contain;",
+      "}",
+      // While the card is open it IS the bar's top edge, so the bar's own
+      // rule yields: its border stays (same 1px box, height cannot flicker
+      // between open and closed) but paints transparent along the seam. The
+      // card is the header row's next sibling whenever the host renders the
+      // expanded body at all.
+      "[" + TAG + "-panel] [" + TAG + "-usage-bar]:has(+ [" + TAG + "-usage-body]){" +
+        "border-top-color:transparent;}",
+      // The "Session manager" caption above the list is gone; annotatePanel
+      // re-opens a collapsed list through the header's own toggle, which is
+      // the list's only remaining control.
+      "[" + TAG + "-panel] [" + TAG + "-sm-header]{display:none !important;}",
+    ];
+    return r.join("");
   }
 
   /**
@@ -836,6 +942,88 @@
     positionStrip(strip);
   }
 
+  // ------------------------------------------- pinned usage bar, hidden header --
+
+  // The host's own section labels, matched lowercased and trimmed. These are
+  // visible UI copy: the panel's engagement contract, like the CSS-module
+  // prefixes are for the rows.
+  var USAGE_LABEL = "account & usage";
+  var SESSIONS_LABEL = "session manager";
+
+  /** The section header whose visible label is exactly `label`. */
+  function sectionHeaderByLabel(label: string): HTMLElement | null {
+    var labels = document.querySelectorAll(SECTION_LABEL);
+    for (var i = 0; i < labels.length; i++) {
+      var el = labels[i] as HTMLElement;
+      if ((el.textContent || "").trim().toLowerCase() !== label) continue;
+      var header = el.closest(SECTION_HEADER);
+      if (header instanceof HTMLElement) return header;
+    }
+    return null;
+  }
+
+  /**
+   * The host opens the panel with three sections: "Account & usage" (a header
+   * row plus, when expanded, a usage body), the "Session manager" header and
+   * the sessions body. Restyled with attributes + CSS only (panelCss):
+   *
+   *   - the usage header row becomes a bar pinned to the panel floor;
+   *   - its expanded body is taken out of flow and floats up from the bar, so
+   *     opening usage never pushes the session list down;
+   *   - the "Session manager" header is hidden. Its collapse toggle is the
+   *     list's only on/off control, so a list the host had collapsed is
+   *     expanded once through that same toggle — hiding the header must not
+   *     make the list unreachable.
+   *
+   * The two behaviors engage INDEPENDENTLY, each on its own landmark, because
+   * they do not arrive together: right after a reload the usage section
+   * renders nothing at all until the auth status and usage meter resolve, so
+   * a contract requiring both labels left the header visible and the bar
+   * missing until the first interaction stirred the host into loading them.
+   * The panel tag (and with it the header hiding and the list re-expand)
+   * needs only the sessions body under a `root_` element; the bar needs its
+   * own header row. All landmarks are the labels' visible text — host UI
+   * copy, stable in the way the extension's other anchors are — and anything
+   * else degrades to the untouched panel.
+   */
+  function annotatePanel(): void {
+    var body = document.querySelector(SESSIONS_BODY);
+    if (!(body instanceof HTMLElement)) return;
+    var root = body.parentElement;
+    if (!(root instanceof HTMLElement)) return;
+    var cls = typeof root.className === "string" ? root.className : "";
+    if (cls.indexOf("root_") === -1) return;
+
+    root.setAttribute(TAG + "-panel", "");
+
+    // Header hiding and the collapsed-list rescue: engage as soon as the
+    // authenticated panel renders, with or without the usage section.
+    var sessions = sectionHeaderByLabel(SESSIONS_LABEL);
+    if (sessions) {
+      sessions.setAttribute(TAG + "-sm-header", "");
+      // Re-open a collapsed list through the host's own toggle, which is the
+      // only control the hidden header owned.
+      if (body.className.indexOf("sessionsBodyCollapsed") !== -1) {
+        var toggle = sessions.querySelector(SECTION_TOGGLE);
+        if (toggle instanceof HTMLElement) toggle.click();
+      }
+    }
+
+    // The pinned bar needs the usage header row, which appears when the auth
+    // status and usage meter resolve.
+    var usage = sectionHeaderByLabel(USAGE_LABEL);
+    if (!usage) return;
+    usage.setAttribute(TAG + "-usage-bar", "");
+    // The overlay anchors above the bar; expose the bar's measured height.
+    var h = usage.offsetHeight;
+    if (h > 0) root.style.setProperty("--stw-usage-bar", h + "px");
+
+    var usageBody = document.querySelector(USAGE_BODY);
+    if (usageBody instanceof HTMLElement) {
+      usageBody.setAttribute(TAG + "-usage-body", "");
+    }
+  }
+
   // ------------------------------------------------------------- reconcile --
 
   function sync(): void {
@@ -847,6 +1035,7 @@
     // rows, the host re-renders, the mutation observer brings us straight
     // back here to annotate the newly present sessions.
     expandCollapsedSections();
+    annotatePanel();
     annotateRows();
     if (options.searchButton || options.modeSwitcher) {
       var header = document.querySelector(HEADER_ROW);

@@ -16,6 +16,10 @@ ESBUILD="../node_modules/.bin/esbuild"
   --outfile=.artifacts/select.js --log-level=error || exit 1
 "$ESBUILD" ../src/session-titles.ts --format=cjs --platform=node \
   --outfile=.artifacts/titles.js --log-level=error || exit 1
+# The session-tweaks payload is a browser IIFE appended to the official
+# webview bundle; the panel suite evaluates it against a hand-rolled DOM.
+"$ESBUILD" ../media-src/session-tweaks.ts --bundle --format=iife --platform=browser \
+  --outfile=.artifacts/session-tweaks.js --log-level=error || exit 1
 
 filter="${1:-}"
 fail=0

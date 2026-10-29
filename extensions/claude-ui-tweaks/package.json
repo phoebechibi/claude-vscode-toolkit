@@ -2,7 +2,7 @@
   "name": "claude-ui-tweaks",
   "displayName": "Claude UI Tweaks",
   "description": "Claude Code UI tweaks: a full-width Search button, a Group/Timeline session switch, aligned session rows, a cap on open session tabs, and optional flat workbench borders (VS Code native UI only).",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -50,7 +50,7 @@
         "claudeUiTweaks.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Master switch for all tweaks: the Search button, the Group/Timeline switch, the placeholder dots that keep session rows aligned, the open-session-tab cap, and the flat workbench borders. Turning this off restores the original bundles, stops the tab watcher and removes the workbench block. A reload is required for the panel patch and the workbench block."
+          "description": "Master switch for all tweaks: the Search button, the Group/Timeline switch, the placeholder dots that keep session rows aligned, the pinned Account & usage bar, the open-session-tab cap, and the flat workbench borders. Turning this off restores the original bundles, stops the tab watcher and removes the workbench block. A reload is required for the panel patch and the workbench block."
         },
         "claudeUiTweaks.maxOpenSessionTabs": {
           "type": "number",

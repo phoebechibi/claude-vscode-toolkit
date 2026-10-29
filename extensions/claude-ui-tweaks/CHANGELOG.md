@@ -5,6 +5,14 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-10-30
+
+### Added
+
+- The panel's **Account & usage** section becomes a bar pinned to the bottom of the session panel. Clicking it expands the usage details upward as a floating overlay above the bar — the session list never reflows, and the overlay never scrolls away with the list — and clicking again folds it back; **View details** still opens the full dialog. The bar is the host's own section header row, reordered with CSS `order` and held on the panel floor with `position:sticky`; the overlay is a viewport-fixed box, so nothing is inserted into or moved inside the host's React tree.
+- The **SESSION MANAGER** section title above the session list is hidden. Because the hidden header owns the list's only collapse toggle, a session list the host has collapsed is expanded once through that same toggle, so hiding the header can never make the list unreachable.
+- Both changes engage independently, each on its own landmark: the header hiding applies as soon as the panel renders, and the bar appears when the usage section does — right after a reload the host renders no usage section until the account data resolves, so a contract requiring both left everything unapplied until the first interaction. All landmarks are the section labels' visible text and degrade to the untouched panel when the host changes them.
+
 ## [0.3.4] - 2026-10-30
 
 ### Fixed

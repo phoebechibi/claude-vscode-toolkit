@@ -2,7 +2,7 @@
 
 **[English](README.md)** | 简体中文
 
-这是一个 VS Code 扩展，用于调整 Claude Code 的会话管理面板：全宽搜索按钮、带日期分组的 Group/Timeline 切换、让会话行保持对齐的占位圆点，以及对打开的会话标签页数量的上限控制。
+这是一个 VS Code 扩展，用于调整 Claude Code 的会话管理面板：全宽搜索按钮、带日期分组的 Group/Timeline 切换、固定在底部的 Account & usage 栏、让会话行保持对齐的占位圆点，以及对打开的会话标签页数量的上限控制。
 
 这是一个非官方扩展。它与 Anthropic 或 Microsoft 没有隶属关系，也未获得其认可或赞助。
 
@@ -41,6 +41,16 @@
 分组依据是日历日比较（而不是按 24 小时切分），因此在 09:00 显示为“10h”的会话会被正确地归入“昨天”。在同一分组内，会话严格按最新优先排序。Timeline 模式下会隐藏面板自带的分组标题，用户之前折叠过的任何区块都会自动展开，以免其中的会话丢失；切回 Group 模式时会重新折叠这些区块。
 
 布局变更仅通过属性、CSS `order` 和伪元素完成——不会插入、删除或实际移动任何会话行，从而保持面板的 React 协调过程完好。
+
+### 固定在底部的 Account & usage 栏
+
+面板的 **Account & usage** 区块变成一条固定在面板底部的栏——它不再位于列表上方、随列表一起滚走。点击这条栏，用量详情会以浮层的形式从栏上方展开，打开用量面板绝不会把会话列表往下推；再次点击即收起。**View details** 仍然会打开完整的用量对话框。
+
+当列表比面板矮时，栏贴在面板底部；列表一旦溢出，栏保持固定，列表从它下方滚过。
+
+列表上方的 **SESSION MANAGER** 标题随之隐藏——**New session** 行和工具栏就是面板的顶部了。该标题持有列表唯一的折叠开关，因此宿主折叠过的会话列表会通过同一个开关被再次展开；隐藏标题绝不会让列表无法访问。
+
+两处改动都只通过属性和作用在面板自身区块行上的 CSS 完成——`order`、`position:sticky` 和一个脱离文档流的浮层——不会向面板的 React 树中插入或移动任何东西。两者独立生效：隐藏标题在面板一渲染就应用，而底栏在用量区块出现时才启用（刚重载时，宿主要等账户数据解析完才会渲染用量区块）。如果宿主改名了区块标签或重构了面板，面板会回退到原始布局。
 
 ### 对齐的会话行（占位圆点）
 
@@ -153,7 +163,8 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - 官方扩展 id `anthropic.claude-code`（通过 `vscode.extensions.getExtension` 解析）及其扩展路径中的 `webview/index.js`。
 - webview bundle 在会话列表页面上暴露 `window.IS_SESSION_LIST_ONLY === true`；载荷在任何其他页面上都不做任何事。
 - 会话面板的 webview view type `claudeVSCodePanel`，打开的会话标签页上限据此识别会话标签页。标签页 API 会以主进程的 `mainThreadWebview-` 句柄前缀报告它，两种写法都接受。如果该类型发生变化，监视器就看不到会话标签页，上限随之不再生效——不会影响其他任何东西。**UI Tweaks: Check Compatibility** 会打印实际看到的 view type，因此这种变化会自己暴露，而不是静默失效。
-- 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`。
+- 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`、`sectionHeader_`、`sectionLabel_`、`sectionToggle_`、`sectionChevron_`、`accountUsageBody_`。
+- 面板区块标签 `Account & usage` 和 `Session manager`，按可见文本匹配：它们决定固定在底部的 Account & usage 栏的位置，并用于隐藏 Session manager 标题。文案变化时，面板保持原始布局。
 - 宿主用于真实状态灯的 `[data-status-dot]` 标记。
 - 标记为 `title="Expand …"` / `title="Collapse …"` 的分组标题，在 Timeline 模式下会以程序方式点击它们来展开折叠的区块。
 - 宿主使用的相对时间标签（`Now`、`5m`、`2h`、`3d`、`2mo`、`1y`），用于日期分桶。
