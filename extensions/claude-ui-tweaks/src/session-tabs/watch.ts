@@ -157,6 +157,29 @@ export function watchSessionTabs({
     }
 
     const files = sessionFiles();
+    const now = Date.now();
+
+    // Safety net under the title join: a transcript that is hot right now but
+    // matches no open tab belongs to a session whose title cannot be read —
+    // a brand-new conversation mid-first-turn still shows its placeholder
+    // title. Its owner cannot be identified, so nothing may be closed until
+    // it is: closing the wrong tab kills a turn the LRU never saw.
+    const unattributedHot = files.some(
+      (file) =>
+        now - file.mtimeMs < BUSY_MS &&
+        !tabs.some((tab) => matchesTitle(tab.label, file.titles)),
+    );
+    if (unattributedHot) {
+      const message =
+        "session-tab cap deferred: a session of this project is still producing output, but its tab cannot be identified by title";
+      if (message !== lastIdleLog) {
+        log(message);
+        lastIdleLog = message;
+      }
+      armRetry();
+      return;
+    }
+
     const facts = tabs.map((tab, index) => ({
       index,
       lastUsed: lastUsed.get(tab) ?? 0,
@@ -215,10 +238,14 @@ export function watchSessionTabs({
           armRetry();
           break;
         }
+        const attributed = files.some((file) => matchesTitle(tab.label, file.titles));
         try {
           if (await vscode.window.tabGroups.close(tab, true)) {
             lastUsed.delete(tab);
-            log(`closed session tab "${tab.label}" (cap ${limit})`);
+            log(
+              `closed session tab "${tab.label}" (cap ${limit})` +
+                (attributed ? "" : " [title unmatched]"),
+            );
           } else {
             log(`close was refused for session tab "${tab.label}"`);
           }

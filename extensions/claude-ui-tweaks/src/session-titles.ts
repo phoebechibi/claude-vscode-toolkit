@@ -90,6 +90,17 @@ function firstUserText(message: unknown): string | undefined {
 }
 
 /**
+ * The host truncates tab titles to roughly twenty characters and appends an
+ * ellipsis, so a label like `C-7 变更卡片残留 through think…` must match the
+ * full title `C-7 变更卡片残留 through thinking blocks …` — which no plain
+ * prefix test survives: the ellipsis breaks `startsWith` exactly where the
+ * truncation happened. Strip it from both sides before comparing.
+ */
+function normalize(s: string): string {
+  return s.replace(/(?:…|\.{3})+$/gu, "").trim();
+}
+
+/**
  * The tab's label is the host's rendering of the title, truncated to a length
  * the minifier only knows, so neither side is trusted to be whole: a match is
  * a shared prefix, not an equality. Both directions are tried, over the first
@@ -97,10 +108,10 @@ function firstUserText(message: unknown): string | undefined {
  * truncation on either side.
  */
 export function matchesTitle(label: string, titles: readonly string[]): boolean {
-  const key = label.trim();
+  const key = normalize(label);
   if (key === "") return false;
   return titles.some((title) => {
-    const other = title.trim();
+    const other = normalize(title);
     if (other === "") return false;
     return (
       other.slice(0, 32) === key.slice(0, 32) ||

@@ -46,5 +46,16 @@ check('match: empty label never matches', !matchesTitle('  ', ['今日盘中分�
 check('match: empty titles never match', !matchesTitle('今日盘中分析计划', ['', '  ']));
 check('match: whitespace tolerated', matchesTitle('  标题  ', [' 标题 ']));
 
+// The host truncates tab titles to ~20 chars and appends an ellipsis; that
+// ellipsis used to break every prefix test for long titles.
+check('match: host-truncated label with … matches full title',
+  matchesTitle('C-7 变更卡片残留 through think…', ['C-7 变更卡片残留 through thinking blocks 展开收起']));
+check('match: ascii ... truncation too',
+  matchesTitle('Plugins 的 local 与 projec...', ['Plugins 的 local 与 project 级别的插件如何协同']));
+check('match: ellipsis stripped from the title side as well',
+  matchesTitle('今日盘中分析计划', ['今日盘中分析计划…']));
+check('match: truncated label still rejects unrelated title',
+  !matchesTitle('C-7 变更卡片残留 through think…', ['完全无关的会话标题']));
+
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
 process.exit(fails ? 1 : 0);

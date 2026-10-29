@@ -5,6 +5,13 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.4] - 2026-10-30
+
+### Fixed
+
+- The title join never matched a tab whose title the host had truncated: tab titles are cut at roughly twenty characters with an appended ellipsis (`C-7 变更卡片残留 through think…`), and the ellipsis breaks every prefix test exactly where the truncation happened. A mid-turn session with a truncated title therefore looked quiet and was closed. Labels and titles are now normalized (trailing `…`/`...` stripped) before the prefix match; verified against the real store that every truncated label from the incident now matches exactly its own transcript.
+- Safety net under the join: a transcript that is being written right now but matches no open tab (a brand-new conversation mid-first-turn still shows its placeholder title) defers the whole pass instead of being treated as quiet, and closes stay deferred until it is identified or goes quiet. The output channel marks closes whose title matched no transcript with `[title unmatched]`.
+
 ## [0.3.3] - 2026-10-30
 
 ### Fixed
