@@ -7,6 +7,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.67] - 2026-10-29
+
+### Fixed
+
+- **A card is no longer doubled by the model's own fence.** In a long session
+  the model has the old echo protocol in its context and sometimes appends a
+  ```changed-files block to its answer by itself — with the previous turn's
+  file list, or an empty one. The renderer upgraded every such fence into a
+  card, so the turn showed a second card beside the real one, sometimes an
+  empty "Changed files (0)" box (session 37b7f330). On a page the host serves
+  cards to, the hook never sends a fence, so a fence is now folded away
+  instead; the legacy path stays for pages with no bridge (an old webview) and
+  for a host that refuses the request, where the fence really is the only
+  delivery. A fence already on screen is withdrawn if the first card request
+  then succeeds.
+- **A payload with no files never renders a card**, from either source.
+- The hook trusts a capability claim for 15 minutes instead of 5. A live page
+  refreshes it every minute, hidden or not, so a stale claim means the page is
+  gone — and the card it wrote is still on disk for when the tab comes back.
+  This keeps the fence path for pages that truly cannot fetch, rather than
+  sending a fence the renderer would now fold away. Plugin 1.1.3.
+
 ## [0.11.66] - 2026-10-29
 
 ### Fixed

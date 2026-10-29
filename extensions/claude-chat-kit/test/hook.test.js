@@ -147,7 +147,7 @@ check('later turns append to the same file', cards.cards.length === 2,
 // ---- the claim must be fresh and for this session ------------------------
 const capPath = path.join(stateDir, 'capability.json');
 post('Edit', { file_path: 'a.js', old_string: 'one\nTWO\nTHREE\n', new_string: 'one\nTWO\nTHREE\nfour\n' });
-fs.writeFileSync(capPath, JSON.stringify({ cards: true, sessions: { s1: Date.now() - 10 * 60 * 1000 } }));
+fs.writeFileSync(capPath, JSON.stringify({ cards: true, sessions: { s1: Date.now() - 20 * 60 * 1000 } }));
 const staleCtx = stopContext();
 check('an expired claim falls back to the fence', !!staleCtx && /```changed-files/.test(staleCtx),
   String(staleCtx === null));

@@ -25,6 +25,7 @@ class Node {
     this._text = '';
   }
   get childNodes() { return this.children; }
+  get parentElement() { return this.parentNode; }
   get firstChild() { return this.children[0] || null; }
   get nextElementSibling() {
     if (!this.parentNode) return null;
@@ -84,8 +85,12 @@ class Node {
 
 function match(n, sel) {
   if (!n || n.nodeType !== 1) return false;
+  if (sel.indexOf('code.') === 0) {
+    return n.tagName === 'CODE' && String(n.className).indexOf(sel.slice(5)) >= 0;
+  }
   if (sel === '[data-transcript-message]') return n.hasAttribute('data-transcript-message');
   if (sel === '[data-ccf-tool]') return n.hasAttribute('data-ccf-tool');
+  if (sel === '[data-ccf-fence]') return n.hasAttribute('data-ccf-fence');
   let m = /^\[data-ccf-card-ts="(\d+)"\]$/.exec(sel);
   if (m) return n.getAttribute('data-ccf-card-ts') === m[1];
   m = /^\[data-bookmark-uuid="([\w-]+)"\]$/.exec(sel);
@@ -95,7 +100,8 @@ function match(n, sel) {
   return false;
 }
 
-function scenario() {
+function scenario(opts) {
+  const o = opts || {};
   const body = new Node('body');
   const box = new Node('div', 'messagesContainer_x');
   box.clientHeight = 600;
@@ -111,6 +117,19 @@ function scenario() {
   };
   row();
   row();
+
+  // A changed-files fence in the transcript, the way the model writes one.
+  let fence = null;
+  if (o.fence !== undefined) {
+    const holder = new Node('div');
+    const pre = new Node('pre');
+    const code = new Node('code', 'language-changed-files');
+    code.textContent = typeof o.fence === 'string' ? o.fence : JSON.stringify(o.fence);
+    pre.appendChild(code);
+    holder.appendChild(pre);
+    box.appendChild(holder);
+    fence = { holder, pre, code };
+  }
 
   // Tool rows live inside a message row, the way the official view renders
   // them; the card is expected to land after the last message, not among them.
@@ -168,7 +187,7 @@ function scenario() {
   sandbox.globalThis = sandbox;
   require('vm').createContext(sandbox);
   require('vm').runInContext(code, sandbox);
-  return { box, row, toolRow, window, doc, cards: window.__ccfCards };
+  return { box, row, toolRow, window, doc, fence, cards: window.__ccfCards };
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -476,6 +495,45 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     !interrupted.box.querySelector('[data-ccf-card-ts="5000"]') &&
       !!interrupted.box.querySelector('[data-ccf-card-ts="6000"]'),
     String(interrupted.box.querySelectorAll('[data-ccf-card-ts]').length));
+
+  // ---- a fence in the transcript is model noise on a served page ----------
+  // The bridge exists, so the hook writes cards instead of asking for a fence;
+  // a fence here is the model imitating the old protocol from its history.
+  const fakeFence = { version: 2, cwd: '/w', files: [{ p: 'old.js', s: 'modified', e: true }] };
+  const served = scenario();
+  served.window.__ccSessionId = 'sid-12345678';
+  served.window.__ccCards = () => Promise.resolve({ type: 'cc_cards_response', cards: [] });
+  // The fence arrives in a live answer, with the bridge already in place.
+  const holder = new Node('div');
+  const pre = new Node('pre');
+  const code = new Node('code', 'language-changed-files');
+  code.textContent = JSON.stringify(fakeFence);
+  pre.appendChild(code);
+  holder.appendChild(pre);
+  served.box.appendChild(holder);
+  served.cards.poll();
+  await tick();
+  served.cards.scan();
+  check('once the host serves cards, the fence is folded away',
+    pre.style.display === 'none' && !served.box.querySelector('[data-ccf-fence]'),
+    String(pre.style.display));
+
+  // A page the host cannot serve keeps the legacy path: the fence is the card.
+  const legacy = scenario({ fence: fakeFence });
+  legacy.cards.scan();
+  check('a page with no bridge still renders the fence as a card',
+    !!legacy.box.querySelector('[data-ccf-fence]') && legacy.fence.pre.style.display === 'none',
+    String(!!legacy.box.querySelector('[data-ccf-fence]')));
+
+  // An empty payload is never a card, and is not worth showing as JSON either.
+  const empty = scenario({ fence: { version: 2, cwd: '/w', files: [] } });
+  empty.cards.scan();
+  check('an empty fence renders no card and no raw block',
+    !empty.box.querySelector('[data-ccf-fence]') && empty.fence.pre.style.display === 'none',
+    String(empty.box.querySelectorAll('[data-ccf-card-ts]').length));
+  const emptyMount = scenario();
+  emptyMount.cards.mount({ ts: 9000, payload: { version: 2, cwd: '/w', files: [] } }, true);
+  check('a payload with no files never mounts', !emptyMount.box.querySelector('[data-ccf-card-ts]'));
 
   // ---- tool durations -----------------------------------------------------
   const t = scenario();

@@ -427,7 +427,14 @@ function buildPayload(fresh) {
 // fetch payloads. Only then may the hook stop asking the model to echo the
 // fence; without it (old webview, renderer turned off) the echo is still the
 // only path that puts a card on screen.
-const CAP_TTL_MS = 5 * 60 * 1000;
+//
+// The claim is refreshed every minute by a live page, hidden or not, so a
+// stale claim means the page is gone — and a card written for a page that is
+// gone is still on disk when the tab comes back. The window is therefore
+// generous: a fence reaching a page that can fetch cards would be dropped by
+// the renderer as model noise, and losing a real card to a throttled timer is
+// the worse outcome.
+const CAP_TTL_MS = 15 * 60 * 1000;
 
 function cardsCapable(sessionId) {
   try {

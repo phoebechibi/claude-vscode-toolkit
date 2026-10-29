@@ -314,6 +314,10 @@
     var norm = normalize(payload);
     var files = norm.rows;
     var total = norm.total;
+    // A card with no rows is a frame with nothing in it ("Changed files (0)").
+    // Nothing ever produces one on purpose: the hook skips empty payloads, so
+    // this is a fabricated or half-written fence.
+    if (!files.length) return null;
 
     var card = el("div", {
       border: "1px solid var(--app-list-border-color,var(--app-input-border,rgba(128,128,128,.28)))",
@@ -559,9 +563,50 @@
     });
     if (!valid) return;
 
+    // No bridge at all: this page cannot fetch cards, so the fence is the only
+    // delivery channel there is. Anything else needs one round trip before a
+    // fence can be classified.
+    var canAsk = typeof window.__ccCards === "function";
+    if (canAsk && !CARDS.probed) return;
+
+    // On a page the host serves cards to, the hook never sends a fence — so a
+    // fence in the transcript is the model imitating the old protocol from its
+    // own history: a stale file list (often the previous turn's) and sometimes
+    // nothing at all. Rendering it produced a second card beside the real one,
+    // or a "Changed files (0)" box. Fold it away; there is no content in it
+    // besides the payload the card already carries.
+    if (canAsk && CARDS.live) {
+      pre.style.display = "none";
+      return;
+    }
+
+    if (!payload.files.length) {
+      pre.style.display = "none";
+      return;
+    }
+
     var card = buildCard(payload);
+    if (!card) {
+      pre.style.display = "none";
+      return;
+    }
+    // Marked so the card can be withdrawn if the host turns out to serve cards
+    // after all (the first round trip is what tells us).
+    card.setAttribute("data-ccf-fence", "1");
     if (pre.parentNode) pre.parentNode.insertBefore(card, pre.nextSibling);
     pre.style.display = "none";
+  }
+
+  // The host started answering card requests: whatever fence-derived cards are
+  // on screen were model echoes of the old protocol and must go.
+  function dropFenceCards() {
+    try {
+      var nodes = document.querySelectorAll("[data-ccf-fence]");
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (n && n.parentNode) n.parentNode.removeChild(n);
+      }
+    } catch (e) { /* nothing to withdraw */ }
   }
 
   function scan(root) {
@@ -583,7 +628,19 @@
   // tail and re-mounts whatever a React re-render dropped.
   var ROW_SEL = "[data-transcript-message]";
   var CARD_TS = "data-ccf-card-ts";
-  var CARDS = { last: 0, at: 0, fetching: false, announced: 0, announcedKey: "", merged: 0 };
+  var CARDS = {
+    last: 0,
+    at: 0,
+    fetching: false,
+    announced: 0,
+    announcedKey: "",
+    merged: 0,
+    // Whether the host answered a card request at all: `probed` after the first
+    // round trip, `live` once one succeeded. A fence is only a delivery channel
+    // for a page the host cannot serve.
+    probed: false,
+    live: false,
+  };
   var ANNOUNCE_MS = 60000;
   // Retries after the host says it could not name the session yet. Long enough
   // not to hammer the state file, short enough that the claim lands well before
@@ -931,6 +988,14 @@
     pending.then(
       function (res) {
         CARDS.fetching = false;
+        // The host answered: from here on a fence in the transcript is model
+        // noise, not a delivery. A response without our type is not proof (an
+        // older host, whose base case answers something else).
+        CARDS.probed = true;
+        if (res && res.type === "cc_cards_response") {
+          if (!CARDS.live) dropFenceCards();
+          CARDS.live = true;
+        }
         var list = (res && res.cards) || [];
         var now2 = new Date().getTime();
         // Off: one card per Stop, mounted the moment it is fetched.
@@ -975,6 +1040,9 @@
       },
       function () {
         CARDS.fetching = false;
+        // A host that cannot answer still gets the fence path, so a refused
+        // request counts as probed-but-not-live — but a later success wins.
+        CARDS.probed = true;
       }
     );
   }
@@ -3753,6 +3821,7 @@
   window.__ccfCards = {
     poll: pollCards,
     mount: mountPayloadCard,
+    scan: scan,
     fetch: fetchToolTimes,
     annotate: annotateToolTimes,
     state: CARDS,
