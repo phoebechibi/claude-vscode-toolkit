@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Node suites for the session-tab cap. No VS Code needed: the policy module is
+# compiled to test/.artifacts and evaluated directly.
+#
+#   bash test/run.sh            # everything
+#   bash test/run.sh select     # only suites whose name matches "select"
+set -uo pipefail
+cd "$(dirname "$0")" || exit 1
+mkdir -p .artifacts
+
+ESBUILD="../node_modules/.bin/esbuild"
+[ -x "$ESBUILD" ] || { echo "esbuild missing: npm install first"; exit 1; }
+
+# The policy module has no `vscode` import, so it bundles standalone.
+"$ESBUILD" ../src/session-tabs/select.ts --format=cjs --platform=node \
+  --outfile=.artifacts/select.js --log-level=error || exit 1
+
+filter="${1:-}"
+fail=0
+for f in *.test.js; do
+  [ -n "$filter" ] && case "$f" in *"$filter"*) ;; *) continue ;; esac
+  printf '%-24s ' "$f"
+  if node "$f" > ".artifacts/$f.log" 2>&1; then
+    echo "OK"
+  else
+    echo "FAIL"
+    sed -n '1,40p' ".artifacts/$f.log"
+    fail=1
+  fi
+done
+
+[ "$fail" -eq 0 ] && echo "all suites passed" || echo "FAILURES (see test/.artifacts)"
+exit "$fail"

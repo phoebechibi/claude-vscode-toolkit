@@ -2,7 +2,7 @@
 
 **[English](README.md)** | 简体中文
 
-这是一个 VS Code 扩展，用于调整 Claude Code 的会话管理面板：全宽搜索按钮、带日期分组的 Group/Timeline 切换，以及让会话行保持对齐的占位圆点。
+这是一个 VS Code 扩展，用于调整 Claude Code 的会话管理面板：全宽搜索按钮、带日期分组的 Group/Timeline 切换、让会话行保持对齐的占位圆点，以及对打开的会话标签页数量的上限控制。
 
 这是一个非官方扩展。它与 Anthropic 或 Microsoft 没有隶属关系，也未获得其认可或赞助。
 
@@ -11,7 +11,7 @@
 
 ## 功能
 
-这里的所有调整都作用于 VS Code 原生 UI 中的 Claude Code **会话管理面板**。每项调整都可以在设置中单独关闭（见[设置](#设置)）。
+这里的多数调整都作用于 VS Code 原生 UI 中的 Claude Code **会话管理面板**。每项调整都可以在设置中单独关闭（见[设置](#设置)）。唯一的例外是[打开的会话标签页上限](#打开的会话标签页上限)，它通过公开的标签页 API 直接作用于编辑器标签页本身，不做任何补丁。
 
 ### 全宽搜索按钮
 
@@ -47,6 +47,24 @@
 面板中的会话标题只在存在真实状态灯的行上有缩进，因此没有状态灯的行会从不同的左边缘开始。本扩展会为没有状态灯的行绘制一个小的空心虚线占位圆点（8 px，与真实状态灯相同的盒子尺寸），使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。它刻意做得低调且含义明确：虚线且半透明，不代表任何状态。
 
 占位圆点在两种模式下都会出现；Group 模式使用行的名称 span，Timeline 模式在行侧槽中使用伪元素。
+
+### 打开的会话标签页上限
+
+最多保留 `claudeUiTweaks.maxOpenSessionTabs` 个会话标签页（默认 3）。当你打开超出上限的一个时，最近最少活跃的会话标签页会被关闭，直到数量重新符合上限——最久没看过的先关闭。
+
+这一部分不做任何补丁：它监视公开的标签页 API（`vscode.window.tabGroups`），通过官方会话面板的 webview view type（`claudeVSCodePanel`）识别会话标签页，并且立即生效——修改设置或总开关都不需要重载。
+
+正在使用的标签页永远不会被关闭：
+
+- 任何编辑器分组中当前激活的标签页；
+- 已固定（pinned）、预览（preview）或有未保存更改（dirty）的标签页；
+- 独自占据一个编辑器分组的标签页，因为关闭它会把整个分组一起关掉，打乱窗口布局。
+
+只有会话标签页计入上限。其他编辑器、侧边栏中的会话管理面板、plan 预览都不受影响，`workbench.editor.limit.*` 等其他设置也可以与它同时工作。
+
+强制执行从你下一次打开会话标签页开始。窗口加载时（或你调高上限时）已经打开的标签页在那之前不会被改动，因此重载窗口本身绝不会关闭标签页。把上限设为 `0` 即可关闭该功能。
+
+被关闭的会话不会被删除：它仍然留在会话管理面板中，可以随时从那里重新打开。不过，如果某个会话正在生成回复，关闭它的标签页会丢失那一次回复——请把上限保持在你会同时保持运行的会话数量之上。
 
 ### 工作台布局改造（默认关闭）
 
@@ -87,6 +105,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 | `claudeUiTweaks.defaultMode` | `"timeline"` | 会话管理器启动时使用的分组模式：`"timeline"`（按日期分组会话）或 `"group"`（使用面板自己的会话分组）。可以随时在面板中切换。更改后需要重载。 |
 | `claudeUiTweaks.workbenchLayout` | `false` | 默认关闭。开启后会改变窗口布局（primary 侧边栏固定右侧、secondary 固定左侧），并写入你的 VS Code 安装目录：向 workbench 样式表追加一段带标记的扁平边框样式，同时修改 `product.json` 的校验和。需要可写的安装目录，且必须完全退出并重新打开 VS Code 才生效；每次 VS Code 更新都会覆盖，直到扩展下次启动重新应用。关闭后会恢复样式和校验和，但不会把侧边栏移回原位。 |
 | `claudeUiTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
+| `claudeUiTweaks.maxOpenSessionTabs` | `3` | 打开的会话标签页超过该数量时，关闭其中最近最少活跃的那些。激活中、已固定、预览、有未保存更改以及独占一个分组的标签页永远不会被关闭；其他编辑器不计入；`0` 关闭该功能。立即生效，无需重载。 |
 
 ## 安装与要求
 
@@ -112,6 +131,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - 扩展自身安装目录中的 `media/session-tweaks.js`（它注入的载荷）。
 - 已安装官方扩展的 `webview/index.js`，通过 VS Code Extension API 定位（不再扫描目录）。
 - `claudeUiTweaks.*` 的 VS Code 配置值。
+- 哪些编辑器标签页是 Claude Code 会话——通过公开的标签页 API 读取它们的 webview view type 和标题，用于执行打开的会话标签页上限。标题只会出现在输出通道中。
 
 写入的文件：
 
@@ -128,6 +148,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 
 - 官方扩展 id `anthropic.claude-code`（通过 `vscode.extensions.getExtension` 解析）及其扩展路径中的 `webview/index.js`。
 - webview bundle 在会话列表页面上暴露 `window.IS_SESSION_LIST_ONLY === true`；载荷在任何其他页面上都不做任何事。
+- 会话面板的 webview view type `claudeVSCodePanel`，打开的会话标签页上限据此识别会话标签页。如果该类型发生变化，监视器就看不到会话标签页，上限随之不再生效——不会影响其他任何东西。
 - 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`。
 - 宿主用于真实状态灯的 `[data-status-dot]` 标记。
 - 标记为 `title="Expand …"` / `title="Collapse …"` 的分组标题，在 Timeline 模式下会以程序方式点击它们来展开折叠的区块。

@@ -1,6 +1,7 @@
 src/**
 media-src/**
 docs/**
+test/**
 assets/icon.svg
 tsconfig.json
 esbuild.js

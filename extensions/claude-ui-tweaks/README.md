@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, and placeholder dots that keep session rows aligned.
+A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, placeholder dots that keep session rows aligned, and a cap on how many session tabs stay open.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
@@ -11,7 +11,7 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 
 ## What it does
 
-Everything here is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)).
+Most of this is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)). The one exception is the [open-session-tab cap](#open-session-tab-cap), which works on the editor tabs themselves through the public tab API and patches nothing.
 
 ### Full-width Search button
 
@@ -47,6 +47,24 @@ The layout changes are done with attributes, CSS `order` and pseudo-elements onl
 Session titles in the panel are indented only on rows that have a real status light, so rows without one start at a different left edge. This extension draws a small hollow, dashed placeholder dot (8 px, same box as a real status light) in rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. It is deliberately subdued and unambiguous: dashed and semi-transparent, not a state.
 
 The placeholder appears in both modes; Group mode uses the row's name span, Timeline mode uses a pseudo-element in the row gutter.
+
+### Open-session-tab cap
+
+Keeps at most `claudeUiTweaks.maxOpenSessionTabs` session tabs open (default 3). When you open one tab too many, the least recently active session tabs are closed until the count fits — the ones you have not looked at in the longest time go first.
+
+This part of the extension patches nothing. It watches the public tab API (`vscode.window.tabGroups`), recognises a session tab by the official conversation panel's webview view type (`claudeVSCodePanel`), and applies immediately — changing the setting or the master switch takes effect without a reload.
+
+Tabs in use are never closed:
+
+- the active tab of any editor group;
+- pinned, preview and dirty tabs;
+- a tab that is alone in its editor group, because closing it would close the group and rearrange the window.
+
+Only session tabs count. Other editors, the session manager panel in the sidebar, and the plan preview are untouched, and other settings such as `workbench.editor.limit.*` keep working beside it.
+
+Enforcing starts on the next session tab you open. Tabs that are already open when the window loads (or when you raise the limit) are left alone until then, so a reload never closes tabs on its own. Setting the cap to `0` turns it off.
+
+A closed session is not deleted: it stays in the session manager panel and can be reopened from there. A session that was in the middle of a response, though, loses that response when its tab closes — keep the cap above the number of sessions you keep running.
 
 ### Modern workbench layout (off by default)
 
@@ -106,6 +124,7 @@ All settings live under `claudeUiTweaks`. Changing any of them re-applies or rem
 | `claudeUiTweaks.modeSwitcher` | `true` | Add the Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date. A reload is required after changing this. |
 | `claudeUiTweaks.defaultMode` | `"timeline"` | Which grouping mode the session manager starts in: `"timeline"` (group sessions by date) or `"group"` (use the panel's own session groups). Can be switched in the panel at any time. A reload is required after changing this. |
 | `claudeUiTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
+| `claudeUiTweaks.maxOpenSessionTabs` | `3` | Close the least recently active session tabs when more than this many are open. Active, pinned, preview and dirty tabs and tabs alone in their group are never closed; other editors do not count; `0` turns the cap off. Applies without a reload. |
 | `claudeUiTweaks.workbenchLayout` | `false` | Pin the primary side bar right and the secondary side bar left, then write a marked flat-border block into VS Code's workbench stylesheet and update `product.json`'s checksum. Changes the window layout, needs a writable installation, and only takes full effect after quitting and reopening VS Code. Turning it off does not move the side bars back. |
 
 ## Install and requirements
@@ -132,6 +151,7 @@ Files read:
 - The extension's own `media/session-tweaks.js` (the payload it injects) from its installed folder.
 - The installed official extension's `webview/index.js`, located through the VS Code Extension API (no folder scan).
 - VS Code configuration values for `claudeUiTweaks.*`.
+- Which editor tabs are Claude Code sessions — their webview view type and title, read through the public tab API to enforce the open-session-tab cap. Titles appear only in the output channel.
 
 Files written:
 
@@ -148,6 +168,7 @@ What it relies on:
 
 - The official extension id `anthropic.claude-code`, resolved through `vscode.extensions.getExtension`, and the `webview/index.js` inside its extension path.
 - The webview bundle exposing `window.IS_SESSION_LIST_ONLY === true` on the session-list page; the payload does nothing on any other page.
+- The conversation panel's webview view type `claudeVSCodePanel`, which is how the open-session-tab cap recognises session tabs. If the type changes, the watcher sees no session tabs and the cap stops applying — without touching anything else.
 - The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`.
 - The host's `[data-status-dot]` marker for real status lights.
 - Group headers labelled `title="Expand …"` / `title="Collapse …"`, which are clicked programmatically to reveal collapsed sections in Timeline mode.

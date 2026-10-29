@@ -14,6 +14,9 @@
  *     stylesheet and re-signs the matching product.json checksum, so the
  *     floating side-bar islands read as flat panels. The only part of the
  *     extension that leaves the Claude Code sandbox.
+ *   - `session-tabs/` caps how many session tabs may stay open, closing the
+ *     least recently active ones past `maxOpenSessionTabs`. Public tab API
+ *     only — no patch, applies without a reload.
  *
  * Shared plumbing lives beside them: `settings.ts` (the `claudeUiTweaks.*`
  * keys), `notify.ts` (the reload/restart prompts) and `log.ts` (the output
@@ -22,13 +25,16 @@
 import * as vscode from "vscode";
 import { offerReload, offerRestart } from "./notify";
 import * as sessionPatch from "./session-patch/install";
+import { watchSessionTabs } from "./session-tabs/watch";
 import {
   CFG,
   DEFAULT_MODE,
   ENABLED,
   INACTIVE_INDICATOR,
+  MAX_OPEN_SESSION_TABS,
   MODE_SWITCHER,
   readEnabled,
+  readMaxOpenSessionTabs,
   readWorkbenchEnabled,
   SEARCH_BUTTON,
   WORKBENCH,
@@ -44,6 +50,19 @@ function log(m: string): void {
 
 /** Set while restore runs, so the setting-change handler does not re-patch. */
 let restoring = false;
+
+/** The tab watcher, replaced whenever the master switch or the cap changes. */
+let tabWatch: vscode.Disposable | undefined;
+
+function syncTabWatch(): void {
+  tabWatch?.dispose();
+  tabWatch = undefined;
+  const cap = readMaxOpenSessionTabs();
+  if (readEnabled() && cap > 0) {
+    tabWatch = watchSessionTabs({ cap: () => readMaxOpenSessionTabs(), log });
+    log(`watching session tabs (cap ${cap})`);
+  }
+}
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   output = vscode.window.createOutputChannel("Claude UI Tweaks");
@@ -63,8 +82,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
   }
   workbench.apply(context.extensionPath, enabled && readWorkbenchEnabled(), log);
+  syncTabWatch();
 
   context.subscriptions.push(
+    new vscode.Disposable(() => {
+      tabWatch?.dispose();
+      tabWatch = undefined;
+    }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (
         e.affectsConfiguration(`${CFG}.${ENABLED}`) ||
@@ -88,6 +112,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             offerReload("feature disabled, original bundle restored."),
           );
         }
+      }
+      if (
+        e.affectsConfiguration(`${CFG}.${ENABLED}`) ||
+        e.affectsConfiguration(`${CFG}.${MAX_OPEN_SESSION_TABS}`)
+      ) {
+        // Re-created rather than poked: the watcher holds the recency order,
+        // and a changed cap should re-derive it from what it can observe, not
+        // carry it across a semantics change.
+        syncTabWatch();
       }
     }),
     vscode.commands.registerCommand(`${CFG}.reapply`, () => {
@@ -148,5 +181,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 }
 
 export function deactivate(): void {
-  // Nothing runs in the background: the patch is file-level, not runtime.
+  // Only the tab watcher is runtime; it is in context.subscriptions, so VS
+  // Code disposes it. The patch and the workbench block are file-level.
 }

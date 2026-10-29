@@ -5,7 +5,11 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-10-30
+
+### Added
+
+- Open-session-tab cap: `claudeUiTweaks.maxOpenSessionTabs` (default 3, `0` off). When more session tabs are open than the cap allows, the least recently active ones are closed until the count fits. This half of the extension uses the public tab API only — it recognises session tabs by the official conversation panel's webview view type (`claudeVSCodePanel`) and patches nothing. Tabs in use are never closed: the active tab of any editor group, pinned, preview and dirty tabs, and a tab alone in its group (closing it would close the group). Other editors do not count. Enforcing starts on the next session tab opened, so tabs already open when the window loads are left alone. Applies without a reload.
 
 ### Changed
 
