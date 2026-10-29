@@ -284,12 +284,18 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   // A prompt answered in several turns (background subagents resuming the CLI)
   // produced a card per Stop; the segments are held and merged into one card
   // under the final turn.
+  // The view's own rows: a `_X` with `.type` and `.content` — NOT the
+  // transcript's `.message.content`. Reading only the record shape made every
+  // prompt boundary invisible and merged whole tasks.
+  // Faithful view rows: blocks are wrapped (`{content: {type, text}}`), which is
+  // what the renderer has to unwrap to read a prompt.
+  const vrow = (type, uuid, text) => ({ type, uuid, content: [{ content: { type: 'text', text } }] });
   const runView = {
     messages: {
       value: [
-        { type: 'user', uuid: 'u-run-1', message: { role: 'user', content: [{ type: 'text', text: 'go' }] } },
-        { type: 'assistant', uuid: 'a-run-1', message: { role: 'assistant', content: [{ type: 'text', text: 'part 1' }] } },
-        { type: 'assistant', uuid: 'a-run-2', message: { role: 'assistant', content: [{ type: 'text', text: 'part 2' }] } },
+        vrow('user', 'u-run-1', 'go'),
+        vrow('assistant', 'a-run-1', 'part 1'),
+        vrow('assistant', 'a-run-2', 'part 2'),
       ],
     },
     busy: { value: false },
@@ -358,9 +364,9 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   closedRun.window.__ccSession = {
     messages: {
       value: [
-        { type: 'user', uuid: 'u-1', message: { role: 'user', content: [{ type: 'text', text: 'go' }] } },
-        { type: 'assistant', uuid: 'a-run-1', message: { role: 'assistant', content: [{ type: 'text', text: 'part 1' }] } },
-        { type: 'user', uuid: 'u-2', message: { role: 'user', content: [{ type: 'text', text: 'next' }] } },
+        vrow('user', 'u-1', 'go'),
+        vrow('assistant', 'a-run-1', 'part 1'),
+        vrow('user', 'u-2', 'next'),
       ],
     },
     busy: { value: true },
@@ -380,10 +386,10 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   twoRuns.window.__ccSession = {
     messages: {
       value: [
-        { type: 'user', uuid: 'u-1', message: { role: 'user', content: [{ type: 'text', text: 'go' }] } },
-        { type: 'assistant', uuid: 'a-run-1', message: { role: 'assistant', content: [{ type: 'text', text: 'part 1' }] } },
-        { type: 'user', uuid: 'u-2', message: { role: 'user', content: [{ type: 'text', text: 'again' }] } },
-        { type: 'assistant', uuid: 'a-run-2', message: { role: 'assistant', content: [{ type: 'text', text: 'part 2' }] } },
+        vrow('user', 'u-1', 'go'),
+        vrow('assistant', 'a-run-1', 'part 1'),
+        vrow('user', 'u-2', 'again'),
+        vrow('assistant', 'a-run-2', 'part 2'),
       ],
     },
     busy: { value: false },
@@ -406,6 +412,70 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     !!twoRuns.box.querySelector('[data-ccf-card-ts="5000"]') &&
       !!twoRuns.box.querySelector('[data-ccf-card-ts="6000"]'),
     String(twoRuns.box.querySelectorAll('[data-ccf-card-ts]').length));
+
+  // The history splice inserts transcript records (`.message.content`) into the
+  // same list, so that shape must be read as well.
+  const spliced = scenario();
+  spliced.window.__ccfCardMerge = true;
+  spliced.window.__ccSession = {
+    messages: {
+      value: [
+        { type: 'user', uuid: 'u-1', message: { role: 'user', content: [{ type: 'text', text: 'go' }] } },
+        { type: 'assistant', uuid: 'a-run-1', message: { role: 'assistant', content: [{ type: 'text', text: 'part 1' }] } },
+        { type: 'user', uuid: 'u-2', message: { role: 'user', content: [{ type: 'text', text: 'again' }] } },
+        { type: 'assistant', uuid: 'a-run-2', message: { role: 'assistant', content: [{ type: 'text', text: 'part 2' }] } },
+      ],
+    },
+    busy: { value: false },
+    runningAgentCallIds: () => new Set(),
+  };
+  spliced.box.children[0].setAttribute('data-bookmark-uuid', 'a-run-1');
+  spliced.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-2');
+  spliced.window.__ccCards = () => Promise.resolve({
+    cards: [cardsOf(5000, 'a-run-1', [fileA]), cardsOf(6000, 'a-run-2', [fileB])],
+  });
+  spliced.cards.poll();
+  await tick();
+  spliced.cards.hold.at(Date.now() - 60000, Date.now() - 60000);
+  spliced.cards.state.at = 0;
+  spliced.cards.poll();
+  await tick();
+  check('a spliced record row is a prompt boundary too',
+    !!(spliced.box.querySelector('[data-ccf-card-ts="5000"]') &&
+      spliced.box.querySelector('[data-ccf-card-ts="6000"]')),
+    String(spliced.box.querySelectorAll('[data-ccf-card-ts]').length));
+
+  // A synthesized user row (an interrupt notice) is not a prompt: the run keeps
+  // its segments together.
+  const interrupted = scenario();
+  interrupted.window.__ccfCardMerge = true;
+  interrupted.window.__ccSession = {
+    messages: {
+      value: [
+        vrow('user', 'u-1', 'go'),
+        vrow('assistant', 'a-run-1', 'part 1'),
+        Object.assign(vrow('user', 'u-int', 'Request interrupted by user'), { isSynthetic: true }),
+        vrow('user', 'u-notify', '<task-notification>task b finished</task-notification>'),
+        vrow('assistant', 'a-run-2', 'part 2'),
+      ],
+    },
+    busy: { value: false },
+    runningAgentCallIds: () => new Set(),
+  };
+  interrupted.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-2');
+  interrupted.window.__ccCards = () => Promise.resolve({
+    cards: [cardsOf(5000, 'a-run-1', [fileA]), cardsOf(6000, 'a-run-2', [fileB])],
+  });
+  interrupted.cards.poll();
+  await tick();
+  interrupted.cards.hold.at(Date.now() - 60000, Date.now() - 60000);
+  interrupted.cards.state.at = 0;
+  interrupted.cards.poll();
+  await tick();
+  check('a synthesized row does not split the run',
+    !interrupted.box.querySelector('[data-ccf-card-ts="5000"]') &&
+      !!interrupted.box.querySelector('[data-ccf-card-ts="6000"]'),
+    String(interrupted.box.querySelectorAll('[data-ccf-card-ts]').length));
 
   // ---- tool durations -----------------------------------------------------
   const t = scenario();

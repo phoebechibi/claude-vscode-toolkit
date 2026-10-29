@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.66] - 2026-10-29
+
+### Fixed
+
+- **Cards settle per task again, at the end of the reply.** The run merge read
+  a prompt out of the transcript's record shape (`.message.content`), but the
+  page's live list holds the view's own rows (`_X`: `.type` plus wrapped
+  blocks under `.content`) — so no boundary was ever recognised, a held run
+  was never flushed when the next prompt arrived, and consecutive tasks merged
+  into one card that only appeared once the session finally went quiet. Rows
+  are now read in both shapes, and a closed run flushes as soon as the next
+  prompt is on screen rather than waiting for the busy gate.
+- **A resume is not a new task.** The CLI re-enters the turn with injected user
+  rows (`<task-notification>` when a background subagent reports back, plus
+  skill/command frames, reminders and shell passthrough). Treated as prompts,
+  they split one task into several cards. They are filtered with the same list
+  the official view uses, along with synthesized rows (interrupt notices,
+  compaction summaries).
+- The settle window after a reply is 4 s instead of 15 s, so a finished task's
+  card lands with the answer instead of trailing it.
+
 ## [0.11.65] - 2026-10-29
 
 ### Added

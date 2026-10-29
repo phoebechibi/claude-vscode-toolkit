@@ -641,7 +641,10 @@
   var HELD = [];
   var HELD_AT = 0; // last time a card was held or the run was last busy
   var BUSY_AT = 0; // last observation of the session working
-  var SETTLE_MS = 15000;
+  // Long enough to cover the gap between a Stop and the CLI resuming for a
+  // background subagent; short enough that the card lands with the answer
+  // instead of trailing it by a noticeable pause.
+  var SETTLE_MS = 4000;
 
   function heldHas(ts) {
     for (var i = 0; i < HELD.length; i++) if (HELD[i].ts === ts) return true;
@@ -682,21 +685,63 @@
     return n ? { list: ms, idx: idx } : null;
   }
 
-  // A user row that carries a real prompt (not a tool result) is the only thing
-  // that starts a new run.
+  // Text the CLI injects as a user row but the reader never typed: the queue's
+  // task notifications (a background subagent reporting back), skill and
+  // slash-command frames, shell passthrough, reminders. The official view keeps
+  // its own copy of this list to answer "what was the real prompt"; the same
+  // list is what tells a new task from a re-entry of the current one.
+  var SYSTEM_ROW_PREFIXES = [
+    "<local-command-stdout>",
+    "<local-command-stderr>",
+    "<system-reminder>",
+    "<bash-input>",
+    "<bash-stdout>",
+    "<bash-stderr>",
+    "<task-notification>",
+    "<tick>",
+    "<command-name>",
+    "<command-message>",
+  ];
+
+  function isInjectedText(t) {
+    var s = String(t || "").replace(/^\s+/, "");
+    if (!s) return false;
+    for (var i = 0; i < SYSTEM_ROW_PREFIXES.length; i++) {
+      if (s.indexOf(SYSTEM_ROW_PREFIXES[i]) === 0) return true;
+    }
+    return false;
+  }
+
+  // A view row wraps every block in a container whose `.content` is the raw
+  // API block; a transcript record carries the raw block itself.
+  function rawBlock(b) {
+    if (!b) return null;
+    var c = b.content;
+    return c && typeof c === "object" && typeof c.type === "string" ? c : b;
+  }
+
+  // A user row that carries a real prompt is the only thing that starts a new
+  // run. Both shapes reach this list — the view's own rows (`_X`: `.type` plus
+  // `.content` of `Y8` blocks) and the transcript records the history splice
+  // inserts (`.message.content`) — and reading only the record shape made every
+  // boundary invisible, so several tasks merged into one card.
   function promptRow(r) {
     if (!r || r.type !== "user") return false;
-    var c = r.message && r.message.content;
-    if (typeof c === "string") return !!String(c).trim();
-    if (!Array.isArray(c)) return false;
-    var hasText = false;
+    if (r.isSynthetic === true || r.notAPrompt === true || r.hiddenFromChat === true) return false;
+    if (r.compactMetadata) return false;
+    if (r.origin !== undefined) return !!r.origin && r.origin.kind === "human";
+    var c = Array.isArray(r.content) ? r.content : r.message && r.message.content;
+    if (typeof c === "string") return !isInjectedText(c);
+    if (!Array.isArray(c) || !c.length) return false;
+    var text = "";
     for (var i = 0; i < c.length; i++) {
-      var b = c[i];
-      if (!b) continue;
-      if (b.type === "tool_result") return false;
-      if (b.type === "text" && b.text && String(b.text).trim()) hasText = true;
+      var raw = rawBlock(c[i]);
+      if (!raw) continue;
+      if (raw.type !== "text") return false; // tool_result / tool_use companion
+      if (raw.text) text += String(raw.text);
     }
-    return hasText;
+    if (!text.trim()) return false;
+    return !isInjectedText(text);
   }
 
   // true only when a prompt can be ruled out between the two turns; an unknown
@@ -913,11 +958,14 @@
         }
         if (!HELD.length) return;
         // A fresh prompt closed the run being collected: show it now rather
-        // than folding it into the next run's summary.
-        if (busy) {
-          if (runClosedByPrompt()) flushHeld(false);
+        // than folding it into the next run's summary. Checked before the busy
+        // gate — the next task starts working at once, so waiting for it to go
+        // idle is what let several tasks settle as one late card.
+        if (runClosedByPrompt()) {
+          flushHeld(false);
           return;
         }
+        if (busy) return;
         // Cards already older than the window (a page opened into a settled
         // run) need no further waiting; a fresh card keeps the hold alive.
         var newest = HELD[HELD.length - 1];
