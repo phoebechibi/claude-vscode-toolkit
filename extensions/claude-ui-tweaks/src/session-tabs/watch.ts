@@ -166,6 +166,12 @@ export function watchSessionTabs({
     if (closing) return;
     const limit = cap();
     const tabs = sessionTabs();
+    // One line per pass: the number the cap is working with, so a setting
+    // that is not taking effect is visible rather than inferred.
+    log(
+      `cap pass: ${tabs.length} session tab(s) open, cap ${limit}` +
+        (tabs.length > limit ? "" : " — within the cap"),
+    );
 
     if (tabs.length === 0) {
       // A touch scheduled this pass, yet no tab matched. That is a detection
