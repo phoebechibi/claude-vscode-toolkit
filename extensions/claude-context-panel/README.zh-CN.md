@@ -8,9 +8,6 @@ Claude Code 的 VS Code 驾驶舱：看清上下文窗口都花在了哪里、�
 
 > 这是一个非官方扩展，与 Anthropic 或 Microsoft 不存在隶属关系，也未获得其认可或赞助。
 
-![Context 视图：上下文占用、六路拆分与标签页工具](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-view.png)
-![轮次统计：模型时间、工具时间、你的时间与成本](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/turn-stats.png)
-
 ## 功能概览
 
 活动栏中有两个入口，都属于 **Claude Cockpit**：
@@ -95,7 +92,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.27.2.vsix
+npm run package        # produces claude-context-panel-<version>.vsix
 ```
 
 然后用 `code --install-extension <file>.vsix` 安装生成的 `.vsix`，或者在 VS Code 中打开扩展目录并按 `F5` 启动 Extension Development Host。面板会以 **Claude Cockpit** 出现在活动栏中。

@@ -12,9 +12,6 @@ keys are unchanged, so existing installs keep working.*
 
 > This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
-![Context view: context window usage, six-way split and tab tools](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-view.png)
-![Turn stats: model time, tool time, your time and cost](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/turn-stats.png)
-
 ## What it does
 
 Two activity-bar entries, both under **Claude Cockpit**:
@@ -188,7 +185,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.27.2.vsix
+npm run package        # produces claude-context-panel-<version>.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,
