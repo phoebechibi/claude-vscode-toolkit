@@ -2,12 +2,13 @@
   "name": "claude-actions",
   "displayName": "Claude Actions",
   "description": "Claude where you already work: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, reviews and merge-conflict resolution, and terminal command explanations.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
     "name": "Phoebe Chibi"
   },
+  "icon": "assets/icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/phoebechibi/claude-vscode-toolkit.git",
