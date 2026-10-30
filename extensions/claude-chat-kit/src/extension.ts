@@ -1043,10 +1043,20 @@ const HOST_FN = [
   'var buf;try{buf=fs.readFileSync(file);}catch(e){out.error="cannot read transcript";return out;}',
   'var Q=String.fromCharCode(34),',
   'needle=Buffer.from(Q+"uuid"+Q+":"+Q+at+Q),',
-  'end=-1,start=0;',
-  'while(start<buf.length){var nl=buf.indexOf(10,start),stop=nl<0?buf.length:nl,hit=buf.indexOf(needle,start);',
-  'if(hit>=0&&hit<stop)end=nl<0?stop:nl+1;',
-  'start=stop+1;}',
+  // One search, then step to that line's end. The previous loop ran an
+  // indexOf(needle) from every line start, so each line re-scanned the rest
+  // of the file: lines × bytes, quadratic, and it ran twice (dry + real).
+  // On a 50 MB transcript that was ~40 s per pass and it blocks the extension
+  // host while it runs. A uuid occurs once, so the same result costs one
+  // memmem; parse the hit's own line, because the same bytes can also sit
+  // inside a tool payload, and keep looking if this one is not the anchor.
+  'pos=buf.indexOf(needle),end=-1,ls,le,rec;',
+  'while(pos>=0){',
+  'ls=buf.lastIndexOf(10,pos-1)+1;',
+  'le=buf.indexOf(10,pos);if(le<0)le=buf.length;',
+  'try{rec=JSON.parse(buf.toString("utf8",ls,le));}catch(e){rec=null;}',
+  'if(rec&&rec.uuid===at){end=le<buf.length?le+1:le;break;}',
+  'pos=buf.indexOf(needle,pos+needle.length);}',
   'if(end<0){out.error="that message is no longer in the transcript";return out;}',
   'out.keptBytes=end;out.droppedBytes=buf.length-end;',
   'if(end>=buf.length||dry){out.ok=true;out.backup=null;return out;}',

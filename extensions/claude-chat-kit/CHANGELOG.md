@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.78] - 2026-10-31
+
+### Fixed
+
+- **"Edit & rewind this turn" no longer stalls on a long session.** The cut
+  searched for the anchor's uuid by restarting `Buffer.indexOf` from every
+  line start, so each line re-scanned the rest of the file: quadratic in
+  lines × bytes, run twice (a dry pass and the real cut) and synchronous on
+  the extension host, which froze the whole window while it ran. A 49 MB
+  transcript spent about 39 s per pass. One search now finds the uuid and the
+  hit's own line is parsed to confirm the anchor, so the same file is cut in
+  about 45 ms; a 40k-line transcript is covered by a new regression check.
+
 ## [0.11.77] - 2026-10-30
 
 ### Changed

@@ -233,6 +233,35 @@ check('ccV() resolves vscode at call time', vmod.exports.ccV().workspace.getConf
   const junk = await ccTruncateSession('../../etc/passwd', ANCHOR);
   check('a path is not a session id', junk.ok === false && junk.error === 'bad input', junk.error);
 
+  // The anchor scan is linear. It used to run an indexOf from every line
+  // start, so each line re-scanned the rest of the file — a 50 MB transcript
+  // (21k lines) cost ~40 s per pass, twice per rewind, on the extension host.
+  const SIDL = '44444444-5555-6666-7777-888888888888';
+  const lfile = path.join(projects, SIDL + '.jsonl');
+  const bulk = [];
+  for (let i = 0; i < 40000; i++) {
+    bulk.push(JSON.stringify({
+      type: 'user', uuid: 'b' + i, parentUuid: i ? 'b' + (i - 1) : null,
+      message: { role: 'user', content: 'line ' + i + ' ' + 'x'.repeat(80) },
+    }));
+  }
+  bulk.push(JSON.stringify({
+    type: 'assistant', uuid: ANCHOR, parentUuid: 'b39999',
+    message: { role: 'assistant', content: [{ type: 'text', text: 'tail anchor' }] },
+  }));
+  bulk.push(JSON.stringify({
+    type: 'user', uuid: 'after', parentUuid: ANCHOR,
+    message: { role: 'user', content: 'dropped' },
+  }));
+  fs.writeFileSync(lfile, bulk.join('\n') + '\n');
+  const cutAt = Date.now();
+  const lcut = await ccTruncateSession(SIDL, ANCHOR);
+  const elapsed = Date.now() - cutAt;
+  check('a long transcript is cut in linear time', lcut.ok === true && elapsed < 3000,
+    elapsed + ' ms for ' + bulk.length + ' lines');
+  check('the linear cut lands on the anchor line',
+    fs.readFileSync(lfile, 'utf8') === bulk.slice(0, bulk.length - 1).join('\n') + '\n');
+
   // ---- card payloads and tool durations ----------------------------------
   const h2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ccf-cards-'));
   const p2 = path.join(h2, 'projects', 'p1');
