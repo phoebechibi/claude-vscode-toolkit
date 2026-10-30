@@ -16,7 +16,7 @@ the Claude Code experience inside VS Code. Publisher id: `phoebechibi`.
 | Dir (commit scope) | Package id | Role | Fragile? |
 | --- | --- | --- | --- |
 | `extensions/claude-context-panel` → `context-panel` | `phoebechibi.claude-context-panel` | Context breakdown, cost, Token Usage page, config editors | reads Claude Code transcripts from disk |
-| `extensions/claude-chat-kit` → `chat-kit` | `phoebechibi.claude-chat-kit` | Chat webview cards, highlighting, typography | **patches** the installed `anthropic.claude-code` bundle |
+| `extensions/claude-chat-kit` → `chat-kit` | `phoebechibi.claude-chat-kit` | Chat cards, restored history, turn rail, find, rewind, tool rows, highlighting, typography | **patches** the installed `anthropic.claude-code` bundle |
 | `extensions/claude-ui-tweaks` → `ui-tweaks` | `phoebechibi.claude-ui-tweaks` | Session-manager UI tweaks | patches the webview bundle **and** VS Code's own workbench CSS |
 | `extensions/claude-actions` → `actions` | `phoebechibi.claude-actions` | Commit messages, explanations, fixes, reviews, conflicts, terminal | spawns the Claude Code CLI |
 

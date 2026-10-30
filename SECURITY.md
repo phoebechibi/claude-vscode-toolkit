@@ -14,13 +14,24 @@ Understanding the intended surface makes an unexpected one easier to spot.
 
 | Extension | Reads | Writes |
 | --- | --- | --- |
-| claude-context-panel | `~/.claude/projects/**`, `~/.claude.json`, agent/skill/MCP/plugin config, every VS Code `workspaceStorage/*/state.vscdb` (read-only) | agent, skill, MCP and plugin config files when you use its editors |
-| claude-chat-kit | the official `anthropic.claude-code` webview and host (`extension.js`) bundles, git status and `git show HEAD:` of the workspace, the session transcript JSONL | those bundles (append-only, between markers, with `.ccbak` backups), its own state under `hooks/.changed-files-state`, a Claude Code plugin in `~/.agents/...` and `~/.claude/plugins/...`, and one VS Code setting (`multiDiffEditor.experimental.fileList`) while the review file list is enabled |
-| claude-ui-tweaks | the official webview bundle, `<appRoot>/product.json`, the workbench stylesheet | that bundle (append-only, between markers); the workbench stylesheet and `product.json` when `workbenchBorders` is on |
+| claude-context-panel (Claude Cockpit) | `~/.claude/projects/**`, `~/.claude.json`, subagent/skill/MCP/hook/command/plugin config, every VS Code `workspaceStorage/*/state.vscdb` (read-only) | subagent, skill, MCP, hook, command and plugin config files, and `~/.claude/settings.json` when you use its editors; its own price and token-usage caches in global storage |
+| claude-chat-kit | the official `anthropic.claude-code` webview and host (`extension.js`) bundles, the session transcript JSONL, git status and `git show HEAD:` of the workspace, Claude plugin records and settings | those bundles (append-only, between markers, with `.ccbak` backups), a Claude Code plugin under `~/.agents/claude-plugins/…` and `~/.claude/plugins/…`, `~/.claude/settings.json` plugin entries, hook state under `~/.claude/hooks/.changed-files-state/`, a cleanup helper, `<session>.jsonl.rewound-*` backups when you use Edit & rewind, and VS Code's `multiDiffEditor.experimental.fileList` while the review file list is enabled |
+| claude-ui-tweaks | the official webview bundle, `<appRoot>/product.json`, the workbench stylesheet, session transcript titles, the public tab API | that bundle (append-only, between markers); when `workbenchLayout` is on, the workbench stylesheet, `product.json`'s checksum and two user layout settings |
+| claude-actions | the selected editor text or file, git diffs, diagnostics, terminal command and output, and the Claude Code CLI | the Source Control message box, a Markdown document, or the editor as an undoable edit; no state of its own. The diff, selection or diagnostic it reads is sent to Anthropic through your own Claude Code CLI and authentication |
 
-No extension sends session content anywhere. The only outbound request in the
-whole repository is the context panel's optional model-price lookup, which
-fetches a public price list and can be turned off
-(`claudeContextPanel.pricingFetch: false`).
+## Network
+
+No extension uploads session content on its own. Two paths leave the machine,
+both documented in the extension that owns them:
+
+- **claude-actions** runs the Claude Code CLI, so the code, diff or diagnostic
+  it reads is sent to Anthropic under your own credentials. Nothing is sent
+  anywhere else, and the extension stores nothing.
+- **claude-context-panel** makes one optional HTTPS GET to a public model-price
+  list (`openrouter.ai` by default) when `claudeContextPanel.pricingFetch` is
+  on. It sends no session data and can be disabled to keep the extension
+  entirely offline.
+
+The other two extensions make no network request.
 
 An extension writing outside the paths above is a bug. Report it.

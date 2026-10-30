@@ -10,25 +10,25 @@
 
 | 扩展 | 功能 | 状态 |
 | --- | --- | --- |
-| [`extensions/claude-context-panel`](extensions/claude-context-panel) | 上下文窗口用量明细、轮次耗时、成本、状态栏当日 token 用量与 Token Usage 页面，以及 subagents/skills/MCP/plugins 的编辑器。 | 计划首次公开发布。 |
-| [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | 聊天窗工具集：可折叠的变更文件卡片（逐文件 diff 与行数），以及语法高亮与窄面板排版优化。 | 预发布。 |
-| [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、按日期分组、会话行对齐。 | 预发布。 |
-| [`extensions/claude-actions`](extensions/claude-actions) | 就地使用 Claude：Source Control 消息框生成提交信息、解释代码与改动、根据诊断快速修复、提交前审阅、解决合并冲突、解释终端命令。 | 预发布。 |
+| [`extensions/claude-context-panel`](extensions/claude-context-panel) | **Claude Cockpit**：上下文窗口用量明细、轮次统计与成本、子代理/工作流/后台任务、状态栏当日 token 用量与 Token Usage 页面，以及 subagents、skills、MCP、hooks、斜杠命令、plugins 与 Computer Use 的编辑器。 | 首次公开发布。 |
+| [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | 聊天窗工具集：每次运行一张变更文件卡片（逐文件 diff 与行数）、跨压缩恢复历史、轮次时间轴、会话内查找、就地编辑并回退、单行工具调用，以及语法高亮与窄面板排版。 | 预发布。 |
+| [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、Group/Timeline 按日期分组、会话行对齐、固定 Account & usage 栏、打开会话标签数上限，以及可选的扁平化 workbench 边框。 | 预发布。 |
+| [`extensions/claude-actions`](extensions/claude-actions) | 就地使用 Claude：Source Control 消息框生成提交信息、解释代码与改动、根据诊断快速修复、提交前审阅、解决合并冲突，以及解释与修复终端命令。 | 预发布。 |
 
 ## 工作原理
 
 这些扩展通过对接 VS Code 和 Claude Code 中并非公开扩展 API 的部分来工作：
 
-- 其中两个（`claude-chat-kit` 和 `claude-ui-tweaks`）以追加方式修改官方 `anthropic.claude-code` webview bundle，修改位于标记注释之间，因此原始 bundle 内容得以保留，新增代码也有清晰边界。`claude-chat-kit` 还独立拥有宿主 `extension.js` 补丁（审阅与聊天功能）。
+- 其中两个（`claude-chat-kit` 和 `claude-ui-tweaks`）以追加方式修改官方 `anthropic.claude-code` webview bundle，修改位于标记注释之间，因此原始 bundle 内容得以保留，新增代码也有清晰边界。`claude-chat-kit` 还独立拥有宿主 `extension.js` 补丁（审阅与聊天功能），并为它的 hooks 发布一个本地 Claude Code 插件。
 - 其中一个（`claude-context-panel`）读取 Claude Code 的本地 transcript 文件，以计算其上下文、耗时、成本和每日 token 用量数据。
-- `claude-ui-tweaks` 还可以向 VS Code 自身的 workbench 样式表追加一段带标记的样式（扁平化浮岛边框、隐藏接缝），并同步更新 `product.json` 中对应的校验和，使修改后的 workbench 仍能正常加载。这部分会写入 VS Code 安装目录，默认开启，可单独关闭。
+- `claude-ui-tweaks` 还可以向 VS Code 自身的 workbench 样式表追加一段带标记的样式（扁平化浮岛边框、隐藏接缝），并同步更新 `product.json` 中对应的校验和，使修改后的 workbench 仍能正常加载。这部分会写入 VS Code 安装目录，**默认关闭**，可单独关闭。
 - `claude-actions` 对当前选区、某条诊断或仓库 diff 运行 Claude Code CLI，并通过稳定 API 写回结果（内置 git 扩展的消息框、快速修复、Markdown 文档）。消息框内的按钮使用 VS Code 的预览版 `scm/inputBox` 菜单，需要在用户的 `argv.json` 中登记扩展 id，扩展会提示一次并代为添加。
 
 由于这些方案依赖于其他项目所发布文件的确切内容和布局，这些扩展对版本较为敏感：一次 Claude Code 或 VS Code 更新就可能改变它们所针对的文件，导致扩展失效或功能降级，直至扩展随之更新。
 
 ## 隐私
 
-四个扩展中有三个完全在本地运行：都不上传数据，也不包含任何遥测。例外是 `claude-actions`：它读取的代码和 diff 会通过用户自己的 Claude Code CLI 及其登录凭据发送给 Anthropic，除此之外不发送到任何地方。详见该扩展的 README。
+四个扩展都不包含遥测。其中三个完全在本地运行，不上传任何内容；`claude-context-panel` 会发起一个可选的 HTTPS 请求来获取公开的模型价格表，不发送任何会话数据，也可以关闭。`claude-actions` 是本地运行的例外：它读取的代码和 diff 会通过用户自己的 Claude Code CLI 及其登录凭据发送给 Anthropic，除此之外不发送到任何地方。详见该扩展的 README。
 
 ## 开发
 
