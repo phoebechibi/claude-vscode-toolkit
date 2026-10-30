@@ -68,15 +68,19 @@ let base = fs.readFileSync(path.join(LIVE_DIR, 'webview/index.js.ccbak'), 'utf8'
 const pristine = base;
 let out = base;
 const rep = [
-  [ANCHOR.A, ANCHOR.A + M.A + OPEN + REVIEW + REWIND],
-  [ANCHOR.B, ANCHOR.B + M.B + OPEN + REVIEW + REWIND],
-  [ANCHOR.C, ANCHOR.C + M.C + OPEN],
-  [ANCHOR.D, ANCHOR.D + M.D + CH + OPEN + REVIEW + REWIND],
+  [ANCHOR.A, ANCHOR.A + M.A + OPEN + REVIEW + REWIND, 'A'],
+  [ANCHOR.B, ANCHOR.B + M.B + OPEN + REVIEW + REWIND, 'B'],
+  [ANCHOR.C, ANCHOR.C + M.C + OPEN, 'C'],
+  [ANCHOR.D, ANCHOR.D + M.D + CH + OPEN + REVIEW + REWIND, 'D'],
 ];
-for (const [a, r] of rep) {
+const applied = [];
+for (const [a, r, marker] of rep) {
   const n = out.split(a).length - 1;
-  check('anchor ' + a.slice(0, 24) + (a === ANCHOR.C ? ' present-or-dead' : ' unique'), a === ANCHOR.C ? n <= 1 : n === 1, n + '×');
-  if (n === 1) out = out.replace(a, r);
+  // A and B are the legacy entry points; current builds match D instead, so
+  // their absence is normal — the patcher says the same. C may also be gone.
+  const optional = marker === 'A' || marker === 'B' || marker === 'C';
+  check('anchor ' + a.slice(0, 24) + (optional ? ' present-or-dead' : ' unique'), optional ? n <= 1 : n === 1, n + '×');
+  if (n === 1) { out = out.replace(a, r); applied.push(marker); }
 }
 let tail = '\n;' + card + '\n;' + GEN + '\n;' + polish;
 const foreign = out.indexOf(M.FOREIGN);
@@ -90,7 +94,9 @@ if (foreign >= 0) {
 // simulate ui-tweaks appending after us (it re-applies on a fresh bundle)
 out = out.replace(/\s*$/, '') + '\n' + M.FOREIGN + '\n;(function(){window.__ccStweaksOpts={}})();\n';
 
-check('built patch has all markers', ['A', 'B', 'D'].every((k) => out.includes(M[k])) && out.includes(GEN) && out.includes(M.CO) && out.includes(M.PO));
+check('built patch has all markers',
+  ['D'].concat(applied).every((k) => out.includes(M[k])) && out.includes(GEN) &&
+    out.includes(M.CO) && out.includes(M.PO), applied.join(''));
 const back = stripBundle(out);
 const expected = pristine.replace(/\s*$/, '') + '\n' + M.FOREIGN + '\n;(function(){window.__ccStweaksOpts={}})();\n';
 check('built strip is byte-exact vs pristine+ui-tweaks', back === expected,
@@ -114,9 +120,11 @@ if (/cc-cf-host-/.test(hlive)) {
 }
 const HC = konst('HOST_CASE_INSERT');
 // The helper anchor's parameters differ per official build, so take whatever
-// the pristine bundle actually has.
+// the pristine bundle actually has. Newer builds (2.1.314) no longer carry a
+// plain `function fr1(...)` at all, and the install has been appending the
+// helpers at EOF since 0.11.40 — with no anchor there is no legacy shape to
+// construct, so that one check is skipped rather than failing the suite.
 const HF = (/(?:async\s+)?function fr1\([^)]*\)\{/.exec(hbase) || [])[0];
-if (!HF) throw new Error('no host helper anchor in the pristine bundle');
 const HFN = konst('HOST_FN');
 // Current form: the handler case inserted before the message name, the
 // session-manager capture in front of claudeTabs(), and the helpers appended
@@ -128,7 +136,7 @@ const hpatched = (hbase.replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE
   '\n;' + konst('HOST_MARKER_FN') + HFN + '\n;' + konst('HOST_MARKER_FN_END') + '\n');
 // An install from before 0.11.40 put the helpers in front of the minified
 // function instead; that shape must still be stripped exactly.
-const hlegacy = hbase
+const hlegacy = HF && hbase
   .replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC)
   .replace('claudeTabs(){', MGR)
   .replace(HF, konst('HOST_MARKER_FN') + HFN + HF);
@@ -138,8 +146,10 @@ check('host patched markers', (hpatched.match(/cc-cf-host-/g) || []).length === 
 check('host case returns opened count', hpatched.includes('opened:n'));
 const hback = stripHost(hpatched);
 check('host strip byte-exact (helpers at EOF)', hback === hbase, hback.length + ' vs ' + hbase.length);
-check('host strip byte-exact (helpers before the minified function)',
-  stripHost(hlegacy) === hbase, stripHost(hlegacy).length + ' vs ' + hbase.length);
+if (HF) {
+  check('host strip byte-exact (helpers before the minified function)',
+    stripHost(hlegacy) === hbase, stripHost(hlegacy).length + ' vs ' + hbase.length);
+}
 check('host stripped parses', (() => { try { new Function(hback); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
