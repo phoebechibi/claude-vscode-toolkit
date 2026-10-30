@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.79] - 2026-10-31
+
+### Changed
+
+- **Activation declares `onStartupFinished` instead of `*`.** The bundles are
+  still patched during startup, but VS Code now schedules the extension after
+  the startup work rather than at the earliest moment, and packaging no longer
+  reports the `*` activation warning.
+
 ## [0.11.78] - 2026-10-31
 
 ### Fixed
