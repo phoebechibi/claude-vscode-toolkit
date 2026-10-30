@@ -20,6 +20,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   row also opens its System Settings pane. The composer button for Computer Use
   is not included.
 
+### Fixed
+
+- **Subagent rows show their text again.** The Memory disclosure added in
+  0.23.0 reused the subagent row's own `.sub-body` class for its collapsed
+  list, and the `display: none` that keeps that list shut blanked every
+  subagent row as well. The disclosure is namespaced `mem-*` now.
+- **MCP tools no longer shares a colour with System prompt.** The theme's
+  lavender sat too close to the amber swatch at 9px; it is now derived from
+  the chart purple and red into a raspberry that separates from both.
+
 ## [0.23.0] - 2026-10-30
 
 ### Changed

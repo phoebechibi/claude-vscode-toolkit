@@ -451,9 +451,14 @@
   box-shadow: inset 1px 0 0 var(--vscode-sideBar-background, rgba(0, 0, 0, 0.25));
 }
 
-/* ---------- nested disclosure (Memory files) ---------- */
+/* ---------- nested disclosure (Memory files) ----------
+ *
+ * Namespaced `mem-*` on purpose: an earlier version reused `.sub-head` and
+ * `.sub-body`, which are the subagent row's own classes — `display: none` on
+ * `.sub-body` blanked every subagent row until it was caught.
+ */
 
-.sub-head {
+.mem-head {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -465,18 +470,18 @@
   color: var(--muted);
 }
 
-.sub-head:hover {
+.mem-head:hover {
   color: var(--fg);
 }
 
-.sub-head:focus-visible {
+.mem-head:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: 2px;
 }
 
 /* The chevron occupies the swatch column (9px), so "Memory files" starts at
    the same x as "Messages" and "Skills" rather than 14px to their left. */
-.sub-head .sub-chev {
+.mem-head .mem-chev {
   flex: 0 0 auto;
   width: 9px;
   font-size: 8px;
@@ -487,15 +492,15 @@
   transform: rotate(-90deg);
 }
 
-.sub-head.open .sub-chev {
+.mem-head.open .mem-chev {
   transform: none;
 }
 
-.sub-title {
+.mem-title {
   flex: 0 0 auto;
 }
 
-.sub-badge {
+.mem-badge {
   flex: 1 1 auto;
   min-width: 0;
   margin-left: auto;
@@ -507,12 +512,12 @@
 
 /* The files indent to the label column (9px swatch + the row's 5px gap), so
    they hang under "Memory files" and never read as category rows. */
-.sub-body {
+.mem-list {
   display: none;
   padding: 2px 0 4px 14px;
 }
 
-.sub-body.open {
+.mem-list.open {
   display: block;
 }
 

@@ -738,7 +738,11 @@
     systemTools: "var(--vscode-charts-orange, #d18616)",
     skills: "var(--vscode-charts-green, #3c9e4f)",
     systemPrompt: "var(--vscode-charts-yellow, #d7a844)",
-    mcpTools: "var(--vscode-charts-purple, #b180d7)",
+    // Not the plain purple: at 9px the theme's lavender sits too close to the
+    // yellow swatch next to it. A purple/red mix lands on a raspberry that
+    // separates from both while still being derived from theme colours.
+    mcpTools:
+      "color-mix(in srgb, var(--vscode-charts-purple, #b180d7) 62%, var(--vscode-charts-red, #f14c4c))",
     meta: "var(--vscode-descriptionForeground, #8a8a8a)",
   };
 
@@ -1506,7 +1510,7 @@
     var loaded = files.filter(function (m) {
       return m.loaded;
     }).length;
-    var head = el("div", "sub-head" + (memOpen ? " open" : ""));
+    var head = el("div", "mem-head" + (memOpen ? " open" : ""));
     head.tabIndex = 0;
     head.setAttribute("role", "button");
     head.setAttribute("aria-expanded", memOpen ? "true" : "false");
@@ -1520,12 +1524,12 @@
         files.length +
         " memory files loaded by this session";
     }
-    head.appendChild(el("span", "chev sub-chev", "▼"));
-    head.appendChild(el("span", "sub-title", "Memory files"));
+    head.appendChild(el("span", "chev mem-chev", "▼"));
+    head.appendChild(el("span", "mem-title", "Memory files"));
     head.appendChild(
-      el("span", "sub-badge", files.length ? loaded + "/" + files.length : ""),
+      el("span", "mem-badge", files.length ? loaded + "/" + files.length : ""),
     );
-    var list = el("div", "sub-body" + (memOpen ? " open" : ""));
+    var list = el("div", "mem-list" + (memOpen ? " open" : ""));
     renderMemory(list, files, p.memoryDir);
     var toggle = function () {
       memOpen = !memOpen;
