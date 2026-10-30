@@ -36,7 +36,7 @@ import type { Log } from "../log";
 import { matchesTitle } from "../session-titles";
 import type { SessionFile } from "./projects";
 import { victimsOf } from "./select";
-import { BUSY_MS, classifyTab, openSessionTabs } from "./status";
+import { classifyTab, openSessionTabs } from "./status";
 
 /** The official conversation panel's declared webview view type. */
 const VIEW_TYPE = "claudeVSCodePanel";
@@ -155,19 +155,31 @@ export function watchSessionTabs({
     if (closing) return;
     const limit = cap();
     const tabs = tabsNow();
-    const over = tabs.length > limit;
+    const files = sessionFiles();
+    const now = Date.now();
+
+    // Count only the tabs that map to a real conversation of this workspace.
+    // An empty session still shows a placeholder title ("Claude Code") and has
+    // no transcript, so it does not appear in the session list either; counting
+    // it would make the cap act on a number the user cannot see. The same join
+    // scopes the cap to this project: another project's conversation has no
+    // transcript here, so its tab is never counted and never closed.
+    const counted = tabs.filter((tab) =>
+      files.some((file) => matchesTitle(tab.label, file.titles)),
+    );
+    const skipped = tabs.length - counted.length;
+    const over = counted.length > limit;
+
     // One line per pass that matters — over the cap, or a count that changed
-    // since the last line — so a setting that is not taking effect is visible
-    // rather than inferred, without a line every few seconds. Over the cap the
-    // labels are listed too: with a hidden tab bar (modal editors, or
-    // `workbench.editor.showTabs: "none"`) the tabs being counted cannot be
-    // seen otherwise.
-    if (over || tabs.length !== lastPassCount) {
+    // since the last line. Over the cap the labels are listed too: with a
+    // hidden tab bar (modal editors, or `workbench.editor.showTabs: "none"`)
+    // the tabs being counted cannot be seen otherwise.
+    if (over || counted.length !== lastPassCount) {
       log(
-        `cap pass: ${tabs.length} session tab(s) open, cap ${limit}` +
-          (over ? ` — ${tabs.map((t) => `"${t.label}"`).join(", ")}` : " — within the cap"),
+        `cap pass: ${counted.length} session tab(s) count, ${tabs.length} open, cap ${limit}` +
+          (over ? ` — ${counted.map((t) => `"${t.label}"`).join(", ")}` : " — within the cap"),
       );
-      lastPassCount = tabs.length;
+      lastPassCount = counted.length;
     }
 
     if (tabs.length === 0) {
@@ -179,38 +191,23 @@ export function watchSessionTabs({
       }
       return;
     }
-
-    const files = sessionFiles();
-    const now = Date.now();
-
-    // Safety net under the title join: a transcript that is hot right now but
-    // matches no open tab belongs to a session whose title cannot be read —
-    // a brand-new conversation mid-first-turn still shows its placeholder
-    // title. Its owner cannot be identified, so nothing may be closed until
-    // it is: closing the wrong tab kills a turn the LRU never saw.
-    // Only when something would actually be closed: within the cap this check
-    // has no consequence, and arming a retry from it would poll every 8
-    // seconds forever.
-    const unattributedHot =
-      over &&
-      files.some(
-        (file) =>
-          now - file.mtimeMs < BUSY_MS &&
-          !tabs.some((tab) => matchesTitle(tab.label, file.titles)),
-      );
-    if (unattributedHot) {
+    if (skipped > 0) {
       const message =
-        "session-tab cap deferred: a session of this project is still producing output, but its tab cannot be identified by title";
+        `${skipped} session tab(s) not counted: no transcript in this workspace ` +
+        `(${tabs
+          .filter((tab) => !counted.includes(tab))
+          .map((t) => `"${t.label}"`)
+          .join(", ")})`;
       if (message !== lastIdleLog) {
         log(message);
         lastIdleLog = message;
       }
-      armRetry();
-      return;
     }
 
-    const states = tabs.map((tab) => classifyTab(tab, files, now));
-    const facts = tabs.map((tab, index) => ({
+    if (counted.length === 0) return;
+
+    const states = counted.map((tab) => classifyTab(tab, files, now));
+    const facts = counted.map((tab, index) => ({
       index,
       lastUsed: lastUsed.get(tab) ?? 0,
       isActive: states[index] === "active",
@@ -222,18 +219,18 @@ export function watchSessionTabs({
       isUnknown: states[index] === "unidentified",
     }));
 
-    const victims = victimsOf(facts, limit).map((index) => tabs[index]);
+    const victims = victimsOf(facts, limit).map((index) => counted[index]);
     if (victims.length === 0) {
       // Two ways here: at the cap (nothing to do), or over it with every tab
       // protected. Only the second deserves a log line, and only once per
       // identical state, so a pinned pile is a line rather than a stream.
-      if (tabs.length > limit) {
+      if (counted.length > limit) {
         const tally = new Map<string, number>();
         for (const state of states) {
           tally.set(state, (tally.get(state) ?? 0) + 1);
         }
         const message =
-          `session tabs over cap: ${tabs.length} open (cap ${limit}), nothing closable — ` +
+          `session tabs over cap: ${counted.length} counted (cap ${limit}), nothing closable — ` +
           [...tally].map(([state, n]) => `${state}×${n}`).join(", ");
         if (message !== lastIdleLog) {
           log(message);

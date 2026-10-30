@@ -60,7 +60,7 @@ The placeholder appears in both modes; Group mode uses the row's name span, Time
 
 ### Open-session-tab cap
 
-Keeps at most `claudeUiTweaks.maxOpenSessionTabs` session tabs open (default 3). When you open one tab too many, the least recently active session tabs are closed until the count fits — the ones you have not looked at in the longest time go first.
+Keeps at most `claudeUiTweaks.maxOpenSessionTabs` session tabs open (default 3). Only tabs that map to a real conversation of this window's workspace count: an empty session (placeholder title, no transcript) is skipped, and so is another project's conversation — it has no transcript under this window's folders. When you open one tab too many, the least recently active session tabs are closed until the count fits — the ones you have not looked at in the longest time go first.
 
 The cap is per window, and a window is a project: the session manager's list is scoped to the window's workspace folder, so the session tabs a window can hold are that project's sessions. Windows of other projects are never affected.
 

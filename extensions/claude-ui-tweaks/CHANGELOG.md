@@ -5,6 +5,12 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-10-31
+
+### Fixed
+
+- The cap counts only session tabs that map to a real conversation of this window's workspace. An empty session still shows the placeholder title "Claude Code" and has no transcript — it does not appear in the session manager list either — so counting it made the cap act on a number the user could not see (five counted while four sessions were listed). Such tabs are now skipped, and the same join scopes the cap to this project: another project's conversation has no transcript under this window's folders, so its tab is neither counted nor closed. The pass line reports both numbers (`N session tab(s) count, M open`), and the skipped labels are logged once.
+
 ## [0.5.1] - 2026-10-31
 
 ### Fixed
