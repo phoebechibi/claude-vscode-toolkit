@@ -4,6 +4,21 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.1] - 2026-10-30
+
+### Fixed
+
+- **Active skills agrees with the Skills editor again.** The row read
+  `34 of 37` while the editor showed all 37 enabled, because the numerator
+  also subtracted skills whose frontmatter sets
+  `disable-model-invocation: true`. Those skills are enabled — they run as
+  slash commands — so they now count as active and both views say 37. The
+  narrower figure answers a different question, so it moved into the row's
+  tooltip: it names the skills Claude Code does not list to the model and says
+  they cost no context until invoked. `hiddenSkills` now means only what a
+  `skillOverrides` entry switches off, and the badge tooltip no longer calls
+  user-invocable-only skills "disabled".
+
 ## [0.24.0] - 2026-10-30
 
 ### Added

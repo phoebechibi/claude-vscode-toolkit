@@ -217,11 +217,26 @@ export interface CategoryEstimate {
 
 /** Static, enumerable context sources. */
 export interface ContextSources {
-  /** Skills Claude Code actually lists: excludes those hidden by skillOverrides. */
+  /**
+   * Skills the session can use: everything on disk minus the ones switched
+   * off by `skillOverrides`. This is the same set the Skills editor shows as
+   * enabled, so the panel and the editor agree on the count.
+   */
   skills: number;
-  /** Every skill found on disk, including disabled ones. */
+  /**
+   * Of `skills`, the ones Claude Code lists to the model. The rest are
+   * user-invocable only (`disable-model-invocation: true`): enabled and
+   * runnable as a slash command, but never listed, so they cost no context
+   * until the user invokes one.
+   */
+  listedSkills: number;
+  /** `skills - listedSkills`: enabled, but not listed to the model. */
+  unlistedSkills: number;
+  /** Names of the unlisted skills, for the row tooltip. */
+  unlistedSkillNames?: string[];
+  /** Every skill found on disk, including switched-off ones. */
   installedSkills: number;
-  /** Skills hidden from the model by a skillOverride or `disable-model-invocation`. */
+  /** Skills switched off by a `skillOverrides` entry (`off`). */
   hiddenSkills: number;
   /** MCP servers the session can call: enabled and approved, from every store. */
   mcpServers: number;

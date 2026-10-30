@@ -930,21 +930,56 @@ export function estimateCategories(input: EstimateInput): CategoryEstimate[] {
   return rows;
 }
 
+/**
+ * Split enumerated skills into the three groups the panel reports.
+ *
+ * "Enabled" deliberately follows the Skills editor's definition — anything
+ * the settings did not switch off — rather than `enumerateSkills().count`,
+ * which is narrower: it also drops `disable-model-invocation` skills. Those
+ * are still enabled (the user can run them as a slash command), so counting
+ * them as missing made the panel's "34 of 37" contradict the editor's "37
+ * enabled". The model-listing difference is reported separately instead.
+ */
+export function summariseSkills(entries: SkillEntry[]): {
+  /** Available to the session, i.e. not switched off by settings. */
+  enabled: number;
+  /** Listed to the model, i.e. enabled and invocable by the model. */
+  listed: number;
+  /** Enabled but user-invocable only. */
+  unlisted: string[];
+  /** Switched off by `skillOverrides`. */
+  hidden: number;
+} {
+  const off = (e: SkillEntry) =>
+    e.override === "off" || e.override === "user-invocable-only";
+  const on = entries.filter((e) => !off(e));
+  const unlisted = on.filter((e) => e.modelDisabled).map((e) => e.name).sort();
+  return {
+    enabled: on.length,
+    listed: on.length - unlisted.length,
+    unlisted,
+    hidden: entries.length - on.length,
+  };
+}
+
 /** Static context sources for the panel footer. */
 export function buildContextSources(cwd?: string): ContextSources {
-  // The panel shows what the model actually sees, so plugin-provided skills
-  // are included; the Skills editor keeps its user/project-only view.
+  // The panel lists every skill the session can use, so plugin-provided
+  // skills are included; the Skills editor keeps its user/project-only view.
   const skills = enumerateSkills(cwd, { includePlugins: true });
   const mcp = enumerateMcpServers(cwd);
   const plugins = enumeratePlugins(cwd);
-  const hidden = skills.entries.filter((e) => e.hidden).length;
+  const counts = summariseSkills(skills.entries);
   const pluginSkills = skills.entries.filter(
     (e) => e.installScope === "plugin" && !e.hidden,
   ).length;
   return {
-    skills: skills.count,
+    skills: counts.enabled,
+    listedSkills: counts.listed,
+    unlistedSkills: counts.unlisted.length,
+    unlistedSkillNames: counts.unlisted,
     installedSkills: skills.entries.length,
-    hiddenSkills: hidden,
+    hiddenSkills: counts.hidden,
     mcpServers: mcp.count,
     installedMcpServers: mcp.total,
     plugins: plugins.enabled.length,

@@ -1244,6 +1244,32 @@
     var src = p.sources || {};
     var installed = src.installedSkills;
     var hidden = src.hiddenSkills || 0;
+    var unlistedSkills = src.unlistedSkills || 0;
+    // Skills split into two different questions, and the row answers the one
+    // the Skills editor answers: enabled or switched off. `disable-model-invocation`
+    // skills are enabled but not listed to the model, so subtracting them from
+    // the numerator made the panel say "34 of 37" while the editor showed all
+    // 37 enabled. The listing gap is the tooltip's job now.
+    var skillListTip;
+    if (unlistedSkills) {
+      skillListTip =
+        (src.listedSkills != null ? src.listedSkills : src.skills - unlistedSkills) +
+        " of " +
+        src.skills +
+        " are listed to the model. The other " +
+        unlistedSkills +
+        (unlistedSkills === 1 ? " sets" : " set") +
+        " disable-model-invocation, so Claude Code does not list " +
+        (unlistedSkills === 1 ? "it" : "them") +
+        " — " +
+        (unlistedSkills === 1 ? "it runs" : "they run") +
+        " as a slash command only and " +
+        (unlistedSkills === 1 ? "costs" : "cost") +
+        " no context until used:";
+      if (src.unlistedSkillNames && src.unlistedSkillNames.length) {
+        skillListTip += "\n" + src.unlistedSkillNames.join(", ");
+      }
+    }
     // Collapsed-state summary: the ACTIVE counts, which is what the session
     // can use right now — "33 skills · 7 MCP". The installed/enabled gap used
     // to be folded in here as a fraction; the rows carry their own "33 of 36"
@@ -1260,7 +1286,8 @@
         " of " +
         (installed || src.skills) +
         " skills enabled" +
-        (hidden ? "; " + hidden + " disabled" : "") +
+        (hidden ? "; " + hidden + " switched off" : "") +
+        (unlistedSkills ? "; " + unlistedSkills + " user-invocable only" : "") +
         (src.mcpServers ? "; " + src.mcpServers + " MCP server(s)" : "") +
         (src.installedPlugins
           ? "; " + (src.plugins || 0) + " of " + src.installedPlugins + " plugins"
@@ -1273,15 +1300,31 @@
         var skillsValue = src.skills
           ? String(src.skills) + (installed ? " of " + installed : "")
           : "—";
+        var skillsTips = [];
+        if (skillListTip) {
+          skillsTips.push(skillListTip);
+        }
+        if (src.pluginSkills) {
+          skillsTips.push(
+            src.pluginSkills + " of these come from enabled plugins (named plugin:name).",
+          );
+        }
+        if (hidden) {
+          skillsTips.push(
+            hidden + " more " + (hidden === 1 ? "is" : "are") + " switched off by skillOverrides.",
+          );
+        }
         body.appendChild(
-          sourceRow("skills", "Active skills", skillsValue, src.usedSkills, {
-            noun: "skill",
-            title: src.pluginSkills
-              ? src.pluginSkills +
-                " of these are provided by enabled plugins (skills are listed " +
-                "to the model as plugin:name)."
-              : undefined,
-          }),
+          sourceRow(
+            "skills",
+            "Active skills",
+            skillsValue,
+            src.usedSkills,
+            {
+              noun: "skill",
+              title: skillsTips.length ? skillsTips.join("\n") : undefined,
+            },
+          ),
         );
         // MCP's defined/active split mirrors skills' installed/enabled one: the
         // gap is what `.mcp.json` approval or `disabledMcpServers` keeps off.

@@ -28,6 +28,7 @@ import {
   enumerateScopedSkills,
   enumerateSkills,
   estimateCategories,
+  summariseSkills,
 } from "./estimate";
 import {
   claudeHomeDir,
@@ -3369,9 +3370,11 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
     const skills = enumerateSkills(cwd, { includePlugins: true });
     const mcpServers = enumerateMcpServers(cwd);
     const plugins = enumeratePlugins(cwd);
-    // `count` excludes skills hidden by skillOverrides or
-    // `disable-model-invocation`, so the number matches what Claude Code lists.
-    const hiddenSkills = skills.entries.filter((e) => e.hidden).length;
+    // Enabled/off and listed/unlisted are separate questions: the row's
+    // fraction counts enabled skills, matching the Skills editor, while the
+    // model-listing gap (`disable-model-invocation`) is called out in its
+    // tooltip instead of being subtracted from the numerator.
+    const skillCounts = summariseSkills(skills.entries);
     // What this session actually used, main transcript plus its subagents,
     // attributed back onto the sources listed above.
     const usage = buildSourceUsage(
@@ -3392,9 +3395,12 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       plugins.enabled,
     );
     const sources: ContextSources = {
-      skills: skills.count,
+      skills: skillCounts.enabled,
+      listedSkills: skillCounts.listed,
+      unlistedSkills: skillCounts.unlisted.length,
+      unlistedSkillNames: skillCounts.unlisted,
       installedSkills: skills.entries.length,
-      hiddenSkills,
+      hiddenSkills: skillCounts.hidden,
       mcpServers: mcpServers.count,
       installedMcpServers: mcpServers.total,
       plugins: plugins.enabled.length,

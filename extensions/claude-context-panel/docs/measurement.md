@@ -105,10 +105,15 @@ Exact (read from `~/.claude/projects/<cwd>/<session-id>.jsonl`):
 - skill and MCP server counts
 - cost, main transcript plus subagents, when the model is priceable
 
-The skill count is the number Claude Code **actually lists**: skills hidden by
-`skillOverrides` or by `disable-model-invocation: true` are excluded, plugin
-skills are included under their `plugin:skill` names, and the panel also shows
-how many are installed and how many are disabled so the difference is visible.
+The skill count follows the Skills editor: a skill counts as active unless
+`skillOverrides` switches it off, so one whose frontmatter sets
+`disable-model-invocation: true` still counts — it is enabled and runs as a
+slash command. The row's tooltip reports the narrower number Claude Code
+actually lists to the model and names the unlisted skills; those cost no
+context until invoked, which is why the Skills *token estimate* below only
+counts listed skills. Plugin skills are included under their `plugin:skill`
+names, and the panel also shows how many are installed and how many are
+switched off so the difference is visible.
 MCP servers are merged from `~/.claude.json`, approved project `.mcp.json`
 servers, and every enabled plugin's `mcp.json` / `.mcp.json`; a plugin server
 whose name a user/project server already uses is not double-counted.
