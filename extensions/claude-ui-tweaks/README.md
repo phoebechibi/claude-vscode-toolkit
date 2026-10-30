@@ -122,6 +122,7 @@ Works with any colour theme: it changes borders and seams, not colours.
 
 ### Commands
 
+- **UI Tweaks: Open Session Tabs…** (`claudeUiTweaks.listSessionTabs`) — lists every open session tab with the same verdict the cap uses (in use, running, unidentified, pinned, preview, unsaved, only tab in its group, idle) and closes the ones you select. With a hidden tab bar or modal editors this is the only way to see which sessions are actually open — a cap that seems to close a tab at random is usually counting sessions that are open but out of sight. Idle tabs are pre-selected; running and unidentified tabs are never closed by the cap.
 - **UI Tweaks: Check and Repair Workbench Styles** (`claudeUiTweaks.repairWorkbench`) — re-applies the workbench block or corrects a stale checksum, and reports what it found.
 - **UI Tweaks: Re-apply After an Official Extension Update** (`claudeUiTweaks.reapply`) — re-syncs the installed Claude Code webview with all tweaks forced on for this pass, and reports what was patched in the output channel.
 - **UI Tweaks: Disable and Restore Everything** (`claudeUiTweaks.restore`) — turns `claudeUiTweaks.enabled` off and splices this extension's segment out of the patched webview.

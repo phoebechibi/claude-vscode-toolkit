@@ -27,7 +27,9 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { offerReload, offerRestart } from "./notify";
 import * as sessionPatch from "./session-patch/install";
+import { pickSessionTabs } from "./session-tabs/inspect";
 import { sessionFiles } from "./session-tabs/projects";
+import type { SessionFile } from "./session-tabs/projects";
 import { describeSessionTabTypes, watchSessionTabs } from "./session-tabs/watch";
 import {
   CFG,
@@ -57,22 +59,27 @@ let restoring = false;
 /** The tab watcher, replaced whenever the master switch or the cap changes. */
 let tabWatch: vscode.Disposable | undefined;
 
+/**
+ * A live turn appends to its transcript, so the per-session title join
+ * (tab label → transcript titles → that file's mtime) is the "still running"
+ * signal the tab API lacks. Kept per session on purpose: a project-wide check
+ * would freeze the cap while any session — including the one the user is
+ * typing into — is live.
+ */
+function readSessionFiles(): SessionFile[] {
+  const projectsRoot = path.join(os.homedir(), ".claude", "projects");
+  const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
+  return sessionFiles(folders, projectsRoot);
+}
+
 function syncTabWatch(): void {
   tabWatch?.dispose();
   tabWatch = undefined;
   const cap = readMaxOpenSessionTabs();
   if (readEnabled() && cap > 0) {
-    // A live turn appends to its transcript, so the per-session title join
-    // (tab label → transcript titles → that file's mtime) is the "still
-    // running" signal the tab API lacks. Kept per session on purpose: a
-    // project-wide check would freeze the cap while any session — including
-    // the one the user is typing into — is live.
-    const projectsRoot = path.join(os.homedir(), ".claude", "projects");
-    const folders = () =>
-      (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
     tabWatch = watchSessionTabs({
       cap: () => readMaxOpenSessionTabs(),
-      sessionFiles: () => sessionFiles(folders(), projectsRoot),
+      sessionFiles: readSessionFiles,
       log,
     });
     log(`watching session tabs (cap ${cap})`);
@@ -138,6 +145,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         syncTabWatch();
       }
     }),
+    vscode.commands.registerCommand(`${CFG}.listSessionTabs`, () =>
+      pickSessionTabs({
+        cap: () => readMaxOpenSessionTabs(),
+        sessionFiles: readSessionFiles,
+        log,
+      }),
+    ),
     vscode.commands.registerCommand(`${CFG}.reapply`, () => {
       sessionPatch.install(context, true, log, (names) =>
         offerReload(`patch applied (${names.join(", ")}).`),

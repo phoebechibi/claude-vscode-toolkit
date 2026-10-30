@@ -102,6 +102,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 
 ### 命令
 
+- **UI Tweaks: Open Session Tabs…**（`claudeUiTweaks.listSessionTabs`）——列出所有打开的会话标签页，并显示与上限相同的判定（使用中、运行中、无法识别、已固定、预览、未保存、分组内唯一、空闲），可勾选关闭。隐藏标签栏或使用模态编辑器时，这是唯一能看到"到底开了哪些会话"的方式——上限看起来随机关标签页，通常是因为它在统计你看不见但确实打开的会话。空闲标签页会预先勾选；运行中和无法识别的标签页上限永远不会关闭。
 - **UI Tweaks: Check and Repair Workbench Styles**（`claudeUiTweaks.repairWorkbench`）—— 重新应用工作台样式，或修正过期的校验和，并报告检查结果。
 - **UI Tweaks: Re-apply After an Official Extension Update**（`claudeUiTweaks.reapply`）——重新同步已安装的 Claude Code webview，并在本次处理中强制启用所有调整，同时在输出通道中报告修补了哪些内容。
 - **UI Tweaks: Disable and Restore Everything**（`claudeUiTweaks.restore`）——关闭 `claudeUiTweaks.enabled`，并从已修补的 webview 中剪除本扩展的片段。

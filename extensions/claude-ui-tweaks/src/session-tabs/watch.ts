@@ -28,13 +28,15 @@
  * continuously, and `session-titles.ts` + `projects.ts` join a tab's label to
  * its file to ask "is THIS one hot?" — per session, never project-wide, or
  * the conversation the user is typing into right now would freeze the cap
- * forever.
+ * forever. `status.ts` holds that verdict, shared with the "Open Session
+ * Tabs" command so both agree on what is protected.
  */
 import * as vscode from "vscode";
 import type { Log } from "../log";
 import { matchesTitle } from "../session-titles";
 import type { SessionFile } from "./projects";
 import { victimsOf } from "./select";
+import { BUSY_MS, classifyTab, openSessionTabs } from "./status";
 
 /** The official conversation panel's declared webview view type. */
 const VIEW_TYPE = "claudeVSCodePanel";
@@ -44,8 +46,12 @@ const VIEW_TYPE = "claudeVSCodePanel";
  */
 const HANDLE_PREFIX = "mainThreadWebview-";
 
-function isSessionViewType(viewType: string): boolean {
-  return viewType === VIEW_TYPE || viewType === HANDLE_PREFIX + VIEW_TYPE;
+export function isSessionTab(tab: vscode.Tab): boolean {
+  return (
+    tab.input instanceof vscode.TabInputWebview &&
+    (tab.input.viewType === VIEW_TYPE ||
+      tab.input.viewType === HANDLE_PREFIX + VIEW_TYPE)
+  );
 }
 
 /**
@@ -79,15 +85,6 @@ export interface SessionTabsOptions {
   log: Log;
 }
 
-/** A transcript written more recently than this means a turn may be live. */
-const BUSY_MS = 45_000;
-/**
- * An unfinished turn keeps a session protected for this long even while its
- * transcript is quiet (a long tool call writes nothing). Older unfinished
- * states are stale — an interrupt, or a session abandoned mid-turn — and must
- * not protect a tab forever.
- */
-const OPEN_TURN_MS = 10 * 60_000;
 /** While over the cap with only busy candidates, re-check at this cadence. */
 const RETRY_MS = 8_000;
 /**
@@ -124,45 +121,29 @@ export function watchSessionTabs({
   let lastIdleLog: string | null = null;
   let lastCloseAt = 0;
 
-  const isSession = (tab: vscode.Tab): boolean =>
-    tab.input instanceof vscode.TabInputWebview && isSessionViewType(tab.input.viewType);
-
-  const sessionTabs = (): vscode.Tab[] => {
-    const tabs: vscode.Tab[] = [];
-    for (const group of vscode.window.tabGroups.all) {
-      for (const tab of group.tabs) if (isSession(tab)) tabs.push(tab);
-    }
-    return tabs;
-  };
-
-  /**
-   * Is THIS tab's conversation running? Two signals, both per matched file:
-   * a write within the last 45 seconds (streaming text, thinking, a prompt
-   * just sent), or an unfinished last turn within ten minutes (a long tool
-   * call writes nothing but is still a live turn). A project-wide check would
-   * freeze the cap whenever any session — including the one the user is
-   * typing into — is live.
-   */
-  const isBusy = (tab: vscode.Tab, files: readonly SessionFile[]): boolean => {
-    const now = Date.now();
-    return files.some((file) => {
-      if (!matchesTitle(tab.label, file.titles)) return false;
-      return now - file.mtimeMs < BUSY_MS || (file.turnOpen && now - file.mtimeMs < OPEN_TURN_MS);
-    });
-  };
-
-  /** The tab matches some transcript of this workspace. */
-  const isAttributed = (tab: vscode.Tab, files: readonly SessionFile[]): boolean =>
-    files.some((file) => matchesTitle(tab.label, file.titles));
+  const tabsNow = (): vscode.Tab[] => openSessionTabs(isSessionTab);
 
   log(`session tab detection: ${describeSessionTabTypes()}`);
   // At registration the labels are the whole story for a hidden tab bar: these
   // are the tabs the cap will count, whether or not anyone can see them.
   log(
-    `session tabs open at start: ${sessionTabs()
-      .map((t) => `"${t.label}"`)
-      .join(", ") || "none"}`,
+    `session tabs open at start: ${
+      tabsNow().map((t) => `"${t.label}"`).join(", ") || "none"
+    }`,
   );
+
+  /**
+   * Over the cap with only running sessions left: re-check on a short cadence
+   * instead of waiting for the next touch. Cleared by dispose and superseded
+   * by any touch-scheduled pass.
+   */
+  const armRetry = (): void => {
+    if (retryTimer || disposed) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      void enforce();
+    }, RETRY_MS);
+  };
 
   /**
    * One pass. Debounced, and the close awaits settle first: the host opens a
@@ -172,7 +153,7 @@ export function watchSessionTabs({
   const enforce = async (): Promise<void> => {
     if (closing) return;
     const limit = cap();
-    const tabs = sessionTabs();
+    const tabs = tabsNow();
     // One line per pass: the number the cap is working with, so a setting
     // that is not taking effect is visible rather than inferred. Over the cap
     // the labels are listed too — with a hidden tab bar (modal editors, or
@@ -219,17 +200,17 @@ export function watchSessionTabs({
       return;
     }
 
-    const attributed = tabs.map((tab) => isAttributed(tab, files));
+    const states = tabs.map((tab) => classifyTab(tab, files, now));
     const facts = tabs.map((tab, index) => ({
       index,
       lastUsed: lastUsed.get(tab) ?? 0,
-      isActive: tab.isActive,
+      isActive: states[index] === "active",
       isPinned: tab.isPinned,
       isPreview: tab.isPreview,
       isDirty: tab.isDirty,
       soleInGroup: tab.group.tabs.length === 1,
-      isBusy: attributed[index] && isBusy(tab, files),
-      isUnknown: !attributed[index],
+      isBusy: states[index] === "running",
+      isUnknown: states[index] === "unidentified",
     }));
 
     const victims = victimsOf(facts, limit).map((index) => tabs[index]);
@@ -239,25 +220,12 @@ export function watchSessionTabs({
       // identical state, so a pinned pile is a line rather than a stream.
       if (tabs.length > limit) {
         const tally = new Map<string, number>();
-        for (const f of facts) {
-          const reason = f.isActive
-            ? "active"
-            : f.isBusy
-              ? "running"
-              : f.isUnknown
-                ? "unidentified"
-                : f.isPinned
-                  ? "pinned"
-                  : f.isPreview
-                    ? "preview"
-                    : f.isDirty
-                      ? "dirty"
-                      : "sole in group";
-          tally.set(reason, (tally.get(reason) ?? 0) + 1);
+        for (const state of states) {
+          tally.set(state, (tally.get(state) ?? 0) + 1);
         }
         const message =
           `session tabs over cap: ${tabs.length} open (cap ${limit}), nothing closable — ` +
-          [...tally].map(([reason, n]) => `${reason}×${n}`).join(", ");
+          [...tally].map(([state, n]) => `${state}×${n}`).join(", ");
         if (message !== lastIdleLog) {
           log(message);
           lastIdleLog = message;
@@ -265,7 +233,7 @@ export function watchSessionTabs({
         // A running session is a temporary protection: re-check on a cadence
         // so the cap resolves itself when the turn finishes, without needing
         // another touch.
-        if (facts.some((f) => f.isBusy)) armRetry();
+        if (states.includes("running")) armRetry();
       }
       return;
     }
@@ -274,10 +242,11 @@ export function watchSessionTabs({
     closing = true;
     try {
       for (const tab of victims) {
-        if (sessionTabs().length <= limit) break;
+        if (tabsNow().length <= limit) break;
         // A turn can start between the pass and this close; re-check per tab.
-        if (isBusy(tab, sessionFiles())) {
-          log(`session-tab cap deferred: "${tab.label}" started producing output`);
+        const state = classifyTab(tab, sessionFiles(), Date.now());
+        if (state !== "idle") {
+          log(`session-tab cap deferred: "${tab.label}" is now ${state}`);
           armRetry();
           break;
         }
@@ -305,31 +274,18 @@ export function watchSessionTabs({
     }, 300);
   };
 
-  /**
-   * Over the cap with only running sessions left: re-check on a short cadence
-   * instead of waiting for the next touch. Cleared by dispose and superseded
-   * by any touch-scheduled pass.
-   */
-  const armRetry = (): void => {
-    if (retryTimer || disposed) return;
-    retryTimer = setTimeout(() => {
-      retryTimer = undefined;
-      void enforce();
-    }, RETRY_MS);
-  };
-
   const listener = vscode.window.tabGroups.onDidChangeTabs((e) => {
     if (closing) return;
     let openedSession = false;
     let activated = false;
     for (const tab of e.opened) {
-      if (isSession(tab)) {
+      if (isSessionTab(tab)) {
         lastUsed.set(tab, ++tick);
         openedSession = true;
       }
     }
     for (const tab of e.changed) {
-      if (!isSession(tab)) continue;
+      if (!isSessionTab(tab)) continue;
       // Activation is the recency signal; anything else only fills in tabs
       // the watcher has not met yet (e.g. a tab the user just unpinned).
       if (tab.isActive || !lastUsed.has(tab)) {

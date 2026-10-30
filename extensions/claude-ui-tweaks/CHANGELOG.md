@@ -5,6 +5,12 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-10-31
+
+### Added
+
+- **UI Tweaks: Open Session Tabs…** (`claudeUiTweaks.listSessionTabs`) lists every open session tab with the same verdict the cap uses — in use, running, unidentified, pinned, preview, unsaved, only tab in its group, or idle — and lets you close a selection. Useful when the tab bar is hidden (`workbench.editor.showTabs: "none"`) or modal editors are on, where the tabs the cap counts cannot be seen: a cap that looks like it closes a tab at random is usually counting sessions that are open but out of sight. Idle tabs are pre-selected and running or unidentified tabs are marked as never closed by the cap.
+
 ## [0.4.4] - 2026-10-31
 
 ### Changed
