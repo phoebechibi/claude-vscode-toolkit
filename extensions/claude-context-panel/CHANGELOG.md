@@ -4,6 +4,50 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-10-30
+
+### Changed
+
+- **The Claude Knowledge view is retired; its memory list moved into the
+  Context view as a row inside Context windows.** Memory files sit in the
+  split itself — aligned with Messages and Skills, above the cache footnote —
+  collapsed by default: loaded files first with a filled dot, the rest of the
+  project's memory directory after them with a hollow one, each row showing
+  the file's size and its write time in the tooltip, the badge counting
+  loaded / total, a click opening the file. A project with no memory directory
+  and nothing loaded shows no row.
+  The view's task list, plan file and invoked-skills list are no longer shown
+  anywhere; the `claudeContextPanel.planStaleMinutes` setting went with the
+  plan reader.
+- **Context windows is colour-coded and sorted by share.** Each category row
+  carries a swatch and the Context bar is the same six-way split stacked in
+  those colours, largest first, so a band in the bar names itself without a
+  legend; the palette is VS Code's chart colours, which follow the theme. The
+  unfilled part of the bar is a visible track again — its colour variable was
+  referenced but never defined, so on a light sidebar the bar looked cut off
+  after its last segment (the subagent context bars had the same gap).
+- **Text inside a section now sits one shade back from its heading.** Row
+  labels use the theme's description colour, so each section title stays the
+  strongest text while the labels read as content; exact figures keep the full
+  foreground weight, and the dimmer shade is the one the theme already uses
+  for secondary text in light, dark and high-contrast themes.
+- **The header pairs the session title with its status dot** directly after
+  it, and keeps an info button at the right edge. The dot has three states,
+  all of which this extension can prove from the live process record: green
+  while the model works, red when a turn was running but the process is gone,
+  grey once it stopped. A "waiting for you" blue was dropped — an idle live
+  process looks the same as a permission prompt from here.
+- **The measurement caveat moved into the header's info popover.** It used to
+  be a paragraph at the bottom of every session; now hovering or clicking the
+  ⓘ in the header shows it, which buys back the vertical space without
+  hiding why some figures are dimmed.
+
+### Removed
+
+- The **Claude Knowledge** activity-bar entry and its two commands (Refresh
+  Knowledge, Select Session Manually). The `Claude Knowledge` view no longer
+  exists; use the Context view for the session's live state.
+
 ## [0.22.0] - 2026-10-30
 
 ### Added

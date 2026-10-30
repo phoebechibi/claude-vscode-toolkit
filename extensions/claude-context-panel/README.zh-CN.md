@@ -8,19 +8,17 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 
 ![Context 视图：上下文占用、六路拆分与标签页工具](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-view.png)
 ![轮次统计：模型时间、工具时间、你的时间与成本](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/turn-stats.png)
-![Knowledge 视图：任务、plan 文件与已加载的记忆文件](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/knowledge.png)
 
 ## 功能概览
 
-活动栏中有三个入口：
+活动栏中有两个入口：
 
 | 视图 | 说明 |
 |---|---|
-| **Claude Ctx** | 当前会话的实时上下文窗口用量、轮次统计、上下文来源、子代理、工作流运行和后台任务 |
-| **Claude Knowledge** | 会话的任务列表、计划文件、已加载的记忆文件，以及它调用过的技能 |
+| **Claude Ctx** | 当前会话的实时上下文窗口用量、轮次统计、上下文来源、记忆文件、子代理、工作流运行和后台任务 |
 | **Claude Customize** | 配置编辑器（Agents / Skills / MCP / Hooks / Commands）与插件编辑器（Plugins / Marketplace）的启动器。两个编辑器都在各自的编辑器标签页中打开，而不是在侧边栏里，且不会自动打开任何内容 |
 
-两个数据视图都跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。它们是彼此独立的视图，各自拥有独立的数据提供器和定时器：打开或关闭其中一个不会影响另一个。
+Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。
 
 右侧状态栏会显示今天在当前工作区中的 token 用量；点击即可打开覆盖整台机器的完整 [Token usage 页面](#token-usage)。
 
@@ -28,8 +26,8 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 
 | 区块 | 显示内容 |
 |---|---|
-| **Context** | 当前上下文大小占模型窗口的比例，进度条超过 60% 变琥珀色、超过 85% 变红色 |
-| **Context windows** | 六路拆分——消息部分由 transcript 推导并按实测上下文重新缩放，因此是近似值；系统提示词、系统工具、MCP 工具、技能和元上下文为估算值——外加每次请求的平均缓存命中率 |
+| **Context** | 当前上下文大小占模型窗口的比例。进度条即六路拆分按各自颜色堆叠，未填充部分显示为轨道底色；百分比超过 60% 变琥珀色、超过 85% 变红色 |
+| **Context windows** | 六路拆分，占比从大到小排列——消息部分由 transcript 推导并按实测上下文重新缩放，因此是近似值；系统提示词、系统工具、MCP 工具、技能和元上下文为估算值——每行带自己的颜色标识，外加每次请求的平均缓存命中率。**Memory files** 是这份列表中的一行，与各分类行对齐、位于缓存命中率之上，默认收起：本次会话加载过的指令文件（实心点），随后是项目 memory 目录中其余的文件（空心点），每行显示文件大小（写入时间见 tooltip）；徽标显示「已加载 / 总数」，点击行打开文件，项目完全没有 memory 时该行不出现 |
 | **Turn stats** | 响应与整轮的 token 速率、耗时、模型时间、工具时间、*你的*时间、TTFT 中位数、输入/输出 token、缓存命中率、成本和请求数 |
 | **Context sources** | 模型实际看到的技能（包括已启用插件贡献的技能）、来自用户/项目配置和已启用插件的 MCP 服务器——显示「可调用 / 已定义」的分数，因此被本项目关闭或仍待 `.mcp.json` 批准的服务器会以差额体现，而不是悄悄从计数里消失——以及已安装插件中有多少个已启用。每一行的 tooltip 会列出本次会话**实际使用**了该来源下的哪些项，并给出这些使用占用的上下文大小：技能注入的正文、MCP 调用的输入与结果；transcript 没有记录大小时回退为调用次数 |
 | **Subagents** | 每个 Task 代理一行，从其自身的 transcript 增量读取：层级、实时计时器、请求数、token、成本和上下文。上下文和实际耗时按代理分别统计；token、成本、请求数和缓存则是真实总计 |
@@ -61,17 +59,6 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 ### 性能
 
 transcript 采用增量解析：每次刷新只读取自上次以来追加的字节，并将其折叠进运行中的状态，因此没有新字节的刷新耗时在亚毫秒级。子代理 transcript 每个文件使用一个增量游标。webview 在没有任何可见变化时跳过重绘，鼠标悬停在面板上时会延后一次重绘。刷新同时是事件驱动的——标签页切换和 transcript 写入都会立即触发更新——因此轮询间隔只是兜底手段。
-
-### Knowledge 视图
-
-四个区块，每个都标注了来源，让推测永远不会看起来像事实：
-
-- **Tasks** — 来自 `TodoWrite` 和 `TaskCreate`/`TaskUpdate` 的会话任务列表；磁盘上的任务目录存在时优先使用，否则回退到 transcript。已完成项会加删除线，进行中的项显示其 `activeForm`，依赖关系渲染为“after #3 / blocks #7”。
-- **Plan** — 由工具调用明确指定的计划文件（已确认，`◆`）；只有当 `~/.claude/plans` 中最新文件的写入时间在 `claudeContextPanel.planStaleMinutes` 之内时才会采用它（推测，`◇`，并附警告）。
-- **Memory** — transcript 记录中本会话加载过的指令文件，记忆目录中的其余文件会单独列为未加载。
-- **Skills** — 会话实际调用过的技能，附带调用次数和最近一次的参数。
-
-Knowledge 面板的标题栏有会话选择器（用于固定某个会话）和刷新按钮。
 
 ### 编辑器
 

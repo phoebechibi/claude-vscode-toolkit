@@ -1,14 +1,15 @@
 # Views
 
-What the three views show and how each section is sourced.
+What the views show and how each section is sourced.
 
 ## What it shows
 
-**Context** — current context size as a share of the model's window, with a
-progress bar. The bar turns amber past 60% and red past 85%.
+**Context** — current context size as a share of the model's window. The bar is
+the six-way split stacked in each category's colour (the same swatches the rows
+below carry), so a band names itself; the percentage turns amber past 60% and
+red past 85%.
 
-**Context windows** — the six-way split of what is occupying the window, plus the average per-request cache hit rate. The table and the measurement notes are in [measurement.md](measurement.md).
-
+**Context windows** — the six-way split of what is occupying the window, sorted by share, a **Memory files** disclosure in that list (aligned with the categories, above the cache footnote, collapsed by default; sourcing below), and the average per-request cache hit rate. The table and the measurement notes are in [measurement.md](measurement.md).
 
 **Turn stats** — response/whole-turn token rate, elapsed, model time, tool time,
 *your* time, median TTFT, tokens in/out, cache hit rate, cost and request count.
@@ -179,48 +180,22 @@ best-effort and OS-level, with several structural guards before any signal:
 
 macOS/Linux only; an unidentifiable or finished task shows no button.
 
-## The Knowledge view
+## Memory files (Context windows)
 
-Four sections, each with a different provenance, and each labelled in the panel
-so a guess never looks like a fact. Workflow runs and background processes used
-to be here too; they moved to the Context view, above.
+A row inside the Context windows list — aligned with the category rows and
+sitting above the cache footnote, because these files are part of what the
+context is made of; collapsed until opened, since the split is what the
+section is for. The row is omitted entirely for a project with no memory
+directory and no loaded files.
 
-**Tasks** — the session's task list. Two tool families write it, and they are
-separate state inside Claude Code:
-
-| Family | Shape | Persisted |
-|---|---|---|
-| `TodoWrite` | one call carries the whole list; `todos` is a JSON **string**, not an array | no, memory only |
-| `TaskCreate`/`TaskUpdate` | one call adds or edits a single item by `#<n>` id; adds `deleted` plus `blocks`/`blockedBy` | yes, `~/.claude/tasks/<session-id>/<n>.json` |
-
-The on-disk directory is preferred when it exists — it is authoritative and it
-is the only source for a session that has already ended — and the transcript is
-the fallback plus the only source for TodoWrite items. When a session used both
-families the task list wins, because it is the newer mechanism: measured on a
-real machine, 16 `TaskCreate` calls against 2 `TodoWrite`.
-
-Completed items are struck through; the in-progress item shows its
-present-tense `activeForm`; dependencies render as "after #3 / blocks #7".
-In-progress and pending items sort above completed ones.
-
-A session that has ended **keeps** its task files, so a dead session's list is
-reported as history rather than shown as open work.
-
-**Plan** — the plan file. Plan slugs are generated per session and are *not* the
-session id, so the path is read out of the transcript when a tool call names it
-(confirmed, and marked `◆`). When nothing does, the newest file in
-`~/.claude/plans` is offered only if it was written within
-`claudeContextPanel.planStaleMinutes`, and marked `◇` with a warning saying the
-path was inferred by recency. A plan from another session last touched days ago
-is never presented as current.
-
-**Memory** — the files this session actually loaded. The `instructions`
-attachment at the head of a transcript lists every instruction file it loaded,
-with `type: "AutoMem"` marking the auto-memory ones; that is the authoritative
+**Which files were loaded** — the `instructions` attachment at the head of a
+transcript lists every instruction file the session loaded, with
+`type: "AutoMem"` marking the auto-memory ones. That is the authoritative
 answer, and it beats listing the memory directory, which also contains files no
-session loaded. Files the transcript confirms come first with `MEMORY.md` on top
-and a `▣` mark; the rest of the directory follows with `▢`, marked as
-not-loaded. Clicking any row opens the file.
+session loaded. Confirmed files come first with `MEMORY.md` on top and a filled
+dot; the rest of the directory follows with a hollow dot, marked as not-loaded.
+Each row shows the file's size (its write time lives in the row tooltip).
+Clicking any row opens the file. The badge counts loaded / total.
 
 The memory directory is resolved as
 `~/.claude/projects/<escaped cwd>/memory`, where the escaping is **every**
@@ -228,8 +203,7 @@ non-alphanumeric character becoming a dash — `/Users/x/ai trading` is
 `-Users-x-ai-trading`, with the space a dash. Escaping only `/` and `_` leaves
 the space and the lookup silently finds nothing.
 
-**Skills** — the skills the session actually *invoked* via the Skill tool, not
-the 48 it merely had available (that count is in the Context view). Each row
-shows the skill name, an invocation count and the most recent args; repeated
-invocations are aggregated.
+The Knowledge view that used to own this section — and the session's task list,
+plan file and invoked-skills list — has been retired; those other three lists
+are not shown anywhere in the extension now.
 

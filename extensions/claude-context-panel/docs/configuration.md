@@ -461,7 +461,6 @@ every install or marketplace add runs with `--scope user`.
 | `claudeContextPanel.refreshIntervalIdle` | `5` | Seconds between refreshes while idle |
 | `claudeContextPanel.claudeHome` | `~/.claude` | Claude config directory |
 | `claudeContextPanel.showEstimates` | `true` | Show the estimated category breakdown |
-| `claudeContextPanel.planStaleMinutes` | `30` | Knowledge view: how recently a plan file must have been written for its path to be inferred by recency |
 | `claudeContextPanel.pricingFile` | `~/.claude/context-panel-pricing.json` | Third-party prices, USD per MTok, keyed by model id |
 | `claudeContextPanel.pricingFetch` | `true` | Fetch a public model price list and cache it on disk (one HTTPS request per refresh period) |
 | `claudeContextPanel.pricingUrl` | OpenRouter models API | Endpoint used by `pricingFetch` |

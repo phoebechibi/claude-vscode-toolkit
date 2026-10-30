@@ -1,8 +1,79 @@
 /* Claude Context Panel — context window usage, turn stats and context sources.
  *
- * Shell, section chrome and theme variables come from shared.css, which the
- * Knowledge panel also loads. Only Context-specific widgets are defined here.
+ * Shell, section chrome and theme variables come from shared.css. Only
+ * Context-specific widgets are defined here.
  */
+
+:root {
+  /* The unfilled part of a bar. It was referenced here for a long time without
+     ever being defined, so the track has been transparent — on a light sidebar
+     the bar looked cut off after its last segment. A theme-provided translucent
+     grey reads as "empty" on both light and dark backgrounds. */
+  --bar-bg: var(--vscode-scrollbarSlider-background, rgba(128, 128, 128, 0.3));
+}
+
+/* ---------- header ---------- */
+
+/* The info button and its popover. The caveat belongs to the whole panel, so
+   it lives behind one mark in the header instead of a paragraph at the
+   bottom of every session. */
+.hdr-info {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.hdr-info:hover {
+  color: var(--fg);
+}
+
+.hdr-info:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.hdr-info-icon {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A real element, not the data-tip pseudo-element: the paragraph needs to
+   wrap at the sidebar's width, and a pointer must be able to move onto it
+   without the popover vanishing. */
+.hdr-pop {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  width: 250px;
+  max-width: 88vw;
+  padding: 7px 9px;
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, #ddd);
+  border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+  cursor: default;
+}
+
+.hdr-info:hover .hdr-pop,
+.hdr-info.pinned .hdr-pop {
+  display: block;
+}
 
 /* ---------- context bar ---------- */
 
@@ -99,6 +170,9 @@
   padding: 1px 0;
 }
 
+/* One shade back from the section title, which keeps the foreground weight for
+   itself: a group's heading is the strongest text, its rows read as content.
+   The figure column keeps its own weight (exact values at foreground). */
 .row-label {
   flex: 1 1 auto;
   min-width: 0;
@@ -108,6 +182,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
+  color: var(--muted);
 }
 
 /* Exact values sit at full foreground weight; estimated ones are dimmed. This
@@ -189,6 +264,69 @@
 .row.hintable:hover[data-tip]::after,
 .row.hintable.tip-open[data-tip]::after {
   opacity: 1;
+}
+
+/* ---------- memory ---------- */
+
+/* A loaded file gets a filled dot in the "ok" tone; one on disk that the
+   session has not read keeps a hollow ring, so context membership is the one
+   thing the dot means. The hover tint is painted outward, like subagent rows. */
+.mem-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--row-h);
+  padding: 1px 0;
+  border-radius: 4px;
+  cursor: pointer;
+  /* Same one-shade-back rule as .row-label. */
+  color: var(--muted);
+}
+
+.mem-row:hover {
+  box-shadow: 0 0 0 5px var(--hover);
+}
+
+.mem-row:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mem-mark {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+}
+
+.mem-row.loaded .mem-mark {
+  background: var(--ok);
+  border-color: var(--ok);
+}
+
+.mem-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The index is what the CLI reads first; a touch more weight says so. */
+.mem-row.is-index .mem-name {
+  font-weight: 600;
+}
+
+.mem-size {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty-line {
+  padding: 2px 0;
+  color: var(--muted);
 }
 
 /* ---------- used-context tooltip (DOM) ---------- */
@@ -286,27 +424,96 @@
   cursor: pointer;
 }
 
-/* No per-row leading dot: 17 of 22 rows carried a 7px accent-coloured bullet
-   that encoded nothing, and it competed with the mini-bars in the category
-   section so "which rows have a chart" stopped being visually certain. */
-
-/* category bar inside a row */
-.mini-bar {
-  flex: 0 0 42px;
-  height: 3px;
+/* Category swatch: the row's key into the stacked Context bar. A small
+   rounded square, not a dot — it reads as a legend sample rather than as a
+   status mark. */
+.row-label .swatch {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
   border-radius: 2px;
-  background: var(--bar-bg);
-  overflow: hidden;
 }
 
-.mini-bar span {
-  display: block;
+/* The Context bar as the six-way split: one segment per category, in the
+   same colours as the swatches. The unfilled remainder is the track. */
+.bar.stacked {
+  display: flex;
+}
+
+.bar-seg {
+  flex: 0 0 auto;
   height: 100%;
-  background: var(--accent);
 }
 
-.mini-bar span.est {
-  opacity: 0.55;
+/* A hairline between adjacent segments keeps two similar hues (blue/purple
+   at small widths) from merging into one band. */
+.bar-seg + .bar-seg {
+  box-shadow: inset 1px 0 0 var(--vscode-sideBar-background, rgba(0, 0, 0, 0.25));
+}
+
+/* ---------- nested disclosure (Memory files) ---------- */
+
+.sub-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--row-h);
+  padding: 1px 0;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  color: var(--muted);
+}
+
+.sub-head:hover {
+  color: var(--fg);
+}
+
+.sub-head:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The chevron occupies the swatch column (9px), so "Memory files" starts at
+   the same x as "Messages" and "Skills" rather than 14px to their left. */
+.sub-head .sub-chev {
+  flex: 0 0 auto;
+  width: 9px;
+  font-size: 8px;
+  line-height: 1;
+  text-align: center;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+  transform: rotate(-90deg);
+}
+
+.sub-head.open .sub-chev {
+  transform: none;
+}
+
+.sub-title {
+  flex: 0 0 auto;
+}
+
+.sub-badge {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The files indent to the label column (9px swatch + the row's 5px gap), so
+   they hang under "Memory files" and never read as category rows. */
+.sub-body {
+  display: none;
+  padding: 2px 0 4px 14px;
+}
+
+.sub-body.open {
+  display: block;
 }
 
 
@@ -494,17 +701,3 @@
 }
 
 /* ---------- warnings ---------- */
-
-/* ---------- footer ---------- */
-
-.footnote {
-  padding: 8px 10px 12px;
-  color: var(--muted);
-  font-size: 10.5px;
-  line-height: 1.5;
-}
-
-.footnote code {
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 10px;
-}

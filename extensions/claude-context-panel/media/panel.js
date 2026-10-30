@@ -29,6 +29,9 @@
   // survives the rebuild every refresh does.
   var wfOpen = {};
   var bgOpen = {};
+  // The Memory disclosure inside Context windows; collapsed until opened, and
+  // its state survives the rebuild every refresh does.
+  var memOpen = false;
   // Renderers for the two sections that moved here from the Knowledge view.
   // Loaded by knowledge-section.js, which the shell pulls in before this file.
   var K = window.ClaudeKnowledgeSections || null;
@@ -219,6 +222,46 @@
       return "—";
     }
     return "~" + Math.round(rps) + " tok/s";
+  }
+
+  /** "1.4 KB" for a memory file's size; one decimal below 10 units only. */
+  function fmtBytes(n) {
+    if (!n || n < 0) {
+      return "—";
+    }
+    if (n < 1024) {
+      return n + " B";
+    }
+    var kb = n / 1024;
+    if (kb < 1024) {
+      return (kb < 10 ? kb.toFixed(1) : String(Math.round(kb))) + " KB";
+    }
+    var mb = kb / 1024;
+    return (mb < 10 ? mb.toFixed(1) : String(Math.round(mb))) + " MB";
+  }
+
+  /** "12m ago" for a memory file's last write. */
+  function fmtAgo(ms) {
+    if (!ms) {
+      return "";
+    }
+    var s = (Date.now() - ms) / 1000;
+    if (s < 0) {
+      return "just now";
+    }
+    if (s < 60) {
+      return Math.round(s) + "s ago";
+    }
+    if (s < 3600) {
+      return Math.floor(s / 60) + "m ago";
+    }
+    if (s < 86400) {
+      return Math.floor(s / 3600) + "h ago";
+    }
+    if (s < 86400 * 7) {
+      return Math.floor(s / 86400) + "d ago";
+    }
+    return new Date(ms).toISOString().slice(0, 10);
   }
 
   /**
@@ -684,6 +727,25 @@
     return "good";
   }
 
+  /**
+   * One colour per context category, shared by the row swatch and the segment
+   * of the Context bar, so the bar is readable without a legend. VS Code's
+   * chart palette carries a light and a dark variant of each hue, so these
+   * follow the theme instead of being fixed.
+   */
+  var CATEGORY_COLORS = {
+    messages: "var(--vscode-charts-blue, #3794ff)",
+    systemTools: "var(--vscode-charts-orange, #d18616)",
+    skills: "var(--vscode-charts-green, #3c9e4f)",
+    systemPrompt: "var(--vscode-charts-yellow, #d7a844)",
+    mcpTools: "var(--vscode-charts-purple, #b180d7)",
+    meta: "var(--vscode-descriptionForeground, #8a8a8a)",
+  };
+
+  function categoryColor(key) {
+    return CATEGORY_COLORS[key] || "var(--vscode-charts-purple, #b180d7)";
+  }
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) {
@@ -698,12 +760,15 @@
   function row(label, value, opts) {
     opts = opts || {};
     var r = el("div", "row");
-    if (opts.bar) {
-      r.appendChild(el("div", "mini-bar"));
-      r.lastChild.appendChild(el("span", opts.estimated ? "est" : null));
-      r.lastChild.firstChild.style.width = opts.bar + "%";
+    var lab = el("span", "row-label");
+    // A colour swatch ties the row to its slice of the Context bar; the
+    // measured share itself is already in the value column.
+    if (opts.swatch) {
+      var sw = el("span", "swatch");
+      sw.style.background = opts.swatch;
+      lab.appendChild(sw);
     }
-    var lab = el("span", "row-label", label);
+    lab.appendChild(document.createTextNode(label));
     r.appendChild(lab);
     // Exact and estimated values are told apart by colour, not by a glyph: the
     // tilde character stacked a second "this is approximate" signal on top of
@@ -817,6 +882,11 @@
   var SECTION_ICONS = {
     // Stacked layers: the six-way split of the context window.
     categories: ["M8 2 14 5 8 8 2 5Z", "M2 8l6 3 6-3", "M2 11l6 3 6-3"],
+    // An open book: the memory files the session reads from.
+    memory: [
+      "M8 4.2c-1.2-1-2.8-1.5-5-1.5v9c2.2 0 3.8.5 5 1.5 1.2-1 2.8-1.5 5-1.5v-9c-2.2 0-3.8.5-5 1.5Z",
+      "M8 4.2v9",
+    ],
     // A pulse line: response rates over time.
     turnStats: ["M1.5 8h3l2-5 3 10 2-5h3"],
     // Two figures: the agents the session delegated to.
@@ -843,15 +913,12 @@
     sources: ["M5 2v3M11 2v3", "M3.5 5h9v2.5a4.5 4.5 0 0 1-9 0Z", "M8 11.5V14"],
   };
 
-  function sectionIcon(key) {
-    var paths = SECTION_ICONS[key];
-    if (!paths) {
-      return null;
-    }
+  /** An outline icon: bare path data drawn on the 16px grid, stroked by CSS. */
+  function svgIcon(paths, cls) {
     var ns = "http://www.w3.org/2000/svg";
     var svg = document.createElementNS(ns, "svg");
     svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("class", "sec-icon");
+    svg.setAttribute("class", cls);
     svg.setAttribute("aria-hidden", "true");
     paths.forEach(function (d) {
       var p = document.createElementNS(ns, "path");
@@ -859,6 +926,11 @@
       svg.appendChild(p);
     });
     return svg;
+  }
+
+  function sectionIcon(key) {
+    var paths = SECTION_ICONS[key];
+    return paths ? svgIcon(paths, "sec-icon") : null;
   }
 
   function section(key, title, badge, builder) {
@@ -940,37 +1012,63 @@
 
     app.appendChild(renderContext(p));
 
-    if (p.categories && p.categories.length) {
+    // Context windows owns the memory list as a sub-item: these are instruction
+    // files that occupy context, so they belong inside the breakdown rather
+    // than as a peer section. It is collapsed until asked for, because the
+    // six-way split is what the section is for. The section still renders when
+    // the estimate setting is off but memory exists, so the list never
+    // disappears with the categories.
+    var hasCats = !!(p.categories && p.categories.length);
+    var hasMem = !!(p.memoryDir || (p.memory && p.memory.length));
+    if (hasCats || hasMem) {
       app.appendChild(
-        section("categories", "Context windows", fmtTokens(totalOf(p.categories)), function (body) {
-          var total = totalOf(p.categories);
-          if (!total) {
-            body.appendChild(row("No context recorded yet", "—"));
-            return;
-          }
-          p.categories.forEach(function (c) {
-            // share is a 0..1 ratio; pct() and the bar width both want that.
-            var share = total > 0 ? c.tokens / total : 0;
-            // A zero category is "not present", not "measured at zero", so show
-            // an em dash rather than a confident 0.0%.
-            body.appendChild(
-              row(c.label, c.tokens > 0 ? pct(share) : "—", {
-                bar: share * 100,
-                estimated: !c.exact,
-                title: c.note || undefined,
-              }),
-            );
-          });
-          body.appendChild(divider());
-          var cache = cacheOf(p);
-          body.appendChild(
-            row("Average cache hit rate", cache.avg === null ? "—" : pct(cache.avg), {
-              key: "cache-total",
-              tone: cacheTone(cache.avg),
-              title: cache.avg === null ? undefined : cacheTip(cache),
-            }),
-          );
-        }),
+        section(
+          "categories",
+          "Context windows",
+          hasCats ? fmtTokens(totalOf(p.categories)) : null,
+          function (body) {
+            if (hasCats) {
+              var total = totalOf(p.categories);
+              if (total) {
+                categoriesByShare(p).forEach(function (c) {
+                  // share is a 0..1 ratio; pct() wants that.
+                  var share = c.tokens / total;
+                  // A zero category is "not present", not "measured at zero",
+                  // so show an em dash rather than a confident 0.0%.
+                  body.appendChild(
+                    row(c.label, c.tokens > 0 ? pct(share) : "—", {
+                      swatch: categoryColor(c.key),
+                      estimated: !c.exact,
+                      title: c.note || undefined,
+                    }),
+                  );
+                });
+                // Memory reads as one more line in the split — its label sits
+                // in the same column as Messages and Skills — and the cache
+                // footnote closes the section below it.
+                if (hasMem) {
+                  appendMemoryGroup(body, p);
+                }
+                body.appendChild(divider());
+                var cache = cacheOf(p);
+                body.appendChild(
+                  row("Average cache hit rate", cache.avg === null ? "—" : pct(cache.avg), {
+                    key: "cache-total",
+                    tone: cacheTone(cache.avg),
+                    title: cache.avg === null ? undefined : cacheTip(cache),
+                  }),
+                );
+              } else {
+                body.appendChild(row("No context recorded yet", "—"));
+                if (hasMem) {
+                  appendMemoryGroup(body, p);
+                }
+              }
+            } else if (hasMem) {
+              appendMemoryGroup(body, p);
+            }
+          },
+        ),
       );
     }
 
@@ -1237,35 +1335,99 @@
       }),
     );
 
-    app.appendChild(
-      el(
-        "div",
-        "footnote",
-        "Messages and cache figures are exact, read from the session transcript. " +
-          "Dimmer values are estimated from enumerable static sources: the exact " +
-          "system-prompt / tool-schema / skill split is not written to disk. " +
-          "Model: " +
-          (p.last && p.last.model ? p.last.model : "unknown") +
-          (p.last && p.last.windowAssumed ? " (window assumed 200K)" : "") +
-          ".",
+  }
+
+  // The header signals, in Claude Code's own vocabulary. Only the three states
+  // this extension can actually prove: a live turn, a crashed one, and a
+  // stopped session. "Waiting for you" was dropped — an idle live process is
+  // indistinguishable from a permission prompt from here, and a permanently
+  // blue dot reads as an alarm the session did not raise.
+  var SIGNALS = {
+    running: "Running — the model is working",
+    error: "Stopped mid-turn — the session process is gone",
+    stopped: "Stopped",
+  };
+
+  function signalOf(p) {
+    if (p && p.signal && SIGNALS[p.signal]) {
+      return p.signal;
+    }
+    var st = p && p.session ? p.session.status : "idle";
+    return st === "busy" ? "running" : "stopped";
+  }
+
+  /** The measurement caveat, shown in the header's info popover. */
+  function footnoteText(p) {
+    return (
+      "Messages and cache figures are exact, read from the session transcript. " +
+      "Dimmer values are estimated from enumerable static sources: the exact " +
+      "system-prompt / tool-schema / skill split is not written to disk. " +
+      "Model: " +
+      (p.last && p.last.model ? p.last.model : "unknown") +
+      (p.last && p.last.windowAssumed ? " (window assumed 200K)" : "") +
+      "."
+    );
+  }
+
+  /**
+   * The header's info button: hover shows the footnote, click pins it. It sits
+   * in the header because the caveat applies to the whole panel, and the
+   * always-visible block at the bottom cost every session a paragraph of
+   * vertical space for text read once.
+   */
+  function renderInfo(p) {
+    var wrap = el("div", "hdr-info");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "button");
+    wrap.setAttribute("aria-label", "About these figures");
+    wrap.setAttribute("aria-expanded", "false");
+    wrap.appendChild(
+      svgIcon(
+        [
+          "M8 1.9a6.1 6.1 0 1 0 0 12.2A6.1 6.1 0 0 0 8 1.9Z",
+          "M8 7.1v4.1",
+          "M8 4.9v.2",
+        ],
+        "hdr-info-icon",
       ),
     );
+    wrap.appendChild(el("div", "hdr-pop", footnoteText(p)));
+    var toggle = function () {
+      var on = wrap.classList.toggle("pinned");
+      wrap.setAttribute("aria-expanded", on ? "true" : "false");
+    };
+    wrap.addEventListener("click", toggle);
+    wrap.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggle();
+      } else if (e.key === "Escape") {
+        wrap.classList.remove("pinned");
+        wrap.setAttribute("aria-expanded", "false");
+      }
+    });
+    return wrap;
   }
 
   function renderHeader(p, hasSession) {
     var h = el("div", "header");
+    // The session title with its dot directly after it. The "Ctx:" prefix was
+    // an attempt to make this row stand in for the native view title; VS Code
+    // keeps that title, so the prefix only cost width.
+    var left = el("div", "session-id");
     var name = hasSession
       ? p.session.title || p.session.sessionId.slice(0, 8)
       : "No session";
-    h.appendChild(el("div", "session-name", name));
+    left.appendChild(el("div", "session-name", name));
 
     // Status dot only. The pick/refresh buttons were removed: they rendered as
     // distorted glyphs in the narrow sidebar and are available as commands.
-    var dot = el("span", "status-dot");
-    var st = hasSession ? p.session.status : "idle";
-    dot.classList.add(st === "busy" ? "busy" : "idle");
-    dot.title = st === "busy" ? "Session is running" : "Session idle";
-    h.appendChild(dot);
+    var sig = signalOf(p);
+    var dot = el("span", "status-dot " + sig);
+    dot.title = SIGNALS[sig];
+    left.appendChild(dot);
+    h.appendChild(left);
+    h.appendChild(renderInfo(p));
     return h;
   }
 
@@ -1285,11 +1447,36 @@
     top.appendChild(pctEl);
     c.appendChild(top);
 
+    // The bar is the six-way split, stacked: each segment carries its
+    // category's colour, so the bar and the rows explain each other. With no
+    // estimates to draw (the setting is off, or nothing measured yet) it
+    // falls back to the single tonal fill.
     var bar = el("div", "bar");
-    var fill = el("div", "bar-fill");
-    fill.classList.add("val-" + contextTone(ratio));
-    fill.style.width = Math.min(100, ratio * 100).toFixed(2) + "%";
-    bar.appendChild(fill);
+    var cats = categoriesByShare(p);
+    if (cats.length && win) {
+      bar.classList.add("stacked");
+      cats.forEach(function (cat) {
+        if (!cat.tokens) {
+          return;
+        }
+        var seg = el("div", "bar-seg");
+        seg.style.width = ((cat.tokens / win) * 100).toFixed(3) + "%";
+        seg.style.background = categoryColor(cat.key);
+        seg.title =
+          cat.label +
+          " · " +
+          fmtTokens(cat.tokens) +
+          " (" +
+          pct(cat.tokens / win) +
+          ")";
+        bar.appendChild(seg);
+      });
+    } else {
+      var fill = el("div", "bar-fill");
+      fill.classList.add("val-" + contextTone(ratio));
+      fill.style.width = Math.min(100, ratio * 100).toFixed(2) + "%";
+      bar.appendChild(fill);
+    }
     c.appendChild(bar);
 
     var sub = el("div", "ctx-sub");
@@ -1307,6 +1494,109 @@
     return c;
   }
 
+  // ---------- memory ----------
+
+  /**
+   * The Memory disclosure inside Context windows. Collapsed by default: the
+   * split is what the section is for, and the files are a detail you ask for.
+   * The badge is loaded / total, the same fraction the retired view used.
+   */
+  function appendMemoryGroup(body, p) {
+    var files = p.memory || [];
+    var loaded = files.filter(function (m) {
+      return m.loaded;
+    }).length;
+    var head = el("div", "sub-head" + (memOpen ? " open" : ""));
+    head.tabIndex = 0;
+    head.setAttribute("role", "button");
+    head.setAttribute("aria-expanded", memOpen ? "true" : "false");
+    // The badge is loaded / total, not a plain file count: a file that sits on
+    // disk without being loaded occupies no context, which is the one thing
+    // this row can say while collapsed. The tooltip spells the fraction out.
+    if (files.length) {
+      head.title =
+        loaded +
+        " of " +
+        files.length +
+        " memory files loaded by this session";
+    }
+    head.appendChild(el("span", "chev sub-chev", "▼"));
+    head.appendChild(el("span", "sub-title", "Memory files"));
+    head.appendChild(
+      el("span", "sub-badge", files.length ? loaded + "/" + files.length : ""),
+    );
+    var list = el("div", "sub-body" + (memOpen ? " open" : ""));
+    renderMemory(list, files, p.memoryDir);
+    var toggle = function () {
+      memOpen = !memOpen;
+      head.classList.toggle("open", memOpen);
+      list.classList.toggle("open", memOpen);
+      head.setAttribute("aria-expanded", memOpen ? "true" : "false");
+    };
+    head.addEventListener("click", toggle);
+    head.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggle();
+      }
+    });
+    body.appendChild(head);
+    body.appendChild(list);
+  }
+
+  /**
+   * One row per memory file: the relative path, when it was last written, and
+   * a dot that is filled when this session actually loaded the file. Loaded
+   * files come first from the host, so the eye lands on what is in context.
+   * Clicking opens the file; the row is focusable so the panel stays usable
+   * without a pointer.
+   */
+  function renderMemory(body, files, memoryDir) {
+    if (!files.length) {
+      body.appendChild(
+        el(
+          "div",
+          "empty-line",
+          memoryDir
+            ? "No memory files in this project."
+            : "No memory directory for this project.",
+        ),
+      );
+      return;
+    }
+    files.forEach(function (m) {
+      var r = el(
+        "div",
+        "mem-row" + (m.loaded ? " loaded" : "") + (m.isIndex ? " is-index" : ""),
+      );
+      r.tabIndex = 0;
+      // Size answers "how much does this weigh in context"; the write time is
+      // secondary and moves into the tooltip, where it costs no column.
+      var written = fmtAgo(m.modifiedAt);
+      r.title =
+        (m.loaded
+          ? "Loaded by this session"
+          : "On disk, not loaded by this session") +
+        (written ? " · written " + written : "") +
+        " — open " +
+        m.path;
+      r.appendChild(el("span", "mem-mark"));
+      r.appendChild(el("span", "mem-name", m.relative));
+      r.appendChild(el("span", "mem-size", fmtBytes(m.bytes)));
+      var open = function () {
+        api.postMessage({ type: "openFile", path: m.path });
+      };
+      r.addEventListener("click", open);
+      r.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open();
+        }
+      });
+      body.appendChild(r);
+    });
+  }
+
   function divider() {
     var d = el("div", "row");
     d.style.borderTop = "1px solid var(--vscode-panel-border, rgba(128,128,128,.25))";
@@ -1319,6 +1609,18 @@
     return (categories || []).reduce(function (a, c) {
       return a + (c.tokens || 0);
     }, 0);
+  }
+
+  /**
+   * The split, largest share first. The host emits a fixed order (messages,
+   * prompt, tools, MCP, skills, meta); a reader cares about what dominates the
+   * window, and the bar segments follow the same order so a band and its row
+   * are always in the same place. Equal shares keep the host's order.
+   */
+  function categoriesByShare(p) {
+    return (p.categories || []).slice().sort(function (a, b) {
+      return (b.tokens || 0) - (a.tokens || 0);
+    });
   }
 
   function renderError(msg) {

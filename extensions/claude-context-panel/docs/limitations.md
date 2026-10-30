@@ -33,8 +33,8 @@ Known limits and the fallbacks when something is unavailable.
   dropped automatically on the next refresh.
 - Model window size comes from a per-family table (Opus/Sonnet 5.x, Haiku 5.5
   and Fable are 1M; Sonnet 4.5 and Haiku 4.5 are 200K). An unrecognised model
-  falls back to 200K and the footnote says the window was assumed. An explicit
-  `[1m]` suffix always wins.
+  falls back to 200K and the header's info popover says the window was
+  assumed. An explicit `[1m]` suffix always wins.
 - Cost is priced per request at that request's own model rate and summed, so a
   session that changes models is costed correctly. When a model has no
   published price the panel says the figure is partial rather than guessing.

@@ -2,32 +2,22 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import type {
-  KnowledgeSnapshot,
   MemoryFileSnapshot,
-  PlanSnapshot,
   SubagentInfo,
-  TodoItem,
-  TodoListSnapshot,
   WorkflowAgent,
   WorkflowRun,
 } from "./types";
 import type { WorkflowLaunch } from "./knowledge-parse";
-import {
-  IncrementalTranscript,
-  type TranscriptSignals,
-  toolResultText,
-} from "./knowledge-parse";
+import { toolResultText } from "./knowledge-parse";
 
 /**
- * Reading a session's working state from disk: its task list, its plan file and
- * the memory files that session actually loaded.
+ * Reading a session's working state from disk: the memory files that session
+ * actually loaded, and the artifacts a `Workflow(...)` run leaves behind.
  *
  * Everything here is read-only and filesystem-only. There is no API for any of
- * it: Claude Code keeps the task list in memory and writes it to
- * `~/.claude/tasks/<session-id>/` as it goes, and the only record of which
- * memory files a session loaded is the `instructions` attachment at the head of
- * its transcript. So each reader below is a reconstruction, and the notes say
- * exactly how far it can be trusted.
+ * it: the only record of which memory files a session loaded is the
+ * `instructions` attachment at the head of its transcript, so each reader below
+ * is a reconstruction and the notes say exactly how far it can be trusted.
  */
 
 export function claudeHome(): string {
@@ -62,14 +52,6 @@ function hashSuffix(s: string): string {
   return Math.abs(h).toString(36);
 }
 
-function fileExists(p: string): boolean {
-  try {
-    return fs.statSync(p).isFile();
-  } catch {
-    return false;
-  }
-}
-
 function dirExists(p: string): boolean {
   try {
     return fs.statSync(p).isDirectory();
@@ -78,303 +60,13 @@ function dirExists(p: string): boolean {
   }
 }
 
-function safeRead(p: string, maxBytes = 512_000): string | null {
-  try {
-    const st = fs.statSync(p);
-    if (!st.isFile() || st.size > maxBytes) {
-      return null;
-    }
-    return fs.readFileSync(p, "utf8");
-  } catch {
-    return null;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Task list
-//
-// Two tool families write it, and they are separate states inside Claude Code:
-//
-//   TodoWrite                one call carries the whole list as `todos`, which is
-//                            a JSON *string*, not an array (verified against
-//                            real transcripts). Status: pending/in_progress/
-//                            completed. In-memory only, never on disk.
-//
-//   TaskCreate/TaskUpdate    one call adds or edits a single item, addressed by
-//                            the `#<n>` id the create call returns in its tool
-//                            result. Status adds `deleted`. Carries
-//                            blocks/blockedBy. Persisted to
-//                            ~/.claude/tasks/<session-id>/<n>.json.
-//
-// So the disk directory is preferred when it exists (it is the authoritative,
-// complete state, and it is the only source for a session that has ended), and
-// the transcript is the fallback plus the only source for TodoWrite items.
-
-const TASK_STATUSES = ["pending", "in_progress", "completed", "deleted"] as const;
-
-function normStatus(v: unknown): TodoItem["status"] {
-  const s = typeof v === "string" ? v.trim() : "";
-  return (TASK_STATUSES as readonly string[]).includes(s)
-    ? (s as TodoItem["status"])
-    : "pending";
-}
-
-function normIds(v: unknown): string[] {
-  if (!Array.isArray(v)) {
-    return [];
-  }
-  const out: string[] = [];
-  for (const x of v) {
-    const s = typeof x === "string" ? x.trim() : typeof x === "number" ? String(x) : "";
-    if (s && !out.includes(s)) {
-      out.push(s);
-    }
-  }
-  return out;
-}
-
-/** Read `~/.claude/tasks/<session-id>/*.json`, ordered by numeric id. */
-function readTasksDir(sessionId: string): { items: TodoItem[]; errors: string[] } {
-  const dir = path.join(claudeHome(), "tasks", sessionId);
-  const errors: string[] = [];
-  if (!dirExists(dir)) {
-    return { items: [], errors };
-  }
-  let files: string[];
-  try {
-    files = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
-  } catch (e) {
-    return { items: [], errors: [`task dir unreadable: ${String(e)}`] };
-  }
-  const items: TodoItem[] = [];
-  for (const f of files) {
-    const text = safeRead(path.join(dir, f), 256_000);
-    if (text === null) {
-      continue;
-    }
-    let d: any;
-    try {
-      d = JSON.parse(text);
-    } catch {
-      errors.push(`${f} is not valid JSON`);
-      continue;
-    }
-    const id = typeof d?.id === "string" ? d.id : f.replace(/\.json$/, "");
-    const subject =
-      typeof d?.subject === "string" && d.subject.trim()
-        ? d.subject.trim()
-        : typeof d?.content === "string" && d.content.trim()
-          ? d.content.trim()
-          : "";
-    if (!subject) {
-      continue; // a stub or a cleared task carries nothing to show
-    }
-    items.push({
-      id,
-      content: subject,
-      status: normStatus(d?.status),
-      activeForm: typeof d?.activeForm === "string" ? d.activeForm : undefined,
-      description: typeof d?.description === "string" ? d.description : undefined,
-      blockedBy: normIds(d?.blockedBy),
-      blocks: normIds(d?.blocks),
-      source: "task",
-    });
-  }
-  items.sort((a, b) => Number(a.id) - Number(b.id) || a.id.localeCompare(b.id));
-  return { items, errors };
-}
-
-/**
- * The session's task list, preferring the on-disk state.
- *
- * The tasks directory is authoritative while it exists and the session is
- * live; it is not cleaned up when a session ends, so a dead session's files
- * are reported as history, not open work. When the directory is absent the
- * incremental parser's transcript items are the fallback (Task* calls, or the
- * final TodoWrite list) — already parsed once in the same pass as everything
- * else, so this never re-reads the transcript.
- */
-export function readTodos(
-  sessionId: string,
-  transcriptTasks: TodoItem[],
-  todoWriteTasks: TodoItem[],
-  isLive: boolean,
-): TodoListSnapshot {
-  const fromDir = readTasksDir(sessionId);
-  const open = fromDir.items.filter((t) => t.status !== "deleted");
-
-  if (!isLive) {
-    if (open.length) {
-      return {
-        items: [],
-        source: "none",
-        errors: [
-          `${sessionId.slice(0, 8)} is no longer running, so its ${open.length} task file(s) are history rather than an open list.`,
-        ],
-      };
-    }
-    return { items: [], source: "none", errors: [] };
-  }
-
-  if (open.length) {
-    return { items: open, source: "tasks-dir", errors: fromDir.errors };
-  }
-
-  // Task* items are the newer mechanism; when both exist they win over a
-  // TodoWrite list (measured on this machine: 16 TaskCreate vs 2 TodoWrite).
-  const fallback = transcriptTasks.length ? transcriptTasks : todoWriteTasks;
-  if (fallback.length) {
-    return {
-      items: fallback,
-      source: transcriptTasks.length ? "tasks-transcript" : "todo-transcript",
-      errors: [],
-    };
-  }
-  return { items: [], source: "none", errors: [] };
-}
-
-// ---------------------------------------------------------------------------
-// Plan
-//
-// Plan files live in ~/.claude/plans/<slug>.md, where the slug is generated per
-// session and is NOT the session id. The only way to know which plan belongs to
-// a session is to read the plan path out of its transcript (the tool calls that
-// write and read it), with the directory's newest file as a fallback.
-
-/** Plan file extensions Claude writes, in the order they should be preferred. */
-function planCandidates(dir: string): Array<{ path: string; name: string; mtime: number }> {
-  let entries: string[];
-  try {
-    entries = fs.readdirSync(dir);
-  } catch {
-    return [];
-  }
-  const out: Array<{ path: string; name: string; mtime: number }> = [];
-  for (const name of entries) {
-    if (!name.endsWith(".md")) {
-      continue;
-    }
-    const p = path.join(dir, name);
-    try {
-      out.push({ path: p, name, mtime: fs.statSync(p).mtimeMs });
-    } catch {
-      /* vanished mid-listing */
-    }
-  }
-  return out.sort((a, b) => b.mtime - a.mtime);
-}
-
-/** Plan info cache keyed by path + mtime + size, so a 1s poll does not
- *  re-read a multi-hundred-KB plan file every tick. */
-const planInfoCache = new Map<string, PlanSnapshot>();
-
-function toPlanInfo(p: string, confirmed: boolean): PlanSnapshot | null {
-  let mtime = 0;
-  let bytes = 0;
-  try {
-    const st = fs.statSync(p);
-    mtime = st.mtimeMs;
-    bytes = st.size;
-  } catch {
-    return null;
-  }
-  const key = `${p}:${mtime}:${bytes}`;
-  const cached = planInfoCache.get(key);
-  if (cached) {
-    // confirmed can differ between reads of the same unchanged file.
-    return cached.confirmed === confirmed ? cached : { ...cached, confirmed };
-  }
-  const text = safeRead(p, 2_000_000);
-  if (text === null) {
-    return null;
-  }
-  const info: PlanSnapshot = {
-    path: p,
-    name: path.basename(p),
-    modifiedAt: mtime,
-    bytes,
-    preview: previewOf(text),
-    confirmed,
-  };
-  // Keep the cache bounded.
-  if (planInfoCache.size > 64) {
-    planInfoCache.clear();
-  }
-  planInfoCache.set(key, info);
-  return info;
-}
-
-/** First few non-empty lines, flattened, for a one-line preview. */
-function previewOf(text: string): string {
-  const lines: string[] = [];
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
-    if (!line) {
-      continue;
-    }
-    lines.push(line.replace(/^#+\s*/, "").replace(/[*_`>]/g, ""));
-    if (lines.length >= 3) {
-      break;
-    }
-  }
-  return lines.join(" · ").slice(0, 240);
-}
-
-/**
- * The session's plan file, or null.
- *
- * Confirmed paths (named by the transcript) always win. Otherwise the newest
- * plan file is offered when it was written recently, which is the common case
- * for a session that is in plan mode right now: the slug is unknown but the file
- * it is editing is the one that keeps changing. `staleAfterMs` bounds that guess
- * so an old plan from an unrelated session is never presented as current.
- */
-export function readPlan(
-  planPaths: string[],
-  isLive: boolean,
-  staleAfterMs = 30 * 60 * 1000,
-): PlanSnapshot | null {
-  const confirmed = planPaths.filter(fileExists).reverse(); // last written wins
-  for (const p of confirmed) {
-    const info = toPlanInfo(p, true);
-    if (info) {
-      return info;
-    }
-  }
-
-  if (!isLive) {
-    return null;
-  }
-  const dir = path.join(claudeHome(), "plans");
-  const newest = planCandidates(dir)[0];
-  if (!newest) {
-    return null;
-  }
-  // A plan from another session, last touched days ago, is not this session's.
-  if (Date.now() - newest.mtime > staleAfterMs) {
-    return null;
-  }
-  return toPlanInfo(newest.path, false);
-}
-
 // ---------------------------------------------------------------------------
 // Memory
-//
-// The `instructions` attachment at the head of a transcript lists every
-// instruction file the session loaded, with `type: "AutoMem"` marking the
-// auto-memory ones. That is the authoritative answer to "which memory files is
-// this session using", and it beats listing the memory directory, which also
-// contains files no session loaded.
-//
-// When the transcript has no such attachment (an older session, or one recorded
-// before the attachment existed) the directory is listed instead and every file
-// is reported as not-confirmed.
 
 /** The memory directory for a project: `~/.claude/projects/<escaped cwd>/memory`. */
 export function memoryDirForCwd(cwd: string): string {
   return path.join(claudeHome(), "projects", escapeCwd(cwd), "memory");
 }
-
 
 function toMemoryFile(p: string, memoryDir: string | null, loaded: boolean): MemoryFileSnapshot | null {
   let mtime = 0;
@@ -967,76 +659,4 @@ function sessionDir(sessionId: string, cwd: string): string {
 function nameFromScript(scriptPath: string): string {
   const base = path.basename(scriptPath).replace(/\.js$/i, "");
   return base.replace(/-wf_[a-z0-9-]+$/i, "") || base;
-}
-
-/** Tunables for the readers, exposed as settings by the extension. */
-export interface KnowledgeOptions {
-  /** How recently a plan file must have been written to be inferred by recency. */
-  planStaleMs?: number;
-}
-
-/**
- * One session's reader, holding the incremental transcript parser so repeated
- * refreshes only parse new bytes. The extension keeps one instance per
- * transcript path (mirroring how scanner.ts keeps a ParseState per session).
- */
-export class KnowledgeReader {
-  private parser: IncrementalTranscript | null = null;
-  private parsedPath: string | null = null;
-
-  /** Build the full snapshot for one session, parsing the transcript once. */
-  read(
-    sessionId: string,
-    cwd: string,
-    transcriptPath: string | null,
-    isLive: boolean,
-    options: KnowledgeOptions = {},
-  ): KnowledgeSnapshot {
-    let signals: TranscriptSignals = {
-      background: [],
-      skills: [],
-      todos: [],
-      transcriptTasks: [],
-      planPaths: [],
-      loadedInstructionFiles: [],
-      workflowLaunches: [],
-      agentCompletions: [],
-    };
-    if (transcriptPath && fileExists(transcriptPath)) {
-      if (!this.parser || this.parsedPath !== transcriptPath) {
-        this.parser = new IncrementalTranscript(transcriptPath);
-        this.parsedPath = transcriptPath;
-      }
-      this.parser.update();
-      signals = this.parser.signals(isLive);
-    }
-
-    const todos = readTodos(sessionId, signals.transcriptTasks, signals.todos, isLive);
-    const plan = readPlan(signals.planPaths, isLive, options.planStaleMs);
-    const { files, memoryDir } = readMemory(cwd, signals.loadedInstructionFiles);
-    const workflows = readWorkflows(sessionId, cwd, signals.workflowLaunches, isLive);
-    return {
-      todos,
-      plan,
-      memory: files,
-      memoryDir,
-      skills: signals.skills,
-      background: signals.background,
-      workflows,
-    };
-  }
-}
-
-/**
- * One-shot convenience: a fresh full parse. Used by tests and any caller that
- * does not keep a reader; the extension uses KnowledgeReader for increments.
- */
-export function readKnowledge(
-  sessionId: string,
-  cwd: string,
-  transcriptPath: string | null,
-  isLive: boolean,
-  options: KnowledgeOptions = {},
-): KnowledgeSnapshot {
-  return new KnowledgeReader().read(sessionId, cwd, transcriptPath, isLive, options);
 }

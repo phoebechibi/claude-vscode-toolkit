@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <!-- A task list: a check in a box, two ruled lines. Distinct from the context
-       panel's ring-and-arc at sidebar size, where a 24px glyph reads as a blob. -->
-  <rect x="3.5" y="3.5" width="17" height="17" rx="3"/>
-  <path d="M7.5 9.2l1.6 1.6 3-3.2"/>
-  <path d="M14 9h3.2"/>
-  <path d="M7.5 15h9.2"/>
-</svg>

@@ -29,7 +29,7 @@ The panel appears in the activity bar as **Claude Ctx**.
 
 ```
 src/
-  extension.ts   activation, both views' lifecycle, refresh loops, config editors
+  extension.ts   activation, the view's lifecycle, refresh loops, config editors
   tabTracker.ts  active-tab resolution, workspace state access
   scanner.ts     incremental transcript parsing and metric aggregation
   usage-parse.ts per-transcript daily/model token counts and cache shape
@@ -37,29 +37,25 @@ src/
   token-usage-view.ts  current-project status-bar brief and Token Usage page
   estimate.ts    category estimation, skill/MCP enumeration
   pricing.ts     per-model token pricing
-  knowledge.ts   task list, plan file and memory file readers (Knowledge view)
+  knowledge.ts   memory file reader, workflow artifacts, agent transcripts
   knowledge-parse.ts  incremental transcript parse -> workflow/background signals
   processes.ts   background-task process matching and group kill
   types.ts       shared types
 media/
-  shared.css        shell, section chrome, theme vars, widget primitives (both views)
+  shared.css        shell, section chrome, theme vars, widget primitives
   panel.css         Context view styles, using VS Code theme variables
   panel.js          Context view renderer (no framework)
-  knowledge-section.css  Workflow/Background section styles (Context view)
+  knowledge-section.css  Workflow/Background section styles
   knowledge-section.js   Workflow/Background renderers, published on `window`
-  knowledge.css    Knowledge view styles
-  knowledge.js     Knowledge view renderer
   token-usage.css  Token Usage page styles (editor area)
   token-usage.js   Token Usage page renderer
   icon.svg             Context view icon
-  knowledge-icon.svg   Knowledge view icon
 ```
 
 `knowledge-section.js` must be loaded **before** `panel.js` in the Context
 view's shell: it publishes `window.ClaudeKnowledgeSections`, which `panel.js`
 reads at the top of its IIFE. The split keeps ~380 lines of workflow-tree
-walking out of a file that is otherwise about token counts; the Knowledge view
-does not load it at all.
+walking out of a file that is otherwise about token counts.
 
 `node:sqlite` (built into Node 22.5+) reads VS Code's state database. Each db is
 opened read-only in place and never modified; the editor's short write-lock is

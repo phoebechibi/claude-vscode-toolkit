@@ -92,17 +92,17 @@ import {
 import type {
   BackgroundTask,
   ContextSources,
-  KnowledgeSnapshot,
   PanelSnapshot,
   ParseState,
   SessionInfo,
+  SessionSignal,
   WorkflowRun,
 } from "./types";
-import { KnowledgeReader, readAgentTranscript, readWorkflows, type AgentTranscript } from "./knowledge";
+import { readAgentTranscript, readMemory, readWorkflows, type AgentTranscript } from "./knowledge";
 // The Context panel needs only the workflow/background signals out of a
 // transcript, so it parses increments directly rather than going through
-// KnowledgeReader — that would also read the task, plan and memory directories
-// every tick for data this view never shows.
+// KnowledgeReader — that would also read the task and plan directories every
+// tick for data this view never shows.
 import { IncrementalTranscript } from "./knowledge-parse";
 import { canMatchProcesses, killProcessGroup, matchBackgroundProcess, processTree } from "./processes";
 import { TokenUsageService } from "./token-usage";
@@ -253,10 +253,6 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   tokenStatus.start();
-  // The knowledge view shares the usage panel's TabTracker rather than building
-  // its own: both views must resolve to the same session, and a second tracker
-  // would race the first on the same workspace state databases.
-  const knowledgeProvider = new KnowledgeViewProvider(context, provider.trackerForShare(), log);
   // The activity-bar entry is a launcher, not a third data view: VS Code
   // demands a view under every container, so this one opens the real editor
   // and stays as a shortcut to its three tabs.
@@ -265,13 +261,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.registerWebviewViewProvider(VIEW_ID, provider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.window.registerWebviewViewProvider(KNOWLEDGE_VIEW_ID, knowledgeProvider, {
-      webviewOptions: { retainContextWhenHidden: true },
-    }),
     vscode.commands.registerCommand(`${CFG}.refresh`, () => provider.refresh()),
     vscode.commands.registerCommand(`${CFG}.pickSession`, () => provider.pickSession()),
-    vscode.commands.registerCommand(`${CFG}.refreshKnowledge`, () => knowledgeProvider.refresh()),
-    vscode.commands.registerCommand(`${CFG}.pickKnowledgeSession`, () => knowledgeProvider.pickSession()),
     // One button in the Context panel's title bar (see package.json) opens the
     // editor; the tab it lands on is the icon's own.
     vscode.commands.registerCommand(`${CFG}.editAgents`, () => {
@@ -2269,10 +2260,9 @@ export function deactivate(): void {
 }
 
 /**
- * Actions the Workflow and Background sections trigger. Both panels once had
- * their own copy; the sections now live in the Context view but the Knowledge
- * view still opens plan and memory files, so these are module-level and take
- * whatever state they need as arguments rather than reading `this`.
+ * Actions the panel's sections trigger (opening a plan, a memory file or a
+ * task-output file, and the Workflow/Background ones). Module-level so they
+ * take whatever state they need as arguments rather than reading `this`.
  */
 
 /**
@@ -2451,10 +2441,6 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
    * listing, and its change event is multicast. What must not happen is two
    * trackers polling the same state databases on two timers.
    */
-  trackerForShare(): TabTracker {
-    return this.tracker;
-  }
-
   /**
    * The price table, for the machine-wide token-history scanner. Both read the
    * same overrides and share one cache, so sharing the source also avoids a
@@ -2924,11 +2910,11 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
     if (sessionId) {
       const rec = live.find((s) => s.sessionId === sessionId);
       status = rec?.status === "busy" ? "busy" : rec ? "idle" : status;
-      // Anchor sticky on the session we are showing. The knowledge provider
-      // does this unconditionally; requiring a live record here meant a single
-      // refresh where the sessions dir momentarily omitted the entry (it
-      // reorders while a window opens/closes) dropped the anchor and made the
-      // next build guess a different session. A transcript on disk is enough.
+      // Anchor sticky on the session we are showing. Requiring a live record
+      // here meant a single refresh where the sessions dir momentarily omitted
+      // the entry (it reorders while a window opens/closes) dropped the anchor
+      // and made the next build guess a different session. A transcript on
+      // disk is enough.
       if (rec || findTranscript(sessionId, cwd)) {
         this.stickySessionId = sessionId;
         this.stickyTitle = title || rec?.name || sessionId;
@@ -2938,9 +2924,9 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
     if (!sessionId && !activeIsClaude) {
       // Last-ditch hold, ONLY when the focused tab is not itself Claude. This
       // covers transient tracker blindness and focus on a non-Claude tab (e.g.
-      // a file the knowledge panel opened in a new window). When a Claude tab
-      // is focused but unresolved — a brand-new empty session — we must fall
-      // through and show the empty panel, not the previous conversation.
+      // a plan or memory file the panel opened in a new window). When a Claude
+      // tab is focused but unresolved — a brand-new empty session — we must
+      // fall through and show the empty panel, not the previous conversation.
       const priorSession =
         this.stickySessionId ?? this.lastSnapshot?.session?.sessionId ?? null;
       if (priorSession && findTranscript(priorSession, cwd)) {
@@ -2959,6 +2945,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       this.state = null;
       return {
         session: null,
+        signal: "stopped" as SessionSignal,
         last: null,
         totals: emptyTotals(),
         tokens: emptyTokenBreakdown(),
@@ -3024,6 +3011,13 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
     const liveRec = live.find((s) => s.sessionId === sessionId);
     const isLive = liveRec ? pidAlive(liveRec.pid) : status === "busy";
     const busyNow = isLive && status === "busy";
+    // The header dot, in Claude Code's own vocabulary. A busy status whose
+    // process is gone is a crashed turn, not a running one: the record said
+    // busy, `pidAlive` says otherwise. Everything else that is not working is
+    // stopped; an idle-but-live session is not distinguished, because a
+    // permission prompt cannot be seen from here.
+    const signal: SessionSignal =
+      status === "busy" && !isLive ? "error" : busyNow ? "running" : "stopped";
 
     // Main transcript signals first: their Task-agent completion notifications
     // are what tell the subagent scan which agents are still running.
@@ -3140,12 +3134,11 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
     // The conversation estimate can exceed the API-reported context; that is
     // surfaced as a tooltip on the Messages category, not a banner.
 
-    // Workflow runs and background shell processes. These are what the session
-    // is *doing*, so they sit in this panel rather than the Knowledge one — but
-    // only when there is something to show. Omitting the keys entirely (rather
-    // than sending `[]`) is what keeps an idle session free of two empty
-    // sections: the webview renders each section only when its array is
-    // non-empty.
+    // Workflow runs and background shell processes: what the session is
+    // *doing*. Only when there is something to show — omitting the keys
+    // entirely (rather than sending `[]`) is what keeps an idle session free
+    // of two empty sections, since the webview renders each section only when
+    // its array is non-empty.
     let background: BackgroundTask[] = mainSignals ? mainSignals.background : [];
     let workflows: WorkflowRun[] = [];
     if (mainSignals) {
@@ -3168,6 +3161,11 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         subScan.byAgentId,
       );
     }
+
+    // Memory files, which moved here when the Knowledge view was retired. The
+    // session's own `instructions` attachment is what says which files it
+    // actually loaded; the directory listing only fills in what else is there.
+    const memory = readMemory(cwd, mainSignals?.loadedInstructionFiles ?? []);
 
     // Resolve running shell tasks to live processes so the panel can offer a
     // stop button, and re-verify already-matched ones so a button disappears
@@ -3224,7 +3222,13 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       ...(background.length ? { background } : {}),
       ...(workflows.length ? { workflows } : {}),
       ...(subScan.agents.length ? { subagents: subScan.agents.slice(0, 30) } : {}),
+      // Omitted entirely for a project with no memory directory and no loaded
+      // files, so an idle panel is not padded with an empty section.
+      ...(memory.files.length || memory.memoryDir
+        ? { memory: memory.files, memoryDir: memory.memoryDir }
+        : {}),
       session: info,
+      signal,
       last,
       totals,
       tokens,
@@ -3414,535 +3418,3 @@ function nonceOf(): string {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Knowledge view
-//
-// A second webview view: the session's task list, plan file and loaded memory
-// files. It deliberately shares nothing with the usage panel above — its own
-// provider, its own timer, its own webview script — so the two can be open or
-// closed independently and a bug in one cannot blank the other. What they do
-// share is the session resolution, because both must show the same session:
-// that lives in TabTracker and is passed in.
-
-const KNOWLEDGE_VIEW_ID = "claudeKnowledgePanelView";
-
-class KnowledgeViewProvider implements vscode.WebviewViewProvider {
-  private view: vscode.WebviewView | null = null;
-  private timer: NodeJS.Timeout | null = null;
-  private handshakeTimer: NodeJS.Timeout | null = null;
-  private handshakeReceived = false;
-  private refreshInFlight = false;
-  /** Session pinned by the user; suppresses auto-following. */
-  private pinnedSessionId: string | null = null;
-  private pinnedCwd: string | undefined;
-  private pinnedTitle: string | undefined;
-  private current: SessionInfo | null = null;
-  private planWatcher: vscode.FileSystemWatcher | null = null;
-  private transcriptWatcher: vscode.FileSystemWatcher | null = null;
-  private watchedTranscript: string | null = null;
-  private lastBusy = false;
-  /** Incremental transcript reader, so refreshes parse only new bytes. */
-  private reader = new KnowledgeReader();
-  /** Last built snapshot, re-posted instantly when a hidden webview is recreated. */
-  private lastSnapshot:
-    | (KnowledgeSnapshot & { session: SessionInfo | null; reason: string; warnings: string[]; builtAt: number })
-    | null = null;
-  /**
-   * The last session we actually rendered, with its title. When the user clicks
-   * into a code editor the active tab stops being a Claude tab; without this
-   * the resolution fell back to a sidebar value or the most recent session and
-   * wiped the panel to a different/empty conversation. We keep showing the
-   * conversation that was in view until a real Claude tab says otherwise.
-   */
-  private stickySessionId: string | null = null;
-  private stickyTitle: string | undefined;
-  constructor(
-    private readonly context: vscode.ExtensionContext,
-    private readonly tracker: TabTracker,
-    private readonly log: (m: string) => void,
-  ) {}
-
-  resolveWebviewView(
-    webviewView: vscode.WebviewView,
-    _ctx: vscode.WebviewViewResolveContext,
-    _token: vscode.CancellationToken,
-  ): void {
-    this.view = webviewView;
-    webviewView.webview.options = {
-      enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "media")],
-    };
-    webviewView.webview.html = this.renderShell(webviewView.webview);
-
-    webviewView.webview.onDidReceiveMessage((msg) => {
-      if (msg?.type === "ready") {
-        this.handshakeReceived = true;
-        this.stopHandshakeWatchdog();
-        // Paint the last snapshot immediately: when the webview was torn down
-        // while hidden (opening a file, switching groups) a fresh `ready`
-        // otherwise waits for a full rebuild before showing anything. The data
-        // is at most one tick stale and refresh() corrects it right after.
-        if (this.lastSnapshot) {
-          this.post({ type: "snapshot", payload: this.lastSnapshot });
-        }
-        void this.refresh();
-        this.startTimer();
-      } else if (msg?.type === "refresh") {
-        void this.refresh();
-      } else if (msg?.type === "pickSession") {
-        void this.pickSession();
-      } else if (msg?.type === "openFile") {
-        void openFileInEditor(String(msg.path || ""));
-      }
-    });
-
-    this.startHandshakeWatchdog();
-
-    webviewView.onDidChangeVisibility(() => {
-      if (webviewView.visible) {
-        void this.refresh();
-      }
-    });
-
-    webviewView.onDidDispose(() => {
-      this.stopTimer();
-      this.stopHandshakeWatchdog();
-      this.planWatcher?.dispose();
-      this.planWatcher = null;
-      this.transcriptWatcher?.dispose();
-      this.transcriptWatcher = null;
-      this.view = null;
-    });
-
-    // A plan file is written by whichever session is planning right now, so the
-    // plans directory is watched rather than a single file: the slug is unknown
-    // until the transcript names it, and a new plan means a new slug.
-    this.watchPlansDir();
-  }
-
-  /** Resolve the session, then read its task list, plan and memory files. */
-  async refresh(): Promise<void> {
-    if (this.refreshInFlight) {
-      return;
-    }
-    this.refreshInFlight = true;
-    try {
-      const snapshot = await this.buildSnapshot();
-      this.lastSnapshot = snapshot;
-      this.post({ type: "snapshot", payload: snapshot });
-    } catch (e) {
-      // Hold the last populated panel on a transient failure (locked db during
-      // a window switch) rather than flashing an error box; the next tick retries.
-      this.log(`knowledge refresh failed: ${String(e)}`);
-      if (!this.lastSnapshot?.session) {
-        this.post({ type: "error", message: String(e) });
-      }
-    } finally {
-      this.refreshInFlight = false;
-    }
-  }
-
-  private async buildSnapshot(): Promise<KnowledgeSnapshot & { session: SessionInfo | null; reason: string; warnings: string[]; builtAt: number }> {
-    const warnings: string[] = [];
-    const cwd =
-      this.pinnedCwd ??
-      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
-      process.env.HOME ??
-      "/";
-
-    const live = sessionsForCwd(cwd);
-    const busy = live.find((s) => s.status === "busy");
-    let sessionId: string | null = null;
-    let title = "";
-    let status: SessionInfo["status"] = "unknown";
-    let source: SessionInfo["source"] = "process";
-    let reason = "";
-    // True when the focused tab is itself a Claude webview (incl. a blank new
-    // session). A missing transcript in that state is expected, not an error.
-    let activeIsClaude = false;
-    /** Persisted tab id that names no live session; fall back like an unknown tab. */
-    let staleDirectTab = false;
-
-    if (this.pinnedSessionId) {
-      if (!live.some((s) => s.sessionId === this.pinnedSessionId)) {
-        this.pinnedSessionId = null;
-        this.pinnedTitle = undefined;
-        this.pinnedCwd = undefined;
-        warnings.push("The pinned session has ended; following the active tab again.");
-      } else {
-        sessionId = this.pinnedSessionId;
-        source = "manual";
-        status = "idle";
-        title = this.pinnedTitle ?? "pinned session";
-        reason = "pinned by user";
-      }
-    }
-
-    if (!sessionId) {
-      const res = await this.tracker.resolveActiveSession(cwd);
-      activeIsClaude = res.activeIsClaude;
-
-      // Same authoritative/weak split as the context provider: only a focused,
-      // identifiable Claude tab is strong. Restricting reads to this workspace
-      // (cwd) prevents the default "Claude Code" title of fresh sessions in
-      // OTHER projects from creating a false ambiguity. The official sidebar
-      // memento (fromSidebar) is a stale hint that must not switch the view to
-      // an older conversation while a window opens or closes.
-      const authoritative =
-        !!res.sessionId &&
-        !res.ambiguous &&
-        !res.activeTabIsOther &&
-        !res.activeClaudeUnknown &&
-        !res.fromSidebar;
-      if (authoritative) {
-        const resolved = res.sessionId!;
-        const known =
-          live.some((s) => s.sessionId === resolved) || !!findTranscript(resolved, cwd);
-        if (res.fromTabState && !known) {
-          reason = "active tab's persisted session no longer exists";
-          staleDirectTab = true;
-        } else {
-          sessionId = resolved;
-          source = res.knownTabs.some((t) => t.sessionId === sessionId) ? "tab" : "panelTab";
-          title = res.knownTabs.find((t) => t.sessionId === sessionId)?.title ?? "active session";
-          reason = res.reason;
-        }
-      } else if (res.ambiguous && res.ambiguous.length) {
-        warnings.push(`Cannot tell which tab is active (${res.reason}). Pick a session to pin it.`);
-      }
-
-      // Hold the on-screen session only when the focused tab is NOT Claude
-      // (non-Claude focus, no active tab for a tick, stale sidebar hint, locked
-      // db). When a focused Claude tab is unresolved — a blank new session, or
-      // genuinely ambiguous same-titled tabs — showing empty states is correct
-      // and the previous session must not leak through.
-      if (
-        !sessionId &&
-        !activeIsClaude &&
-        this.stickySessionId &&
-        findTranscript(this.stickySessionId, cwd)
-      ) {
-        sessionId = this.stickySessionId;
-        title = this.stickyTitle ?? "active session";
-        source = "process";
-        reason = res.fromSidebar
-          ? "holding current session over a stale sidebar selection"
-          : res.activeTabIsOther
-            ? "keeping session while a non-Claude tab has focus"
-            : "holding current session while tab tracking is unavailable";
-      }
-
-      // First load, no sticky, focus elsewhere: accept the weak sidebar hint,
-      // unless it names a session that is neither running nor on disk.
-      if (!sessionId && !activeIsClaude && res.sessionId) {
-        const hintKnown =
-          live.some((s) => s.sessionId === res.sessionId) ||
-          !!findTranscript(res.sessionId, cwd);
-        if (hintKnown || !busy) {
-          sessionId = res.sessionId;
-          title = "active session";
-          source = res.fromSidebar ? "process" : "tab";
-          reason = res.reason;
-        } else {
-          sessionId = busy.sessionId;
-          title = busy.name ?? busy.sessionId;
-          source = "process";
-          reason = "following the running session over a stale sidebar selection";
-        }
-      }
-
-      // A stale persisted tab id, or a title guess that landed on a
-      // transcript-less tab while another session runs, must not win over the
-      // session that is actually running.
-      if (sessionId && busy && busy.sessionId !== sessionId && !this.pinnedSessionId) {
-        const known =
-          live.some((s) => s.sessionId === sessionId) || !!findTranscript(sessionId, cwd);
-        const guessedOnEmptyTab = !res.fromTabState && !findTranscript(sessionId, cwd);
-        if (!known || guessedOnEmptyTab) {
-          warnings.push(
-            `Showing the running session ${busy.sessionId.slice(0, 8)} instead of an empty one.`,
-          );
-          sessionId = busy.sessionId;
-          title = busy.name ?? busy.sessionId;
-          source = "process";
-          reason = "following the running session instead of an empty one";
-        }
-      }
-
-      // Brand-new active Claude tab with a live record: follow it. With none
-      // (the usual blank new session) sessionId stays null -> empty panel.
-      if (!sessionId && (res.activeClaudeUnknown || staleDirectTab)) {
-        const pick = busy ?? live[0];
-        if (pick) {
-          sessionId = pick.sessionId;
-          title = pick.name ?? pick.sessionId;
-          status = busy ? "busy" : "idle";
-          source = "process";
-          if (!busy && live.length) {
-            warnings.push("No active Claude tab; showing the most recent session for this workspace.");
-          }
-        }
-      }
-    }
-
-    const emptyKnowledge: KnowledgeSnapshot = {
-      todos: { items: [], source: "none", errors: [] },
-      plan: null,
-      memory: [],
-      memoryDir: null,
-      skills: [],
-      background: [],
-      workflows: [],
-    };
-
-    if (!sessionId) {
-      this.current = null;
-      return {
-        ...emptyKnowledge,
-        session: null,
-        reason,
-        // The Knowledge view's empty state explains itself; do not add a
-        // banner that repeats it.
-        warnings,
-        builtAt: Date.now(),
-      };
-    }
-
-    const rec = live.find((s) => s.sessionId === sessionId);
-    // A record existing is not enough: a crashed CLI can leave its
-    // sessions/*.json behind. Require the pid to still be alive.
-    const isLive = rec ? pidAlive(rec.pid) : status === "busy";
-    status = rec?.status === "busy" ? "busy" : rec ? "idle" : status;
-
-    const transcript = findTranscript(sessionId, cwd);
-    if (!transcript && !activeIsClaude) {
-      warnings.push(`No transcript on disk for ${sessionId.slice(0, 8)}`);
-    }
-
-    this.current = describeSession(sessionId, cwd, transcript, title || sessionId, status, source);
-    // Remember what we are showing so a later refresh with focus on a code
-    // editor keeps this conversation instead of clearing the panel.
-    this.stickySessionId = sessionId;
-    this.stickyTitle = title || sessionId;
-    this.watchTranscript(transcript);
-
-    let knowledge: KnowledgeSnapshot;
-    try {
-      const staleMinutes = vscode.workspace
-        .getConfiguration(CFG)
-        .get<number>("planStaleMinutes", 30);
-      knowledge = this.reader.read(sessionId, cwd, transcript, isLive, {
-        planStaleMs: Math.max(1, staleMinutes) * 60 * 1000,
-      });
-    } catch (e) {
-      this.log(`knowledge read failed for ${sessionId.slice(0, 8)}: ${String(e)}`);
-      warnings.push(`Could not read the task list, plan or memory: ${String(e)}`);
-      knowledge = emptyKnowledge;
-    }
-
-    // Workflow and Background no longer live here, so there is no process tree
-    // to resolve: nothing in this view offers a stop button any more. That work
-    // moved to the Context panel, which owns the sections now.
-
-    // The plan's provenance is worth stating: an inferred path is a guess and
-    // must not look like a confirmed one.
-    if (knowledge.plan && !knowledge.plan.confirmed) {
-      warnings.push(
-        `Plan path inferred by recency: this session's transcript does not name it, so it may belong to another session.`,
-      );
-    }
-
-    return {
-      ...knowledge,
-      session: this.current,
-      reason,
-      warnings,
-      builtAt: Date.now(),
-    };
-  }
-
-  /** Let the user pin a session explicitly. */
-  async pickSession(): Promise<void> {
-    const cwd =
-      this.pinnedCwd ??
-      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
-      process.env.HOME ??
-      "/";
-    const knownTabs = (await this.tracker.resolveActiveSession()).knownTabs;
-    const live = sessionsForCwd(cwd);
-
-    const items: Array<vscode.QuickPickItem & { sessionId: string; cwd?: string }> = [];
-    const seen = new Set<string>();
-    for (const t of knownTabs) {
-      if (seen.has(t.sessionId)) {
-        continue;
-      }
-      seen.add(t.sessionId);
-      const rec = live.find((s) => s.sessionId === t.sessionId);
-      items.push({
-        label: t.title ?? t.sessionId.slice(0, 8),
-        description: rec?.status === "busy" ? "running" : undefined,
-        sessionId: t.sessionId,
-        cwd: rec?.cwd,
-      });
-    }
-    for (const s of live) {
-      if (seen.has(s.sessionId)) {
-        continue;
-      }
-      seen.add(s.sessionId);
-      items.push({
-        label: s.name ?? s.sessionId,
-        description: s.status === "busy" ? "running" : undefined,
-        sessionId: s.sessionId,
-        cwd: s.cwd,
-      });
-    }
-
-    const follow: vscode.QuickPickItem & { sessionId: string; cwd?: string } = {
-      label: "Follow active tab again",
-      sessionId: "",
-    };
-    const pick = await vscode.window.showQuickPick([follow, ...items], {
-      title: "Claude Knowledge: select session",
-      matchOnDescription: true,
-    });
-    if (!pick) {
-      return;
-    }
-    if (!pick.sessionId) {
-      this.pinnedSessionId = null;
-      this.pinnedCwd = undefined;
-      this.pinnedTitle = undefined;
-      this.log("following active tab again");
-    } else {
-      this.pinnedSessionId = pick.sessionId;
-      this.pinnedTitle = pick.label;
-      this.pinnedCwd = pick.cwd;
-      this.log(`knowledge pinned to ${pick.sessionId}`);
-    }
-    await this.refresh();
-  }
-
-  private watchPlansDir(): void {
-    this.planWatcher?.dispose();
-    this.planWatcher = null;
-    const dir = path.join(claudeHomeDir(), "plans");
-    try {
-      const w = vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(dir, "*.md"),
-      );
-      w.onDidChange(() => void this.refresh());
-      w.onDidCreate(() => void this.refresh());
-      w.onDidDelete(() => void this.refresh());
-      this.planWatcher = w;
-    } catch (e) {
-      // A missing plans directory is normal: not every machine has planned yet.
-      this.log(`no plans watcher: ${String(e)}`);
-    }
-  }
-
-  /**
-   * Watch the current session's transcript. Background-task notifications land
-   * as queue-operation records, so without this the panel would lag by up to
-   * the idle poll interval when an agent finishes.
-   */
-  private watchTranscript(transcript: string | null): void {
-    if (!transcript || this.watchedTranscript === transcript) {
-      return;
-    }
-    this.transcriptWatcher?.dispose();
-    this.transcriptWatcher = null;
-    this.watchedTranscript = transcript;
-    try {
-      const w = vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(path.dirname(transcript), path.basename(transcript)),
-      );
-      w.onDidChange(() => void this.refresh());
-      w.onDidCreate(() => void this.refresh());
-      this.transcriptWatcher = w;
-    } catch (e) {
-      this.log(`no transcript watcher: ${String(e)}`);
-    }
-  }
-
-  private startTimer(): void {
-    this.stopTimer();
-    const tick = async () => {
-      const busy = this.lastBusy;
-      const cfg = vscode.workspace.getConfiguration(CFG);
-      const secs = busy
-        ? cfg.get<number>("refreshIntervalBusy", 1)
-        : cfg.get<number>("refreshIntervalIdle", 5);
-      await this.refresh();
-      this.timer = setTimeout(tick, Math.max(1, secs) * 1000);
-    };
-    this.timer = setTimeout(tick, 1000);
-  }
-
-  private startHandshakeWatchdog(): void {
-    this.stopHandshakeWatchdog();
-    this.handshakeReceived = false;
-    this.handshakeTimer = setTimeout(() => {
-      if (this.handshakeReceived) {
-        return;
-      }
-      this.log("no ready handshake from knowledge webview; starting refresh anyway");
-      void this.refresh();
-      this.startTimer();
-    }, 3000);
-  }
-
-  private stopHandshakeWatchdog(): void {
-    if (this.handshakeTimer) {
-      clearTimeout(this.handshakeTimer);
-      this.handshakeTimer = null;
-    }
-  }
-
-  private stopTimer(): void {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
-  }
-
-  private post(msg: unknown): void {
-    const snapshot = msg as { payload?: { session?: { status?: string } } };
-    this.lastBusy = snapshot?.payload?.session?.status === "busy";
-    void this.view?.webview.postMessage(msg);
-  }
-
-  private renderShell(webview: vscode.Webview): string {
-    const nonce = nonceOf();
-    // shared.css first: the shell, section chrome and theme variables are
-    // defined once there, and knowledge.css builds on them.
-    const sharedUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.context.extensionUri, "media", "shared.css"),
-    );
-    const cssUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.context.extensionUri, "media", "knowledge.css"),
-    );
-    const jsUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.context.extensionUri, "media", "knowledge.js"),
-    );
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta http-equiv="Content-Security-Policy"
-  content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
-<link rel="stylesheet" href="${sharedUri}" />
-<link rel="stylesheet" href="${cssUri}" />
-<title>Claude Knowledge</title>
-</head>
-<body>
-  <div id="app" class="app">
-    <div class="loading">Waiting for Claude Code…</div>
-  </div>
-  <script nonce="${nonce}" src="${jsUri}"></script>
-</body>
-</html>`;
-  }
-}

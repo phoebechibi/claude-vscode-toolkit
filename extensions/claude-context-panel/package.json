@@ -1,8 +1,8 @@
 {
 	"name": "claude-context-panel",
 	"displayName": "Claude Context Panel",
-	"description": "Sidebar panel showing Claude Code context window usage, turn stats, context sources, workflow runs and background tasks. Follows the active Claude Code tab. A second view shows the session's tasks, plan file and loaded memory files. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
-	"version": "0.22.0",
+	"description": "Sidebar panel showing Claude Code context window usage, turn stats, context sources, memory files, workflow runs and background tasks. Follows the active Claude Code tab. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
+	"version": "0.23.0",
 	"publisher": "phoebechibi",
 	"license": "MIT",
 	"author": {
@@ -51,11 +51,6 @@
 					"icon": "media/icon.svg"
 				},
 				{
-					"id": "claudeKnowledgePanel",
-					"title": "Claude Knowledge",
-					"icon": "media/knowledge-icon.svg"
-				},
-				{
 					"id": "claudeCustomizePanel",
 					"title": "Claude Customize",
 					"icon": "media/customize-icon.svg"
@@ -69,14 +64,6 @@
 					"id": "claudeContextPanelView",
 					"name": "Context",
 					"contextualTitle": "Claude Context"
-				}
-			],
-			"claudeKnowledgePanel": [
-				{
-					"type": "webview",
-					"id": "claudeKnowledgePanelView",
-					"name": "Knowledge",
-					"contextualTitle": "Claude Knowledge"
 				}
 			],
 			"claudeCustomizePanel": [
@@ -130,16 +117,6 @@
 				"icon": "$(terminal)"
 			},
 			{
-				"command": "claudeContextPanel.refreshKnowledge",
-				"title": "Refresh Knowledge",
-				"icon": "$(refresh)"
-			},
-			{
-				"command": "claudeContextPanel.pickKnowledgeSession",
-				"title": "Select Session Manually",
-				"icon": "$(list-selection)"
-			},
-			{
 				"command": "claudeContextPanel.openTokenUsage",
 				"title": "Open Token Usage",
 				"icon": "$(graph)"
@@ -151,16 +128,6 @@
 					"command": "claudeContextPanel.pickSession",
 					"when": "view == claudeContextPanelView",
 					"group": "navigation"
-				},
-				{
-					"command": "claudeContextPanel.pickKnowledgeSession",
-					"when": "view == claudeKnowledgePanelView",
-					"group": "navigation"
-				},
-				{
-					"command": "claudeContextPanel.refreshKnowledge",
-					"when": "view == claudeKnowledgePanelView",
-					"group": "navigation@2"
 				}
 			]
 		},
@@ -190,13 +157,6 @@
 					"type": "boolean",
 					"default": true,
 					"description": "Show the estimated 6-way context category breakdown"
-				},
-				"claudeContextPanel.planStaleMinutes": {
-					"type": "number",
-					"default": 30,
-					"minimum": 1,
-					"maximum": 1440,
-					"description": "Knowledge view: how recently a plan file must have been written for its path to be inferred by recency when the transcript does not name it"
 				},
 				"claudeContextPanel.pricingFile": {
 					"type": "string",

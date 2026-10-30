@@ -10,21 +10,18 @@ skills, MCP servers, hooks, slash commands and plugins behind it.
 
 ![Context view: context window usage, six-way split and tab tools](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-view.png)
 ![Turn stats: model time, tool time, your time and cost](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/turn-stats.png)
-![Knowledge view: tasks, plan file and loaded memory files](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/knowledge.png)
 
 ## What it does
 
-Three activity-bar entries:
+Two activity-bar entries:
 
 | View | What it is |
 |---|---|
-| **Claude Ctx** | Live context-window usage, turn statistics, context sources, subagents, workflow runs and background tasks for the session you are talking to |
-| **Claude Knowledge** | The session's task list, plan file, loaded memory files and the skills it invoked |
+| **Claude Ctx** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
 | **Claude Customize** | A launcher for the configuration editor (Agents / Skills / MCP / Hooks / Commands) and the plugin editor (Plugins / Marketplace). Both editors open in their own editor tabs, not in the sidebar, and nothing opens by itself |
 
-The two data views follow the active Claude Code tab, so switching tabs switches
-the data. They are separate views with separate providers and timers: either can
-be open or closed without affecting the other.
+The Context view follows the active Claude Code tab, so switching tabs switches
+the data.
 
 A status-bar item at the right shows today's token usage for the current
 workspace; clicking it opens the full, machine-wide
@@ -34,8 +31,8 @@ workspace; clicking it opens the full, machine-wide
 
 | Section | What it shows |
 |---|---|
-| **Context** | Current context size as a share of the model's window, with a progress bar that turns amber past 60% and red past 85% |
-| **Context windows** | The six-way split — messages are derived from the transcript and rescaled to fit the measured context, so they are approximate; system prompt, system tools, MCP tools, skills and meta context are estimated — plus the average per-request cache hit rate |
+| **Context** | Current context size as a share of the model's window. The bar is the six-way split stacked in the categories' own colours, with the unfilled remainder as a track; the percentage turns amber past 60% and red past 85% |
+| **Context windows** | The six-way split, largest share first — messages are derived from the transcript and rescaled to fit the measured context, so they are approximate; system prompt, system tools, MCP tools, skills and meta context are estimated — each row carrying its colour swatch, plus the average per-request cache hit rate. **Memory files** is one more line in that list, aligned with the categories and collapsed by default: the instruction files this session loaded (filled dot), then the rest of the project's memory directory (hollow dot), each with its file size (write time in the tooltip); the badge counts loaded / total, clicking a row opens it, and the row is absent for a project with no memory |
 | **Turn stats** | Response and whole-turn token rate, elapsed, model time, tool time, *your* time, median TTFT, tokens in/out, cache hit rate, cost and request count |
 | **Context sources** | The skills the model is actually shown (including ones enabled plugins contribute), MCP servers from user/project config and enabled plugins — active out of defined, so a server switched off for the project or awaiting `.mcp.json` approval is visible rather than silently missing — and how many plugins are enabled out of installed. Each row's tooltip lists what this session *used* of that source, with the context that use occupied: a skill's injected body, an MCP call's input and result, falling back to call counts where the transcript recorded no size |
 | **Subagents** | One row per Task agent, read incrementally from its own transcript: tier, live timer, requests, tokens, cost and context. Context and wall-clock time stay per agent; tokens, cost, requests and cache are true totals |
@@ -100,27 +97,6 @@ per file. The webview skips a repaint when nothing visible changed and defers
 one while the pointer is over the panel. Refreshes are also event-driven — tab
 changes and transcript writes trigger an immediate update — so the polling
 interval is only a fallback.
-
-### The Knowledge view
-
-Four sections, each labelled with its provenance so a guess never looks like a
-fact:
-
-- **Tasks** — the session's task list from `TodoWrite` and
-  `TaskCreate`/`TaskUpdate`; the on-disk task directory is preferred when it
-  exists, and the transcript is the fallback. Completed items are struck
-  through, the in-progress item shows its `activeForm`, and dependencies render
-  as "after #3 / blocks #7".
-- **Plan** — the plan file named by a tool call (confirmed, `◆`), or the newest
-  file in `~/.claude/plans` only when it was written within
-  `claudeContextPanel.planStaleMinutes` (inferred, `◇`, with a warning).
-- **Memory** — the instruction files the transcript says this session loaded,
-  with the rest of the memory directory listed separately as not-loaded.
-- **Skills** — the skills the session actually invoked, with invocation counts
-  and the most recent args.
-
-The Knowledge panel's title bar has a session picker (to pin one session) and a
-refresh button.
 
 ### The editors
 
@@ -223,8 +199,8 @@ Everything is read from local files. The extension reads:
 Configuration is written only when you use the editors: the agent, skill, MCP,
 hook, command and plugin files listed above, including deletion of an agent,
 skill or command file and removal of a hook handler. Besides that, the only things written are its own cached model-price list
-and token-usage cache in the extension's global storage. The usage, token-usage
-and knowledge pages are read-only.
+and token-usage cache in the extension's global storage. The usage and
+token-usage pages are read-only.
 
 Its only network call is one HTTPS GET to `openrouter.ai` for public model
 prices when `claudeContextPanel.pricingFetch` is on; it sends no session data

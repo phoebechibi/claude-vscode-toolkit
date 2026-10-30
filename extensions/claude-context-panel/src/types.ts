@@ -16,6 +16,14 @@ export interface SessionInfo {
   lastUpdated: number;
 }
 
+/**
+ * What the header's status dot shows: the three states this extension can
+ * prove from the live process record alone. "Waiting for you" is deliberately
+ * absent — an idle live process is indistinguishable from a permission prompt
+ * here, so a blue dot would assert something we cannot see.
+ */
+export type SessionSignal = "running" | "error" | "stopped";
+
 /** Aggregated usage counters over deduped assistant messages. */
 export interface UsageTotals {
   /** Unique assistant messages counted. */
@@ -532,6 +540,22 @@ export interface PanelSnapshot {
   workflows?: WorkflowRun[];
   /** Task-tool subagent runs, newest first; omitted when there are none. */
   subagents?: SubagentInfo[];
+  /**
+   * Memory files for this project: the ones the session loaded first, then the
+   * rest of the memory directory. Rendered as a section under Context windows;
+   * the provider sends the key only when the directory exists or files were
+   * found, so a project without memory carries no empty section.
+   */
+  memory?: MemoryFileSnapshot[];
+  /** The project's memory directory, or null when it does not exist. */
+  memoryDir?: string | null;
+  /**
+   * The header dot's state, in Claude Code's own vocabulary: green while the
+   * model works, blue when a live session waits for the user, red when a turn
+   * was running but the process is gone, grey once it stopped. Optional so an
+   * older host's snapshot still renders (the webview falls back to `status`).
+   */
+  signal?: SessionSignal;
   /** Parse warnings worth surfacing to the user. */
   warnings: string[];
   /** How the session was located, e.g. `active tab "foo"`. */

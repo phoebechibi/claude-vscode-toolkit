@@ -8,8 +8,8 @@
  * is what keeps them from drifting again.
  *
  * Only what is genuinely common lives here. Panel-specific widgets (context
- * bar, category rows) stay in panel.css; knowledge widgets (tasks, workflow
- * tree, plan card) stay in knowledge.css.
+ * bar, category rows) stay in panel.css; the workflow tree and background
+ * rows the Context panel renders stay in knowledge-section.css.
  */
 
 :root {
@@ -76,14 +76,27 @@ body {
   z-index: 3;
 }
 
+/* `0 1 auto`, not `1 1 auto`: the dot sits directly after the name instead of
+   being pushed to the far edge, which is what makes "Ctx: <name> ●" read as
+   one label. `.session-id` carries the growth. */
 .session-name {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
   font-size: 12px;
+}
+
+/* The session name and its status dot read as one label, with the dot
+   directly after the name rather than pushed to the far edge. */
+.session-id {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .status-dot {
@@ -94,13 +107,26 @@ body {
   background: var(--muted);
 }
 
-.status-dot.busy {
-  background: var(--run);
+/* Three states, each from a theme token so light and dark themes both get
+   their intended hue: green while the model works, red when a turn was
+   running but its process is gone, grey once it stopped. */
+.status-dot.running {
+  background: var(--vscode-charts-green, var(--ok));
   animation: pulse 1.3s ease-in-out infinite;
 }
 
-.status-dot.idle {
+.status-dot.error {
+  background: var(--err);
+}
+
+.status-dot.stopped {
   background: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot.running {
+    animation: none;
+  }
 }
 
 @keyframes pulse {
@@ -215,10 +241,9 @@ body {
 /* ---------- widget primitives ----------
  *
  * These were defined in knowledge.css until the Workflow and Background
- * sections moved to the Context panel: both views now draw status pills,
- * `.ic-*` state marks, meta chips and empty states, so a definition that only
- * the Knowledge stylesheet loaded would leave the moved sections unstyled.
- * Anything genuinely common belongs here, where both panels' shells pick it up.
+ * sections moved to the Context panel; the Knowledge view has since been
+ * retired and its stylesheet deleted, so what remains here is what the
+ * Context panel's own sections draw.
  */
 
 /* Badge tones: a tone tints the badge text only, never making it a pill, so
