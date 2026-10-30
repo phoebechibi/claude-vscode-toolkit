@@ -169,7 +169,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // the setting that governs it says off.
       if (!readWorkbenchEnabled()) {
         void vscode.window.showInformationMessage(
-          "UI Tweaks: workbench borders are off. Enable claudeUiTweaks.workbenchBorders first.",
+          "UI Tweaks: workbench borders are off. Enable claudeUiTweaks.workbenchLayout first.",
         );
         return;
       }

@@ -6,9 +6,6 @@
 
 这是一个非官方扩展。它与 Anthropic 或 Microsoft 没有隶属关系，也未获得其认可或赞助。
 
-![改造前的会话管理面板：小搜索图标、平铺列表](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-before.png)
-![改造后的会话管理面板：全宽搜索、时间线分组、对齐的会话行](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-after.png)
-
 ## 功能
 
 这里的多数调整都作用于 VS Code 原生 UI 中的 Claude Code **会话管理面板**。每项调整都可以在设置中单独关闭（见[设置](#设置)）。唯一的例外是[打开的会话标签页上限](#打开的会话标签页上限)，它通过公开的标签页 API 直接作用于编辑器标签页本身，不做任何补丁。

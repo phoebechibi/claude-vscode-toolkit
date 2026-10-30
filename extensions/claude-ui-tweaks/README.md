@@ -6,9 +6,6 @@ A VS Code extension that adjusts the Claude Code session manager panel: a full-w
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
-![Session manager before: small search icon, flat list](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-before.png)
-![Session manager after: full-width Search, Timeline grouping, aligned rows](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-after.png)
-
 ## What it does
 
 Most of this is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)). The one exception is the [open-session-tab cap](#open-session-tab-cap), which works on the editor tabs themselves through the public tab API and patches nothing.
