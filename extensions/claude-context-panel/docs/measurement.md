@@ -36,7 +36,7 @@ assistant record --you thinking-->  your next prompt
   string is your own prompt.
 - **Your time** is the rest, reported separately so a long session's elapsed
   time has a visible owner.
-- **Subagent waits** are tool time. An async Task agent returns its launch
+- **Subagent waits** are tool time. An async Task subagent returns its launch
   result immediately; the completion arrives later as a `<task-notification>`,
   and the interval between those two machine records is time the session spent
   waiting, not time you spent typing.

@@ -54,9 +54,9 @@ across the main and subagent transcripts.
 
 ## Subagents (Context view)
 
-A Task agent writes its own transcript under
+A Task subagent writes its own transcript under
 `<sessionId>/subagents/agent-*.jsonl`; the main conversation gets only the
-launch result until the agent reports back. The **Subagents** section reads
+launch result until the subagent reports back. The **Subagents** section reads
 those files incrementally, so a delegated task stays visible (running pulse,
 live timer, requests, tokens, cost, context) while the main transcript is
 still.
@@ -69,10 +69,10 @@ sidebar — the counts keep their space — and the tooltip carries every value 
 full.
 
 A subagent row shows only its configured **tier** (`opus`, `inherit`), taken
-from the agent definition's frontmatter. The rest is in the row tooltip: the
+from the subagent definition's frontmatter. The rest is in the row tooltip: the
 spawn-time `model` override when the caller passed one, and the backend the
 transcript recorded (`step-5-preview`, `deepseek-v4.1-flash`, …). The sibling
-`.meta.json` only carries that spawn override (absent for agents launched with
+`.meta.json` only carries that spawn override (absent for subagents launched with
 defaults), so it cannot answer either question on its own. When a router
 switches backends between requests, the tooltip lists every backend with its
 request count.
@@ -80,16 +80,16 @@ request count.
 The section is a list, not a sum, for the metrics where summing is wrong:
 
 - **Context** is per conversation. Adding a subagent's context to the main
-  one would invent a number; each agent's own context gets a line of its own
+  one would invent a number; each subagent's own context gets a line of its own
   in its row — a fill bar and percentage, toned like the Context bar at the
   top of the panel — with the absolute tokens and window in the row tooltip.
 - **Model/Tool/Your time** is the main conversation's wall-clock split.
   Subagent runtime is nested inside the main tool time, so it is reported per
-  agent, never added again.
+  subagent, never added again.
 - **Tokens / Cost / Requests / Cache** are true totals, so they include every
   subagent.
 
-A Task agent that produced no completion notification and has been silent for
+A Task subagent that produced no completion notification and has been silent for
 30 minutes is shown as "no completion recorded" rather than a live timer.
 
 ## Workflow and Background (Context view)
@@ -110,25 +110,25 @@ into.
 A `Workflow(...)` run: a script that orchestrates many subagents. Distinct from a
 background task, which is a shell process.
 
-The transcript tells us *which* runs a session started; each run's agents come
+The transcript tells us *which* runs a session started; each run's subagents come
 from the artifacts the runtime writes to
 
 ```
 <project>/<sessionId>/subagents/workflows/<runId>/journal.jsonl
 ```
 
-one line per agent transition — `started` carries the label and phase, `result`
+one line per subagent transition — `started` carries the label and phase, `result`
 marks completion. A run is a three-level tree: the run, its phases, and each
-phase's agents. Collapsed it is one line — name plus done/total — matching how
+phase's subagents. Collapsed it is one line — name plus done/total — matching how
 the run reads in the CLI.
 
 Status is derived, not recorded: no completion notification exists for these
-runs, so a run is *running* while its session is live and any agent lacks a
-result, *completed* when every started agent has one, and *incomplete* when it
-stopped with agents that never reported. A run whose directory is missing still
-appears (from its launch) with no agents, rather than vanishing.
+runs, so a run is *running* while its session is live and any subagent lacks a
+result, *completed* when every started subagent has one, and *incomplete* when it
+stopped with subagents that never reported. A run whose directory is missing still
+appears (from its launch) with no subagents, rather than vanishing.
 
-Clicking an agent opens its transcript in a real editor panel: the prompt it was
+Clicking a subagent opens its transcript in a real editor panel: the prompt it was
 handed, every tool call and the structured result do not fit a 280px sidebar,
 and the raw `.jsonl` is thousands of lines of repeated prompt.
 

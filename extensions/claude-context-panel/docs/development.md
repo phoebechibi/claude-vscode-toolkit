@@ -16,7 +16,7 @@ Then either:
 
 ```bash
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
-  --install-extension claude-context-panel-0.25.1.vsix
+  --install-extension claude-context-panel-0.26.0.vsix
 ```
 
 or open the project folder in VS Code and press `F5` to launch an Extension
@@ -37,7 +37,7 @@ src/
   token-usage-view.ts  current-project status-bar brief and Token Usage page
   estimate.ts    category estimation, skill/MCP enumeration
   pricing.ts     per-model token pricing
-  knowledge.ts   memory file reader, workflow artifacts, agent transcripts
+  knowledge.ts   memory file reader, workflow artifacts, subagent transcripts
   knowledge-parse.ts  incremental transcript parse -> workflow/background signals
   processes.ts   background-task process matching and group kill
   types.ts       shared types

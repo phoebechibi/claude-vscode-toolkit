@@ -1,4 +1,4 @@
-/* Claude Cockpit — agents, skills, MCP, hooks & commands editor webview.
+/* Claude Cockpit — subagents, skills, MCP, hooks & commands editor webview.
  *
  * One panel, five tabs. The host decides which list is populated, so switching
  * tabs asks it for the other set rather than keeping all of them resident: each
@@ -75,7 +75,7 @@
     // re-measures on the first frame; this guess only avoids a flash, so it
     // subtracts the header's 22px side paddings from the window width.
     searchInline: window.innerWidth - 44 >= INLINE_SEARCH_MIN_WIDTH,
-    editing: null, // agent being edited, or null for the list
+    editing: null, // subagent being edited, or null for the list
     mcpEditing: null, // MCP server being edited, or null for the list
     hookEditing: null, // hook being edited, or null for the list
     commandEditing: null, // slash command being edited, or null for the list
@@ -390,7 +390,7 @@
   // so the light themes still read correctly.
 
   var TABS = [
-    { v: "agents", t: "Agents", icon: AGENT_ICON },
+    { v: "agents", t: "Subagents", icon: AGENT_ICON },
     { v: "skills", t: "Skills", icon: SKILL_ICON },
     { v: "mcp", t: "MCP", icon: MCP_ICON },
     { v: "hooks", t: "Hooks", icon: HOOK_ICON },
@@ -445,7 +445,7 @@
    * Claude Code's tiers, most specific first: Local (private to this project),
    * Project (checked into this repository), User (every project). The host
    * decides which exist for the active tab: agents are files rather than
-   * settings, so the Agents tab has no Local.
+   * settings, so the Subagents tab has no Local.
    */
   function renderScopeControl() {
     var wrap = el("div", "scope");
@@ -532,7 +532,7 @@
 
     var placeholder =
       state.mode === "agents"
-        ? "Search agents..."
+        ? "Search subagents..."
         : state.mode === "skills"
           ? "Search skills..."
           : state.mode === "mcp"
@@ -752,7 +752,7 @@
     headerObserver.observe(header);
   }
 
-  // ---------- agents ----------
+  // ---------- subagents ----------
 
   function editingStateFromAgent(a, isNew) {
     var known = TOOL_CATALOG.map(function (t) {
@@ -864,17 +864,17 @@
       // cache, which an update overwrites.
       var modelChip = el("span", "chip readonly-chip", a.model);
       modelChip.title = a.plugin
-        ? "Plugin agent (read-only). It is shipped by the " +
+        ? "Plugin subagent (read-only). It is shipped by the " +
           a.plugin +
           " plugin; edit or disable the plugin to change it."
-        : "Built-in model (read-only). Claude Code has no per-agent model setting, and writing a same-named file would replace the whole agent and destroy its prompt. To change which model a built-in uses, edit the model aliases (ANTHROPIC_DEFAULT_OPUS_MODEL / _SONNET_ / _HAIKU_) in your Claude settings.";
+        : "Built-in model (read-only). Claude Code has no per-subagent model setting, and writing a same-named file would replace the whole subagent and destroy its prompt. To change which model a built-in uses, edit the model aliases (ANTHROPIC_DEFAULT_OPUS_MODEL / _SONNET_ / _HAIKU_) in your Claude settings.";
       controls.appendChild(modelChip);
       card.appendChild(controls);
       return card;
     }
 
     var modelSel = document.createElement("select");
-    modelSel.title = "Model for this agent";
+    modelSel.title = "Model for this subagent";
     MODELS.forEach(function (m) {
       var opt = document.createElement("option");
       opt.value = m;
@@ -921,7 +921,7 @@
       var del = el("button", "icon-btn", "✕");
       del.title = "Delete " + a.name;
       del.addEventListener("click", function () {
-        if (confirm("Delete agent '" + a.name + "'?\n\nThis removes " + a.filePath)) {
+        if (confirm("Delete subagent '" + a.name + "'?\n\nThis removes " + a.filePath)) {
           post({ type: "deleteAgent", name: a.name });
         }
       });
@@ -1134,7 +1134,7 @@
         item.appendChild(el("span", "tool-name", t.name));
         if (t.risky) {
           var warn = el("span", "tool-risk", "•");
-          warn.title = "Can modify files, run commands, or spawn agents";
+          warn.title = "Can modify files, run commands, or spawn subagents";
           item.appendChild(warn);
         }
         grid.appendChild(item);
@@ -1202,7 +1202,7 @@
       }
       // An agent with no system prompt would be inert, so require one.
       if (!bodyIn.value.trim()) {
-        showError("A system prompt is required; without one the agent has no instructions.");
+        showError("A system prompt is required; without one the subagent has no instructions.");
         return;
       }
       var tools = null;
@@ -2107,7 +2107,7 @@
       ],
     },
     {
-      label: "Agent & task events",
+      label: "Subagent & task events",
       events: ["SubagentStart", "SubagentStop", "TaskCreated", "TaskCompleted", "TeammateIdle"],
     },
     {
@@ -2158,7 +2158,7 @@
     { v: "http", t: "HTTP request" },
     { v: "mcp_tool", t: "MCP tool" },
     { v: "prompt", t: "Prompt (LLM)" },
-    { v: "agent", t: "Agent (verifier)" },
+    { v: "agent", t: "Subagent (verifier)" },
   ];
 
   var HOOK_TYPE_DEFAULT_TIMEOUT = {
@@ -2201,8 +2201,8 @@
     SessionEnd: "clear, resume, logout, prompt_input_exit or other. Blank matches all.",
     Notification:
       "permission_prompt, idle_prompt, agent_completed, ... Blank matches all.",
-    SubagentStart: "Agent type, e.g. code-reviewer. Blank matches all.",
-    SubagentStop: "Agent type, e.g. code-reviewer. Blank matches all.",
+    SubagentStart: "Subagent type, e.g. code-reviewer. Blank matches all.",
+    SubagentStop: "Subagent type, e.g. code-reviewer. Blank matches all.",
     PreCompact: "manual or auto. Blank matches all.",
     PostCompact: "manual or auto. Blank matches all.",
     PreModelSwitch: "Canonical model name, e.g. claude-opus-5 or .*opus.*",
@@ -2392,6 +2392,14 @@
         h.plugin +
         " plugin (read-only). Edit or disable the plugin to change it.";
       titleRow.appendChild(pluginChip);
+    }
+    if (h.pluginDisabled) {
+      var offChip = el("span", "chip warn", "plugin disabled");
+      offChip.title =
+        "The " +
+        h.plugin +
+        " plugin is disabled, so Claude Code does not load this hook. Enable it in Plugins.";
+      titleRow.appendChild(offChip);
     }
 
     var matcherChip = el(
@@ -2692,7 +2700,7 @@
             })
             .join(" / ") +
           " handlers."
-        : "Defaults: 600s command/HTTP/MCP, 30s prompt, 60s agent.";
+        : "Defaults: 600s command/HTTP/MCP, 30s prompt, 60s subagent.";
     top.appendChild(
       field(
         "Type",
@@ -2703,7 +2711,7 @@
             e.hookType = v;
             render();
           },
-          "How Claude runs this hook. Command and HTTP are the usual choices; prompt/agent ask a model.",
+          "How Claude runs this hook. Command and HTTP are the usual choices; prompt/subagent ask a model.",
         ),
         typeHint,
       ),
@@ -3039,7 +3047,7 @@
         (e.hookType === "prompt" || e.hookType === "agent") &&
         !e.prompt.trim()
       ) {
-        errorBox.textContent = "A prompt/agent hook needs a prompt.";
+        errorBox.textContent = "A prompt/subagent hook needs a prompt.";
         return;
       }
       if (hookTypesForEvent(e.event).indexOf(e.hookType) < 0) {
@@ -3251,6 +3259,14 @@
         c.plugin +
         " plugin (read-only). Edit or disable the plugin to change it.";
       titleRow.appendChild(pluginChip);
+    }
+    if (c.pluginDisabled) {
+      var offChip = el("span", "chip warn", "plugin disabled");
+      offChip.title =
+        "The " +
+        c.plugin +
+        " plugin is disabled, so Claude Code does not load this command. Enable it in Plugins.";
+      titleRow.appendChild(offChip);
     }
     if (c.argumentHint) {
       var ah = el("span", "chip", c.argumentHint);
@@ -3643,15 +3659,15 @@
           (a.description || "").toLowerCase().indexOf(q) >= 0;
       });
       if (!shown.length) {
-        list.appendChild(el("div", "empty", "No agents match."));
+        list.appendChild(el("div", "empty", "No subagents match."));
       }
       // Group explicitly rather than relying on the incoming order: the host
       // sorts agents alphabetically, so emitting a header whenever the source
       // changes repeats the same label several times down the list.
       var groups = [
-        { key: "project", label: "Project agents", items: [] },
-        { key: "user", label: "User agents", items: [] },
-        { key: "built-in", label: "Built-in agents", items: [] },
+        { key: "project", label: "Project subagents", items: [] },
+        { key: "user", label: "User subagents", items: [] },
+        { key: "built-in", label: "Built-in subagents", items: [] },
       ];
       // One group per plugin, named after it, after the fixed groups. Plugin
       // agents are read-only cards but are grouped the same way in both
@@ -3740,10 +3756,10 @@
         app.insertBefore(ok, list);
       }
       var agentNotes = [
-        "Built-in agents are defined inside Claude Code; only their model can be changed.",
+        "Built-in subagents are defined inside Claude Code; only their model can be changed.",
       ];
       if (shown.some(function (a) { return !!a.plugin; })) {
-        agentNotes.push("Plugin agents are shipped by their plugin and read-only here.");
+        agentNotes.push("Plugin subagents are shipped by their plugin and read-only here.");
       }
       app.appendChild(renderNotes(agentNotes));
       // Jump to the confirmation after a save, but keep position on other reloads.
@@ -3948,8 +3964,19 @@
         return !q || hay.indexOf(q) >= 0;
       });
 
+      // The settings-file list is the editable part; group it by event as
+      // before. Plugin hooks are a separate, read-only inventory and are
+      // grouped by plugin, so their provenance and disabled state are visible
+      // without mixing them into the event groups.
+      var settingsHooks = shownH.filter(function (h) {
+        return !h.plugin;
+      });
+      var pluginHooks = shownH.filter(function (h) {
+        return !!h.plugin;
+      });
+
       var eventGroups = [];
-      shownH.forEach(function (h) {
+      settingsHooks.forEach(function (h) {
         var g = eventGroups.filter(function (x) {
           return x.key === h.event;
         })[0];
@@ -3958,6 +3985,22 @@
           eventGroups.push(g);
         }
         g.items.push(h);
+      });
+
+      var pluginGroups = [];
+      pluginHooks.forEach(function (h) {
+        var g = pluginGroups.filter(function (x) {
+          return x.key === h.plugin;
+        })[0];
+        if (!g) {
+          g = { key: h.plugin, disabled: !!h.pluginDisabled, items: [] };
+          pluginGroups.push(g);
+        }
+        g.items.push(h);
+      });
+      pluginGroups.sort(function (a, b) {
+        var d = (a.disabled ? 1 : 0) - (b.disabled ? 1 : 0);
+        return d !== 0 ? d : a.key.localeCompare(b.key);
       });
 
       var hookToolbarAdded = false;
@@ -3997,7 +4040,9 @@
           el(
             "div",
             "empty",
-            state.hooks.length
+            state.hooks.some(function (h) {
+              return !h.plugin;
+            })
               ? "No hooks match."
               : "No hooks configured at " + state.scope + " scope.",
           ),
@@ -4017,6 +4062,24 @@
           list.appendChild(renderHookCard(h));
         });
       });
+      pluginGroups.forEach(function (g) {
+        var row = el("div", "group-head");
+        row.appendChild(
+          el(
+            "span",
+            "group-label",
+            g.key +
+              " (plugin" +
+              (g.disabled ? ", disabled" : "") +
+              ") " +
+              g.items.length,
+          ),
+        );
+        list.appendChild(row);
+        g.items.forEach(function (h) {
+          list.appendChild(renderHookCard(h));
+        });
+      });
 
       app.appendChild(list);
       if (state.hookSavedName) {
@@ -4028,7 +4091,7 @@
       app.appendChild(
         renderNotes(
           [
-            "This tab lists the selected tier's settings-file hooks plus read-only hooks from enabled plugins. Claude Code merges hook lists across User, Project and Local tiers; each settings handler is edited and deleted in the file that owns it.",
+            "This tab lists the selected tier's settings-file hooks plus read-only hooks from installed plugins, grouped by plugin; a disabled plugin is marked and its hooks do not load. Claude Code merges hook lists across User, Project and Local tiers; each settings handler is edited and deleted in the file that owns it.",
             "Hooks run in parallel when their event fires. Their input arrives as JSON on stdin, and exit code 2 blocks the action (for PreToolUse) with stderr shown to Claude.",
             "A handler inside a matcher group is one of possibly several; deleting it keeps its siblings. Hooks in a skill or subagent's frontmatter are not listed here.",
             "Claude Code reloads settings files and hooks when the config changes; a session that still holds the old hooks picks them up on restart. disableAllHooks in a settings file switches every hook off.",
@@ -4053,13 +4116,24 @@
       var tierShown = shownC.filter(function (c) {
         return !c.plugin;
       });
-      var pluginNames = [];
+      var pluginGroups = [];
       shownC.forEach(function (c) {
-        if (c.plugin && pluginNames.indexOf(c.plugin) < 0) {
-          pluginNames.push(c.plugin);
+        if (!c.plugin) {
+          return;
         }
+        var g = pluginGroups.filter(function (x) {
+          return x.key === c.plugin;
+        })[0];
+        if (!g) {
+          g = { key: c.plugin, disabled: !!c.pluginDisabled, items: [] };
+          pluginGroups.push(g);
+        }
+        g.items.push(c);
       });
-      pluginNames.sort();
+      pluginGroups.sort(function (a, b) {
+        var d = (a.disabled ? 1 : 0) - (b.disabled ? 1 : 0);
+        return d !== 0 ? d : a.key.localeCompare(b.key);
+      });
       var cmdLabel =
         state.scope === "project" ? "Project commands" : "User commands";
       var cmdRow = el("div", "group-head");
@@ -4107,16 +4181,21 @@
           ),
         );
       }
-      pluginNames.forEach(function (name) {
-        var items = shownC.filter(function (c) {
-          return c.plugin === name;
-        });
+      pluginGroups.forEach(function (g) {
         var row = el("div", "group-head");
         row.appendChild(
-          el("span", "group-label", name + " (plugin) " + items.length),
+          el(
+            "span",
+            "group-label",
+            g.key +
+              " (plugin" +
+              (g.disabled ? ", disabled" : "") +
+              ") " +
+              g.items.length,
+          ),
         );
         list.appendChild(row);
-        items.forEach(function (c) {
+        g.items.forEach(function (c) {
           list.appendChild(renderCommandCard(c));
         });
       });
@@ -4136,7 +4215,7 @@
               : "Project commands live in .claude/commands, are checked into the repository and are available to everyone who clones it.",
             "A command is a markdown file. Subdirectories become namespaces: commands/frontend/component.md is /frontend:component.",
             "Commands have been merged into skills: a skill with the same name wins. Skills are directories, so this tab only writes plain .md command files.",
-            "Plugin commands are listed read-only under their plugin; edit or disable the plugin to change them.",
+            "Plugin commands are listed read-only under their plugin; a disabled plugin is marked and its commands do not load. Edit or enable the plugin to change that.",
             "Claude Code rescans command files when the config changes; a running session that does not see a new command picks it up on restart.",
           ],
           state.commandErrors,
@@ -4184,7 +4263,7 @@
       var offItems = items.filter(isOff);
       var row = el("div", "group-head");
       row.appendChild(el("span", "group-label", label + " " + items.length));
-      // Reload on the first bucket only, mirroring the Agents tab. There is no
+      // Reload on the first bucket only, mirroring the Subagents tab. There is no
       // "New" here: a skill is a scaffolded directory, and this panel has never
       // created one.
       if (!firstBucket) {

@@ -445,7 +445,7 @@
   // ---------- plugin rows ----------
 
   var COMPONENT_WORDS = [
-    ["agents", "agent"],
+    ["agents", "subagent"],
     ["skills", "skill"],
     ["commands", "command"],
     ["mcpServers", "MCP"],
@@ -881,11 +881,11 @@
 
   function renderDetailAgent(a, catalog) {
     var chips = [el("span", "name", a.name)];
-    // Catalogue entries carry only the agent's name, so the model/tools chips
+    // Catalogue entries carry only the subagent's name, so the model/tools chips
     // would otherwise claim "inherit" and "all tools" without knowing either.
     if (a.model) {
       var model = chip(a.model, "readonly-chip");
-      model.title = "Model from the agent's frontmatter.";
+      model.title = "Model from the subagent's frontmatter.";
       chips.push(model);
     } else if (!catalog) {
       chips.push(chip("inherit", "readonly-chip"));
@@ -992,11 +992,11 @@
       );
     }
 
-    // The user-facing order requested for this page: Agents, Skills, MCP,
+    // The user-facing order requested for this page: Subagents, Skills, MCP,
     // Commands, Hooks.
     var groups = [
       {
-        label: "Agents",
+        label: "Subagents",
         icon: AGENT_ICON,
         items: d.details.agents || [],
         render: renderDetailAgent,
@@ -1043,7 +1043,7 @@
         el(
           "div",
           "empty",
-          "No agents, skills, MCP servers, commands or hooks found in this plugin.",
+          "No subagents, skills, MCP servers, commands or hooks found in this plugin.",
         ),
       );
     }

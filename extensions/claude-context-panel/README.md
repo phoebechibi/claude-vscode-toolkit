@@ -3,7 +3,7 @@
 **English** | [简体中文](README.zh-CN.md)
 
 A VS Code cockpit for Claude Code: see where the context window goes, what each
-turn actually cost, which agents and processes are running, and what the session
+turn actually cost, which subagents and processes are running, and what the session
 has loaded — and edit the subagents, skills, MCP servers, hooks, slash commands
 and plugins behind it.
 
@@ -22,7 +22,7 @@ Two activity-bar entries, both under **Claude Cockpit**:
 | View | What it is |
 |---|---|
 | **Context** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
-| **Customize** | A launcher for the configuration editor (Agents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use page. They open in their own editor tabs, not in the sidebar, and nothing opens by itself |
+| **Customize** | A launcher for the configuration editor (Subagents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use page. They open in their own editor tabs, not in the sidebar, and nothing opens by itself |
 
 The Context view follows the active Claude Code tab, so switching tabs switches
 the data.
@@ -39,8 +39,8 @@ workspace; clicking it opens the full, machine-wide
 | **Context windows** | The six-way split, largest share first — messages are derived from the transcript and rescaled to fit the measured context, so they are approximate; system prompt, system tools, MCP tools, skills and meta context are estimated — each row carrying its colour swatch, plus the average per-request cache hit rate. **Memory files** is one more line in that list, aligned with the categories and collapsed by default: the instruction files this session loaded (filled dot), then the rest of the project's memory directory (hollow dot), each with its file size (write time in the tooltip); the badge counts loaded / total, clicking a row opens it, and the row is absent for a project with no memory |
 | **Turn stats** | Response and whole-turn token rate, elapsed, model time, tool time, *your* time, median TTFT, tokens in/out, cache hit rate, cost and request count |
 | **Context sources** | The skills enabled for the session, including ones enabled plugins contribute: active out of found, counted the way the Skills editor counts them — a skill whose frontmatter sets `disable-model-invocation` still counts, because it runs as a slash command, and the row's tooltip gives the narrower number the model is actually shown plus the names left out. MCP servers from user/project config and enabled plugins show active out of defined, so a server switched off for the project or awaiting `.mcp.json` approval is visible rather than silently missing; plugins show enabled out of installed. Each row's tooltip also lists what this session *used* of that source, with the context that use occupied: a skill's injected body, an MCP call's input and result, falling back to call counts where the transcript recorded no size |
-| **Subagents** | One row per Task agent, read incrementally from its own transcript: tier, live timer, requests, tokens, cost and context. Context and wall-clock time stay per agent; tokens, cost, requests and cache are true totals |
-| **Workflow** | A `Workflow(...)` run as a three-level tree (run → phases → agents), with status derived from the artifact journal; clicking an agent opens its full transcript in an editor |
+| **Subagents** | One row per Task subagent, read incrementally from its own transcript: tier, live timer, requests, tokens, cost and context. Context and wall-clock time stay per subagent; tokens, cost, requests and cache are true totals |
+| **Workflow** | A `Workflow(...)` run as a three-level tree (run → phases → subagents), with status derived from the artifact journal; clicking a subagent opens its full transcript in an editor |
 | **Background** | Shell processes launched with `run_in_background` (including ones auto-backgrounded by a tool timeout), reconstructed from the transcript, with a best-effort stop button on macOS/Linux. Both Workflow and Background stay hidden when empty |
 
 The turn-stats split is deliberately disjoint: model time is generation, tool
@@ -104,7 +104,7 @@ interval is only a fallback.
 
 ### The editors
 
-Agents, skills, MCP servers, hooks and slash commands are **one editor with
+Subagents, skills, MCP servers, hooks and slash commands are **one editor with
 five tabs**, sharing one scope selector; plugins are a **separate editor with
 two tabs** because they come from installed records plus marketplace catalogues
 rather than authored config files. Both editors use Claude Code's User /
@@ -112,7 +112,7 @@ Project / Local tier model, so anything changed here is what the CLI picks up
 on the next session. The plugin editor's Plugins tab has the tier selector
 (which tier's `enabledPlugins` its toggle edits); the Marketplace tab is locked
 to the user tier, so a fetched plugin works in every project. Project- and
-local-scoped installs are only visible in the project they belong to. Agent
+local-scoped installs are only visible in the project they belong to. Subagent
 enable/disable renames the file (`foo.md` ⇄ `foo.md.disabled`); skills use
 `skillOverrides`; MCP servers cover stdio, http, sse and ws and honour the
 `.mcp.json` approval lists. The MCP enable toggle is per project — it writes
@@ -120,15 +120,15 @@ this project's `disabledMcpServers` in `~/.claude.json`, the same key
 `/mcp disable` writes, because user-scope servers have no global off switch;
 a card shows *off in N projects* when other projects keep the server
 disabled. The Hooks tab writes the `hooks` object in
-`settings.json`, including command, HTTP, MCP-tool, prompt and agent handlers;
+`settings.json`, including command, HTTP, MCP-tool, prompt and subagent handlers;
 the Commands tab writes plain `.md` files under `commands/`, with namespaces
 (`frontend/component.md` → `/frontend:component`). Both tabs also list what
-enabled plugins ship — commands grouped under their plugin, hooks under their
-event — read-only, because a plugin update replaces those files. The plugin
-editor installs
+installed plugins ship — commands and hooks grouped under their plugin, with
+disabled plugins marked — read-only, because a plugin update replaces those
+files. The plugin editor installs
 and adds marketplaces by running the `claude plugin` CLI in a terminal rather
 than reimplementing the fetcher, and clicking a plugin opens a detail page
-grouping the agents, skills, MCP servers, commands and hooks it ships. An
+grouping the subagents, skills, MCP servers, commands and hooks it ships. An
 installed plugin that declares `userConfig` also gets a Configuration card at
 the bottom, where its values are edited and saved to the user settings file
 (Claude Code reads plugin options from that tier only).
@@ -150,7 +150,7 @@ conflicting toggle.
 
 | Entry | Command |
 |---|---|
-| Customize (activity bar) | Launcher: Agents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use opens the driver settings page |
+| Customize (activity bar) | Launcher: Subagents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use opens the driver settings page |
 | Palette only | `Claude Cockpit: Edit Subagents` |
 | Palette only | `Claude Cockpit: Edit Skills` |
 | Palette only | `Claude Cockpit: Edit MCP Servers` |
@@ -179,7 +179,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.25.1.vsix
+npm run package        # produces claude-context-panel-0.26.0.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,
@@ -208,7 +208,7 @@ Everything is read from local files. The extension reads:
 - the full Claude Code transcripts under `~/.claude/projects` (main sessions,
   subagent transcripts and workflow journals), plus `~/.claude/sessions/*.json`,
   `~/.claude/tasks`, `~/.claude/plans` and the project memory directory;
-- `~/.claude.json`, and the agent, skill, MCP, hook, command and plugin
+- `~/.claude.json`, and the subagent, skill, MCP, hook, command and plugin
   configuration files — including `~/.claude/settings.json`,
   `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`,
   `~/.claude/agents`, `~/.claude/skills`, `~/.claude/commands`,
@@ -218,8 +218,8 @@ Everything is read from local files. The extension reads:
   read-only in place and never modified; the extension tolerates the editor's
   short write-lock by retrying — to map tabs to sessions.
 
-Configuration is written only when you use the editors: the agent, skill, MCP,
-hook, command and plugin files listed above, including deletion of an agent,
+Configuration is written only when you use the editors: the subagent, skill, MCP,
+hook, command and plugin files listed above, including deletion of a subagent,
 skill or command file and removal of a hook handler. Besides that, the only things written are its own cached model-price list
 and token-usage cache in the extension's global storage. The usage and
 token-usage pages are read-only.

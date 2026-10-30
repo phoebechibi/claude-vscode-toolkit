@@ -484,7 +484,7 @@
     // would otherwise take the requests and cost with it, and those are the
     // figures the line exists for.
     var meta = el("div", "sub-meta");
-    meta.appendChild(el("span", "sub-type", a.agentType || "agent"));
+    meta.appendChild(el("span", "sub-type", a.agentType || "subagent"));
     var facts = [];
     var modelLabel = agentModelLabel(a);
     if (modelLabel) {
@@ -554,7 +554,7 @@
   function subagentTip(a) {
     var tip = [
       a.description || a.agentType,
-      "Agent: " + (a.agentType || "agent") +
+      "Subagent: " + (a.agentType || "subagent") +
         (a.declaredModel ? " (" + a.declaredModel + ")" : ""),
     ].concat(agentDetailLines(a));
     if (a.completion) {
@@ -597,7 +597,7 @@
     }
     if (d) {
       tip.push(
-        "Agent: " + (d.agentType || "agent") +
+        "Subagent: " + (d.agentType || "subagent") +
           (d.declaredModel ? " (" + d.declaredModel + ")" : ""),
       );
       tip = tip.concat(agentDetailLines(d));
@@ -610,7 +610,7 @@
       tip.push("Replayed from a cached prior run.");
     }
     if (a.agentId) {
-      tip.push("Click to open this agent's transcript.");
+      tip.push("Click to open this subagent's transcript.");
     }
     return tip.join("\n");
   }
@@ -1087,7 +1087,7 @@
                   tim.speedSamples +
                   " requests that produced output. Excludes tool execution. " +
                   "Main conversation only; subagent generation is counted inside " +
-                  "tool time and shown per agent under Subagents."
+                  "tool time and shown per subagent under Subagents."
               : undefined,
           }),
         );

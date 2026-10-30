@@ -552,13 +552,17 @@
   background: var(--muted);
 }
 
+/* The same three-state palette as the session dot in the header: green while
+   running, red for a failed/killed agent, grey once it finished. The colours
+   and the pulse match `.status-dot` in shared.css, so the two indicators read
+   as the same signal rather than two different ones. */
 .sub-dot.running {
-  background: var(--run);
-  animation: subpulse 1.4s ease-in-out infinite;
+  background: var(--vscode-charts-green, var(--ok));
+  animation: pulse 1.3s ease-in-out infinite;
 }
 
 .sub-dot.done {
-  background: var(--ok);
+  background: var(--muted);
 }
 
 .sub-dot.failed {
@@ -566,12 +570,13 @@
 }
 
 .sub-dot.unknown {
-  background: var(--warn);
+  background: var(--muted);
 }
 
-@keyframes subpulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
+@media (prefers-reduced-motion: reduce) {
+  .sub-dot.running {
+    animation: none;
+  }
 }
 
 .sub-body {

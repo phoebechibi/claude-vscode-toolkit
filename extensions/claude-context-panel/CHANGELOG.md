@@ -4,6 +4,26 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2026-10-31
+
+### Changed
+
+- **Plugin commands and hooks are grouped by plugin, and disabled plugins are
+  listed.** The 0.25.1 build merged plugin hooks into the settings-file event
+  groups and skipped installed plugins that were switched off, so the local
+  emulator plugins' commands were invisible. The Commands and Hooks tabs now
+  append one read-only group per installed plugin, enabled groups first, and a
+  disabled plugin is marked on the group and on each row. The settings-file
+  hooks keep their event grouping, because that is the store the editor writes.
+- **Subagent status dots use the session dot's palette.** Green while running,
+  red for a failed or killed subagent, grey once it finished; the running pulse
+  is the header's `pulse` animation rather than a second one.
+- **The editor is named Subagents throughout.** The tab, launcher entry, plugin
+  detail group, tooltips, error messages and docs now say subagent. Claude
+  Code's own spellings stay where they are literal: the `agents/` directories,
+  the `agent` hook handler type, the `Agent` tool name, and the internal mode
+  and command ids.
+
 ## [0.25.1] - 2026-10-31
 
 ### Fixed

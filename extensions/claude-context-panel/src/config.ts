@@ -64,7 +64,7 @@ const BUILTIN_AGENTS: Array<
   {
     name: "general-purpose",
     description:
-      "General-purpose agent for researching complex questions, searching for code, and executing multi-step tasks.",
+      "General-purpose subagent for researching complex questions, searching for code, and executing multi-step tasks.",
     model: "inherit",
     tools: null,
     extras: {},
@@ -73,7 +73,7 @@ const BUILTIN_AGENTS: Array<
   {
     name: "Explore",
     description:
-      "Read-only search agent for broad fan-out searches. Use when you need to locate code across a large or unfamiliar codebase.",
+      "Read-only search subagent for broad fan-out searches. Use when you need to locate code across a large or unfamiliar codebase.",
     model: "inherit",
     tools: ["Glob", "Grep", "Read", "Bash"],
     extras: { omitClaudeMd: "true" },
@@ -82,7 +82,7 @@ const BUILTIN_AGENTS: Array<
   {
     name: "Plan",
     description:
-      "Software architect agent for designing implementation plans. Explores the codebase and designs an approach for approval.",
+      "Software architect subagent for designing implementation plans. Explores the codebase and designs an approach for approval.",
     model: "inherit",
     tools: ["Glob", "Grep", "Read", "Bash"],
     extras: { omitClaudeMd: "true" },
@@ -386,7 +386,7 @@ export function listAgents(cwd: string, scope: Source = "user"): AgentEntry[] {
 }
 
 /**
- * Enabled plugins' agents, for the Agents tab.
+ * Enabled plugins' subagents, for the Subagents tab.
  *
  * Read-only by design: a plugin's files live in the plugin cache, which a
  * plugin update replaces wholesale, so editing or disabling one here would be
@@ -555,7 +555,7 @@ export function setAgentModel(agent: AgentEntry, model: string): void {
 /** Delete an agent definition file. Refuses to touch built-ins. */
 export function deleteAgent(agent: AgentEntry): void {
   if (agent.builtin || !agent.filePath) {
-    throw new Error(`${agent.name} is a built-in agent and cannot be deleted`);
+    throw new Error(`${agent.name} is a built-in subagent and cannot be deleted`);
   }
   fs.unlinkSync(agent.filePath);
 }

@@ -345,7 +345,9 @@ function mcpTransportOf(v: unknown): McpTransport | null {
 }
 
 /**
- * Commands shipped by enabled plugins, as read-only rows for the Commands tab.
+ * Commands shipped by installed plugins, as read-only rows for the Commands
+ * tab. Disabled plugins are included and marked: the tab is an inventory, and
+ * a command that exists but is switched off should not look like a missing one.
  *
  * The plugin cache is replaced wholesale on update, so these rows are never
  * written. They appear in every tier because they belong to the plugin, not to
@@ -353,7 +355,7 @@ function mcpTransportOf(v: unknown): McpTransport | null {
  */
 function pluginCommandEntries(cwd: string): CommandEntry[] {
   const out: CommandEntry[] = [];
-  for (const plugin of enumeratePlugins(cwd).enabled) {
+  for (const plugin of listInstalledPlugins(cwd, "local")) {
     let commands: PluginCommandInfo[] = [];
     try {
       commands = readPluginCommands(plugin.installPath);
@@ -376,6 +378,7 @@ function pluginCommandEntries(cwd: string): CommandEntry[] {
         scope: "user",
         filePath: path.join(plugin.installPath, c.file),
         plugin: plugin.name,
+        pluginDisabled: !plugin.enabled,
       });
     }
   }
@@ -383,7 +386,8 @@ function pluginCommandEntries(cwd: string): CommandEntry[] {
 }
 
 /**
- * Hooks shipped by enabled plugins, as read-only rows for the Hooks tab.
+ * Hooks shipped by installed plugins, as read-only rows for the Hooks tab.
+ * Disabled plugins are included and marked, like plugin commands.
  *
  * A plugin hook file groups several commands under one event/matcher, so each
  * command becomes its own row — the same shape a settings handler has. These
@@ -391,7 +395,7 @@ function pluginCommandEntries(cwd: string): CommandEntry[] {
  */
 function pluginHookEntries(cwd: string): HookEntry[] {
   const out: HookEntry[] = [];
-  for (const plugin of enumeratePlugins(cwd).enabled) {
+  for (const plugin of listInstalledPlugins(cwd, "local")) {
     let hooks: PluginHookInfo[] = [];
     try {
       hooks = readPluginHooks(plugin.installPath);
@@ -433,6 +437,7 @@ function pluginHookEntries(cwd: string): HookEntry[] {
           scope: "user",
           filePath: "",
           plugin: plugin.name,
+          pluginDisabled: !plugin.enabled,
         });
       });
     }
@@ -638,7 +643,7 @@ class ConfigEditor {
     }
     // User always exists, so it is the safe landing spot: Local has no agents
     // tier and no folder means it has no project to be private to. Falling
-    // back to Project here would open the Agents tab ready to write into the
+    // back to Project here would open the Subagents tab ready to write into the
     // repository without the user ever choosing that.
     this.scope = "user";
   }
@@ -646,7 +651,7 @@ class ConfigEditor {
   /**
    * Tier for agent FILE operations.
    *
-   * Agents exist only as user and project files. The Agents tab never offers
+   * Subagents exist only as user and project files. The Subagents tab never offers
    * Local, but a message racing a tab switch could still carry it; treating it
    * as project is safer than letting a write fall through to `~/.claude`.
    */
@@ -871,7 +876,7 @@ class ConfigEditor {
    * The names and order are Claude Code's own: User (global, applies to every
    * project), Project (checked into the repository), Local (private to this
    * checkout, sorted above project). Agents have no local directory, so the
-   * Agents tab offers only the first two. When no folder is open there is no
+   * Subagents tab offers only the first two. When no folder is open there is no
    * project/local tier to offer, and saying so beats writing into $HOME.
    */
   private scopeOptions(
@@ -960,14 +965,14 @@ class ConfigEditor {
         case "saveAgent": {
           const name = String(msg.name || "").trim();
           if (!name || !/^[A-Za-z0-9_-]+$/.test(name)) {
-            fail("Agent name must be non-empty and contain only letters, digits, '-' and '_'.");
+            fail("Subagent name must be non-empty and contain only letters, digits, '-' and '_'.");
             return;
           }
           // For an edit, refuse to create across scopes: the file must already
           // exist in the scope being edited (the list was filtered that way).
           const existing = listAgents(cwd, this.agentTier()).find((a) => a.name === name);
           if (msg.isNew === false && (!existing || existing.builtin)) {
-            fail(`No editable agent named ${name} in ${this.scope} scope`);
+            fail(`No editable subagent named ${name} in ${this.scope} scope`);
             return;
           }
           // Built-ins must never be written to. Their prompt lives in the CLI
@@ -977,7 +982,7 @@ class ConfigEditor {
           const existingAgent = listAgents(cwd, this.agentTier()).find((a) => a.name === name);
           if (existingAgent && existingAgent.builtin) {
             fail(
-              `${name} is a built-in agent. Only its model is editable; the panel cannot write a replacement file.`,
+              `${name} is a built-in subagent. Only its model is editable; the panel cannot write a replacement file.`,
             );
             return;
           }
@@ -998,7 +1003,7 @@ class ConfigEditor {
             },
             String(msg.body || ""),
           );
-          this.log(`wrote agent ${name} -> ${p}`);
+          this.log(`wrote subagent ${name} -> ${p}`);
           // Tell the webview the save succeeded so it leaves the form; the
           // following pushState then renders the list with the new agent.
           // (On failure we post an error instead and leave the form open so
@@ -1018,7 +1023,7 @@ class ConfigEditor {
           const model = String(msg.model || "inherit");
           const agent = listAgents(cwd, this.agentTier()).find((a) => a.name === name);
           if (!agent) {
-            fail(`No agent named ${name} in ${this.scope} scope`);
+            fail(`No subagent named ${name} in ${this.scope} scope`);
             return;
           }
           if (agent.builtin) {
@@ -1026,7 +1031,7 @@ class ConfigEditor {
             // is global), and a same-named file would replace the whole agent,
             // destroying its built-in prompt. So model is genuinely immutable.
             fail(
-              `${name} is a built-in agent: Claude Code has no per-agent model setting, so its model cannot be changed. Create your own agent (with a different name) to use another model.`,
+              `${name} is a built-in subagent: Claude Code has no per-subagent model setting, so its model cannot be changed. Create your own subagent (with a different name) to use another model.`,
             );
             return;
           }
@@ -1040,11 +1045,11 @@ class ConfigEditor {
           const name = String(msg.name || "");
           const agent = listAgents(cwd, this.agentTier()).find((a) => a.name === name);
           if (!agent || agent.builtin) {
-            fail(`No deletable agent named ${name} in ${this.scope} scope`);
+            fail(`No deletable subagent named ${name} in ${this.scope} scope`);
             return;
           }
           deleteAgent(agent);
-          this.log(`deleted agent ${name} (${this.scope})`);
+          this.log(`deleted subagent ${name} (${this.scope})`);
           this.pushState();
           break;
         }
@@ -1054,7 +1059,7 @@ class ConfigEditor {
           const enabled = msg.enabled !== false;
           const agent = listAgents(cwd, this.agentTier()).find((a) => a.name === name);
           if (!agent) {
-            fail(`No agent named ${name} in ${this.scope} scope`);
+            fail(`No subagent named ${name} in ${this.scope} scope`);
             return;
           }
           // Built-ins have no file on disk, so there is nothing to rename:
@@ -1062,16 +1067,16 @@ class ConfigEditor {
           // toggle for them. A request here is a bug, not a user action.
           if (agent.builtin) {
             fail(
-              `${name} is a built-in agent with no file to disable; only agents you added can be switched off.`,
+              `${name} is a built-in subagent with no file to disable; only subagents you added can be switched off.`,
             );
             return;
           }
           if (enabled) {
             enableAgent(agent);
-            this.log(`enabled agent ${name} (${this.scope})`);
+            this.log(`enabled subagent ${name} (${this.scope})`);
           } else {
             disableAgent(agent);
-            this.log(`disabled agent ${name} (${this.scope})`);
+            this.log(`disabled subagent ${name} (${this.scope})`);
           }
           this.pushState();
           break;
@@ -1315,7 +1320,7 @@ class ConfigEditor {
             return;
           }
           if ((type === "prompt" || type === "agent") && !prompt.trim()) {
-            fail("A prompt/agent hook needs a prompt.");
+            fail("A prompt/subagent hook needs a prompt.");
             return;
           }
           // `if` takes exactly one permission rule; combining rules silently
@@ -2514,7 +2519,7 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
     <p>Choose what to configure. The editor opens in its own tab.</p>
     <div class="items">
       <button class="item" data-mode="agents">
-        <span class="item-title">Agents</span>
+        <span class="item-title">Subagents</span>
         <span class="item-desc">Subagents, their models, tools and prompts</span>
       </button>
       <button class="item" data-mode="skills">
@@ -2600,7 +2605,7 @@ class AgentTranscriptPanel {
 
     const panel = vscode.window.createWebviewPanel(
       "claudeAgentTranscript",
-      transcript?.label ?? `agent ${agentId.slice(0, 8)}`,
+      transcript?.label ?? `subagent ${agentId.slice(0, 8)}`,
       vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true },
     );
@@ -3105,7 +3110,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         map.set(`${a.plugin}:${a.name}`, a.model);
       }
     } catch (e) {
-      logToChannel(`agent definition scan failed: ${String(e)}`);
+      logToChannel(`subagent definition scan failed: ${String(e)}`);
     }
     this.agentModelCache.set(cwd, { at: now, map });
     return (agentType) => map.get(agentType);

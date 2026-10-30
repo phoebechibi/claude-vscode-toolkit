@@ -122,6 +122,12 @@ export interface HookEntry {
    * them.
    */
   plugin?: string;
+  /**
+   * True when the plugin is installed but switched off, so Claude Code does
+   * not load this hook. The row is still listed, read-only, so the inventory
+   * is not silently smaller than the plugin editor's.
+   */
+  pluginDisabled?: boolean;
   /** Set when the entry could not be read as a handler at all. */
   unreadable?: string;
 }

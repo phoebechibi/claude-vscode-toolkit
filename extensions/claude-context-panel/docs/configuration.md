@@ -1,16 +1,16 @@
 # Configuration
 
-The editor that writes Claude Code's own agent, skill, MCP, hook and command
+The editor that writes Claude Code's own subagent, skill, MCP, hook and command
 configuration, the separate plugin editor, and the extension's settings.
 
 ## Configuration editor: subagents, skills, MCP, hooks and commands
 
-One panel, five tabs — **Agents**, **Skills**, **MCP**, **Hooks** and
+One panel, five tabs — **Subagents**, **Skills**, **MCP**, **Hooks** and
 **Commands** (plugins have their own editor; see below). It opens as a separate
 editor and read/writes the same files Claude Code does, so anything you change
 here is what Claude Code picks up.
 
-Agents, skills, MCP servers, hooks and commands are **one panel with five
+Subagents, skills, MCP servers, hooks and commands are **one panel with five
 tabs**. They configure adjacent parts of the same thing (what Claude can
 delegate to, what it knows how to do, what tools it can call, what runs on
 lifecycle events, and what prompts you can invoke), they share one scope
@@ -42,10 +42,10 @@ Every tab uses Claude Code's own tier model, lowest precedence first:
 | Project | `.claude/settings.json` (checked in) | Everyone who clones the repo |
 | Local | `.claude/settings.local.json` (gitignored) | This checkout; wins over the other two |
 
-Not every surface has all three. **Agents and commands are files, not
+Not every surface has all three. **Subagents and commands are files, not
 settings**, and Claude Code documents no local directory for either, so those
 tabs offer User and Project only. (2.1.308 does read an undocumented
-`.claude/agents.local/`, but agents placed there are not reliably registered as
+`.claude/agents.local/`, but subagents placed there are not reliably registered as
 callable and `.claude/agents/` wins on a name clash, so writing there would be a
 trap.) Skills, MCP and hooks have a real Local tier; MCP's Local store is the
 private project record in `~/.claude.json`, **not**
@@ -57,24 +57,24 @@ do use `.claude/settings.local.json`.
 - **Scopes** — `User (all projects)` writes `~/.claude/agents/`, `Project`
   writes `<cwd>/.claude/agents/`. Project overrides user on a name clash,
   matching Claude Code's precedence. There is deliberately no Local option:
-  there is no documented local agents tier, and the undocumented
+  there is no documented local subagents tier, and the undocumented
   `.claude/agents.local/` directory 2.1.308 reads does not reliably register
-  its agents as callable.
-- **Enabled plugins** are shown too, one group per plugin. Their agents are
+  its subagents as callable.
+- **Enabled plugins** are shown too, one group per plugin. Their subagents are
   **read-only** (the files live in the plugin cache, which an update replaces),
   and their skills are governed by the plugin's own state: in 2.1.308 a
   `skillOverrides` entry for `plugin:skill` is ignored, so enable or disable
   the plugin in the Claude Plugins editor instead. A `user-only` chip marks
   `disable-model-invocation: true`. Nothing here writes into the plugin.
-- **Built-in agents** (`general-purpose`, `Explore`, `Plan`,
+- **Built-in subagents** (`general-purpose`, `Explore`, `Plan`,
   `statusline-setup`, `claude-code-guide`) are defined inside the CLI, not on
   disk, and are **fully read-only** here. Neither their prompt nor their model
   can be changed, and this is a Claude Code limitation rather than a missing
   feature:
-  - there is no per-agent model setting. `CLAUDE_CODE_SUBAGENT_MODEL` and
+  - there is no per-subagent model setting. `CLAUDE_CODE_SUBAGENT_MODEL` and
     `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` are global single values; the settings
     schema has no `agents.<name>.model`; `--model` is session-wide.
-  - writing a same-named file **replaces** the whole agent — the loader is
+  - writing a same-named file **replaces** the whole subagent — the loader is
     last-write-wins over the entire object, it does not merge — and it
     requires `description` plus a prompt, so "model only" is rejected outright.
   - the built-in prompt cannot be recovered: it is compiled into the binary as
@@ -103,7 +103,7 @@ do use `.claude/settings.local.json`.
   switch is the inverse of `omitClaudeMd: true`.
   Allowed model values: `inherit`, `opus`, `sonnet`, `haiku`, `fable`, `best`,
   `opusplan`, and the `[1m]` variants (`opus[1m]`, `sonnet[1m]`, `fable[1m]`).
-- **The markdown body is the agent's system prompt.**
+- **The markdown body is the subagent's system prompt.**
 - The editor opens as a normal editor tab. Whether it appears as a **floating
   modal** ("浮窗") is decided entirely by VS Code's global policy:
   - `workbench.editor.useModal` = `off` | `some` | `all` (a window/user setting,
@@ -121,9 +121,9 @@ do use `.claude/settings.local.json`.
   a tab when `useModal` is `off`. The extension deliberately does NOT run
   `moveEditorToNewWindow` (that spawns a separate OS window, not a modal, and
   caused a double-window/occlusion bug).
-- **Enable/disable** — each agent you added has a toggle, which **renames its
+- **Enable/disable** — each subagent you added has a toggle, which **renames its
   file**: `code-reviewer.md` ⇄ `code-reviewer.md.disabled`. Claude Code
-  discovers agents by scanning `agents/` for `*.md`, so a file that no longer
+  discovers subagents by scanning `agents/` for `*.md`, so a file that no longer
   ends in `.md` is simply not loaded. That is the whole mechanism — there is no
   `enabled` field and no `enabledAgents` settings key to write instead (the
   pre-2.1.198 `/agents` Library UI was removed).
@@ -139,7 +139,7 @@ do use `.claude/settings.local.json`.
   card carry a chunky control competing with its own name. Built-in rows are
   inert (no pointer, no hover lift) because they cannot be edited.
 - **New and Reload are icon buttons on the first group heading** (the
-  "User agents 2" row), matching the reference's `Installed 8` row. They appear
+  "User subagents 2" row), matching the reference's `Installed 8` row. They appear
   once, not on every group: both act on the whole list, so three copies of the
   same button would just be noise. Skills get Reload only — a skill is a
   scaffolded directory and this panel has never created one.
@@ -202,7 +202,7 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
   and `headers`. Both kinds also expose `timeout` (milliseconds per tool call;
   Claude Code ignores values below 1000, so the form rejects them) and
   `alwaysLoad` (skip tool-search deferral). Unknown keys already on a server
-  (`oauth`, `headersHelper`, …) are preserved on edit, the way agent
+  (`oauth`, `headersHelper`, …) are preserved on edit, the way subagent
   frontmatter is. Arguments are entered **one per line**, not space-separated,
   because paths may contain spaces.
 - **Broken entries are called out, not hidden.** A `url` without a `type` is
@@ -242,8 +242,8 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
 ### Hooks
 
 The Hooks tab writes the `hooks` object of the selected tier's `settings.json`,
-and lists the hooks enabled plugins ship read-only. Claude Code's structure has
-three levels, and the editor keeps all three:
+and lists the hooks installed plugins ship read-only, grouped by plugin.
+Claude Code's structure has three levels, and the editor keeps all three:
 
 ```
 hooks.<Event>[]            matcher group
@@ -289,9 +289,10 @@ hooks.<Event>[]            matcher group
   one list would make Delete mean three different things. Switch tiers to see
   the others; the footer notes say so.
 - **Plugin hooks are listed read-only; skill and subagent hooks are not.**
-  Hooks from an enabled plugin's `hooks/hooks.json` appear under their event
-  with a `plugin: <name>` chip. The plugin cache replaces those files on
-  update, so the editor never writes them; edit or disable the plugin instead.
+  Hooks from an installed plugin's `hooks/hooks.json` appear in that plugin's
+  own group with a `plugin: <name>` chip. A disabled plugin is marked and its
+  rows say the hooks do not load. The plugin cache replaces those files on
+  update, so the editor never writes them; edit or enable the plugin instead.
   Hooks in a skill or subagent's frontmatter are not listed.
 - A save re-reads the file, matches the handler by its event/group/index
   address, and checks a value fingerprint first. If the file changed on disk in
@@ -340,9 +341,11 @@ same files Claude Code reads:
 - **`name` is not written.** Command files take their name from the path;
   Claude Code ignores a `name` key there (it only means something in
   `SKILL.md`).
-- **Plugin commands are listed read-only under their plugin.** They live in
-  the plugin cache rather than in the tier's `commands/` directory, so the
-  editor never writes them; edit or disable the plugin instead.
+- **Plugin commands are listed read-only under their plugin.** They are
+  grouped by plugin and include disabled plugins, which are marked; a disabled
+  plugin's commands do not load. They live in the plugin cache rather than in
+  the tier's `commands/` directory, so the editor never writes them; edit or
+  enable the plugin instead.
 - A command and a skill can share a name; Claude Code gives the skill
   precedence. The editor only writes `.md` files, never skill directories.
 - Deleting a command removes its file and any namespace directory left empty,
@@ -370,7 +373,7 @@ tab again*.
 
 ## Plugins editor
 
-Plugins have their own editor, separate from the Agents/Skills/MCP/Hooks/Commands panel (which
+Plugins have their own editor, separate from the Subagents/Skills/MCP/Hooks/Commands panel (which
 is why choosing **Plugins** in the launcher opens a different editor tab). It
 has two tabs, **Plugins** and **Marketplace**, a search box and collapsed
 Notes footer. The Plugins tab carries the tier selector, which decides whose
@@ -380,7 +383,7 @@ every install or marketplace add runs with `--scope user`.
 
 - **Plugins** — every plugin in `~/.claude/plugins/installed_plugins.json`
   visible in the selected tier, with its marketplace (`name@marketplace`),
-  version, install scope and component inventory (agents, skills, commands,
+  version, install scope and component inventory (subagents, skills, commands,
   MCP servers, hooks, counted from the plugin's own files). The toggle writes
   `enabledPlugins[<spec>]` to the settings file the tier owns:
 
@@ -397,12 +400,12 @@ every install or marketplace add runs with `--scope user`.
 
   Project and local records only count in the workspace they were installed
   for (`projectPath`), so one project's local install is never listed in
-  another project's view. The Agents, Skills and MCP tabs and the context
+  another project's view. The Subagents, Skills and MCP tabs and the context
   estimate use the same rule.
 - **Clicking a plugin** (in either tab) opens a read-only detail page: the full
-  description and install facts, then one group per component kind — Agents,
+  description and install facts, then one group per component kind — Subagents,
   Skills, MCP servers, Commands, Hooks. Each item shows its name, description
-  and file path, plus what identifies it: model and tool count for agents, the
+  and file path, plus what identifies it: model and tool count for subagents, the
   transport and command/URL for MCP servers, the event and matcher for hooks.
   Details are read on demand from the installed copy, falling back to the
   marketplace checkout when the plugin is not installed here. A remote

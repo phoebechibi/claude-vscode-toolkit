@@ -182,7 +182,7 @@
         mark.appendChild(icon(ICONS.ban, "ic-killed"));
       } else if (r.status === "incomplete") {
         mark.appendChild(icon(ICONS.ban, "ic-stale"));
-        mark.title = "stopped with agents that never reported a result";
+        mark.title = "stopped with subagents that never reported a result";
       } else {
         mark.appendChild(icon(ICONS.check, "ic-ok"));
       }
@@ -242,7 +242,7 @@
       });
 
       if (!detail.children.length) {
-        detail.appendChild(el("div", "detail-text", "No agents recorded yet."));
+        detail.appendChild(el("div", "detail-text", "No subagents recorded yet."));
       }
       wrap.appendChild(detail);
 
@@ -295,7 +295,7 @@
     if (open) {
       row.appendChild(open);
     }
-    var title = a.agentId ? "Open this agent's transcript" : "No transcript recorded";
+    var title = a.agentId ? "Open this subagent's transcript" : "No transcript recorded";
     if (a.superseded) {
       title = "Abandoned, a later attempt took over — " + title;
     }

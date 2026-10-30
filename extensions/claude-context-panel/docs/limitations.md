@@ -25,7 +25,7 @@ Known limits and the fallbacks when something is unavailable.
   `workspaceStorage`. If either changes, the panel reports a parse error rather
   than showing invented numbers.
 - Only the usage panel is read-only; the Subagents and Skills editors write
-  files, by design. Deleting an agent or skill is confirmed before it happens,
+  files, by design. Deleting a subagent or skill is confirmed before it happens,
   and neither editor touches your credentials.
 - Pinning is manual and intentional: while pinned, switching tabs does not
   change the panel. The panel says so in a warning box, and the picker offers
