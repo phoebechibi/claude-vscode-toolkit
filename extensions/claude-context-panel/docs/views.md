@@ -66,7 +66,9 @@ timer while running or its token total once done), what it was configured as and
 what it has spent (type, tier, requests, cost), and how full its context window
 is (a bar and percentage). The type is the part that ellipsizes on a narrow
 sidebar — the counts keep their space — and the tooltip carries every value in
-full.
+full. The leading dot is the session dot's palette: green (pulsing) while
+running, red for a failed or killed subagent, and grey once it finished or has
+no completion notification.
 
 A subagent row shows only its configured **tier** (`opus`, `inherit`), taken
 from the subagent definition's frontmatter. The rest is in the row tooltip: the
