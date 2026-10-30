@@ -1,4 +1,4 @@
-/* Claude Context Panel — agents, skills, MCP, hooks & commands editor webview.
+/* Claude Cockpit — agents, skills, MCP, hooks & commands editor webview.
  *
  * One panel, five tabs. The host decides which list is populated, so switching
  * tabs asks it for the other set rather than keeping all of them resident: each

@@ -4,6 +4,22 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-10-31
+
+### Changed
+
+- **The extension is now Claude Cockpit.** It outgrew "context panel": it also
+  reports turn cost and time, subagents, workflow runs and background
+  processes, and owns the editors for the subagents, skills, MCP servers,
+  hooks, commands and plugins the session loads. *Cockpit* names the
+  instruments and the controls together, which is what the sidebar is. The
+  activity-bar entry, output channel, command-palette prefix and docs all use
+  the new name.
+- **The extension id, command ids, view ids and settings keys are unchanged**
+  (`phoebechibi.claude-context-panel`, `claudeContextPanel.*`), so existing
+  installs, keybindings and settings keep working. The second activity-bar
+  entry is still **Claude Customize**.
+
 ## [0.24.1] - 2026-10-30
 
 ### Fixed

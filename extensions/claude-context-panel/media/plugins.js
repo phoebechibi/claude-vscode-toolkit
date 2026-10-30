@@ -1,4 +1,4 @@
-/* Claude Context Panel — plugins editor webview.
+/* Claude Cockpit — plugins editor webview.
  *
  * A standalone panel with two tabs:
  *   Plugins      installed plugins, their enabledPlugins state and inventory

@@ -1,8 +1,10 @@
-# Claude Context Panel
+# Claude Cockpit
 
 **[English](README.md)** | 简体中文
 
-Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、每一轮对话实际消耗了多少成本、当前会话加载了哪些内容——并可直接编辑其背后的子代理、技能、MCP 服务器、Hooks、斜杠命令和插件。
+Claude Code 的 VS Code 驾驶舱：看清上下文窗口都花在了哪里、每一轮对话实际消耗了多少成本、哪些子代理与进程正在运行、当前会话加载了哪些内容——并可直接编辑其背后的子代理、技能、MCP 服务器、Hooks、斜杠命令和插件。
+
+*原名 **Claude Context Panel**。扩展 ID、命令 ID 与设置键均未改变，已有安装可继续使用。*
 
 > 这是一个非官方扩展，与 Anthropic 或 Microsoft 不存在隶属关系，也未获得其认可或赞助。
 
@@ -15,7 +17,7 @@ Claude Code 的 VS Code 侧边栏：看清上下文窗口都花在了哪里、�
 
 | 视图 | 说明 |
 |---|---|
-| **Claude Ctx** | 当前会话的实时上下文窗口用量、轮次统计、上下文来源、记忆文件、子代理、工作流运行和后台任务 |
+| **Claude Cockpit** | 当前会话的实时上下文窗口用量、轮次统计、上下文来源、记忆文件、子代理、工作流运行和后台任务 |
 | **Claude Customize** | 配置编辑器（Agents / Skills / MCP / Hooks / Commands）、插件编辑器（Plugins / Marketplace）与 Computer Use 设置页的启动器。它们都在各自的编辑器标签页中打开，而不是在侧边栏里，且不会自动打开任何内容 |
 
 Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。
@@ -40,7 +42,7 @@ Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即�
 
 ### Token usage
 
-状态栏会显示**当前工作区今日**的用量简讯：token 总量，以及有价格时的预估成本。悬停提示会显示项目名，并给出输入/输出/缓存拆分、请求数、会话数、模型数和缓存命中率。点击状态栏项（或在命令面板运行 `Claude Context Panel: Open Token Usage`）会打开一个覆盖整台机器的编辑器页面：
+状态栏会显示**当前工作区今日**的用量简讯：token 总量，以及有价格时的预估成本。悬停提示会显示项目名，并给出输入/输出/缓存拆分、请求数、会话数、模型数和缓存命中率。点击状态栏项（或在命令面板运行 `Claude Cockpit: Open Token Usage`）会打开一个覆盖整台机器的编辑器页面：
 
 | 区块 | 显示内容 |
 |---|---|
@@ -69,18 +71,18 @@ Agents、skills、MCP 服务器、Hooks 和斜杠命令是**一个编辑器带�
 | 入口 | 命令 |
 |---|---|
 | Claude Customize（活动栏） | 启动器：Agents / Skills / MCP / Hooks / Commands 打开配置编辑器；Plugins 打开插件编辑器；Computer Use 打开驱动设置页 |
-| 仅命令面板 | `Claude Context Panel: Edit Subagents` |
-| 仅命令面板 | `Claude Context Panel: Edit Skills` |
-| 仅命令面板 | `Claude Context Panel: Edit MCP Servers` |
-| 仅命令面板 | `Claude Context Panel: Edit Hooks` |
-| 仅命令面板 | `Claude Context Panel: Edit Commands` |
-| 仅命令面板 | `Claude Context Panel: Edit Plugins` |
+| 仅命令面板 | `Claude Cockpit: Edit Subagents` |
+| 仅命令面板 | `Claude Cockpit: Edit Skills` |
+| 仅命令面板 | `Claude Cockpit: Edit MCP Servers` |
+| 仅命令面板 | `Claude Cockpit: Edit Hooks` |
+| 仅命令面板 | `Claude Cockpit: Edit Commands` |
+| 仅命令面板 | `Claude Cockpit: Edit Plugins` |
 
 编辑器细节——作用域、frontmatter、工具选择器、插件状态和 webview 握手流程——见 [configuration.md](docs/configuration.md)。定价及模型费率的来源见 [pricing.md](docs/pricing.md)；会话解析见 [session-detection.md](docs/session-detection.md)；已知限制见 [limitations.md](docs/limitations.md)。
 
 ## 安装与要求
 
-在 Marketplace 中搜索 **Claude Context Panel**，或：
+在 Marketplace 中搜索 **Claude Cockpit**，或：
 
 ```bash
 code --install-extension phoebechibi.claude-context-panel
@@ -93,10 +95,10 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.20.6.vsix
+npm run package        # produces claude-context-panel-0.25.0.vsix
 ```
 
-然后用 `code --install-extension <file>.vsix` 安装生成的 `.vsix`，或者在 VS Code 中打开扩展目录并按 `F5` 启动 Extension Development Host。面板会以 **Claude Ctx** 出现在活动栏中。
+然后用 `code --install-extension <file>.vsix` 安装生成的 `.vsix`，或者在 VS Code 中打开扩展目录并按 `F5` 启动 Extension Development Host。面板会以 **Claude Cockpit** 出现在活动栏中。
 
 要求：
 
@@ -105,7 +107,7 @@ npm run package        # produces claude-context-panel-0.20.6.vsix
 - 不需要账号、token 或凭证。扩展永远不会碰你的凭证。
 - 官方 `anthropic.claude-code` 扩展是**可选的**，仅在“跟随当前激活标签页”功能中需要（见兼容性）。
 
-transcript 必须已存在：至少要启动过一个 Claude Code 会话，才可能看到数据。如果面板看起来卡住了，请查看 视图 → 输出 → **Claude Context Panel**，然后依次执行 *Select Session Manually* → *Follow active tab again*。
+transcript 必须已存在：至少要启动过一个 Claude Code 会话，才可能看到数据。如果面板看起来卡住了，请查看 视图 → 输出 → **Claude Cockpit**，然后依次执行 *Select Session Manually* → *Follow active tab again*。
 
 ## 隐私
 

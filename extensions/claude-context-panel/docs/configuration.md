@@ -355,11 +355,11 @@ between the panel and a permanently blank state, so:
   `globalThis.acquireVsCodeApi`; there is no `acquireVsCodeApi_`.
 - The host runs a 3-second watchdog. If `ready` never arrives it starts
   refreshing anyway and logs `no ready handshake from webview` to the
-  *Claude Context Panel* output channel. A blank panel should always leave a
+  *Claude Cockpit* output channel. A blank panel should always leave a
   trace in that log — if it does not, the bug is elsewhere.
 
 If the panel appears stuck, check that log first (View → Output →
-"Claude Context Panel"), then run *Select Session Manually* → *Follow active
+"Claude Cockpit"), then run *Select Session Manually* → *Follow active
 tab again*.
 
 ## Plugins editor

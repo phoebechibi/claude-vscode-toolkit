@@ -1,4 +1,4 @@
-/* Claude Context Panel — Computer Use settings page.
+/* Claude Cockpit — Computer Use settings page.
  *
  * Three facts about Cua Driver, each reported by the driver itself:
  *   install      the version and path it answers `--version` with

@@ -1,4 +1,4 @@
-/** Shared types for the Claude Context Panel extension. */
+/** Shared types for the Claude Cockpit extension. */
 
 /** A session discovered on disk or via the tab tracker. */
 export interface SessionInfo {

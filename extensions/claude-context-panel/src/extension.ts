@@ -227,7 +227,7 @@ function notifyMissingClaudeExtension(context: vscode.ExtensionContext): void {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  const output = vscode.window.createOutputChannel("Claude Context Panel");
+  const output = vscode.window.createOutputChannel("Claude Cockpit");
   outputChannel = output;
   const log = (m: string) => {
     const line = `[${new Date().toISOString()}] ${m}`;
@@ -2899,7 +2899,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
     items.push({ label: "Follow active tab again", description: "", sessionId: "" });
 
     const pick = await vscode.window.showQuickPick(items, {
-      title: "Claude Context: select session",
+      title: "Claude Cockpit: select session",
       placeHolder: "Choose a session to monitor",
     });
     if (!pick) {
@@ -3058,7 +3058,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       // Say so out loud: a pin that looks like normal tracking is confusing,
       // and the user needs to know a tab switch will not change the panel.
       warnings.push(
-        "Pinned to this session. Use the list button in the panel title bar (or run 'Claude Context Panel: Select Session Manually' → 'Follow active tab again') to resume following tabs.",
+        "Pinned to this session. Use the list button in the panel title bar (or run 'Claude Cockpit: Select Session Manually' → 'Follow active tab again') to resume following tabs.",
       );
     } else {
       const res = await this.tracker.resolveActiveSession(cwd);
@@ -3660,7 +3660,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
 <link rel="stylesheet" href="${sharedUri}" />
 <link rel="stylesheet" href="${cssUri}" />
 <link rel="stylesheet" href="${sectionCssUri}" />
-<title>Claude Context</title>
+<title>Claude Cockpit</title>
 </head>
 <body>
   <div id="app" class="app">

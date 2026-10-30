@@ -1,4 +1,4 @@
-/* Claude Context Panel webview script.
+/* Claude Cockpit webview script.
  *
  * The extension host posts `{type:"snapshot", payload}` messages; this script
  * renders them. No framework, no network. Everything is built with DOM APIs and

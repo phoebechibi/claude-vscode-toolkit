@@ -1,8 +1,8 @@
 {
 	"name": "claude-context-panel",
-	"displayName": "Claude Context Panel",
-	"description": "Sidebar panel showing Claude Code context window usage, turn stats, context sources, memory files, workflow runs and background tasks. Follows the active Claude Code tab. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
-	"version": "0.24.1",
+	"displayName": "Claude Cockpit",
+	"description": "A cockpit for Claude Code: live context-window usage, turn stats and cost, subagents, workflow runs and background tasks, following the active tab. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
+	"version": "0.25.0",
 	"publisher": "phoebechibi",
 	"license": "MIT",
 	"author": {
@@ -22,6 +22,8 @@
 		"claude",
 		"claude code",
 		"anthropic",
+		"cockpit",
+		"dashboard",
 		"context window",
 		"token usage",
 		"cost tracking",
@@ -47,7 +49,7 @@
 			"activitybar": [
 				{
 					"id": "claudeContextPanel",
-					"title": "Claude Ctx",
+					"title": "Claude Cockpit",
 					"icon": "media/icon.svg"
 				},
 				{
@@ -63,7 +65,7 @@
 					"type": "webview",
 					"id": "claudeContextPanelView",
 					"name": "Context",
-					"contextualTitle": "Claude Context"
+					"contextualTitle": "Claude Cockpit"
 				}
 			],
 			"claudeCustomizePanel": [
@@ -132,7 +134,7 @@
 			]
 		},
 		"configuration": {
-			"title": "Claude Context Panel",
+			"title": "Claude Cockpit",
 			"properties": {
 				"claudeContextPanel.refreshIntervalBusy": {
 					"type": "number",

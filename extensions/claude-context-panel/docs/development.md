@@ -16,13 +16,13 @@ Then either:
 
 ```bash
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
-  --install-extension claude-context-panel-0.20.6.vsix
+  --install-extension claude-context-panel-0.25.0.vsix
 ```
 
 or open the project folder in VS Code and press `F5` to launch an Extension
 Development Host.
 
-The panel appears in the activity bar as **Claude Ctx**.
+The panel appears in the activity bar as **Claude Cockpit**.
 
 
 ## Development notes
@@ -61,4 +61,4 @@ walking out of a file that is otherwise about token counts.
 opened read-only in place and never modified; the editor's short write-lock is
 tolerated by retrying.
 
-Output is logged to the **Claude Context Panel** output channel.
+Output is logged to the **Claude Cockpit** output channel.

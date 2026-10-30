@@ -1,4 +1,4 @@
-/* Claude Context Panel — Token Usage page.
+/* Claude Cockpit — Token Usage page.
  *
  * The extension host posts `{type:"snapshot", payload}`; this script renders
  * it with DOM APIs and textContent only. No framework, no network.

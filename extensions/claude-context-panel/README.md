@@ -1,10 +1,14 @@
-# Claude Context Panel
+# Claude Cockpit
 
 **English** | [简体中文](README.zh-CN.md)
 
-A VS Code sidebar for Claude Code: see where the context window goes, what each
-turn actually cost, and what the session has loaded — and edit the subagents,
-skills, MCP servers, hooks, slash commands and plugins behind it.
+A VS Code cockpit for Claude Code: see where the context window goes, what each
+turn actually cost, which agents and processes are running, and what the session
+has loaded — and edit the subagents, skills, MCP servers, hooks, slash commands
+and plugins behind it.
+
+*Formerly **Claude Context Panel**. The extension id, command ids and settings
+keys are unchanged, so existing installs keep working.*
 
 > This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
@@ -17,7 +21,7 @@ Two activity-bar entries:
 
 | View | What it is |
 |---|---|
-| **Claude Ctx** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
+| **Claude Cockpit** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
 | **Claude Customize** | A launcher for the configuration editor (Agents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use page. They open in their own editor tabs, not in the sidebar, and nothing opens by itself |
 
 The Context view follows the active Claude Code tab, so switching tabs switches
@@ -58,7 +62,7 @@ rather than a confident `0`.
 The status bar carries a brief of **today in the active workspace**: total
 tokens and, when a price is known, the estimated cost. Its tooltip names the
 project and adds the input/output/cache split, requests, sessions, models and
-cache hit rate. Clicking it — or running `Claude Context Panel: Open Token
+cache hit rate. Clicking it — or running `Claude Cockpit: Open Token
 Usage` from the Command Palette — opens a machine-wide editor page:
 
 | Block | What it shows |
@@ -144,12 +148,12 @@ conflicting toggle.
 | Entry | Command |
 |---|---|
 | Claude Customize (activity bar) | Launcher: Agents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use opens the driver settings page |
-| Palette only | `Claude Context Panel: Edit Subagents` |
-| Palette only | `Claude Context Panel: Edit Skills` |
-| Palette only | `Claude Context Panel: Edit MCP Servers` |
-| Palette only | `Claude Context Panel: Edit Hooks` |
-| Palette only | `Claude Context Panel: Edit Commands` |
-| Palette only | `Claude Context Panel: Edit Plugins` |
+| Palette only | `Claude Cockpit: Edit Subagents` |
+| Palette only | `Claude Cockpit: Edit Skills` |
+| Palette only | `Claude Cockpit: Edit MCP Servers` |
+| Palette only | `Claude Cockpit: Edit Hooks` |
+| Palette only | `Claude Cockpit: Edit Commands` |
+| Palette only | `Claude Cockpit: Edit Plugins` |
 
 The editor details — scopes, frontmatter, tool pickers, plugin state and the
 webview handshake — are in [configuration.md](docs/configuration.md). Pricing
@@ -159,7 +163,7 @@ are in [limitations.md](docs/limitations.md).
 
 ## Install and requirements
 
-From the Marketplace, search for **Claude Context Panel**, or:
+From the Marketplace, search for **Claude Cockpit**, or:
 
 ```bash
 code --install-extension phoebechibi.claude-context-panel
@@ -172,12 +176,12 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.20.6.vsix
+npm run package        # produces claude-context-panel-0.25.0.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,
 or open the extension folder in VS Code and press `F5` to launch an Extension
-Development Host. The panel appears in the activity bar as **Claude Ctx**.
+Development Host. The panel appears in the activity bar as **Claude Cockpit**.
 
 Requirements:
 
@@ -192,7 +196,7 @@ Requirements:
 
 The transcript must exist: start at least one Claude Code session before
 expecting numbers. If the panel looks stuck, check View → Output → **Claude
-Context Panel**, then run *Select Session Manually* → *Follow active tab again*.
+Cockpit**, then run *Select Session Manually* → *Follow active tab again*.
 
 ## Privacy
 
