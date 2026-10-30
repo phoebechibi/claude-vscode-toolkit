@@ -98,6 +98,16 @@ import type {
   SessionSignal,
   WorkflowRun,
 } from "./types";
+import {
+  CUA_DOCS_URL,
+  CUA_INSTALL_COMMAND,
+  disableCua,
+  enableCua,
+  findCuaDriver,
+  privacyPaneUrl,
+  readCuaState,
+  type CuaState,
+} from "./computer-use";
 import { readAgentTranscript, readMemory, readWorkflows, type AgentTranscript } from "./knowledge";
 // The Context panel needs only the workflow/background signals out of a
 // transcript, so it parses increments directly rather than going through
@@ -2051,6 +2061,243 @@ class PluginEditor {
 }
 
 /**
+ * The Computer Use settings page.
+ *
+ * It is a settings surface, not a data panel: three independent facts about
+ * Cua Driver (is it installed, does it hold the two macOS grants, is it wired
+ * into Claude Code) and the actions that change them. Everything the page
+ * reports comes from the driver itself — the version from `--version`, the
+ * grants from `permissions status --json` through its daemon — so the page
+ * can never disagree with the tool the agent will actually call.
+ *
+ * Actions that need a terminal (the installer, which is a network download and
+ * prints its own progress, and `permissions grant`, which waits for the user
+ * to flip switches in System Settings) are handed to one. Nothing is executed
+ * silently in the extension host, and no grant is ever toggled by this code.
+ */
+class ComputerUseEditor {
+  private static current: ComputerUseEditor | null = null;
+
+  private busy: string | null = null;
+  private flash: { text: string; tone: "ok" | "error" } | null = null;
+  private disposed = false;
+  private flashTimer: NodeJS.Timeout | null = null;
+
+  static open(context: vscode.ExtensionContext): void {
+    const existing = ComputerUseEditor.current;
+    if (existing) {
+      existing.panel.reveal();
+      void existing.pushState();
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      "claudeComputerUse",
+      "Claude Computer Use",
+      vscode.ViewColumn.Active,
+      { enableScripts: true, retainContextWhenHidden: true },
+    );
+    const editor = new ComputerUseEditor(context, panel);
+    ComputerUseEditor.current = editor;
+    void editor.pushState();
+  }
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly panel: vscode.WebviewPanel,
+  ) {
+    this.panel.webview.html = this.renderShell();
+    this.panel.webview.onDidReceiveMessage((msg) => void this.handle(msg));
+    this.panel.onDidDispose(() => {
+      this.disposed = true;
+      if (this.flashTimer) {
+        clearTimeout(this.flashTimer);
+      }
+      if (ComputerUseEditor.current === this) {
+        ComputerUseEditor.current = null;
+      }
+    });
+  }
+
+  private workspaceCwd(): string {
+    return (
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
+      process.env.HOME ??
+      "/"
+    );
+  }
+
+  private renderShell(): string {
+    const nonce = nonceOf();
+    const webview = this.panel.webview;
+    const base = vscode.Uri.joinPath(this.context.extensionUri, "media");
+    const cssUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(base, "computer-use.css"),
+    );
+    const jsUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(base, "computer-use.js"),
+    );
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
+<link rel="stylesheet" href="${cssUri}" />
+<title>Computer Use</title>
+</head>
+<body>
+  <div id="app" class="page"><div class="empty">Loading…</div></div>
+  <script nonce="${nonce}" src="${jsUri}"></script>
+</body>
+</html>`;
+  }
+
+  private async pushState(): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    let state: CuaState;
+    try {
+      state = await readCuaState(this.workspaceCwd());
+    } catch (e) {
+      void this.panel.webview.postMessage({
+        type: "stateError",
+        message: (e as Error).message,
+      });
+      return;
+    }
+    if (this.disposed) {
+      return;
+    }
+    void this.panel.webview.postMessage({
+      type: "state",
+      platform: state.platform,
+      installed: state.installed,
+      permissions: state.permissions,
+      enabled: state.mcp.present && state.mcp.enabled,
+      present: state.mcp.present,
+      skillLinked: state.skillLinked,
+      busy: this.busy,
+      flash: this.flash,
+    });
+  }
+
+  private setFlash(text: string, tone: "ok" | "error"): void {
+    this.flash = { text, tone };
+    this.pushState();
+    if (this.flashTimer) {
+      clearTimeout(this.flashTimer);
+    }
+    this.flashTimer = setTimeout(() => {
+      this.flash = null;
+      void this.pushState();
+    }, 8000);
+  }
+
+  private async handle(msg: any): Promise<void> {
+    if (!msg || typeof msg !== "object") {
+      return;
+    }
+    try {
+      switch (msg.type) {
+        case "ready":
+        case "refresh":
+          void this.pushState();
+          break;
+
+        case "setEnabled": {
+          const enabled = msg.enabled === true;
+          this.busy = enabled ? "enable" : "disable";
+          void this.pushState();
+          try {
+            const text = enabled
+              ? await enableCua(this.workspaceCwd())
+              : disableCua(this.workspaceCwd());
+            this.setFlash(text, "ok");
+          } catch (e) {
+            this.setFlash((e as Error).message, "error");
+          } finally {
+            this.busy = null;
+            void this.pushState();
+          }
+          break;
+        }
+
+        case "installDriver": {
+          const approval = await vscode.window.showWarningMessage(
+            "Install Cua Driver?",
+            {
+              modal: true,
+              detail:
+                "Runs the official installer in a terminal. It downloads " +
+                "CuaDriver.app, and macOS will then ask you to grant it " +
+                "Accessibility and Screen Recording — a driver holding those " +
+                "can operate any app on this Mac.",
+            },
+            "Install",
+          );
+          if (approval !== "Install") {
+            return;
+          }
+          const terminal = vscode.window.createTerminal({
+            name: "Install Cua Driver",
+          });
+          terminal.show();
+          terminal.sendText(CUA_INSTALL_COMMAND, true);
+          this.setFlash(
+            "Installer started in a terminal. Press Refresh when it finishes.",
+            "ok",
+          );
+          break;
+        }
+
+        case "grantPermissions": {
+          const bin = findCuaDriver();
+          if (!bin) {
+            this.setFlash("Cua Driver is not installed yet.", "error");
+            return;
+          }
+          const terminal = vscode.window.createTerminal({
+            name: "Cua permissions",
+          });
+          terminal.show();
+          // The command keeps running while the user flips the switches; the
+          // panel stays honest by only reporting what the next read says.
+          terminal.sendText(
+            `'${bin.replace(/'/g, `'\\''`)}' permissions grant`,
+            true,
+          );
+          this.setFlash(
+            "Approve Cua Driver in System Settings, then press Refresh.",
+            "ok",
+          );
+          break;
+        }
+
+        case "openPrivacySettings": {
+          const pane =
+            msg.pane === "screen-recording"
+              ? "screen-recording"
+              : "accessibility";
+          await vscode.env.openExternal(vscode.Uri.parse(privacyPaneUrl(pane)));
+          break;
+        }
+
+        case "openDocs":
+          await vscode.env.openExternal(vscode.Uri.parse(CUA_DOCS_URL));
+          break;
+
+        default:
+          break;
+      }
+    } catch (e) {
+      this.setFlash((e as Error).message, "error");
+    }
+  }
+}
+
+/**
  * The "Claude Customize" activity-bar launcher.
  *
  * VS Code always renders a view when its container icon is clicked, and there
@@ -2071,10 +2318,16 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
       if (msg?.type !== "open") {
         return;
       }
-      // Plugins is its own editor panel with Plugins/Marketplace tabs; the
-      // other five share the configuration editor.
+      // Plugins is its own editor panel with Plugins/Marketplace tabs;
+      // Computer Use is a settings page for an external driver rather than a
+      // Claude Code config file; the other five share the configuration
+      // editor.
       if (msg.mode === "plugins") {
         PluginEditor.open(this.context);
+        return;
+      }
+      if (msg.mode === "computer-use") {
+        ComputerUseEditor.open(this.context);
         return;
       }
       ConfigEditor.open(this.context, configModeOf(msg.mode));
@@ -2124,6 +2377,10 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
       <button class="item" data-mode="plugins">
         <span class="item-title">Plugins</span>
         <span class="item-desc">Installed plugins and marketplace catalogues</span>
+      </button>
+      <button class="item" data-mode="computer-use">
+        <span class="item-title">Computer Use</span>
+        <span class="item-desc">Let an agent drive macOS apps in the background with Cua Driver</span>
       </button>
     </div>
     <p class="hint">Closing the editor leaves this launcher here.</p>

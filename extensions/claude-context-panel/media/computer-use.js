@@ -1,0 +1,391 @@
+/* Claude Context Panel — Computer Use settings page.
+ *
+ * Three facts about Cua Driver, each reported by the driver itself:
+ *   install      the version and path it answers `--version` with
+ *   permissions  Accessibility / Screen Recording, read through its daemon
+ *   wiring       the `cua-computer-use` MCP server and the agent skill pack
+ *
+ * host -> webview : { type: "state", platform, installed, permissions,
+ *                     enabled, present, skillLinked, busy, flash }
+ *                   { type: "stateError", message }
+ * webview -> host : { type: "ready" | "refresh" | "setEnabled" |
+ *                     "installDriver" | "grantPermissions" |
+ *                     "openPrivacySettings" | "openDocs" }
+ */
+(function () {
+  "use strict";
+
+  var app = document.getElementById("app");
+  var state = {
+    platform: "",
+    installed: null, // { path, version }
+    permissions: {
+      accessibility: null,
+      screenRecording: null,
+      directCapture: null,
+      error: "",
+    },
+    enabled: false,
+    present: false,
+    skillLinked: false,
+    busy: null, // "enable" | "disable"
+    flash: null, // { text, tone: "ok" | "error" }
+  };
+
+  var api = (function () {
+    try {
+      if (typeof acquireVsCodeApi === "function") {
+        return acquireVsCodeApi();
+      }
+    } catch (e) {
+      /* fall through */
+    }
+    return { postMessage: function () {} };
+  })();
+
+  api.postMessage({ type: "ready" });
+
+  window.addEventListener("message", function (event) {
+    var msg = event.data;
+    if (!msg || typeof msg !== "object") {
+      return;
+    }
+    if (msg.type === "state") {
+      state.platform = msg.platform || "";
+      state.installed = msg.installed || null;
+      state.permissions = msg.permissions || state.permissions;
+      state.enabled = !!msg.enabled;
+      state.present = !!msg.present;
+      state.skillLinked = !!msg.skillLinked;
+      state.busy = msg.busy || null;
+      state.flash = msg.flash || null;
+      render();
+    } else if (msg.type === "stateError") {
+      app.textContent = "";
+      app.appendChild(el("div", "notice", "Error: " + (msg.message || "")));
+    }
+  });
+
+  function post(m) {
+    api.postMessage(m);
+  }
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) {
+      n.className = cls;
+    }
+    if (text !== undefined && text !== null) {
+      n.textContent = String(text);
+    }
+    return n;
+  }
+
+  // ---------- rows ----------
+
+  /** A card row: text on the left, one control on the right. */
+  function row(title, desc, control, extraClass) {
+    var r = el("div", "row" + (extraClass ? " " + extraClass : ""));
+    var text = el("div", "row-text");
+    text.appendChild(el("div", "row-title", title));
+    if (desc) {
+      text.appendChild(el("div", "row-desc", desc));
+    }
+    r.appendChild(text);
+    if (control) {
+      r.appendChild(control);
+    }
+    return r;
+  }
+
+  function pill(text, tone, onClick, title) {
+    var tag = onClick ? "button" : "span";
+    var p = el(tag, "pill " + (tone || ""));
+    if (onClick) {
+      p.type = "button";
+      p.addEventListener("click", onClick);
+    }
+    if (title) {
+      p.title = title;
+    }
+    var dot = el("span", "dot");
+    p.appendChild(dot);
+    p.appendChild(el("span", null, text));
+    return p;
+  }
+
+  function button(label, onClick, opts) {
+    var b = el("button", "btn" + (opts && opts.primary ? " primary" : ""));
+    b.type = "button";
+    b.textContent = label;
+    if (opts && opts.title) {
+      b.title = opts.title;
+    }
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function link(label, onClick, title) {
+    var b = el("button", "link");
+    b.type = "button";
+    b.textContent = label;
+    if (title) {
+      b.title = title;
+    }
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function toggle(on, disabled, title) {
+    var b = el("button", "switch" + (on ? " on" : ""));
+    b.type = "button";
+    b.setAttribute("role", "switch");
+    b.setAttribute("aria-checked", on ? "true" : "false");
+    b.setAttribute("aria-label", title || "Enable Computer Use");
+    if (title) {
+      b.title = title;
+    }
+    b.disabled = !!disabled;
+    b.addEventListener("click", function () {
+      if (b.disabled) {
+        return;
+      }
+      post({ type: "setEnabled", enabled: !on });
+    });
+    return b;
+  }
+
+  // ---------- sections ----------
+
+  function enableSection() {
+    var card = el("section", "card");
+    var installed = !!state.installed;
+    var busy = state.busy === "enable" || state.busy === "disable";
+    var desc = "Turning this on registers the cua-computer-use MCP server with "
+      + "Claude Code and installs the Cua Driver skill pack.";
+    if (!installed) {
+      desc = "Install Cua Driver first — without the binary there is nothing "
+        + "for the MCP server to start.";
+    } else if (busy) {
+      desc = state.busy === "enable" ? "Enabling…" : "Disabling…";
+    } else if (state.enabled && !state.present) {
+      desc = "The toggle is on but no user-level server definition was found.";
+    }
+    card.appendChild(
+      row(
+        "Enable Computer Use",
+        desc,
+        toggle(state.enabled, !installed || busy, "Enable Computer Use"),
+      ),
+    );
+    return card;
+  }
+
+  /** One grant row: the pill is the action when the grant is missing. */
+  function permissionRow(title, desc, value, pane, paneLabel) {
+    var control;
+    if (value === true) {
+      control = pill("Granted", "ok", null, "Granted through the CuaDriver daemon");
+    } else if (value === false) {
+      control = pill(
+        "Grant",
+        "warn",
+        function () {
+          post({ type: "grantPermissions" });
+        },
+        "Runs \"cua-driver permissions grant\" in a terminal — the macOS dialogs " +
+          "then name Cua Driver, not VS Code",
+      );
+    } else {
+      control = pill(
+        "Unknown",
+        "unknown",
+        function () {
+          post({ type: "refresh" });
+        },
+        "The driver's daemon has not reported yet; click to check again",
+      );
+    }
+    var r = row(title, desc, control);
+    // A second, quieter way in for users who prefer the Settings pane. A
+    // granted row gets no link: the row already answered the question, and a
+    // permanent "System Settings" under it reads like an unfinished step.
+    if (value !== true) {
+      var actions = el("div", "row-actions");
+      actions.appendChild(
+        link(
+          paneLabel,
+          function () {
+            post({ type: "openPrivacySettings", pane: pane });
+          },
+          "Open this pane in System Settings",
+        ),
+      );
+      r.querySelector(".row-text").appendChild(actions);
+    }
+    return r;
+  }
+
+  function permissionsSection() {
+    var group = el("section", "card group");
+    if (state.platform !== "darwin") {
+      group.appendChild(
+        row(
+          "Permissions",
+          "Accessibility and Screen Recording are macOS grants. On this system "
+            + "the driver asks the OS directly; there is nothing to grant here.",
+          null,
+          "muted-row",
+        ),
+      );
+      return group;
+    }
+    group.appendChild(
+      permissionRow(
+        "Accessibility",
+        "Read/drive UI elements + synthesize input",
+        state.permissions.accessibility,
+        "accessibility",
+        "System Settings",
+      ),
+    );
+    group.appendChild(
+      permissionRow(
+        "Screen Recording",
+        "Capture the screen",
+        state.permissions.screenRecording,
+        "screen-recording",
+        "System Settings",
+      ),
+    );
+    if (state.permissions.error) {
+      var note = el("div", "card-note", state.permissions.error);
+      group.appendChild(note);
+    }
+    return group;
+  }
+
+  function driverSection() {
+    var group = el("section", "card group");
+    var installed = state.installed;
+    var right;
+    if (installed) {
+      right = el("div", "row-actions");
+      right.appendChild(pill("v" + installed.version, "ok"));
+      right.appendChild(
+        button(
+          "Reinstall",
+          function () {
+            post({ type: "installDriver" });
+          },
+          {
+            title: "Runs the official installer in a terminal; it also upgrades",
+          },
+        ),
+      );
+    } else {
+      right = el("div", "row-actions");
+      right.appendChild(pill("Not installed", "off"));
+      right.appendChild(
+        button(
+          "Install",
+          function () {
+            post({ type: "installDriver" });
+          },
+          {
+            primary: true,
+            title: "Runs the official installer in a terminal",
+          },
+        ),
+      );
+    }
+    group.appendChild(
+      row(
+        "Cua Driver",
+        installed
+          ? installed.path
+          : "Background driver for macOS app control. Installs CuaDriver.app, "
+            + "which holds its own Accessibility and Screen Recording grants.",
+        right,
+        "path-row",
+      ),
+    );
+    group.appendChild(
+      row(
+        "Skill pack",
+        "Teaches the agent the driver's own workflow: snapshot, act on an "
+          + "element token, verify from fresh state.",
+        pill(
+          state.skillLinked ? "Installed" : "Not installed",
+          state.skillLinked ? "ok" : "off",
+          state.skillLinked ? null : function () {
+            post({ type: "setEnabled", enabled: true });
+          },
+          state.skillLinked
+            ? ""
+            : "Prefers a skill pack from the driver's releases",
+        ),
+      ),
+    );
+    return group;
+  }
+
+  function footer() {
+    var f = el("div", "footer");
+    f.appendChild(
+      link(
+        "Cua Driver docs",
+        function () {
+          post({ type: "openDocs" });
+        },
+        "https://cua.ai/docs/cua-driver",
+      ),
+    );
+    f.appendChild(el("span", "sep", "·"));
+    f.appendChild(
+      el(
+        "span",
+        "hint",
+        "Claude Code reads MCP configuration when a session starts; open a new "
+          + "conversation to see the tools.",
+      ),
+    );
+    return f;
+  }
+
+  function flashBar() {
+    if (!state.flash) {
+      return null;
+    }
+    var f = el("div", "flash " + (state.flash.tone || ""));
+    f.textContent = state.flash.text;
+    return f;
+  }
+
+  // ---------- render ----------
+
+  function render() {
+    var scroll = window.scrollY;
+    app.textContent = "";
+    app.appendChild(el("h1", "title", "Computer Use"));
+    app.appendChild(
+      el(
+        "p",
+        "subtitle",
+        "An agent can click, type and read in apps you are not looking at — "
+          + "your pointer and focus stay yours.",
+      ),
+    );
+    var flash = flashBar();
+    if (flash) {
+      app.appendChild(flash);
+    }
+    app.appendChild(enableSection());
+    app.appendChild(permissionsSection());
+    app.appendChild(driverSection());
+    app.appendChild(footer());
+    window.scrollTo(0, scroll);
+  }
+
+  render();
+})();

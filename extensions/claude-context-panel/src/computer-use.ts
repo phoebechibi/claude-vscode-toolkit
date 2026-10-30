@@ -1,0 +1,281 @@
+import * as fs from "fs";
+import * as path from "path";
+import { execFile } from "child_process";
+import { claudeHomeDir } from "./config";
+import {
+  deleteMcpServer,
+  listMcpServers,
+  saveMcpServer,
+  setMcpEnabled,
+} from "./mcp-config";
+
+/**
+ * Reading and writing the state of Cua Driver — the background computer-use
+ * server that lets an agent drive macOS apps without taking the pointer.
+ *
+ * Three independent things are reported, and they fail independently:
+ *
+ *   install      the binary, found in the two places the installer puts it
+ *   permissions  Accessibility and Screen Recording, read through the
+ *                driver's own daemon so the answer carries ITS TCC identity
+ *                (`com.trycua.driver`) rather than VS Code's
+ *   wiring       the `cua-computer-use` MCP server in ~/.claude.json plus the
+ *                agent skill pack
+ *
+ * The driver owns the install and the grants; this module never grants them
+ * itself. It asks the driver (`permissions grant`, which routes through
+ * LaunchServices so the macOS dialogs name Cua Driver) or opens the matching
+ * System Settings pane, and leaves the click to the user.
+ */
+
+/** The MCP server name written to ~/.claude.json. */
+export const CUA_SERVER_NAME = "cua-computer-use";
+
+/** Canonical installer, which also upgrades an existing install. */
+export const CUA_INSTALL_COMMAND =
+  "curl -fsSL https://cua.ai/driver/install.sh | bash";
+
+export const CUA_DOCS_URL = "https://cua.ai/docs/cua-driver";
+
+export interface CuaInstall {
+  /** Absolute path to the executable actually run. */
+  path: string;
+  version: string;
+}
+
+/**
+ * Grants as the driver reports them. `null` means "could not be read": no
+ * daemon is running yet, or the probe failed. It is deliberately not folded
+ * into `false` — "unknown" and "denied" need different advice.
+ */
+export interface CuaPermissions {
+  accessibility: boolean | null;
+  screenRecording: boolean | null;
+  /** `verified`, `not_checked`, or null when the payload was unreadable. */
+  directCapture: string | null;
+  /** Empty when the probe succeeded. */
+  error: string;
+}
+
+export interface CuaState {
+  installed: CuaInstall | null;
+  permissions: CuaPermissions;
+  mcp: { present: boolean; enabled: boolean };
+  /** Whether Claude Code's skills directory has the driver's skill pack. */
+  skillLinked: boolean;
+  /** macOS is the only platform with TCC grants to show. */
+  platform: NodeJS.Platform;
+}
+
+function isExecutable(p: string): boolean {
+  try {
+    fs.accessSync(p, fs.constants.X_OK);
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The installed driver, in the order the installer creates it.
+ *
+ * `/Applications/CuaDriver.app` is the real subject: its embedded binary is
+ * what holds the TCC grant, and the `~/.local/bin` entry is a symlink to it.
+ * A PATH copy is accepted last so a Homebrew or manual install still works.
+ */
+export function findCuaDriver(): string | null {
+  const candidates = [
+    "/Applications/CuaDriver.app/Contents/MacOS/cua-driver",
+    path.join(process.env.HOME ?? "", ".local", "bin", "cua-driver"),
+  ];
+  if (process.platform === "win32") {
+    const local = process.env.LOCALAPPDATA;
+    if (local) {
+      candidates.unshift(path.join(local, "Programs", "CuaDriver", "cua-driver.exe"));
+    }
+  }
+  for (const p of candidates) {
+    if (p && isExecutable(p)) {
+      return p;
+    }
+  }
+  const dirs = (process.env.PATH ?? "").split(path.delimiter);
+  const exe = process.platform === "win32" ? "cua-driver.exe" : "cua-driver";
+  for (const dir of dirs) {
+    if (!dir) {
+      continue;
+    }
+    const p = path.join(dir, exe);
+    if (isExecutable(p)) {
+      return p;
+    }
+  }
+  return null;
+}
+
+/** Run the driver with a hard timeout; resolves with stdout, rejects with a
+ *  message that is safe to show (the CLI's own stderr is usually the answer). */
+function run(bin: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      bin,
+      args,
+      { encoding: "utf8", timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        if (error) {
+          const detail = String(stderr || stdout || "").trim();
+          reject(new Error(detail || error.message));
+          return;
+        }
+        resolve(String(stdout));
+      },
+    );
+  });
+}
+
+function versionOf(bin: string): Promise<string> {
+  return run(bin, ["--version"], 10_000).then((out) => {
+    const m = /cua-driver\s+(\S+)/i.exec(out);
+    return m ? m[1] : out.trim().split(/\s+/).pop() || "";
+  });
+}
+
+/**
+ * Grants, read through the driver's daemon.
+ *
+ * `permissions status` is read-only and never prompts, so it is safe to call
+ * on every panel refresh. When no daemon is up it answers `unknown` instead of
+ * reporting the terminal's own grants (JSON nulls here), which is exactly the
+ * distinction the panel needs to avoid telling the user to re-grant a working
+ * install.
+ */
+async function permissionsOf(bin: string): Promise<CuaPermissions> {
+  const unknown: CuaPermissions = {
+    accessibility: null,
+    screenRecording: null,
+    directCapture: null,
+    error: "",
+  };
+  if (process.platform !== "darwin") {
+    return unknown;
+  }
+  try {
+    const out = await run(bin, ["permissions", "status", "--json"], 20_000);
+    const d = JSON.parse(out) as Record<string, unknown>;
+    return {
+      accessibility:
+        typeof d.accessibility === "boolean" ? d.accessibility : null,
+      screenRecording:
+        typeof d.screen_recording === "boolean" ? d.screen_recording : null,
+      directCapture:
+        typeof d.direct_capture_status === "string"
+          ? d.direct_capture_status
+          : null,
+      error: "",
+    };
+  } catch (e) {
+    return { ...unknown, error: (e as Error).message };
+  }
+}
+
+/** The MCP entry Claude Code loads, looked up in the user tier only: this
+ *  panel writes one definition and must not fight a project's own copy. */
+function mcpState(cwd: string): { present: boolean; enabled: boolean } {
+  const entry = listMcpServers(cwd, "all").servers.find(
+    (s) => s.name === CUA_SERVER_NAME && s.scope === "user",
+  );
+  return { present: !!entry, enabled: !!entry?.enabled };
+}
+
+export async function readCuaState(cwd: string): Promise<CuaState> {
+  const bin = findCuaDriver();
+  const mcp = mcpState(cwd);
+  const skillLinked = fs.existsSync(
+    path.join(claudeHomeDir(), "skills", "cua-driver"),
+  );
+  if (!bin) {
+    return {
+      installed: null,
+      permissions: {
+        accessibility: null,
+        screenRecording: null,
+        directCapture: null,
+        error: "",
+      },
+      mcp,
+      skillLinked,
+      platform: process.platform,
+    };
+  }
+  const [version, permissions] = await Promise.all([
+    versionOf(bin).catch(() => ""),
+    permissionsOf(bin),
+  ]);
+  return {
+    installed: version ? { path: bin, version } : null,
+    permissions,
+    mcp,
+    skillLinked,
+    platform: process.platform,
+  };
+}
+
+/**
+ * Register the server with Claude Code, then install the skill pack.
+ *
+ * The MCP write is the switch that matters: without it the agent has no
+ * `cua-computer-use` tools at all. The skill pack is a behaviour guide layered
+ * on top, so a failed download is reported but does not undo the wiring.
+ *
+ * An existing entry is enabled rather than rewritten: it may point at a
+ * wrapper or pass flags this panel does not model, and `/mcp disable` is
+ * per-project while the user's own edit is not.
+ */
+export async function enableCua(cwd: string): Promise<string> {
+  const bin = findCuaDriver();
+  if (!bin) {
+    throw new Error("Cua Driver is not installed yet.");
+  }
+  const mcp = mcpState(cwd);
+  if (mcp.present) {
+    setMcpEnabled(cwd, CUA_SERVER_NAME, "user", true);
+  } else {
+    saveMcpServer(
+      cwd,
+      {
+        name: CUA_SERVER_NAME,
+        scope: "user",
+        transport: "stdio",
+        command: bin,
+        args: ["mcp"],
+      },
+      null,
+    );
+  }
+  try {
+    await run(bin, ["skills", "install"], 120_000);
+    return "Computer Use enabled — MCP server registered and skill pack installed.";
+  } catch (e) {
+    return (
+      "MCP server registered, but the skill pack did not install: " +
+      (e as Error).message
+    );
+  }
+}
+
+/** Remove the server definition outright. A project-scoped disable would look
+ *  like "off" in this panel while other projects still loaded it. */
+export function disableCua(cwd: string): string {
+  if (mcpState(cwd).present) {
+    deleteMcpServer(cwd, CUA_SERVER_NAME, "user");
+  }
+  return "Computer Use disabled — the MCP server was removed from ~/.claude.json.";
+}
+
+/** The System Settings pane for one grant. Deep links are documented by Apple
+ *  and stable across macOS versions; they only open the pane, never toggle. */
+export function privacyPaneUrl(grant: "accessibility" | "screen-recording"): string {
+  return grant === "accessibility"
+    ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    : "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+}

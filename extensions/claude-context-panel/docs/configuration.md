@@ -453,6 +453,40 @@ every install or marketplace add runs with `--scope user`.
 - Changes apply when a **new** session starts.
 
 
+## Computer Use page
+
+A settings page for [Cua Driver](https://cua.ai/docs/cua-driver), the
+background computer-use driver. It reports three independent things and never
+pretends one stands for another:
+
+- **Installation** — the binary is looked up at
+  `/Applications/CuaDriver.app/Contents/MacOS/cua-driver`, then
+  `~/.local/bin/cua-driver`, then `PATH`. The version comes from the binary's
+  own `--version`. Installing or reinstalling hands the official installer
+  (`curl -fsSL https://cua.ai/driver/install.sh | bash`) to a terminal, so the
+  download's progress stays visible and the extension never performs it
+  silently.
+- **Grants** — Accessibility and Screen Recording are read with
+  `cua-driver permissions status --json`, which answers through the driver's
+  daemon and therefore carries the driver's own TCC identity
+  (`com.trycua.driver`), not VS Code's. A grant macOS could not be read is
+  shown as *Unknown*, not as denied: a stopped daemon and a refused grant need
+  different advice. The **Grant** action runs `cua-driver permissions grant` in
+  a terminal — that command routes through LaunchServices so the macOS dialogs
+  name Cua Driver — and each row can also open its System Settings pane.
+- **Wiring** — the **Enable Computer Use** switch writes the
+  `cua-computer-use` MCP server (stdio, `cua-driver mcp`) into the user tier of
+  `~/.claude.json` and runs `cua-driver skills install`. Turning it off removes
+  the definition rather than writing a project-scoped disable: this page speaks
+  for the machine, and an entry that other projects still load would render
+  "off" misleadingly. (The MCP tab's per-server switch keeps its per-project
+  semantics.) A failed skill download is reported and does not undo the MCP
+  write.
+
+Claude Code reads MCP configuration when a session starts, so the tools appear
+in a new conversation. The composer button that would surface Computer Use
+inside the chat is not part of this page.
+
 ## Settings
 
 | Setting | Default | Meaning |

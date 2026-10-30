@@ -18,7 +18,7 @@ Two activity-bar entries:
 | View | What it is |
 |---|---|
 | **Claude Ctx** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
-| **Claude Customize** | A launcher for the configuration editor (Agents / Skills / MCP / Hooks / Commands) and the plugin editor (Plugins / Marketplace). Both editors open in their own editor tabs, not in the sidebar, and nothing opens by itself |
+| **Claude Customize** | A launcher for the configuration editor (Agents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use page. They open in their own editor tabs, not in the sidebar, and nothing opens by itself |
 
 The Context view follows the active Claude Code tab, so switching tabs switches
 the data.
@@ -126,9 +126,21 @@ installed plugin that declares `userConfig` also gets a Configuration card at
 the bottom, where its values are edited and saved to the user settings file
 (Claude Code reads plugin options from that tier only).
 
+The **Computer Use** page is a settings surface for
+[Cua Driver](https://cua.ai/docs/cua-driver), the background driver that lets
+an agent drive macOS apps without moving your pointer or stealing focus. One
+switch registers the `cua-computer-use` MCP server in `~/.claude.json` and
+installs the driver's skill pack; the two macOS grants — Accessibility and
+Screen Recording — are reported as the driver's daemon sees them, so the page
+cannot disagree with the tool the agent will actually call. Installing the
+driver and granting permissions both hand a command to a terminal (the
+installer prints its own progress; the grant command waits for you in System
+Settings) — nothing is downloaded or granted silently. The page also opens the
+matching System Settings pane and reports the installed version and path.
+
 | Entry | Command |
 |---|---|
-| Claude Customize (activity bar) | Launcher: Agents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor |
+| Claude Customize (activity bar) | Launcher: Agents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use opens the driver settings page |
 | Palette only | `Claude Context Panel: Edit Subagents` |
 | Palette only | `Claude Context Panel: Edit Skills` |
 | Palette only | `Claude Context Panel: Edit MCP Servers` |

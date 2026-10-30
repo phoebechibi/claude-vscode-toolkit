@@ -1,0 +1,315 @@
+/* Claude Context Panel — Computer Use settings page.
+ *
+ * A settings surface, not a data view: a title, three cards and a footer. It
+ * reads as the editor's own surface in every theme, so everything here comes
+ * from --vscode-* tokens; the rgba fallbacks only cover a host that omits one.
+ */
+
+:root {
+  --border: var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  --muted: var(--vscode-descriptionForeground, #8a8a8a);
+  --fg: var(--vscode-foreground, #cccccc);
+  --accent: var(--vscode-textLink-foreground, #4daafc);
+  --card-bg: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.06));
+  --pill-bg: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.14));
+  --ok: var(--vscode-charts-green, #3fb950);
+  --warn: var(--vscode-charts-orange, #d18616);
+  --hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  color: var(--fg);
+  background: var(--vscode-editor-background, transparent);
+  line-height: 1.5;
+}
+
+.page {
+  max-width: 760px;
+  padding: 22px 26px 40px;
+}
+
+.title {
+  margin: 0 0 2px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.subtitle {
+  margin: 0 0 20px;
+  color: var(--muted);
+}
+
+/* ---------- cards ---------- */
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-bg);
+  margin-bottom: 14px;
+  overflow: hidden;
+}
+
+.card.group > .row + .row {
+  border-top: 1px solid var(--border);
+}
+
+.card-note {
+  padding: 8px 14px 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  border-top: 1px solid var(--border);
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 13px 14px;
+}
+
+.row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.row-title {
+  font-weight: 600;
+}
+
+.row-desc {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The installed path is a long unbreakable string; keep it inside the card. */
+.path-row .row-desc {
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+.row.muted-row {
+  color: var(--muted);
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.row > .row-actions,
+.row > .pill {
+  margin-top: 1px;
+}
+
+.row-text .row-actions {
+  margin-top: 6px;
+  gap: 10px;
+}
+
+/* ---------- switch ---------- */
+
+.switch {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--vscode-input-background, rgba(128, 128, 128, 0.35));
+  cursor: pointer;
+  flex: 0 0 auto;
+  margin-top: 1px;
+  padding: 0;
+  transition: background 0.15s ease;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--vscode-button-foreground, #fff);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+
+.switch.on {
+  background: var(--vscode-button-background, #0e639c);
+  border-color: transparent;
+}
+
+.switch.on::after {
+  transform: translateX(16px);
+}
+
+.switch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.switch:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- status pills ---------- */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: none;
+  border-radius: 6px;
+  background: var(--pill-bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+button.pill {
+  cursor: pointer;
+}
+
+button.pill:hover {
+  background: var(--hover);
+}
+
+.pill .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: 0 0 auto;
+}
+
+.pill.ok .dot {
+  background: var(--ok);
+}
+
+.pill.warn {
+  color: var(--accent);
+}
+
+.pill.warn .dot {
+  background: var(--warn);
+}
+
+/* Unknown: a hollow dot, so it does not read as "denied". */
+.pill.unknown .dot {
+  background: transparent;
+  border: 1.5px solid var(--muted);
+}
+
+.pill.off .dot {
+  background: transparent;
+  border: 1.5px solid var(--border);
+}
+
+/* ---------- buttons and links ---------- */
+
+.btn {
+  padding: 3px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn:hover {
+  background: var(--hover);
+}
+
+.btn.primary {
+  background: var(--vscode-button-background, #0e639c);
+  border-color: transparent;
+  color: var(--vscode-button-foreground, #fff);
+}
+
+.btn.primary:hover {
+  background: var(--vscode-button-hoverBackground, #1177bb);
+}
+
+.btn:focus-visible,
+.link:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+/* ---------- flash and footer ---------- */
+
+.flash {
+  margin-bottom: 14px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  font-size: 12px;
+}
+
+.flash.error {
+  border-color: var(--vscode-inputValidation-errorBorder, var(--border));
+  background: var(--vscode-inputValidation-errorBackground, var(--card-bg));
+}
+
+.footer {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.footer .sep {
+  color: var(--muted);
+}
+
+.footer .hint {
+  font-size: 11.5px;
+}
+
+.empty,
+.notice {
+  padding: 18px;
+  color: var(--muted);
+}

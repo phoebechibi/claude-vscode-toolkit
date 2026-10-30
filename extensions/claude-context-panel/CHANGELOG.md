@@ -4,6 +4,22 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-10-30
+
+### Added
+
+- **Computer Use settings page in the Customize launcher.** One switch
+  registers the `cua-computer-use` MCP server in `~/.claude.json` and installs
+  Cua Driver's skill pack; turning it off removes the user-scope definition, so
+  "off" means off in every project. The page reports the installed version and
+  path, and the Accessibility and Screen Recording grants exactly as the
+  driver's daemon reports them (`cua-driver permissions status --json`) —
+  including *Unknown* when no daemon is running, which is not the same as
+  denied. Installing the driver and granting permissions hand a terminal the
+  official commands, so nothing is downloaded or granted silently; each grant
+  row also opens its System Settings pane. The composer button for Computer Use
+  is not included.
+
 ## [0.23.0] - 2026-10-30
 
 ### Changed
