@@ -5,6 +5,14 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-10-31
+
+### Fixed
+
+- Closing one session tab no longer closes others. Closing a tab makes VS Code activate the neighbour, and that activation used to trigger the cap, so a manual close could cascade into closing several more — including a session that was mid-turn. An activation within 1.5 seconds of a close is now ignored; opening a session tab and bringing one forward still trigger the pass.
+- A session whose last turn is unfinished is protected even while its transcript is quiet: the transcript's own `stop_reason` is read from the tail, so a long tool call that writes nothing for minutes is not mistaken for an idle session (unfinished turns age out after ten minutes, so an interrupted or abandoned turn cannot protect a tab forever).
+- A tab whose title matches no transcript of this workspace is treated as unknown and never closed, instead of being treated as idle. Combined with the existing deferral when a hot transcript matches no open tab, the cap now errs entirely on the side of keeping a tab.
+
 ## [0.4.0] - 2026-10-30
 
 ### Added

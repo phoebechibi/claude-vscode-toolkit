@@ -17,6 +17,7 @@ function facts(list) {
     isDirty: false,
     soleInGroup: false,
     isBusy: false,
+    isUnknown: false,
     ...flags,
   }));
 }
@@ -65,6 +66,10 @@ check('a running session is never closed even when oldest',
 const allBusy = facts([[9, { isBusy: true }], [8, { isBusy: true }]]);
 check('everything running closes nothing even far over the cap',
   victimsOf(allBusy.map((t, index) => ({ ...t, index })), 0).length === 0);
+
+check('a tab that cannot be identified is never closed',
+  indices([[0, { isUnknown: true }], [1], [2], [3]], 2).join(',') === '1,2',
+  'closed ' + indices([[0, { isUnknown: true }], [1], [2], [3]], 2).join(','));
 
 // 5 open, cap 3, index 1 active and index 3 pinned: closable are 0 (7),
 // 2 (5), 4 (6) — the two oldest by recency are 2 and 4, and closing them

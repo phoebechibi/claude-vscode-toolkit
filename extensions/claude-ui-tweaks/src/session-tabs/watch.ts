@@ -81,8 +81,21 @@ export interface SessionTabsOptions {
 
 /** A transcript written more recently than this means a turn may be live. */
 const BUSY_MS = 45_000;
+/**
+ * An unfinished turn keeps a session protected for this long even while its
+ * transcript is quiet (a long tool call writes nothing). Older unfinished
+ * states are stale — an interrupt, or a session abandoned mid-turn — and must
+ * not protect a tab forever.
+ */
+const OPEN_TURN_MS = 10 * 60_000;
 /** While over the cap with only busy candidates, re-check at this cadence. */
 const RETRY_MS = 8_000;
+/**
+ * An activation that follows a close is the editor picking the neighbouring
+ * tab, not the user choosing one: it must never trigger a pass, or closing a
+ * tab would cascade into closing more.
+ */
+const CLOSE_GRACE_MS = 1_500;
 
 /**
  * Watches tabs until disposed. Enforcing starts only after the user touches a
@@ -109,6 +122,7 @@ export function watchSessionTabs({
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let lastIdleLog: string | null = null;
+  let lastCloseAt = 0;
 
   const isSession = (tab: vscode.Tab): boolean =>
     tab.input instanceof vscode.TabInputWebview && isSessionViewType(tab.input.viewType);
@@ -122,17 +136,24 @@ export function watchSessionTabs({
   };
 
   /**
-   * Is THIS tab's conversation still producing output? Only the matched
-   * transcript's own mtime counts — a project-wide check would freeze the cap
-   * whenever any session, including the one the user is typing into, is live.
+   * Is THIS tab's conversation running? Two signals, both per matched file:
+   * a write within the last 45 seconds (streaming text, thinking, a prompt
+   * just sent), or an unfinished last turn within ten minutes (a long tool
+   * call writes nothing but is still a live turn). A project-wide check would
+   * freeze the cap whenever any session — including the one the user is
+   * typing into — is live.
    */
   const isBusy = (tab: vscode.Tab, files: readonly SessionFile[]): boolean => {
     const now = Date.now();
-    return files.some(
-      (file) =>
-        now - file.mtimeMs < BUSY_MS && matchesTitle(tab.label, file.titles),
-    );
+    return files.some((file) => {
+      if (!matchesTitle(tab.label, file.titles)) return false;
+      return now - file.mtimeMs < BUSY_MS || (file.turnOpen && now - file.mtimeMs < OPEN_TURN_MS);
+    });
   };
+
+  /** The tab matches some transcript of this workspace. */
+  const isAttributed = (tab: vscode.Tab, files: readonly SessionFile[]): boolean =>
+    files.some((file) => matchesTitle(tab.label, file.titles));
 
   log(`session tab detection: ${describeSessionTabTypes()}`);
 
@@ -180,6 +201,7 @@ export function watchSessionTabs({
       return;
     }
 
+    const attributed = tabs.map((tab) => isAttributed(tab, files));
     const facts = tabs.map((tab, index) => ({
       index,
       lastUsed: lastUsed.get(tab) ?? 0,
@@ -188,7 +210,8 @@ export function watchSessionTabs({
       isPreview: tab.isPreview,
       isDirty: tab.isDirty,
       soleInGroup: tab.group.tabs.length === 1,
-      isBusy: isBusy(tab, files),
+      isBusy: attributed[index] && isBusy(tab, files),
+      isUnknown: !attributed[index],
     }));
 
     const victims = victimsOf(facts, limit).map((index) => tabs[index]);
@@ -203,13 +226,15 @@ export function watchSessionTabs({
             ? "active"
             : f.isBusy
               ? "running"
-              : f.isPinned
-                ? "pinned"
-                : f.isPreview
-                  ? "preview"
-                  : f.isDirty
-                    ? "dirty"
-                    : "sole in group";
+              : f.isUnknown
+                ? "unidentified"
+                : f.isPinned
+                  ? "pinned"
+                  : f.isPreview
+                    ? "preview"
+                    : f.isDirty
+                      ? "dirty"
+                      : "sole in group";
           tally.set(reason, (tally.get(reason) ?? 0) + 1);
         }
         const message =
@@ -238,14 +263,10 @@ export function watchSessionTabs({
           armRetry();
           break;
         }
-        const attributed = files.some((file) => matchesTitle(tab.label, file.titles));
         try {
           if (await vscode.window.tabGroups.close(tab, true)) {
             lastUsed.delete(tab);
-            log(
-              `closed session tab "${tab.label}" (cap ${limit})` +
-                (attributed ? "" : " [title unmatched]"),
-            );
+            log(`closed session tab "${tab.label}" (cap ${limit})`);
           } else {
             log(`close was refused for session tab "${tab.label}"`);
           }
@@ -281,11 +302,12 @@ export function watchSessionTabs({
 
   const listener = vscode.window.tabGroups.onDidChangeTabs((e) => {
     if (closing) return;
-    let touching = false;
+    let openedSession = false;
+    let activated = false;
     for (const tab of e.opened) {
       if (isSession(tab)) {
         lastUsed.set(tab, ++tick);
-        touching = true;
+        openedSession = true;
       }
     }
     for (const tab of e.changed) {
@@ -294,16 +316,21 @@ export function watchSessionTabs({
       // the watcher has not met yet (e.g. a tab the user just unpinned).
       if (tab.isActive || !lastUsed.has(tab)) {
         lastUsed.set(tab, ++tick);
-        // Bringing a session to the front counts as opening it: the session
+        // Bringing a session to the front counts as touching it: the session
         // list re-reveals an existing tab instead of creating one, so a pile
         // of open sessions can grow past the cap without any `opened` event
-        // ever firing. The pile is only tidied when the user touches it,
-        // which is why a window load never closes tabs on its own.
-        if (tab.isActive) touching = true;
+        // ever firing.
+        if (tab.isActive) activated = true;
       }
     }
     for (const tab of e.closed) lastUsed.delete(tab);
-    if (touching) schedule();
+    if (e.closed.length > 0) lastCloseAt = Date.now();
+
+    // A close makes VS Code activate the neighbouring tab. That activation is
+    // not the user asking for a session, and letting it trigger a pass turned
+    // "close one tab" into "close several" — so closing is a one-way action.
+    const afterClose = Date.now() - lastCloseAt < CLOSE_GRACE_MS;
+    if (openedSession || (activated && !afterClose)) schedule();
   });
 
   return new vscode.Disposable(() => {

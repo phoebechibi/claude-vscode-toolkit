@@ -33,12 +33,18 @@ export interface TabFacts {
    */
   soleInGroup: boolean;
   /**
-   * True when this tab's conversation is still producing output — its
-   * transcript was written moments ago. Closing it would kill the turn, so
-   * recency loses to this: a backgrounded session mid-run outranks the
-   * least-recently-used rule.
+   * True when this tab's conversation is still producing output, or its last
+   * turn has not finished. Closing it would kill the turn, so recency loses
+   * to this: a backgrounded session mid-run outranks the LRU.
    */
   isBusy: boolean;
+  /**
+   * True when the tab could not be matched to any transcript of this
+   * workspace, so there is no way to know whether it is running. Unknown is
+   * protected, never guessed at: the cost of keeping a tab is one tab, the
+   * cost of a wrong close is a killed conversation.
+   */
+  isUnknown: boolean;
 }
 
 /**
@@ -62,6 +68,7 @@ export function victimsOf(tabs: readonly TabFacts[], cap: number): number[] {
         !t.isPreview &&
         !t.isDirty &&
         !t.isBusy &&
+        !t.isUnknown &&
         !t.soleInGroup,
     )
     .sort((a, b) => a.t.lastUsed - b.t.lastUsed || a.index - b.index);

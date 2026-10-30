@@ -12,15 +12,24 @@
 import * as fs from "fs";
 import * as path from "path";
 import { escapeProjectDir, extractTitles } from "../session-titles";
+import { isTurnOpen } from "./turn";
 
 export interface SessionFile {
   /** Every title the transcript offers for its session. */
   titles: string[];
-  /** Last modification, for the busy check: a live turn rewrites its file. */
+  /** Last modification: a live turn rewrites its file. */
   mtimeMs: number;
+  /** The last message is an assistant entry whose turn has not finished. */
+  turnOpen: boolean;
 }
 
-const cache = new Map<string, { mtimeMs: number; size: number; titles: string[] }>();
+/** The tail window that decides `turnOpen`: the last message is all that matters. */
+const TAIL_BYTES = 256 * 1024;
+
+const cache = new Map<
+  string,
+  { mtimeMs: number; size: number; titles: string[]; turnOpen: boolean }
+>();
 
 /**
  * The transcript files of `folders` (worktree subfolders of a folder are part
@@ -62,18 +71,33 @@ export function sessionFiles(
       }
       const hit = cache.get(file);
       if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
-        files.push({ titles: hit.titles, mtimeMs: stat.mtimeMs });
+        files.push({
+          titles: hit.titles,
+          mtimeMs: stat.mtimeMs,
+          turnOpen: hit.turnOpen,
+        });
         continue;
       }
-      let titles: string[] = [];
+      let text = "";
       try {
-        titles = extractTitles(fs.readFileSync(file, "utf8"));
+        text = fs.readFileSync(file, "utf8");
       } catch {
-        titles = [];
+        text = "";
       }
-      cache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, titles });
-      files.push({ titles, mtimeMs: stat.mtimeMs });
+      const titles = text === "" ? [] : extractTitles(text);
+      const turnOpen = text === "" ? false : isTurnOpen(tailOf(text));
+      cache.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, titles, turnOpen });
+      files.push({ titles, mtimeMs: stat.mtimeMs, turnOpen });
     }
   }
   return files;
+}
+
+/**
+ * The last `TAIL_BYTES` of a transcript. The file is already in memory, so
+ * this slices a string rather than re-reading; the slice starts mid-line,
+ * which `isTurnOpen` tolerates (a partial line fails the `{` pre-filter).
+ */
+function tailOf(text: string): string {
+  return text.length <= TAIL_BYTES ? text : text.slice(text.length - TAIL_BYTES);
 }
