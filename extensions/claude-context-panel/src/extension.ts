@@ -847,12 +847,6 @@ class ConfigEditor {
           this.pushState();
           break;
 
-        case "openComputerUse":
-          // The managed rows in the Skills and MCP tabs are read-only; their
-          // own page is one click away rather than a dead end.
-          ComputerUseEditor.open(this.context);
-          break;
-
         case "saveAgent": {
           const name = String(msg.name || "").trim();
           if (!name || !/^[A-Za-z0-9_-]+$/.test(name)) {

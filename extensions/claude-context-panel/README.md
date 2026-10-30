@@ -138,8 +138,8 @@ installer prints its own progress; the grant command waits for you in System
 Settings) — nothing is downloaded or granted silently. The page also opens the
 matching System Settings pane and reports the installed version and path. Its
 MCP server and skill are listed read-only under a **Computer Use** group in the
-MCP and Skills tabs, with an *Open settings* action instead of a switch, so
-those tabs never offer a second, conflicting toggle.
+MCP and Skills tabs, without a switch, so those tabs never offer a second,
+conflicting toggle.
 
 | Entry | Command |
 |---|---|

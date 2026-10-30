@@ -25,7 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The driver's MCP server and skill appear in their own Computer Use group.**
   The MCP tab lists `cua-computer-use` and the Skills tab lists `cua-driver`
   under a `Computer Use` group at the end of the list, with a read-only card
-  and an *Open settings* action. Neither tab offers a switch for them: the page
+  and no action. Neither tab offers a switch for them: the page
   owns the server, the skill and the grants together, and a second switch would
   let the three drift apart. The extension host refuses a stale webview's
   toggle or delete for the same reason.

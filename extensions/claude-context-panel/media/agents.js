@@ -334,24 +334,6 @@
    * edited, so their icon is muted to match the read-only treatment of the rest
    * of the row.
    */
-  /**
-   * The way out of a read-only row that another surface owns.
-   *
-   * Rows marked `managed` cannot be switched from this tab — the page that
-   * owns them also knows the driver's install and grant state, so a second
-   * switch here could contradict it — but leaving the row with no action at
-   * all reads as a dead end.
-   */
-  function computerUseButton() {
-    var b = el("button", "mini-btn", "Open settings");
-    b.type = "button";
-    b.title = "Open the Computer Use settings page";
-    b.addEventListener("click", function () {
-      post({ type: "openComputerUse" });
-    });
-    return b;
-  }
-
   function avatar(name, dim) {
     var wrap = el("div", "avatar" + (dim ? " dim" : ""));
     wrap.appendChild(iconWrap(name));
@@ -1300,10 +1282,8 @@
     body.appendChild(titleRow);
     body.appendChild(el("div", "desc clamp", s.description || "(no description)"));
     card.appendChild(body);
-
-    var controls = el("div", "controls");
-    controls.appendChild(computerUseButton());
-    card.appendChild(controls);
+    // No action on the card: the chip already says where the switches live,
+    // and the page is one item away in the Customize launcher.
     return card;
   }
 
@@ -1694,12 +1674,10 @@
     body.appendChild(cmd);
     card.appendChild(body);
 
-    var controls = el("div", "controls");
     if (managed) {
-      controls.appendChild(computerUseButton());
-      card.appendChild(controls);
       return card;
     }
+    var controls = el("div", "controls");
     var off = !m.enabled;
     var toggle = el("button", "toggle" + (off ? "" : " on"));
     if (m.scope === "project") {
