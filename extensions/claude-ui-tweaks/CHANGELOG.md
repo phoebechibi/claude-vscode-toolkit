@@ -5,6 +5,12 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-10-31
+
+### Fixed
+
+- The pass log no longer repeats while the count is unchanged within the cap, and the "a hot transcript matches no open tab" deferral only runs when the count is actually over the cap. It used to defer — and re-check every 8 seconds, forever — even with fewer tabs than the cap allowed, which buried the lines that mattered under a pass every few seconds.
+
 ## [0.5.0] - 2026-10-31
 
 ### Added

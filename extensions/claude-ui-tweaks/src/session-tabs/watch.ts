@@ -120,6 +120,7 @@ export function watchSessionTabs({
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let lastIdleLog: string | null = null;
   let lastCloseAt = 0;
+  let lastPassCount = -1;
 
   const tabsNow = (): vscode.Tab[] => openSessionTabs(isSessionTab);
 
@@ -154,17 +155,20 @@ export function watchSessionTabs({
     if (closing) return;
     const limit = cap();
     const tabs = tabsNow();
-    // One line per pass: the number the cap is working with, so a setting
-    // that is not taking effect is visible rather than inferred. Over the cap
-    // the labels are listed too — with a hidden tab bar (modal editors, or
-    // `workbench.editor.showTabs: "none"`) the tabs the cap is counting
-    // cannot be seen otherwise.
-    log(
-      `cap pass: ${tabs.length} session tab(s) open, cap ${limit}` +
-        (tabs.length > limit
-          ? ` — ${tabs.map((t) => `"${t.label}"`).join(", ")}`
-          : " — within the cap"),
-    );
+    const over = tabs.length > limit;
+    // One line per pass that matters — over the cap, or a count that changed
+    // since the last line — so a setting that is not taking effect is visible
+    // rather than inferred, without a line every few seconds. Over the cap the
+    // labels are listed too: with a hidden tab bar (modal editors, or
+    // `workbench.editor.showTabs: "none"`) the tabs being counted cannot be
+    // seen otherwise.
+    if (over || tabs.length !== lastPassCount) {
+      log(
+        `cap pass: ${tabs.length} session tab(s) open, cap ${limit}` +
+          (over ? ` — ${tabs.map((t) => `"${t.label}"`).join(", ")}` : " — within the cap"),
+      );
+      lastPassCount = tabs.length;
+    }
 
     if (tabs.length === 0) {
       // A touch scheduled this pass, yet no tab matched. That is a detection
@@ -184,11 +188,16 @@ export function watchSessionTabs({
     // a brand-new conversation mid-first-turn still shows its placeholder
     // title. Its owner cannot be identified, so nothing may be closed until
     // it is: closing the wrong tab kills a turn the LRU never saw.
-    const unattributedHot = files.some(
-      (file) =>
-        now - file.mtimeMs < BUSY_MS &&
-        !tabs.some((tab) => matchesTitle(tab.label, file.titles)),
-    );
+    // Only when something would actually be closed: within the cap this check
+    // has no consequence, and arming a retry from it would poll every 8
+    // seconds forever.
+    const unattributedHot =
+      over &&
+      files.some(
+        (file) =>
+          now - file.mtimeMs < BUSY_MS &&
+          !tabs.some((tab) => matchesTitle(tab.label, file.titles)),
+      );
     if (unattributedHot) {
       const message =
         "session-tab cap deferred: a session of this project is still producing output, but its tab cannot be identified by title";
