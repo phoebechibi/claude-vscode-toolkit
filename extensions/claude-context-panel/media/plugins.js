@@ -8,8 +8,8 @@
  * agents, skills, MCP servers, commands and hooks — grouped and read-only.
  *
  * The panel manages the installed/on-off layer only. Install and Add
- * marketplace hand the CLI command to a terminal, so downloads, trust prompts
- * and cache writes stay in Claude Code itself.
+ * marketplace hand the CLI command to a background terminal, so downloads,
+ * trust prompts and cache writes stay in Claude Code itself.
  *
  * host -> webview : { type: "state", view, scope, scopes, installed,
  *                     marketplace, marketplaces, errors, installing,
@@ -637,7 +637,7 @@
         null,
         "Installing…",
         function () {},
-        "Waiting for the Claude Code CLI in the terminal; the panel updates when it finishes.",
+        "Waiting for the Claude Code CLI in the background terminal; the panel updates when it finishes.",
         true,
       );
       pending.disabled = true;
@@ -655,7 +655,7 @@
       },
       "Runs claude plugin install " +
         p.spec +
-        " --scope user in a terminal",
+        " --scope user in a background terminal",
       true,
     );
   }
@@ -1388,7 +1388,7 @@
         "p",
         "modal-hint",
         state.addingMarketplace
-          ? "Adding in a terminal — waiting for the Claude Code CLI to finish."
+          ? "Adding in the background terminal — waiting for the Claude Code CLI to finish."
           : "Drag a file or folder here, or choose a directory.",
       ),
     );
@@ -1451,8 +1451,8 @@
    * Persistent, non-dismissable banner while the CLI runs.
    *
    * The transient flash below reports outcomes; this one explains why the
-   * Install / Add controls are locked, so the wait is visible even after the
-   * terminal scrolls the command out of view.
+   * Install / Add controls are locked, so the wait is visible even though the
+   * background terminal is not on screen.
    */
   function renderPendingBanner() {
     var label;
@@ -1477,7 +1477,7 @@
     banner.appendChild(el("span", "spinner"));
     banner.appendChild(el("span", null, label));
     banner.appendChild(
-      el("span", "save-pending-hint", "Waiting for the Claude Code CLI in the terminal; this updates when it finishes."),
+      el("span", "save-pending-hint", "Waiting for the Claude Code CLI in the background terminal; this updates when it finishes."),
     );
     return banner;
   }
@@ -1701,7 +1701,7 @@
             "close",
             "Removing…",
             function () {},
-            "Waiting for the Claude Code CLI in the terminal.",
+            "Waiting for the Claude Code CLI in the background terminal.",
           );
           removing.disabled = true;
           removing.classList.add("pending");
@@ -1717,7 +1717,7 @@
               },
               "Runs claude plugin marketplace remove " +
                 group.key +
-                " in a terminal",
+                " in a background terminal",
             ),
           );
         }
@@ -1748,7 +1748,7 @@
             "This tab is locked to the user tier: Install and Add marketplace run with --scope user, so they apply to every project.",
             "Marketplace registrations live in ~/.claude/plugins/known_marketplaces.json and are shared by every project; deleting a project's settings file does not unregister one. Remove runs the CLI's removal across all settings scopes.",
             "Catalogues come from those registrations; refresh re-reads them from disk.",
-            "Install, Add marketplace and Remove run in a terminal; their buttons stay locked and this panel re-reads the result when the command finishes.",
+            "Install, Add marketplace and Remove run in background terminals; their buttons stay locked and this panel re-reads the result when the command finishes. Open the named terminal if the CLI asks for confirmation.",
             "Only install or add marketplaces you trust: their code can run with your permissions.",
           ],
           state.errors,

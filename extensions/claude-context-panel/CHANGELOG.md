@@ -4,6 +4,16 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.2] - 2026-10-31
+
+### Changed
+
+- **Plugin install, marketplace add and marketplace remove no longer pop the
+  terminal.** The CLI commands now run in background terminals, like MCP auth;
+  the existing button locks and "Installing…" / "Adding…" / "Removing…" states
+  carry progress. The named terminal stays in the terminal list for the CLI's
+  confirmation prompts, and a failed run now says which terminal to open.
+
 ## [0.27.1] - 2026-10-31
 
 ### Fixed

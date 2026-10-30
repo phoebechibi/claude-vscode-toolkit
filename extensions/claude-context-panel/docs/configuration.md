@@ -437,21 +437,26 @@ every install or marketplace add runs with `--scope user`.
   offering Install. Registrations are global (`known_marketplaces.json`), so
   every project sees every registered marketplace even though the declaration
   lives in one scope's settings; each group header has **Remove**, which runs
-  `claude plugin marketplace remove <name>` (from every scope) in a terminal.
+  `claude plugin marketplace remove <name>` (from every scope) in a background
+  terminal.
   A marketplace whose manifest cannot be read still gets a header with count 0
   so it can be removed.
 - **Add marketplace** opens a modal with one source field (GitHub repo, git
   URL, file, or directory), a drag-and-drop target, and **Choose directory**.
   Submitting runs `claude plugin marketplace add <source> --scope user` in a
-  terminal; the CLI performs the clone/fetch, validation and registration.
-  The form locks while it runs and the catalogue re-reads when the command
-  finishes; Refresh is there if you ran the CLI yourself.
+  background terminal; the CLI performs the clone/fetch, validation and
+  registration. The terminal is created without focus; open the named
+  **Add marketplace** terminal if the CLI asks for confirmation. The form locks
+  while it runs and the catalogue re-reads when the command finishes; Refresh
+  is there if you ran the CLI yourself.
 - **Install** does not reimplement the fetcher. It asks for confirmation, then
-  opens a terminal and runs
+  starts a background terminal and runs
   `claude plugin install <name>@<marketplace> --scope user`, so the CLI
-  performs the download, trust checks and cache writes in full view.
-  The button shows a locked "Installing…" until the command exits, then the
-  list re-reads from disk; the same applies to **Add marketplace**.
+  performs the download, trust checks and cache writes itself. The terminal
+  does not take focus; open the named **Install** terminal if the CLI asks for
+  confirmation. The button shows a locked "Installing…" until the command
+  exits, then the list re-reads from disk; the same applies to **Add
+  marketplace** and **Remove**.
 - **Configuration** — an installed plugin that declares `userConfig` in its
   manifest gets a card at the bottom of its detail page. Each field shows
   **User** when a value is stored (or **Default** for the manifest's own

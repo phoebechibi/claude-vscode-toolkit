@@ -1628,7 +1628,7 @@ class ConfigEditor {
     // Deliberately no terminal.show(): the CLI opens the browser itself, and
     // the button plus the status bar carry the progress. The named terminal
     // stays available for the headless/redirect-URL path.
-    this.log(`mcp ${mode} ${cliName} in a terminal`);
+    this.log(`mcp ${mode} ${cliName} in a background terminal`);
     terminal.sendText(
       `claude mcp ${mode} ${quoted}${separator}claude mcp get ${quoted}${quiet}`,
       true,
@@ -1703,8 +1703,8 @@ type PluginView = "installed" | "marketplace";
  * marketplace catalogue is large enough to deserve its own tab.
  *
  * The panel only manages the installed/on-off layer. Installing and adding a
- * marketplace hand the CLI command to a visible terminal, so downloads, trust
- * checks and cache writes stay in the CLI where they belong.
+ * marketplace hand the CLI command to a background terminal, so downloads,
+ * trust checks and cache writes stay in the CLI where they belong.
  */
 class PluginEditor {
   private static current: PluginEditor | null = null;
@@ -1973,7 +1973,7 @@ class PluginEditor {
         ? `Installed ${spec}.`
         : ok
           ? `Installing ${spec} finished. Use Refresh if it does not appear.`
-          : `Installing ${spec} did not finish. Check the terminal for the error.`,
+          : `Installing ${spec} did not finish. Open the "Install ${spec}" terminal to see the error.`,
     });
     this.pushState();
     this.refreshSoon();
@@ -2002,7 +2002,7 @@ class PluginEditor {
         ? `Added marketplace ${source}.`
         : ok
           ? `Adding ${source} finished. Use Refresh if it does not appear.`
-          : `Adding the marketplace ${source} did not finish. Check the terminal for the error.`,
+          : `Adding the marketplace ${source} did not finish. Open the "Add marketplace" terminal to see the error.`,
     });
     this.pushState();
     this.refreshSoon();
@@ -2027,7 +2027,7 @@ class PluginEditor {
         ? `Removed marketplace ${name}.`
         : ok
           ? `Removing ${name} finished. Use Refresh if it still appears.`
-          : `Removing the marketplace ${name} did not finish. Check the terminal for the error.`,
+          : `Removing the marketplace ${name} did not finish. Open the "Remove ${name}" terminal to see the error.`,
     });
     this.pushState();
     this.refreshSoon();
@@ -2236,8 +2236,9 @@ class PluginEditor {
               {
                 modal: true,
                 detail:
-                  `Runs "claude plugin install ${spec} --scope user" in a terminal. ` +
-                  "A plugin ships code that can run with your permissions; only install ones you trust.",
+                  `Runs "claude plugin install ${spec} --scope user" in a background terminal. ` +
+                  "A plugin ships code that can run with your permissions; only install ones you trust. " +
+                  `If the CLI asks for confirmation, open the "Install ${spec}" terminal from the terminal list.`,
               },
               "Install",
             );
@@ -2251,8 +2252,10 @@ class PluginEditor {
           const terminal = vscode.window.createTerminal({
             name: `Install ${spec}`,
           });
-          terminal.show();
-          this.log(`installing plugin ${spec} (user) in a terminal`);
+          // No show(): the install runs in the background so it does not pull
+          // the terminal panel over the editor. The button stays locked and
+          // the named terminal remains available if the CLI asks a question.
+          this.log(`installing plugin ${spec} (user) in a background terminal`);
           this.installing.add(spec);
           this.pushState();
           // Watch before sending: a command that exits immediately (already
@@ -2310,8 +2313,9 @@ class PluginEditor {
           const terminal = vscode.window.createTerminal({
             name: "Add marketplace",
           });
-          terminal.show();
-          this.log(`adding marketplace ${source} (user) in a terminal`);
+          // See installPlugin: run in the background, keep the terminal in the
+          // list for a trust/confirmation prompt.
+          this.log(`adding marketplace ${source} (user) in a background terminal`);
           this.addingMarketplace = source;
           this.pushState();
           this.watchTerminal(
@@ -2353,7 +2357,7 @@ class PluginEditor {
             {
               modal: true,
               detail:
-                `Runs "claude plugin marketplace remove ${name}" in a terminal. ` +
+                `Runs "claude plugin marketplace remove ${name}" in a background terminal. ` +
                 "This removes the registration from every settings scope; plugins installed from it stay installed.",
             },
             "Remove",
@@ -2364,8 +2368,7 @@ class PluginEditor {
           const terminal = vscode.window.createTerminal({
             name: `Remove ${name}`,
           });
-          terminal.show();
-          this.log(`removing marketplace ${name} in a terminal`);
+          this.log(`removing marketplace ${name} in a background terminal`);
           this.removingMarketplace = name;
           this.pushState();
           this.watchTerminal(
