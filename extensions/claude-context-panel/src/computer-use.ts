@@ -31,6 +31,19 @@ import {
 /** The MCP server name written to ~/.claude.json. */
 export const CUA_SERVER_NAME = "cua-computer-use";
 
+/** The skill directory the driver installs (`~/.claude/skills/cua-driver`). */
+export const CUA_SKILL_NAME = "cua-driver";
+
+/**
+ * How a host-side list marks the two entries the Computer Use page owns.
+ *
+ * The Skills and MCP tabs still list them — they are what Claude Code loads,
+ * and hiding them would make the tabs disagree with the session — but their
+ * switches belong to the page, which also knows the driver's install and
+ * grant state. One marker string keeps the two tabs in agreement.
+ */
+export const CUA_MANAGED_BY = "computer-use";
+
 /** Canonical installer, which also upgrades an existing install. */
 export const CUA_INSTALL_COMMAND =
   "curl -fsSL https://cua.ai/driver/install.sh | bash";

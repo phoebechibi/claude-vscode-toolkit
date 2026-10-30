@@ -20,6 +20,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   row also opens its System Settings pane. The composer button for Computer Use
   is not included.
 
+### Changed
+
+- **The driver's MCP server and skill appear in their own Computer Use group.**
+  The MCP tab lists `cua-computer-use` and the Skills tab lists `cua-driver`
+  under a `Computer Use` group at the end of the list, with a read-only card
+  and an *Open settings* action. Neither tab offers a switch for them: the page
+  owns the server, the skill and the grants together, and a second switch would
+  let the three drift apart. The extension host refuses a stale webview's
+  toggle or delete for the same reason.
+- The Computer Use page's content is centred in the editor rather than pinned
+  to the left, so a wide window no longer reads as a half-empty form.
+
 ### Fixed
 
 - **Subagent rows show their text again.** The Memory disclosure added in

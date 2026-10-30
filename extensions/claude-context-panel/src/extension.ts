@@ -101,6 +101,9 @@ import type {
 import {
   CUA_DOCS_URL,
   CUA_INSTALL_COMMAND,
+  CUA_MANAGED_BY,
+  CUA_SERVER_NAME,
+  CUA_SKILL_NAME,
   disableCua,
   enableCua,
   findCuaDriver,
@@ -697,6 +700,15 @@ class ConfigEditor {
         }
       }
       skills.push(...pluginSkills);
+      // The driver's skill is installed and switched on by the Computer Use
+      // page, which also knows whether the driver is present. Mark it so this
+      // tab shows it read-only instead of offering a second, conflicting
+      // switch. Only the user tier can own it: the page installs it there.
+      for (const s of skills) {
+        if (s.installScope === "user" && s.name === CUA_SKILL_NAME) {
+          s.managed = CUA_MANAGED_BY;
+        }
+      }
       payload.skills = skills;
       counts.agents = this.countAgents(cwd, scope);
       counts.skills = skills.length;
@@ -707,7 +719,11 @@ class ConfigEditor {
       // belong to an installed plugin rather than to a settings file.
       // `mcpErrors` is separate from the list so one unreadable file does not
       // blank the whole tab.
-      payload.mcp = mcpListing.servers;
+      payload.mcp = mcpListing.servers.map((m) =>
+        m.scope === "user" && m.name === CUA_SERVER_NAME
+          ? { ...m, managed: CUA_MANAGED_BY }
+          : m,
+      );
       payload.mcpErrors = mcpListing.errors;
       counts.agents = this.countAgents(cwd, scope);
       counts.skills = this.countSkills(cwd, scope);
@@ -829,6 +845,12 @@ class ConfigEditor {
 
         case "reload":
           this.pushState();
+          break;
+
+        case "openComputerUse":
+          // The managed rows in the Skills and MCP tabs are read-only; their
+          // own page is one click away rather than a dead end.
+          ComputerUseEditor.open(this.context);
           break;
 
         case "saveAgent": {
@@ -958,6 +980,13 @@ class ConfigEditor {
             fail(`Invalid skill override "${value}"`);
             return;
           }
+          // The page installs this skill together with the driver and the MCP
+          // server; a stray override from a stale webview would leave the
+          // three disagreeing.
+          if (name === CUA_SKILL_NAME) {
+            fail("That skill is managed by the Computer Use settings page.");
+            return;
+          }
           // Write to the scope the user is editing — the selected tab, never
           // the skill's install directory. That distinction is what made the
           // Project toggle apply globally before.
@@ -969,6 +998,10 @@ class ConfigEditor {
 
         case "clearSkill": {
           const name = String(msg.name || "");
+          if (name === CUA_SKILL_NAME) {
+            fail("That skill is managed by the Computer Use settings page.");
+            return;
+          }
           // Remove this scope's override so the skill reverts to inherited.
           clearSkillOverride(cwd, this.scope, name);
           this.log(`cleared skill override ${name} (${this.scope})`);
@@ -978,6 +1011,10 @@ class ConfigEditor {
 
         case "deleteSkill": {
           const name = String(msg.name || "");
+          if (name === CUA_SKILL_NAME) {
+            fail("That skill is managed by the Computer Use settings page.");
+            return;
+          }
           const { entries } = enumerateSkills(cwd);
           const entry = entries.find((e) => e.name === name);
           if (!entry) {
@@ -1083,6 +1120,10 @@ class ConfigEditor {
             fail("Unknown MCP scope.");
             return;
           }
+          if (name === CUA_SERVER_NAME && scope === "user") {
+            fail("That server is managed by the Computer Use settings page.");
+            return;
+          }
           const entry = this.findMcp(cwd, name, scope);
           if (!entry) {
             fail(`No MCP server named ${name} (${scope})`);
@@ -1101,6 +1142,10 @@ class ConfigEditor {
           const scope = mcpScopeOf(msg.mcpScope);
           if (!scope) {
             fail("Unknown MCP scope.");
+            return;
+          }
+          if (name === CUA_SERVER_NAME && scope === "user") {
+            fail("That server is managed by the Computer Use settings page.");
             return;
           }
           if (scope === "plugin") {

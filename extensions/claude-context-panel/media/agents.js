@@ -334,6 +334,24 @@
    * edited, so their icon is muted to match the read-only treatment of the rest
    * of the row.
    */
+  /**
+   * The way out of a read-only row that another surface owns.
+   *
+   * Rows marked `managed` cannot be switched from this tab — the page that
+   * owns them also knows the driver's install and grant state, so a second
+   * switch here could contradict it — but leaving the row with no action at
+   * all reads as a dead end.
+   */
+  function computerUseButton() {
+    var b = el("button", "mini-btn", "Open settings");
+    b.type = "button";
+    b.title = "Open the Computer Use settings page";
+    b.addEventListener("click", function () {
+      post({ type: "openComputerUse" });
+    });
+    return b;
+  }
+
   function avatar(name, dim) {
     var wrap = el("div", "avatar" + (dim ? " dim" : ""));
     wrap.appendChild(iconWrap(name));
@@ -1259,7 +1277,40 @@
 
   // ---------- skills ----------
 
+  /**
+   * A skill (or MCP server) the Computer Use page owns.
+   *
+   * It is still listed because it is part of what the session loads; what it
+   * does not get is a switch. The page decides both the MCP server and the
+   * skill together — one toggle here would let them drift apart, and the page
+   * also has to install the driver before either can work.
+   */
+  function renderManagedSkillCard(s) {
+    var card = el("div", "card readonly");
+    card.appendChild(avatar(SKILL_ICON, true));
+
+    var body = el("div", "body");
+    var titleRow = el("div", "title-row");
+    titleRow.appendChild(el("span", "name", s.name));
+    var chip = el("span", "chip builtin", "Computer Use");
+    chip.title =
+      "Installed and switched by the Computer Use settings page, together " +
+      "with its MCP server and the macOS grants.";
+    titleRow.appendChild(chip);
+    body.appendChild(titleRow);
+    body.appendChild(el("div", "desc clamp", s.description || "(no description)"));
+    card.appendChild(body);
+
+    var controls = el("div", "controls");
+    controls.appendChild(computerUseButton());
+    card.appendChild(controls);
+    return card;
+  }
+
   function renderSkillCard(s) {
+    if (s.managed === "computer-use") {
+      return renderManagedSkillCard(s);
+    }
     var card = el("div", "card");
 
     card.appendChild(avatar(SKILL_ICON, false));
@@ -1497,8 +1548,9 @@
     // (and deleted) in the tier that owns it — otherwise a delete in the
     // project view would silently remove a global server. Both kinds keep the
     // per-project toggle, which writes this project's record.
+    var managed = m.managed === "computer-use";
     var foreign = m.scope !== "plugin" && m.scope !== state.scope;
-    var readonly = m.scope === "plugin" || foreign;
+    var readonly = managed || m.scope === "plugin" || foreign;
     var card = el(
       "div",
       "card" + (readonly ? " readonly" : " clickable") + (m.enabled ? "" : " off"),
@@ -1532,7 +1584,13 @@
     var titleRow = el("div", "title-row");
     titleRow.appendChild(el("span", "name", m.name));
 
-    if (m.scope === "plugin") {
+    if (managed) {
+      var mc = el("span", "chip builtin", "Computer Use");
+      mc.title =
+        "Registered and switched by the Computer Use settings page, together " +
+        "with the driver's skill pack and the macOS grants.";
+      titleRow.appendChild(mc);
+    } else if (m.scope === "plugin") {
       var pc = el("span", "chip builtin", "plugin: " + (m.plugin || "?"));
       pc.title =
         "Shipped by the " +
@@ -1549,7 +1607,7 @@
       titleRow.appendChild(sc);
     }
 
-    if (foreign) {
+    if (foreign && !managed) {
       var fc = el("span", "chip", "edit in " + mcpScopeLabel(m.scope) + " tier");
       fc.title =
         "This server loads in this project but is defined in the " +
@@ -1637,6 +1695,11 @@
     card.appendChild(body);
 
     var controls = el("div", "controls");
+    if (managed) {
+      controls.appendChild(computerUseButton());
+      card.appendChild(controls);
+      return card;
+    }
     var off = !m.enabled;
     var toggle = el("button", "toggle" + (off ? "" : " on"));
     if (m.scope === "project") {
@@ -3699,6 +3762,15 @@
           .toLowerCase();
         return !q || hay.indexOf(q) >= 0;
       });
+      // Servers owned by the Computer Use page are taken out of the tier
+      // groups: their switch lives there, and leaving them under "User MCP
+      // servers" would show a toggle this tab must not offer.
+      var managedM = shownM.filter(function (m) {
+        return m.managed === "computer-use";
+      });
+      shownM = shownM.filter(function (m) {
+        return m.managed !== "computer-use";
+      });
 
       // Project and Local views list the whole cascade (user + .mcp.json +
       // local + plugins), so build one group per scope actually present rather
@@ -3797,6 +3869,26 @@
             list.appendChild(renderMcpCard(m));
           });
       });
+
+      // The managed group is last, after tiers and plugins: it is not a store,
+      // and its card is read-only.
+      if (managedM.length) {
+        mcpEmitted = true;
+        var cuMcpRow = el("div", "group-head");
+        cuMcpRow.appendChild(
+          el("span", "group-label", "Computer Use " + managedM.length),
+        );
+        // When it is the only group, it carries the toolbar too — otherwise
+        // there would be no way to add a second server.
+        if (!mcpToolbarAdded) {
+          mcpToolbarAdded = true;
+          addMcpToolbar(cuMcpRow);
+        }
+        list.appendChild(cuMcpRow);
+        managedM.forEach(function (m) {
+          list.appendChild(renderMcpCard(m));
+        });
+      }
 
       if (!mcpEmitted) {
         // Without this row an empty config would have no way to add the first
@@ -4033,7 +4125,16 @@
       return !q || s.name.toLowerCase().indexOf(q) >= 0 ||
         (s.description || "").toLowerCase().indexOf(q) >= 0;
     });
-    if (!shownS.length) {
+    // Skills whose switches belong to another page get their own bucket and a
+    // read-only card. Taking them out of the normal buckets keeps the origin
+    // labels honest: "global" would suggest this tab owns them.
+    var managedS = shownS.filter(function (s) {
+      return s.managed === "computer-use";
+    });
+    shownS = shownS.filter(function (s) {
+      return s.managed !== "computer-use";
+    });
+    if (!shownS.length && !managedS.length) {
       list.appendChild(el("div", "empty", "No skills match."));
     }
     // In project scope separate project-installed skills from global skills
@@ -4123,6 +4224,33 @@
         }),
       );
     });
+
+    // The Computer Use bucket sits last, like the plugin buckets: it belongs
+    // to neither settings scope, and the page that owns it is one click away.
+    if (managedS.length) {
+      var cuRow = el("div", "group-head");
+      cuRow.appendChild(
+        el("span", "group-label", "Computer Use " + managedS.length),
+      );
+      cuRow.appendChild(el("span", "group-grow"));
+      if (!firstBucket) {
+        firstBucket = true;
+        cuRow.appendChild(
+          groupButton(
+            "reload",
+            "Refresh",
+            function () {
+              post({ type: "reload" });
+            },
+            "Re-read the list from disk",
+          ),
+        );
+      }
+      list.appendChild(cuRow);
+      managedS.forEach(function (s) {
+        list.appendChild(renderManagedSkillCard(s));
+      });
+    }
 
     app.appendChild(list);
 

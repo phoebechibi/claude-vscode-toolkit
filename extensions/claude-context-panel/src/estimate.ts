@@ -114,6 +114,12 @@ export interface ScopedSkill {
   /** Enabled plugin that ships this skill; undefined for user/project skills. */
   plugin?: string;
   /**
+   * Set when another surface owns this skill's switches ("computer-use").
+   * The Skills tab still lists it — it is what the session loads — but renders
+   * it read-only and points at the page that owns it.
+   */
+  managed?: string;
+  /**
    * Which tier supplied the effective value when this scope has no entry for
    * the skill. "default" means no settings file mentions it.
    */

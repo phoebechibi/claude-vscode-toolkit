@@ -35,8 +35,12 @@ body {
   line-height: 1.5;
 }
 
+/* Centred, not left-aligned: on a wide editor a 760px column pinned to the
+   left leaves the right half empty and makes the rows read as a form that
+   forgot its margin. */
 .page {
   max-width: 760px;
+  margin: 0 auto;
   padding: 22px 26px 40px;
 }
 

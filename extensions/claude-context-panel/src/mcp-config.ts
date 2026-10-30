@@ -83,6 +83,12 @@ export interface McpEntry {
   unsupportedType?: string;
   /** Plugin servers are read-only; their files live in the plugin cache. */
   plugin?: string;
+  /**
+   * Set when another surface owns this server's switches ("computer-use").
+   * The MCP tab still lists it — it is what the session loads — but renders it
+   * read-only and points at the page that owns it.
+   */
+  managed?: string;
   /** File that defines the server. Absent for plugin servers. */
   filePath?: string;
   /** Raw config for the edit form. Absent for plugin servers. */

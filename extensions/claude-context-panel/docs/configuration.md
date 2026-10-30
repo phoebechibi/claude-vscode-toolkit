@@ -487,6 +487,13 @@ Claude Code reads MCP configuration when a session starts, so the tools appear
 in a new conversation. The composer button that would surface Computer Use
 inside the chat is not part of this page.
 
+The two entries the page owns are still listed where a session reads them: the
+MCP tab shows `cua-computer-use` and the Skills tab shows `cua-driver`, each in
+a **Computer Use** group at the end of the list. Both cards are read-only and
+carry an *Open settings* action instead of a switch — the page decides the
+server, the skill and the grants together, and the host refuses a toggle or
+delete aimed at either name even when it comes from a stale webview.
+
 ## Settings
 
 | Setting | Default | Meaning |
