@@ -588,6 +588,19 @@ class ConfigEditor {
    */
   private readonly authOverrides = new Map<string, McpAuthState>();
 
+  /**
+   * The one MCP login/logout the panel has launched, if any.
+   *
+   * The CLI flow opens a browser and can take a while; without this lock every
+   * click starts another flow, which is how a slow first click ends up opening
+   * several tabs. It is also sent to the webview so the button can show a
+   * loading state instead of accepting a second press.
+   */
+  private mcpAuthInFlight: {
+    cliName: string;
+    mode: "login" | "logout";
+  } | null = null;
+
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly panel: vscode.WebviewPanel,
@@ -747,6 +760,7 @@ class ConfigEditor {
       cwd,
       scope,
       scopes: this.scopeOptions(cwd),
+      mcpAuthBusy: this.mcpAuthInFlight,
     };
     // The tab labels carry a count each, and only the visible tab's full list
     // is sent — sending every list in full would mean reading every skill body
@@ -1264,6 +1278,14 @@ class ConfigEditor {
         }
 
         case "mcpAuth": {
+          if (this.mcpAuthInFlight) {
+            fail(
+              "An MCP authentication is already running. Finish or cancel it first.",
+            );
+            // Clear any optimistic lock the webview painted for this click.
+            this.pushState();
+            return;
+          }
           const cliName = String(msg.cliName || "");
           const mode = msg.mode === "logout" ? "logout" : "login";
           const entry = listMcpServers(cwd, "all").servers.find(
@@ -1271,10 +1293,12 @@ class ConfigEditor {
           );
           if (!entry) {
             fail(`No MCP server named ${cliName}.`);
+            this.pushState();
             return;
           }
           if (!entry.authState) {
             fail(`${entry.name} does not use Claude Code's OAuth login.`);
+            this.pushState();
             return;
           }
           this.runMcpAuth(entry.cliName, mode);
@@ -1548,21 +1572,29 @@ class ConfigEditor {
           break;
       }
     } catch (e) {
+      // A throw while starting an auth flow must not leave the button locked.
+      if (msg?.type === "mcpAuth") {
+        this.mcpAuthInFlight = null;
+        this.pushState();
+      }
       fail(String(e));
     }
   }
 
   /**
-   * Run `claude mcp login|logout` for one server in a visible terminal.
+   * Run `claude mcp login|logout` for one server in a background terminal.
    *
    * The CLI owns the OAuth flow and the credential store, so the panel hands
-   * it the terminal rather than reimplementing either. The chain ends with
-   * `claude mcp get`, which rewrites the CLI's needs-auth cache and lets the
-   * card refresh from the same source it read before. The separator
+   * it the terminal rather than reimplementing either. The terminal is created
+   * without `show()`, so the browser flow does not yank focus away from the
+   * editor; it remains in the terminal list if its output is needed. The chain
+   * ends with `claude mcp get`, which rewrites the CLI's needs-auth cache and
+   * lets the card refresh from the same source it read before. The separator
    * deliberately does not short-circuit, so a cancelled login still refreshes
    * the card instead of leaving a stale button.
    */
   private runMcpAuth(cliName: string, mode: "login" | "logout"): void {
+    this.mcpAuthInFlight = { cliName, mode };
     const shell = vscode.env.shell;
     const isCmd = /cmd\.exe$/i.test(shell);
     const isPowerShell = /(pwsh|powershell)\.exe$/i.test(shell);
@@ -1593,11 +1625,18 @@ class ConfigEditor {
     const terminal = vscode.window.createTerminal({
       name: `Claude MCP ${mode}: ${cliName}`,
     });
-    terminal.show();
+    // Deliberately no terminal.show(): the CLI opens the browser itself, and
+    // the button plus the status bar carry the progress. The named terminal
+    // stays available for the headless/redirect-URL path.
     this.log(`mcp ${mode} ${cliName} in a terminal`);
     terminal.sendText(
       `claude mcp ${mode} ${quoted}${separator}claude mcp get ${quoted}${quiet}`,
       true,
+    );
+    const status = vscode.window.setStatusBarMessage(
+      mode === "login"
+        ? `Claude MCP: authenticating ${cliName}…`
+        : `Claude MCP: clearing auth for ${cliName}…`,
     );
 
     let settled = false;
@@ -1612,6 +1651,8 @@ class ConfigEditor {
         clearTimeout(timer);
       }
       sub?.dispose();
+      status.dispose();
+      this.mcpAuthInFlight = null;
       this.log(`mcp ${mode} ${cliName} finished; refreshing`);
       if (ConfigEditor.current === this) {
         this.pushState();
@@ -1629,9 +1670,9 @@ class ConfigEditor {
       // Let the CLI flush the cache before the first re-read.
       setTimeout(finish, 500);
     });
-    // Profiles without shell integration never fire that event. The user can
-    // always press Refresh; this just stops the button being locked forever.
-    timer = setTimeout(finish, 10 * 60 * 1000);
+    // Profiles without shell integration never fire that event. This keeps the
+    // button from staying locked forever; the user can always press Refresh.
+    timer = setTimeout(finish, 5 * 60 * 1000);
   }
 
   /** Re-read a few times after a CLI write that may lag the process exit. */

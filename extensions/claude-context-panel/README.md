@@ -121,9 +121,10 @@ this project's `disabledMcpServers` in `~/.claude.json`, the same key
 a card shows *off in N projects* when other projects keep the server
 disabled. Remote MCP servers Claude Code can authenticate with OAuth get an
 **Auth** button on their card; once the CLI holds a credential it becomes
-**Clear auth**. Both run the CLI in a terminal
+**Clear auth**. Both run the CLI in a background terminal
 (`claude mcp login/logout <server>`), followed by `claude mcp get`, so the
-browser flow and the resulting state stay visible. Plugin servers use their
+browser flow proceeds without stealing focus; the button shows a loading state
+and a second flow is refused while one runs. Plugin servers use their
 namespaced name (`plugin:<plugin>:<server>`); the panel reads the CLI's
 `mcp-needs-auth-cache.json` and never stores credentials. The Hooks tab writes
 the `hooks` object in `settings.json`, including command, HTTP, MCP-tool,
@@ -186,7 +187,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.27.0.vsix
+npm run package        # produces claude-context-panel-0.27.1.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,

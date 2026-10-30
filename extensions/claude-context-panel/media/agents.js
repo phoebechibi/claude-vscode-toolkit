@@ -58,6 +58,9 @@
     skills: [],
     mcp: [],
     mcpErrors: [],
+    // { cliName, mode } while a login/logout terminal is running; the host
+    // owns the lock and sends it with every state.
+    mcpAuthBusy: null,
     hooks: [],
     hookErrors: [],
     commands: [],
@@ -131,6 +134,7 @@
       if (Array.isArray(msg.mcpErrors)) {
         state.mcpErrors = msg.mcpErrors;
       }
+      state.mcpAuthBusy = msg.mcpAuthBusy || null;
       if (Array.isArray(msg.hooks)) {
         state.hooks = msg.hooks;
       }
@@ -1678,6 +1682,56 @@
       return card;
     }
     var controls = el("div", "controls");
+    // Claude Code owns the OAuth flow, so this button only launches the CLI
+    // command in a terminal; the panel never reads or stores the credential.
+    // It sits before the enable toggle so the row reads "act, then state".
+    var busyMode =
+      state.mcpAuthBusy && state.mcpAuthBusy.cliName === m.cliName
+        ? state.mcpAuthBusy.mode
+        : null;
+    var authBusy = !!busyMode;
+    var anyAuthBusy = !!state.mcpAuthBusy;
+    if (m.authState) {
+      var authMode = m.authState === "needs-auth" ? "login" : "logout";
+      var authBtn = el(
+        "button",
+        "mini-btn" +
+          (busyMode === "logout" || m.authState === "authenticated"
+            ? " auth-clear"
+            : "") +
+          (authBusy ? " auth-busy" : ""),
+        authBusy
+          ? busyMode === "logout"
+            ? "Clearing…"
+            : "Auth…"
+          : m.authState === "needs-auth"
+            ? "Auth"
+            : "Clear auth",
+      );
+      authBtn.disabled = anyAuthBusy;
+      authBtn.title = authBusy
+        ? "Authentication is already running. Complete it in the browser or cancel its terminal."
+        : m.authState === "needs-auth"
+          ? "Authenticate " +
+            m.name +
+            " with Claude Code. Runs `claude mcp login` in a terminal and opens its OAuth flow."
+          : "Clear the OAuth credentials Claude Code stored for " +
+            m.name +
+            ". Runs `claude mcp logout`; the server will need authentication again.";
+      authBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        if (state.mcpAuthBusy) {
+          return;
+        }
+        // Lock locally for the first paint; the host confirms it with the
+        // next state and clears it when the CLI command ends.
+        state.mcpAuthBusy = { cliName: m.cliName, mode: authMode };
+        render();
+        post({ type: "mcpAuth", cliName: m.cliName, mode: authMode });
+      });
+      controls.appendChild(authBtn);
+    }
+
     var off = !m.enabled;
     var toggle = el("button", "toggle" + (off ? "" : " on"));
     if (m.scope === "project") {
@@ -1709,33 +1763,6 @@
       });
     });
     controls.appendChild(toggle);
-
-    // Claude Code owns the OAuth flow, so this button only launches the CLI
-    // command in a terminal; the panel never reads or stores the credential.
-    if (m.authState) {
-      var authBtn = el(
-        "button",
-        "mini-btn" + (m.authState === "authenticated" ? " auth-clear" : ""),
-        m.authState === "needs-auth" ? "Auth" : "Clear auth",
-      );
-      authBtn.title =
-        m.authState === "needs-auth"
-          ? "Authenticate " +
-            m.name +
-            " with Claude Code. Runs `claude mcp login` in a terminal and opens its OAuth flow."
-          : "Clear the OAuth credentials Claude Code stored for " +
-            m.name +
-            ". Runs `claude mcp logout`; the server will need authentication again.";
-      authBtn.addEventListener("click", function (ev) {
-        ev.stopPropagation();
-        post({
-          type: "mcpAuth",
-          cliName: m.cliName,
-          mode: m.authState === "needs-auth" ? "login" : "logout",
-        });
-      });
-      controls.appendChild(authBtn);
-    }
 
     if (!readonly) {
       var del = el("button", "icon-btn", "✕");

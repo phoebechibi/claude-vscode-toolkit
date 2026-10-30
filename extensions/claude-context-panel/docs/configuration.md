@@ -233,10 +233,12 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
   Claude Code's OAuth flow. The card reads the CLI's
   `mcp-needs-auth-cache.json`: a name in it shows **Auth**; an eligible server
   not in it shows **Clear auth**. Clicking runs `claude mcp login` or
-  `claude mcp logout` in a terminal (plugin servers use
+  `claude mcp logout` in a background terminal (plugin servers use
   `plugin:<plugin>:<server>`), then `claude mcp get` so the CLI rewrites the
-  cache and the card refreshes. Credentials stay in the CLI's secure store
-  (Keychain / Credential Manager / credentials file) and are never read here.
+  cache and the card refreshes. The terminal is created without focus; the
+  button shows a loading state and a second flow is refused until the first
+  finishes. Credentials stay in the CLI's secure store (Keychain / Credential
+  Manager / credentials file) and are never read here.
   A server with a static token shows no auth button. Because the secure store
   is not readable, an eligible server that has never been logged in still
   shows **Clear auth**; `logout` is harmless in that case.

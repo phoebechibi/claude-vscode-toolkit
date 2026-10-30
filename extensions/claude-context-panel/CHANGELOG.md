@@ -4,6 +4,22 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.1] - 2026-10-31
+
+### Fixed
+
+- **MCP auth no longer opens a burst of browser tabs.** The Auth / Clear auth
+  button had no lock, so each click started another CLI flow; a slow first
+  click could leave several tabs behind. The panel now allows one auth flow at
+  a time: the active button shows **Auth…** / **Clearing…** and pulses, every
+  other auth button is disabled, and a second click is refused host-side. The
+  button also sits before the enable toggle, matching the row's act-then-state
+  order.
+- **The MCP auth terminal no longer steals focus.** It is created without
+  `show()`; the CLI opens the browser itself, and the status bar plus the
+  button carry progress. The named terminal remains in the list for the
+  headless redirect-URL path.
+
 ## [0.27.0] - 2026-10-31
 
 ### Added
