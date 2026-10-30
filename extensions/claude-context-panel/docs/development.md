@@ -16,7 +16,7 @@ Then either:
 
 ```bash
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
-  --install-extension claude-context-panel-0.25.0.vsix
+  --install-extension claude-context-panel-0.25.1.vsix
 ```
 
 or open the project folder in VS Code and press `F5` to launch an Extension

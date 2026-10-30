@@ -114,6 +114,14 @@ export interface HookEntry {
   fingerprint: string;
   scope: HookScope;
   filePath: string;
+  /**
+   * Name of the enabled plugin that ships this hook.
+   *
+   * Plugin hooks are listed for visibility but are read-only: their file lives
+   * in the plugin cache, which an update replaces, so this editor never writes
+   * them.
+   */
+  plugin?: string;
   /** Set when the entry could not be read as a handler at all. */
   unreadable?: string;
 }

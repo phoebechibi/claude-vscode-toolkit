@@ -4,6 +4,25 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.1] - 2026-10-31
+
+### Fixed
+
+- **The Customize entry no longer repeats its own name.** The second
+  activity-bar container was still titled *Claude Customize* while its view was
+  *Customize*, so VS Code composed "Claude Customize: Customize". Both
+  containers are now *Claude Cockpit*, and the composed label is "Claude
+  Cockpit: Customize". The launcher heading is *Customize* and the
+  configuration editor's tab reads *Claude Cockpit: Customize*.
+- **Plugin commands and hooks appear in the Commands and Hooks tabs.** Those
+  tabs listed only the selected tier's command files and settings-file hooks;
+  commands an enabled plugin ships and hooks from its `hooks/hooks.json` were
+  visible only on the plugin detail page. They are now listed read-only —
+  commands grouped under their plugin, hooks under their event, each with a
+  `plugin: <name>` chip — and the tab counts include them. The files live in
+  the plugin cache, which an update replaces, so the editor still refuses to
+  write them; edit or disable the plugin instead.
+
 ## [0.25.0] - 2026-10-31
 
 ### Changed
@@ -17,8 +36,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the new name.
 - **The extension id, command ids, view ids and settings keys are unchanged**
   (`phoebechibi.claude-context-panel`, `claudeContextPanel.*`), so existing
-  installs, keybindings and settings keep working. The second activity-bar
-  entry is still **Claude Customize**.
+  installs, keybindings and settings keep working.
 
 ## [0.24.1] - 2026-10-30
 

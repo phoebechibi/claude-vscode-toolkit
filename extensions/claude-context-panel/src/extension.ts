@@ -60,6 +60,7 @@ import {
   saveHook,
   hookTypesForEvent,
   HOOK_TYPES,
+  type HookEntry,
   type HookInput,
   type HookOriginal,
   type HookScope,
@@ -69,6 +70,7 @@ import {
   deleteCommand,
   listCommands,
   saveCommand,
+  type CommandEntry,
   type CommandInput,
   type CommandScope,
 } from "./commands-config";
@@ -79,9 +81,13 @@ import {
   listPlugins,
   pluginConfigFor,
   readCatalogPluginDetails,
+  readPluginCommands,
   readPluginDetails,
+  readPluginHooks,
   savePluginConfig,
   setPluginEnabled,
+  type PluginCommandInfo,
+  type PluginHookInfo,
   type PluginSettingsScope,
 } from "./plugin-config";
 import {
@@ -339,6 +345,102 @@ function mcpTransportOf(v: unknown): McpTransport | null {
 }
 
 /**
+ * Commands shipped by enabled plugins, as read-only rows for the Commands tab.
+ *
+ * The plugin cache is replaced wholesale on update, so these rows are never
+ * written. They appear in every tier because they belong to the plugin, not to
+ * the settings scope the selector edits.
+ */
+function pluginCommandEntries(cwd: string): CommandEntry[] {
+  const out: CommandEntry[] = [];
+  for (const plugin of enumeratePlugins(cwd).enabled) {
+    let commands: PluginCommandInfo[] = [];
+    try {
+      commands = readPluginCommands(plugin.installPath);
+    } catch {
+      continue;
+    }
+    for (const c of commands) {
+      out.push({
+        name: c.name,
+        invocation: "/" + c.name,
+        description: c.description,
+        descriptionExplicit: !!c.description,
+        argumentHint: c.argumentHint ?? "",
+        allowedTools: "",
+        model: "",
+        disableModelInvocation: false,
+        userInvocable: true,
+        extras: {},
+        body: "",
+        scope: "user",
+        filePath: path.join(plugin.installPath, c.file),
+        plugin: plugin.name,
+      });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Hooks shipped by enabled plugins, as read-only rows for the Hooks tab.
+ *
+ * A plugin hook file groups several commands under one event/matcher, so each
+ * command becomes its own row — the same shape a settings handler has. These
+ * rows are never written: the plugin cache replaces its own files on update.
+ */
+function pluginHookEntries(cwd: string): HookEntry[] {
+  const out: HookEntry[] = [];
+  for (const plugin of enumeratePlugins(cwd).enabled) {
+    let hooks: PluginHookInfo[] = [];
+    try {
+      hooks = readPluginHooks(plugin.installPath);
+    } catch {
+      continue;
+    }
+    let seq = 0;
+    for (const h of hooks) {
+      if (!h.commands.length) {
+        continue;
+      }
+      h.commands.forEach((command) => {
+        out.push({
+          id: `plugin:${plugin.name}:${seq++}`,
+          event: h.event,
+          matcher: h.matcher ?? "",
+          type: "command",
+          command,
+          args: [],
+          argsPresent: false,
+          shell: "",
+          async: false,
+          asyncRewake: false,
+          onFailure: "",
+          ifRule: "",
+          timeout: null,
+          statusMessage: "",
+          url: "",
+          headers: {},
+          allowedEnvVars: [],
+          server: "",
+          tool: "",
+          input: null,
+          prompt: "",
+          model: "",
+          extras: {},
+          siblings: h.commands.length,
+          fingerprint: "",
+          scope: "user",
+          filePath: "",
+          plugin: plugin.name,
+        });
+      });
+    }
+  }
+  return out;
+}
+
+/**
  * Validate a JSON-object field from the form.
  *
  * Values are coerced to strings (env/headers are string maps in Claude Code's
@@ -452,7 +554,7 @@ class ConfigEditor {
       "claudeContextConfig",
       // One title for every tab. Per-tab titles would imply different things
       // to configure, and the tab strip inside already says which is showing.
-      "Claude Customize",
+      "Claude Cockpit: Customize",
       vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true },
     );
@@ -574,7 +676,7 @@ class ConfigEditor {
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
 <link rel="stylesheet" href="${cssUri}" />
-<title>Claude Customize</title>
+<title>Claude Cockpit: Customize</title>
 </head>
 <body>
   <div id="app" class="app"><div class="empty">Loading…</div></div>
@@ -640,12 +742,17 @@ class ConfigEditor {
     const mcpListing = listMcpServers(cwd, scope);
     const commandTier: CommandScope = scope === "user" ? "user" : "project";
     const hookListing = listHooks(cwd, scope);
+    // Plugin components belong to the plugin, not to the selected tier, so they
+    // are listed in every scope and counted with their tab's total.
+    const pluginCommands = pluginCommandEntries(cwd);
+    const pluginHooks = pluginHookEntries(cwd);
     const counts = {
       agents: 0,
       skills: 0,
       mcp: mcpListing.servers.length,
-      hooks: hookListing.hooks.length,
-      commands: listCommands(cwd, commandTier).commands.length,
+      hooks: hookListing.hooks.length + pluginHooks.length,
+      commands:
+        listCommands(cwd, commandTier).commands.length + pluginCommands.length,
     };
 
     if (this.mode === "agents") {
@@ -733,21 +840,23 @@ class ConfigEditor {
       // Only the selected tier's settings file is listed. Hooks merge across
       // tiers at load time, but each handler is edited and deleted in the file
       // that owns it, so mixing three files into one list would make "delete"
-      // mean something different on every row.
-      payload.hooks = hookListing.hooks;
+      // mean something different on every row. Plugin hooks are appended
+      // read-only: they belong to the plugin, not to a settings file.
+      payload.hooks = [...hookListing.hooks, ...pluginHooks];
       payload.hookErrors = hookListing.errors;
       counts.agents = this.countAgents(cwd, scope);
       counts.skills = this.countSkills(cwd, scope);
       payload.counts = counts;
     } else {
       // Commands are files, and the tier is the directory; only the selected
-      // tier is listed for the same reason as agents.
+      // tier is listed for the same reason as agents. Plugin commands follow,
+      // read-only and grouped by plugin in the webview.
       const listing = listCommands(cwd, commandTier);
-      payload.commands = listing.commands;
+      payload.commands = [...listing.commands, ...pluginCommands];
       payload.commandErrors = listing.errors;
       counts.agents = this.countAgents(cwd, scope);
       counts.skills = this.countSkills(cwd, scope);
-      counts.commands = listing.commands.length;
+      counts.commands = listing.commands.length + pluginCommands.length;
       payload.counts = counts;
     }
     // Sent alongside the list so ALL tab labels can show a real number. The
@@ -1290,6 +1399,10 @@ class ConfigEditor {
         }
 
         case "deleteHook": {
+          if (msg.plugin) {
+            fail(`${msg.plugin} ships this hook; edit or disable the plugin instead.`);
+            return;
+          }
           const scope = hookScopeOf(msg.hookScope);
           const original: HookOriginal = {
             id: String(msg.id || ""),
@@ -1366,6 +1479,12 @@ class ConfigEditor {
         }
 
         case "deleteCommand": {
+          if (msg.plugin) {
+            fail(
+              `${msg.plugin} ships this command; edit or disable the plugin instead.`,
+            );
+            return;
+          }
           const scopeRaw = String(msg.commandScope || "");
           if (scopeRaw !== "user" && scopeRaw !== "project") {
             fail("Unknown command scope.");
@@ -2338,7 +2457,7 @@ class ComputerUseEditor {
 }
 
 /**
- * The "Claude Customize" activity-bar launcher.
+ * The Customize activity-bar launcher.
  *
  * VS Code always renders a view when its container icon is clicked, and there
  * is no stable API for an activity-bar icon that directly opens an editor. So
@@ -2387,11 +2506,11 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
 <link rel="stylesheet" href="${cssUri}" />
-<title>Claude Customize</title>
+<title>Claude Cockpit: Customize</title>
 </head>
 <body>
   <div class="launcher">
-    <h1>Claude Customize</h1>
+    <h1>Customize</h1>
     <p>Choose what to configure. The editor opens in its own tab.</p>
     <div class="items">
       <button class="item" data-mode="agents">

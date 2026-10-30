@@ -536,7 +536,7 @@ function readPluginSkills(root: string, manifest: any): PluginSkillInfo[] {
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function readPluginCommands(root: string, manifest: any): PluginCommandInfo[] {
+function readPluginCommandsFrom(root: string, manifest: any): PluginCommandInfo[] {
   const out: PluginCommandInfo[] = [];
   const seen = new Set<string>();
   for (const dir of componentDirs(root, manifest, "commands", "commands")) {
@@ -606,7 +606,7 @@ function readPluginMcp(root: string, manifest: any): PluginMcpInfo[] {
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function readPluginHooks(root: string, manifest: any): PluginHookInfo[] {
+function readPluginHooksFrom(root: string, manifest: any): PluginHookInfo[] {
   const out: PluginHookInfo[] = [];
   const seen = new Set<string>();
   const add = (event: string, matcher: string | undefined, commands: string[]): void => {
@@ -743,10 +743,20 @@ export function readPluginDetails(root: string): PluginDetails {
     root,
     agents: readPluginAgents(root, manifest),
     skills: readPluginSkills(root, manifest),
-    commands: readPluginCommands(root, manifest),
+    commands: readPluginCommandsFrom(root, manifest),
     mcpServers: readPluginMcp(root, manifest),
-    hooks: readPluginHooks(root, manifest),
+    hooks: readPluginHooksFrom(root, manifest),
   };
+}
+
+/** One installed plugin's commands, without walking the rest of its inventory. */
+export function readPluginCommands(root: string): PluginCommandInfo[] {
+  return readPluginCommandsFrom(root, readManifest(root));
+}
+
+/** One installed plugin's hooks, without walking the rest of its inventory. */
+export function readPluginHooks(root: string): PluginHookInfo[] {
+  return readPluginHooksFrom(root, readManifest(root));
 }
 
 /** Normalize a manifest's `userConfig` into editable fields, in the order the

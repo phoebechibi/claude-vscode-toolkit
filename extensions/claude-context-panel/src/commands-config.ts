@@ -44,6 +44,14 @@ export interface CommandEntry {
   body: string;
   scope: CommandScope;
   filePath: string;
+  /**
+   * Name of the enabled plugin that ships this command.
+   *
+   * Plugin commands are listed for visibility but are read-only: the plugin
+   * cache is replaced wholesale on update, so editing one here would be
+   * silently undone.
+   */
+  plugin?: string;
   /** Set when the file's frontmatter cannot be rewritten losslessly. */
   unreadable?: string;
 }

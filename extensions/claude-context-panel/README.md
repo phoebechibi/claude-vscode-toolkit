@@ -17,12 +17,12 @@ keys are unchanged, so existing installs keep working.*
 
 ## What it does
 
-Two activity-bar entries:
+Two activity-bar entries, both under **Claude Cockpit**:
 
 | View | What it is |
 |---|---|
-| **Claude Cockpit** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
-| **Claude Customize** | A launcher for the configuration editor (Agents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use page. They open in their own editor tabs, not in the sidebar, and nothing opens by itself |
+| **Context** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
+| **Customize** | A launcher for the configuration editor (Agents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use page. They open in their own editor tabs, not in the sidebar, and nothing opens by itself |
 
 The Context view follows the active Claude Code tab, so switching tabs switches
 the data.
@@ -122,7 +122,10 @@ a card shows *off in N projects* when other projects keep the server
 disabled. The Hooks tab writes the `hooks` object in
 `settings.json`, including command, HTTP, MCP-tool, prompt and agent handlers;
 the Commands tab writes plain `.md` files under `commands/`, with namespaces
-(`frontend/component.md` → `/frontend:component`). The plugin editor installs
+(`frontend/component.md` → `/frontend:component`). Both tabs also list what
+enabled plugins ship — commands grouped under their plugin, hooks under their
+event — read-only, because a plugin update replaces those files. The plugin
+editor installs
 and adds marketplaces by running the `claude plugin` CLI in a terminal rather
 than reimplementing the fetcher, and clicking a plugin opens a detail page
 grouping the agents, skills, MCP servers, commands and hooks it ships. An
@@ -147,7 +150,7 @@ conflicting toggle.
 
 | Entry | Command |
 |---|---|
-| Claude Customize (activity bar) | Launcher: Agents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use opens the driver settings page |
+| Customize (activity bar) | Launcher: Agents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use opens the driver settings page |
 | Palette only | `Claude Cockpit: Edit Subagents` |
 | Palette only | `Claude Cockpit: Edit Skills` |
 | Palette only | `Claude Cockpit: Edit MCP Servers` |
@@ -176,7 +179,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.25.0.vsix
+npm run package        # produces claude-context-panel-0.25.1.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,

@@ -516,7 +516,7 @@
     // tabs below already say which one is showing, and a title that changed on
     // every click made the two reads compete.
     var titleRow = el("div", "title-row");
-    titleRow.appendChild(el("h1", "title", "Claude Customize"));
+    titleRow.appendChild(el("h1", "title", "Customize"));
     header.appendChild(titleRow);
 
     var bar = el("div", "toolbar");
@@ -2340,7 +2340,7 @@
         known = true;
       }
     }
-    var readonly = !known;
+    var readonly = !known || !!h.plugin;
     var card = el(
       "div",
       "card" + (readonly ? " readonly" : " clickable"),
@@ -2385,6 +2385,15 @@
       : "This handler type is not one this panel can edit. The row is read-only.";
     titleRow.appendChild(typeChip);
 
+    if (h.plugin) {
+      var pluginChip = el("span", "chip builtin", "plugin: " + h.plugin);
+      pluginChip.title =
+        "Shipped by the " +
+        h.plugin +
+        " plugin (read-only). Edit or disable the plugin to change it.";
+      titleRow.appendChild(pluginChip);
+    }
+
     var matcherChip = el(
       "span",
       "chip",
@@ -2397,9 +2406,11 @@
 
     if (h.siblings > 1) {
       var siblingChip = el("span", "chip", h.siblings + " in group");
-      siblingChip.title =
-        h.siblings +
-        " handlers share this matcher group. Deleting this one leaves the others in place.";
+      siblingChip.title = h.plugin
+        ? h.siblings +
+          " commands run for this event/matcher in the plugin's hook file."
+        : h.siblings +
+          " handlers share this matcher group. Deleting this one leaves the others in place.";
       titleRow.appendChild(siblingChip);
     }
 
@@ -3202,7 +3213,7 @@
   }
 
   function renderCommandCard(c) {
-    var readonly = !!c.unreadable;
+    var readonly = !!c.unreadable || !!c.plugin;
     var card = el("div", "card" + (readonly ? " readonly" : " clickable"));
     if (!readonly) {
       card.tabIndex = 0;
@@ -3233,6 +3244,14 @@
     var titleRow = el("div", "title-row");
     titleRow.appendChild(el("span", "name command-name", c.invocation));
 
+    if (c.plugin) {
+      var pluginChip = el("span", "chip builtin", "plugin: " + c.plugin);
+      pluginChip.title =
+        "Shipped by the " +
+        c.plugin +
+        " plugin (read-only). Edit or disable the plugin to change it.";
+      titleRow.appendChild(pluginChip);
+    }
     if (c.argumentHint) {
       var ah = el("span", "chip", c.argumentHint);
       ah.title = "argument-hint: shown in the command picker's autocomplete";
@@ -3275,22 +3294,24 @@
     card.appendChild(body);
 
     var controls = el("div", "controls");
-    var del = el("button", "icon-btn", "✕");
-    del.title = "Delete " + c.invocation;
-    del.addEventListener("click", function () {
-      if (
-        confirm(
-          "Delete command " + c.invocation + "?" + "\n\nThis removes " + c.filePath,
-        )
-      ) {
-        post({
-          type: "deleteCommand",
-          commandScope: c.scope,
-          name: c.name,
-        });
-      }
-    });
-    controls.appendChild(del);
+    if (!c.plugin) {
+      var del = el("button", "icon-btn", "✕");
+      del.title = "Delete " + c.invocation;
+      del.addEventListener("click", function () {
+        if (
+          confirm(
+            "Delete command " + c.invocation + "?" + "\n\nThis removes " + c.filePath,
+          )
+        ) {
+          post({
+            type: "deleteCommand",
+            commandScope: c.scope,
+            name: c.name,
+          });
+        }
+      });
+      controls.appendChild(del);
+    }
     card.appendChild(controls);
     return card;
   }
@@ -4007,9 +4028,9 @@
       app.appendChild(
         renderNotes(
           [
-            "This tab lists hooks from the selected tier's settings file only. Claude Code merges hook lists across User, Project and Local tiers; each handler is edited and deleted in the file that owns it.",
+            "This tab lists the selected tier's settings-file hooks plus read-only hooks from enabled plugins. Claude Code merges hook lists across User, Project and Local tiers; each settings handler is edited and deleted in the file that owns it.",
             "Hooks run in parallel when their event fires. Their input arrives as JSON on stdin, and exit code 2 blocks the action (for PreToolUse) with stderr shown to Claude.",
-            "A handler inside a matcher group is one of possibly several; deleting it keeps its siblings. Hooks can also come from a plugin's hooks/hooks.json, a skill or a subagent's frontmatter — those are not written here.",
+            "A handler inside a matcher group is one of possibly several; deleting it keeps its siblings. Hooks in a skill or subagent's frontmatter are not listed here.",
             "Claude Code reloads settings files and hooks when the config changes; a session that still holds the old hooks picks them up on restart. disableAllHooks in a settings file switches every hook off.",
           ],
           state.hookErrors,
@@ -4026,11 +4047,24 @@
           .toLowerCase();
         return !q || hay.indexOf(q) >= 0;
       });
+      // Plugin commands belong to the plugin, not to the tier the selector
+      // edits. They are listed in every scope, in their own group after the
+      // tier's files, and are read-only.
+      var tierShown = shownC.filter(function (c) {
+        return !c.plugin;
+      });
+      var pluginNames = [];
+      shownC.forEach(function (c) {
+        if (c.plugin && pluginNames.indexOf(c.plugin) < 0) {
+          pluginNames.push(c.plugin);
+        }
+      });
+      pluginNames.sort();
       var cmdLabel =
         state.scope === "project" ? "Project commands" : "User commands";
       var cmdRow = el("div", "group-head");
       cmdRow.appendChild(
-        el("span", "group-label", cmdLabel + " " + shownC.length),
+        el("span", "group-label", cmdLabel + " " + tierShown.length),
       );
       cmdRow.appendChild(el("span", "group-grow"));
       cmdRow.appendChild(
@@ -4058,11 +4092,11 @@
       );
       list.appendChild(cmdRow);
 
-      if (shownC.length) {
-        shownC.forEach(function (c) {
+      if (tierShown.length) {
+        tierShown.forEach(function (c) {
           list.appendChild(renderCommandCard(c));
         });
-      } else {
+      } else if (!shownC.length) {
         list.appendChild(
           el(
             "div",
@@ -4073,6 +4107,19 @@
           ),
         );
       }
+      pluginNames.forEach(function (name) {
+        var items = shownC.filter(function (c) {
+          return c.plugin === name;
+        });
+        var row = el("div", "group-head");
+        row.appendChild(
+          el("span", "group-label", name + " (plugin) " + items.length),
+        );
+        list.appendChild(row);
+        items.forEach(function (c) {
+          list.appendChild(renderCommandCard(c));
+        });
+      });
 
       app.appendChild(list);
       if (state.commandSavedName) {
@@ -4089,6 +4136,7 @@
               : "Project commands live in .claude/commands, are checked into the repository and are available to everyone who clones it.",
             "A command is a markdown file. Subdirectories become namespaces: commands/frontend/component.md is /frontend:component.",
             "Commands have been merged into skills: a skill with the same name wins. Skills are directories, so this tab only writes plain .md command files.",
+            "Plugin commands are listed read-only under their plugin; edit or disable the plugin to change them.",
             "Claude Code rescans command files when the config changes; a running session that does not see a new command picks it up on restart.",
           ],
           state.commandErrors,

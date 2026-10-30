@@ -241,8 +241,9 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
 
 ### Hooks
 
-The Hooks tab writes the `hooks` object of the selected tier's `settings.json`.
-Claude Code's structure has three levels, and the editor keeps all three:
+The Hooks tab writes the `hooks` object of the selected tier's `settings.json`,
+and lists the hooks enabled plugins ship read-only. Claude Code's structure has
+three levels, and the editor keeps all three:
 
 ```
 hooks.<Event>[]            matcher group
@@ -287,9 +288,11 @@ hooks.<Event>[]            matcher group
   edited and deleted in the file that owns it, so mixing the three files into
   one list would make Delete mean three different things. Switch tiers to see
   the others; the footer notes say so.
-- **Plugin, skill and subagent hooks are not written here.** Their handlers
-  live in `hooks/hooks.json` or in the component's own frontmatter, which the
-  plugin cache replaces on update.
+- **Plugin hooks are listed read-only; skill and subagent hooks are not.**
+  Hooks from an enabled plugin's `hooks/hooks.json` appear under their event
+  with a `plugin: <name>` chip. The plugin cache replaces those files on
+  update, so the editor never writes them; edit or disable the plugin instead.
+  Hooks in a skill or subagent's frontmatter are not listed.
 - A save re-reads the file, matches the handler by its event/group/index
   address, and checks a value fingerprint first. If the file changed on disk in
   between, the save is refused instead of overwriting whatever replaced it.
@@ -337,6 +340,9 @@ same files Claude Code reads:
 - **`name` is not written.** Command files take their name from the path;
   Claude Code ignores a `name` key there (it only means something in
   `SKILL.md`).
+- **Plugin commands are listed read-only under their plugin.** They live in
+  the plugin cache rather than in the tier's `commands/` directory, so the
+  editor never writes them; edit or disable the plugin instead.
 - A command and a skill can share a name; Claude Code gives the skill
   precedence. The editor only writes `.md` files, never skill directories.
 - Deleting a command removes its file and any namespace directory left empty,
