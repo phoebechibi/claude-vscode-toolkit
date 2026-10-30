@@ -123,9 +123,9 @@ disabled. The Hooks tab writes the `hooks` object in
 `settings.json`, including command, HTTP, MCP-tool, prompt and subagent handlers;
 the Commands tab writes plain `.md` files under `commands/`, with namespaces
 (`frontend/component.md` → `/frontend:component`). Both tabs also list what
-installed plugins ship — commands and hooks grouped under their plugin, with
-disabled plugins marked — read-only, because a plugin update replaces those
-files. The plugin editor installs
+enabled plugins ship — commands and hooks grouped under their plugin —
+read-only, because a plugin update replaces those files. The plugin editor
+installs
 and adds marketplaces by running the `claude plugin` CLI in a terminal rather
 than reimplementing the fetcher, and clicking a plugin opens a detail page
 grouping the subagents, skills, MCP servers, commands and hooks it ships. An
@@ -179,7 +179,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.26.0.vsix
+npm run package        # produces claude-context-panel-0.26.1.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,

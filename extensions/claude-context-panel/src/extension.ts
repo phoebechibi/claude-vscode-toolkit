@@ -345,17 +345,17 @@ function mcpTransportOf(v: unknown): McpTransport | null {
 }
 
 /**
- * Commands shipped by installed plugins, as read-only rows for the Commands
- * tab. Disabled plugins are included and marked: the tab is an inventory, and
- * a command that exists but is switched off should not look like a missing one.
+ * Commands shipped by enabled plugins, as read-only rows for the Commands tab.
  *
- * The plugin cache is replaced wholesale on update, so these rows are never
- * written. They appear in every tier because they belong to the plugin, not to
- * the settings scope the selector edits.
+ * A disabled plugin contributes nothing to the session, so its commands are
+ * not listed here; the Plugins tab is where it is switched on. The plugin cache
+ * is replaced wholesale on update, so these rows are never written. They appear
+ * in every tier because they belong to the plugin, not to the settings scope
+ * the selector edits.
  */
 function pluginCommandEntries(cwd: string): CommandEntry[] {
   const out: CommandEntry[] = [];
-  for (const plugin of listInstalledPlugins(cwd, "local")) {
+  for (const plugin of enumeratePlugins(cwd).enabled) {
     let commands: PluginCommandInfo[] = [];
     try {
       commands = readPluginCommands(plugin.installPath);
@@ -378,7 +378,6 @@ function pluginCommandEntries(cwd: string): CommandEntry[] {
         scope: "user",
         filePath: path.join(plugin.installPath, c.file),
         plugin: plugin.name,
-        pluginDisabled: !plugin.enabled,
       });
     }
   }
@@ -386,8 +385,7 @@ function pluginCommandEntries(cwd: string): CommandEntry[] {
 }
 
 /**
- * Hooks shipped by installed plugins, as read-only rows for the Hooks tab.
- * Disabled plugins are included and marked, like plugin commands.
+ * Hooks shipped by enabled plugins, as read-only rows for the Hooks tab.
  *
  * A plugin hook file groups several commands under one event/matcher, so each
  * command becomes its own row — the same shape a settings handler has. These
@@ -395,7 +393,7 @@ function pluginCommandEntries(cwd: string): CommandEntry[] {
  */
 function pluginHookEntries(cwd: string): HookEntry[] {
   const out: HookEntry[] = [];
-  for (const plugin of listInstalledPlugins(cwd, "local")) {
+  for (const plugin of enumeratePlugins(cwd).enabled) {
     let hooks: PluginHookInfo[] = [];
     try {
       hooks = readPluginHooks(plugin.installPath);
@@ -437,7 +435,6 @@ function pluginHookEntries(cwd: string): HookEntry[] {
           scope: "user",
           filePath: "",
           plugin: plugin.name,
-          pluginDisabled: !plugin.enabled,
         });
       });
     }
@@ -747,8 +744,9 @@ class ConfigEditor {
     const mcpListing = listMcpServers(cwd, scope);
     const commandTier: CommandScope = scope === "user" ? "user" : "project";
     const hookListing = listHooks(cwd, scope);
-    // Plugin components belong to the plugin, not to the selected tier, so they
-    // are listed in every scope and counted with their tab's total.
+    // Enabled plugins' components belong to the plugin, not to the selected
+    // tier, so they are listed in every scope and counted with their tab's
+    // total. A disabled plugin contributes nothing and is not listed.
     const pluginCommands = pluginCommandEntries(cwd);
     const pluginHooks = pluginHookEntries(cwd);
     const counts = {

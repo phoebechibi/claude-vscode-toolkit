@@ -64,7 +64,7 @@ transcript 采用增量解析：每次刷新只读取自上次以来追加的字
 
 ### 编辑器
 
-Subagents、skills、MCP 服务器、Hooks 和斜杠命令是**一个编辑器带五个标签页**，共用一个作用域选择器；插件则是**另一个独立的编辑器，带两个标签页**，因为它们来自已安装记录加市场目录，而不是手写的配置文件。两个编辑器读写的文件与 Claude Code 完全一致，沿用 Claude Code 的 User / Project / Local 层级模型，因此这里做的任何修改都会在下一个会话中被 CLI 读取。启用/停用子代理会重命名文件（`foo.md` ⇄ `foo.md.disabled`）；技能使用 `skillOverrides`；MCP 服务器覆盖 stdio、http、sse 和 ws，并遵循 `.mcp.json` 的批准列表。MCP 的启用开关是**按项目生效**的——它写入本项目在 `~/.claude.json` 里的 `disabledMcpServers`（与 `/mcp disable` 写的是同一个键），因为用户级服务器没有全局关闭开关；当其他项目仍停用某服务器时，卡片会显示*off in N projects*（在 N 个项目中关闭）。Hooks 标签页写入 `settings.json` 的 `hooks` 对象，支持 command、HTTP、MCP tool、prompt 和 subagent 五种处理器；Commands 标签页写入 `commands/` 下的普通 `.md` 文件，支持命名空间（`frontend/component.md` → `/frontend:component`）。这两个标签页也会只读列出已安装插件提供的内容——命令和 Hooks 都按插件分组，停用的插件会标记出来——因为插件更新会替换这些文件。插件编辑器通过在终端中运行 `claude plugin` CLI 来安装插件和添加市场，而不是重新实现拉取逻辑；点击任意插件会打开明细页，按 Subagents、Skills、MCP servers、Commands、Hooks 分组展示它包含的组件。声明了 `userConfig` 的已安装插件还会在底部多出一块 Configuration，可在其中修改配置并保存到用户级 settings（Claude Code 只从这一层读取插件选项）。
+Subagents、skills、MCP 服务器、Hooks 和斜杠命令是**一个编辑器带五个标签页**，共用一个作用域选择器；插件则是**另一个独立的编辑器，带两个标签页**，因为它们来自已安装记录加市场目录，而不是手写的配置文件。两个编辑器读写的文件与 Claude Code 完全一致，沿用 Claude Code 的 User / Project / Local 层级模型，因此这里做的任何修改都会在下一个会话中被 CLI 读取。启用/停用子代理会重命名文件（`foo.md` ⇄ `foo.md.disabled`）；技能使用 `skillOverrides`；MCP 服务器覆盖 stdio、http、sse 和 ws，并遵循 `.mcp.json` 的批准列表。MCP 的启用开关是**按项目生效**的——它写入本项目在 `~/.claude.json` 里的 `disabledMcpServers`（与 `/mcp disable` 写的是同一个键），因为用户级服务器没有全局关闭开关；当其他项目仍停用某服务器时，卡片会显示*off in N projects*（在 N 个项目中关闭）。Hooks 标签页写入 `settings.json` 的 `hooks` 对象，支持 command、HTTP、MCP tool、prompt 和 subagent 五种处理器；Commands 标签页写入 `commands/` 下的普通 `.md` 文件，支持命名空间（`frontend/component.md` → `/frontend:component`）。这两个标签页也会只读列出已启用插件提供的内容——命令和 Hooks 都按插件分组——因为插件更新会替换这些文件。插件编辑器通过在终端中运行 `claude plugin` CLI 来安装插件和添加市场，而不是重新实现拉取逻辑；点击任意插件会打开明细页，按 Subagents、Skills、MCP servers、Commands、Hooks 分组展示它包含的组件。声明了 `userConfig` 的已安装插件还会在底部多出一块 Configuration，可在其中修改配置并保存到用户级 settings（Claude Code 只从这一层读取插件选项）。
 
 **Computer Use** 页是 [Cua Driver](https://cua.ai/docs/cua-driver) 的设置界面——它让代理在后台操作 macOS 应用，不移动指针、不抢焦点。一个开关会在 `~/.claude.json` 里注册 `cua-computer-use` MCP 服务器并安装驱动的技能包；两项 macOS 授权（辅助功能与屏幕录制）显示的是驱动守护进程自己看到的状态，所以页面不会与代理实际调用的工具说法不一。安装驱动与申请授权都交给终端执行（安装器自己打印进度；授权命令会在系统设置里等你操作）——不会静默下载权限。页面同时能打开对应的系统设置面板，并显示已安装的版本与路径。它的 MCP 服务器与技能会在 MCP 与 Skills 标签页里以一个只读的 **Computer Use** 分组出现，不带开关，避免这两个标签页提供第二个互相冲突的开关。
 
@@ -95,7 +95,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.26.0.vsix
+npm run package        # produces claude-context-panel-0.26.1.vsix
 ```
 
 然后用 `code --install-extension <file>.vsix` 安装生成的 `.vsix`，或者在 VS Code 中打开扩展目录并按 `F5` 启动 Extension Development Host。面板会以 **Claude Cockpit** 出现在活动栏中。

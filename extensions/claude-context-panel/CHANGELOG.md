@@ -4,6 +4,27 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.1] - 2026-10-31
+
+### Changed
+
+- **Disabled plugins are hidden again.** 0.26.0 listed installed-but-disabled
+  plugins with a marker so the local emulator plugins' commands were visible,
+  but a disabled plugin contributes nothing to the session and the extra groups
+  were noise. The Commands and Hooks tabs list enabled plugins only, each in
+  its own read-only group; enable the plugin in Plugins first.
+- **The "can't rewrite" chip is now "edit manually", and only where it belongs.**
+  The chip described the form's limitation with jargon. A command file whose
+  frontmatter the form cannot preserve now says what to do instead, and the
+  card is read-only for that reason rather than because the row is a plugin
+  row.
+
+### Fixed
+
+- Plugin command cards no longer claim their frontmatter is unreadable. The
+  check looked at the shared read-only flag, which plugin rows set for their
+  own reason, so every plugin command was labelled "can't rewrite".
+
 ## [0.26.0] - 2026-10-31
 
 ### Changed

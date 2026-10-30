@@ -2393,14 +2393,6 @@
         " plugin (read-only). Edit or disable the plugin to change it.";
       titleRow.appendChild(pluginChip);
     }
-    if (h.pluginDisabled) {
-      var offChip = el("span", "chip warn", "plugin disabled");
-      offChip.title =
-        "The " +
-        h.plugin +
-        " plugin is disabled, so Claude Code does not load this hook. Enable it in Plugins.";
-      titleRow.appendChild(offChip);
-    }
 
     var matcherChip = el(
       "span",
@@ -3221,7 +3213,8 @@
   }
 
   function renderCommandCard(c) {
-    var readonly = !!c.unreadable || !!c.plugin;
+    var unreadable = !!c.unreadable;
+    var readonly = unreadable || !!c.plugin;
     var card = el("div", "card" + (readonly ? " readonly" : " clickable"));
     if (!readonly) {
       card.tabIndex = 0;
@@ -3260,14 +3253,6 @@
         " plugin (read-only). Edit or disable the plugin to change it.";
       titleRow.appendChild(pluginChip);
     }
-    if (c.pluginDisabled) {
-      var offChip = el("span", "chip warn", "plugin disabled");
-      offChip.title =
-        "The " +
-        c.plugin +
-        " plugin is disabled, so Claude Code does not load this command. Enable it in Plugins.";
-      titleRow.appendChild(offChip);
-    }
     if (c.argumentHint) {
       var ah = el("span", "chip", c.argumentHint);
       ah.title = "argument-hint: shown in the command picker's autocomplete";
@@ -3290,12 +3275,11 @@
       modelChip.title = "Model override: " + c.model;
       titleRow.appendChild(modelChip);
     }
-    if (readonly) {
-      var lossy = el("span", "chip warn", "can't rewrite");
+    if (unreadable) {
+      var lossy = el("span", "chip warn", "edit manually");
       lossy.title =
-        "This file's frontmatter uses YAML the form cannot preserve (" +
-        (c.unreadable || "unknown reason") +
-        "). Edit it directly.";
+        "This file's frontmatter uses YAML the form cannot preserve, so the card is read-only here. Edit the file directly instead." +
+        (c.unreadable ? "\n\n" + c.unreadable : "");
       titleRow.appendChild(lossy);
     }
     body.appendChild(titleRow);
@@ -3993,14 +3977,13 @@
           return x.key === h.plugin;
         })[0];
         if (!g) {
-          g = { key: h.plugin, disabled: !!h.pluginDisabled, items: [] };
+          g = { key: h.plugin, items: [] };
           pluginGroups.push(g);
         }
         g.items.push(h);
       });
       pluginGroups.sort(function (a, b) {
-        var d = (a.disabled ? 1 : 0) - (b.disabled ? 1 : 0);
-        return d !== 0 ? d : a.key.localeCompare(b.key);
+        return a.key.localeCompare(b.key);
       });
 
       var hookToolbarAdded = false;
@@ -4065,15 +4048,7 @@
       pluginGroups.forEach(function (g) {
         var row = el("div", "group-head");
         row.appendChild(
-          el(
-            "span",
-            "group-label",
-            g.key +
-              " (plugin" +
-              (g.disabled ? ", disabled" : "") +
-              ") " +
-              g.items.length,
-          ),
+          el("span", "group-label", g.key + " (plugin) " + g.items.length),
         );
         list.appendChild(row);
         g.items.forEach(function (h) {
@@ -4091,7 +4066,7 @@
       app.appendChild(
         renderNotes(
           [
-            "This tab lists the selected tier's settings-file hooks plus read-only hooks from installed plugins, grouped by plugin; a disabled plugin is marked and its hooks do not load. Claude Code merges hook lists across User, Project and Local tiers; each settings handler is edited and deleted in the file that owns it.",
+            "This tab lists the selected tier's settings-file hooks plus read-only hooks from enabled plugins, grouped by plugin. Claude Code merges hook lists across User, Project and Local tiers; each settings handler is edited and deleted in the file that owns it.",
             "Hooks run in parallel when their event fires. Their input arrives as JSON on stdin, and exit code 2 blocks the action (for PreToolUse) with stderr shown to Claude.",
             "A handler inside a matcher group is one of possibly several; deleting it keeps its siblings. Hooks in a skill or subagent's frontmatter are not listed here.",
             "Claude Code reloads settings files and hooks when the config changes; a session that still holds the old hooks picks them up on restart. disableAllHooks in a settings file switches every hook off.",
@@ -4125,14 +4100,13 @@
           return x.key === c.plugin;
         })[0];
         if (!g) {
-          g = { key: c.plugin, disabled: !!c.pluginDisabled, items: [] };
+          g = { key: c.plugin, items: [] };
           pluginGroups.push(g);
         }
         g.items.push(c);
       });
       pluginGroups.sort(function (a, b) {
-        var d = (a.disabled ? 1 : 0) - (b.disabled ? 1 : 0);
-        return d !== 0 ? d : a.key.localeCompare(b.key);
+        return a.key.localeCompare(b.key);
       });
       var cmdLabel =
         state.scope === "project" ? "Project commands" : "User commands";
@@ -4184,15 +4158,7 @@
       pluginGroups.forEach(function (g) {
         var row = el("div", "group-head");
         row.appendChild(
-          el(
-            "span",
-            "group-label",
-            g.key +
-              " (plugin" +
-              (g.disabled ? ", disabled" : "") +
-              ") " +
-              g.items.length,
-          ),
+          el("span", "group-label", g.key + " (plugin) " + g.items.length),
         );
         list.appendChild(row);
         g.items.forEach(function (c) {
@@ -4215,7 +4181,7 @@
               : "Project commands live in .claude/commands, are checked into the repository and are available to everyone who clones it.",
             "A command is a markdown file. Subdirectories become namespaces: commands/frontend/component.md is /frontend:component.",
             "Commands have been merged into skills: a skill with the same name wins. Skills are directories, so this tab only writes plain .md command files.",
-            "Plugin commands are listed read-only under their plugin; a disabled plugin is marked and its commands do not load. Edit or enable the plugin to change that.",
+            "Plugin commands are listed read-only under their plugin; edit or disable the plugin to change them.",
             "Claude Code rescans command files when the config changes; a running session that does not see a new command picks it up on restart.",
           ],
           state.commandErrors,

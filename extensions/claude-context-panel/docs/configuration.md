@@ -242,7 +242,7 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
 ### Hooks
 
 The Hooks tab writes the `hooks` object of the selected tier's `settings.json`,
-and lists the hooks installed plugins ship read-only, grouped by plugin.
+and lists the hooks enabled plugins ship read-only, grouped by plugin.
 Claude Code's structure has three levels, and the editor keeps all three:
 
 ```
@@ -289,11 +289,10 @@ hooks.<Event>[]            matcher group
   one list would make Delete mean three different things. Switch tiers to see
   the others; the footer notes say so.
 - **Plugin hooks are listed read-only; skill and subagent hooks are not.**
-  Hooks from an installed plugin's `hooks/hooks.json` appear in that plugin's
-  own group with a `plugin: <name>` chip. A disabled plugin is marked and its
-  rows say the hooks do not load. The plugin cache replaces those files on
-  update, so the editor never writes them; edit or enable the plugin instead.
-  Hooks in a skill or subagent's frontmatter are not listed.
+  Hooks from an enabled plugin's `hooks/hooks.json` appear in that plugin's
+  own group with a `plugin: <name>` chip. The plugin cache replaces those files
+  on update, so the editor never writes them; edit or disable the plugin
+  instead. Hooks in a skill or subagent's frontmatter are not listed.
 - A save re-reads the file, matches the handler by its event/group/index
   address, and checks a value fingerprint first. If the file changed on disk in
   between, the save is refused instead of overwriting whatever replaced it.
@@ -332,7 +331,7 @@ same files Claude Code reads:
 - **Unknown frontmatter is preserved.** Keys the form does not model are kept
   in **Additional frontmatter (JSON)**; because the form only handles flat
   scalars, a file with block scalars, full-line comments, nested maps or YAML
-  lists is listed with a **can't rewrite** chip and cannot be saved over —
+  lists is listed with an **edit manually** chip and cannot be saved over —
   edit it directly instead of losing that structure.
 - **CRLF files and inline YAML comments are handled.** Windows line endings are
   normalised before parsing, and `description: ship it # note` is read as
@@ -342,10 +341,9 @@ same files Claude Code reads:
   Claude Code ignores a `name` key there (it only means something in
   `SKILL.md`).
 - **Plugin commands are listed read-only under their plugin.** They are
-  grouped by plugin and include disabled plugins, which are marked; a disabled
-  plugin's commands do not load. They live in the plugin cache rather than in
-  the tier's `commands/` directory, so the editor never writes them; edit or
-  enable the plugin instead.
+  grouped by plugin. They live in the plugin cache rather than in the tier's
+  `commands/` directory, so the editor never writes them; edit or disable the
+  plugin instead.
 - A command and a skill can share a name; Claude Code gives the skill
   precedence. The editor only writes `.md` files, never skill directories.
 - Deleting a command removes its file and any namespace directory left empty,
