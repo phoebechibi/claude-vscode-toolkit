@@ -217,6 +217,14 @@ export class IncrementalTranscript {
       }
     }
 
+    // Only the two record kinds that own live content blocks are processed:
+    // an `api-request-blob` replays the final request under its own `message`
+    // (observed: role "assistant"), re-embedding earlier tool_use blocks, so
+    // a session that invoked a skill and later streamed a blob counted that
+    // call a second time — inflated Skill counts, phantom Bash commands.
+    if (d?.type !== "assistant" && d?.type !== "user") {
+      return;
+    }
     const content = d?.message?.content;
     if (!Array.isArray(content)) {
       return;
