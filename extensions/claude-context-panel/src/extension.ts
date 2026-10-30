@@ -50,6 +50,7 @@ import {
   listMcpServers,
   saveMcpServer,
   setMcpEnabled,
+  type McpAuthState,
   type McpEntry,
   type McpScope,
   type McpTransport,
@@ -577,6 +578,16 @@ class ConfigEditor {
    */
   private scope: "user" | "project" | "local" = "local";
 
+  /**
+   * Auth state changed by this panel, applied on top of the CLI's cache.
+   *
+   * Logout is optimistic: the button flips to Auth immediately, and the
+   * chained `mcp get` writes the CLI's needs-auth cache. Login leaves the
+   * cache in charge, because the CLI removes the entry only after it has
+   * actually stored the credential.
+   */
+  private readonly authOverrides = new Map<string, McpAuthState>();
+
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly panel: vscode.WebviewPanel,
@@ -742,6 +753,14 @@ class ConfigEditor {
     // on every toggle just to paint digits. So the other counts are computed
     // here. The MCP listing is small and is reused when MCP is the visible tab.
     const mcpListing = listMcpServers(cwd, scope);
+    // A logout the user just performed is not in the CLI's cache until the
+    // chained `mcp get` finishes; keep the card truthful in the meantime.
+    for (const server of mcpListing.servers) {
+      const override = this.authOverrides.get(server.cliName);
+      if (override) {
+        server.authState = override;
+      }
+    }
     const commandTier: CommandScope = scope === "user" ? "user" : "project";
     const hookListing = listHooks(cwd, scope);
     // Enabled plugins' components belong to the plugin, not to the selected
@@ -1244,6 +1263,24 @@ class ConfigEditor {
           break;
         }
 
+        case "mcpAuth": {
+          const cliName = String(msg.cliName || "");
+          const mode = msg.mode === "logout" ? "logout" : "login";
+          const entry = listMcpServers(cwd, "all").servers.find(
+            (s) => s.cliName === cliName,
+          );
+          if (!entry) {
+            fail(`No MCP server named ${cliName}.`);
+            return;
+          }
+          if (!entry.authState) {
+            fail(`${entry.name} does not use Claude Code's OAuth login.`);
+            return;
+          }
+          this.runMcpAuth(entry.cliName, mode);
+          break;
+        }
+
         case "deleteMcp": {
           const name = String(msg.name || "");
           const scope = mcpScopeOf(msg.mcpScope);
@@ -1512,6 +1549,99 @@ class ConfigEditor {
       }
     } catch (e) {
       fail(String(e));
+    }
+  }
+
+  /**
+   * Run `claude mcp login|logout` for one server in a visible terminal.
+   *
+   * The CLI owns the OAuth flow and the credential store, so the panel hands
+   * it the terminal rather than reimplementing either. The chain ends with
+   * `claude mcp get`, which rewrites the CLI's needs-auth cache and lets the
+   * card refresh from the same source it read before. The separator
+   * deliberately does not short-circuit, so a cancelled login still refreshes
+   * the card instead of leaving a stale button.
+   */
+  private runMcpAuth(cliName: string, mode: "login" | "logout"): void {
+    const shell = vscode.env.shell;
+    const isCmd = /cmd\.exe$/i.test(shell);
+    const isPowerShell = /(pwsh|powershell)\.exe$/i.test(shell);
+    // cmd.exe does not understand single quotes; PowerShell accepts either.
+    const quoted =
+      isCmd || isPowerShell
+        ? `"${cliName.replace(/"/g, '""')}"`
+        : `'${cliName.replace(/'/g, `'\\''`)}'`;
+    if (mode === "logout") {
+      // The CLI's cache is only rewritten by the `mcp get` at the end of the
+      // chain; flip the card now so the action reads as complete.
+      this.authOverrides.set(cliName, "needs-auth");
+    } else {
+      // Let the cache decide: a cancelled login must not look authenticated.
+      this.authOverrides.delete(cliName);
+    }
+    this.pushState();
+
+    const separator = isCmd ? " & " : " ; ";
+    // `mcp get` only needs to rewrite the cache. Its output can include the
+    // server's headers, so keep it out of the terminal; the login/logout
+    // output remains visible.
+    const quiet = isCmd
+      ? " >NUL 2>&1"
+      : isPowerShell
+        ? " > $null 2>&1"
+        : " >/dev/null 2>&1";
+    const terminal = vscode.window.createTerminal({
+      name: `Claude MCP ${mode}: ${cliName}`,
+    });
+    terminal.show();
+    this.log(`mcp ${mode} ${cliName} in a terminal`);
+    terminal.sendText(
+      `claude mcp ${mode} ${quoted}${separator}claude mcp get ${quoted}${quiet}`,
+      true,
+    );
+
+    let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    let sub: vscode.Disposable | undefined;
+    const finish = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      sub?.dispose();
+      this.log(`mcp ${mode} ${cliName} finished; refreshing`);
+      if (ConfigEditor.current === this) {
+        this.pushState();
+        this.refreshSoon();
+      }
+    };
+    sub = vscode.window.onDidEndTerminalShellExecution((e) => {
+      if (settled || e.terminal !== terminal) {
+        return;
+      }
+      const line = e.execution.commandLine?.value ?? "";
+      if (!line.includes(`mcp ${mode}`)) {
+        return;
+      }
+      // Let the CLI flush the cache before the first re-read.
+      setTimeout(finish, 500);
+    });
+    // Profiles without shell integration never fire that event. The user can
+    // always press Refresh; this just stops the button being locked forever.
+    timer = setTimeout(finish, 10 * 60 * 1000);
+  }
+
+  /** Re-read a few times after a CLI write that may lag the process exit. */
+  private refreshSoon(): void {
+    for (const delay of [800, 2500, 5000]) {
+      setTimeout(() => {
+        if (ConfigEditor.current === this) {
+          this.pushState();
+        }
+      }, delay);
     }
   }
 

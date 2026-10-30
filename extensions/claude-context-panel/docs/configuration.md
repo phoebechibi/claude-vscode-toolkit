@@ -228,6 +228,18 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
 - **Plugin servers** are read-only cards. Their per-project toggle still works
   (it writes the project record, never the plugin cache); deleting or editing
   one is refused.
+- **OAuth servers get an Auth / Clear auth action.** An HTTP/SSE server with no
+  static `Authorization`/API-key header or query parameter is eligible for
+  Claude Code's OAuth flow. The card reads the CLI's
+  `mcp-needs-auth-cache.json`: a name in it shows **Auth**; an eligible server
+  not in it shows **Clear auth**. Clicking runs `claude mcp login` or
+  `claude mcp logout` in a terminal (plugin servers use
+  `plugin:<plugin>:<server>`), then `claude mcp get` so the CLI rewrites the
+  cache and the card refreshes. Credentials stay in the CLI's secure store
+  (Keychain / Credential Manager / credentials file) and are never read here.
+  A server with a static token shows no auth button. Because the secure store
+  is not readable, an eligible server that has never been logged in still
+  shows **Clear auth**; `logout` is harmless in that case.
 - **Secrets stay out of the list.** The rows show only how many environment
   variables and headers a server has, and their names in the tooltip. Values
   are loaded only into the edit form, which has to show them.

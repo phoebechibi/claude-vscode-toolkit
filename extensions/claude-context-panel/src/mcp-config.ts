@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import { claudeHome } from "./scanner";
 import { claudeJsonPath, enumeratePlugins, readProjectMcpApproval } from "./estimate";
 import { readJsonFile, readJsonForWrite, writeJsonAtomic } from "./json-file";
 
@@ -32,6 +33,18 @@ import { readJsonFile, readJsonForWrite, writeJsonAtomic } from "./json-file";
 export type McpScope = "user" | "project" | "local" | "plugin";
 /** Transports Claude Code accepts in a config file (`sdk` is host-only). */
 export type McpTransport = "stdio" | "http" | "sse" | "ws";
+
+/**
+ * What Claude Code records about a remote server's OAuth state.
+ *
+ * `needs-auth` comes from the CLI's own `mcp-needs-auth-cache.json`; the panel
+ * does not invent it from a failed request. `authenticated` is the
+ * complement for a server the CLI can authenticate with OAuth and that is not
+ * currently waiting for a login. The credentials themselves live in the CLI's
+ * secure store (Keychain / Credential Manager / its credentials file) and are
+ * never read here.
+ */
+export type McpAuthState = "needs-auth" | "authenticated";
 
 /** The `.mcp.json` shape: extra keys are preserved verbatim on edit. */
 export interface McpServerConfig {
@@ -83,6 +96,17 @@ export interface McpEntry {
   unsupportedType?: string;
   /** Plugin servers are read-only; their files live in the plugin cache. */
   plugin?: string;
+  /**
+   * The name `claude mcp login/logout/get` uses. Plugin servers are namespaced
+   * (`plugin:<plugin>:<server>`); everything else uses the server name.
+   */
+  cliName: string;
+  /** True when this is a remote server with no static credential in its
+   *  headers or URL, so Claude Code can run an OAuth login for it. */
+  oauthEligible: boolean;
+  /** Present only for OAuth-eligible servers. `needs-auth` drives the Auth
+   *  button; `authenticated` drives Clear auth. */
+  authState?: McpAuthState;
   /**
    * Set when another surface owns this server's switches ("computer-use").
    * The MCP tab still lists it — it is what the session loads — but renders it
@@ -185,6 +209,63 @@ function disableKey(scope: McpScope, name: string, plugin?: string): string {
 }
 
 /**
+ * Whether the config already carries a static credential.
+ *
+ * A header such as `Authorization` or a query parameter such as
+ * `tavilyApiKey` means the server is authenticated by the file itself; Claude
+ * Code's OAuth flow is not what it needs. Exa's `x-exa-source` header does not
+ * match, which is what leaves it eligible.
+ */
+function hasStaticCredential(cfg: any): boolean {
+  const headers = cfg?.headers;
+  if (headers && typeof headers === "object" && !Array.isArray(headers)) {
+    for (const key of Object.keys(headers)) {
+      if (/(key|token|secret|password|auth|credential)/i.test(key)) {
+        return true;
+      }
+    }
+  }
+  if (typeof cfg?.url === "string") {
+    try {
+      for (const key of new URL(cfg.url).searchParams.keys()) {
+        if (/(key|token|secret|password|auth|credential)/i.test(key)) {
+          return true;
+        }
+      }
+    } catch {
+      /* a malformed URL cannot be an OAuth endpoint anyway */
+    }
+  }
+  return false;
+}
+
+/** OAuth applies to HTTP/SSE servers the CLI can challenge for a token. */
+function isOauthEligible(
+  transport: {
+    transport: McpTransport;
+    typeMissing: boolean;
+    unsupportedType?: string;
+  },
+  cfg: any,
+): boolean {
+  if (transport.typeMissing || transport.unsupportedType) {
+    return false;
+  }
+  if (transport.transport !== "http" && transport.transport !== "sse") {
+    return false;
+  }
+  if (typeof cfg?.url !== "string" || !cfg.url) {
+    return false;
+  }
+  // An explicit `oauth: false` turns the flow off; any other oauth value
+  // (true, or the object form with client id/scopes) opts into it.
+  if (cfg.oauth !== undefined) {
+    return cfg.oauth !== false;
+  }
+  return !hasStaticCredential(cfg);
+}
+
+/**
  * Which project records other than `cwd`'s disable a server, keyed by the
  * disable key.
  *
@@ -242,6 +323,8 @@ function makeEntry(
     transport: transport.transport,
     typeMissing: transport.typeMissing || undefined,
     unsupportedType: transport.unsupportedType,
+    cliName: disableKey(scope, name, plugin),
+    oauthEligible: isOauthEligible(transport, cfg),
     command: typeof cfg?.command === "string" ? cfg.command : undefined,
     args: Array.isArray(cfg?.args) ? cfg.args.map((a: unknown) => String(a)) : [],
     url: typeof cfg?.url === "string" ? cfg.url : undefined,
@@ -292,6 +375,20 @@ function pluginServers(plugin: {
 
 /** Which definition store a view shows. `"all"` is for lookups, not the UI. */
 export type McpViewScope = "user" | "project" | "local" | "all";
+
+/**
+ * Server names Claude Code has recorded as waiting for an OAuth login.
+ *
+ * The CLI owns this cache; the panel only reads it. Its keys are the same
+ * names `claude mcp login/logout` take, including the plugin namespace.
+ */
+function needsAuthNames(): Set<string> {
+  const data = readJsonFile(path.join(claudeHome(), "mcp-needs-auth-cache.json"));
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return new Set();
+  }
+  return new Set(Object.keys(data as Record<string, unknown>));
+}
 
 /**
  * Every server the selected tier can load.
@@ -424,6 +521,19 @@ export function listMcpServers(cwd: string, scope: McpViewScope): McpListing {
     }
   }
   errors.push(...(plugins?.errors ?? []));
+
+  // The CLI's cache is the authority on "needs authentication": it is written
+  // when a server answers 401 and removed after a successful login. A remote
+  // server the CLI can OAuth without a static credential is the other side of
+  // the same switch, so the card can offer Clear auth.
+  const needsAuth = needsAuthNames();
+  for (const s of servers) {
+    if (needsAuth.has(s.cliName)) {
+      s.authState = "needs-auth";
+    } else if (s.oauthEligible) {
+      s.authState = "authenticated";
+    }
+  }
 
   // Stable order; the webview groups by scope and sorts within each group.
   servers.sort((a, b) => a.name.localeCompare(b.name));

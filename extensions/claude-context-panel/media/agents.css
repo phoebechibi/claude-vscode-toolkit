@@ -405,6 +405,18 @@ button.mini-btn:hover {
   background: var(--vscode-button-hoverBackground, var(--btn-bg));
 }
 
+/* Clearing credentials is reversible, so it stays quieter than Auth; only the
+   action that unblocks a server gets the filled treatment. */
+button.mini-btn.auth-clear {
+  color: var(--fg);
+  background: transparent;
+  border-color: var(--border);
+}
+
+button.mini-btn.auth-clear:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+
 /* Marketplace filter pills, a smaller sibling of the header's tab control. */
 .sub-tabs {
   display: flex;

@@ -4,6 +4,21 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.0] - 2026-10-31
+
+### Added
+
+- **Auth and Clear auth on OAuth-capable MCP servers.** A remote HTTP/SSE
+  server with no static `Authorization`/API-key header or query parameter gets
+  an **Auth** button when Claude Code's `mcp-needs-auth-cache.json` lists it,
+  and **Clear auth** once it is no longer listed. Both hand the work to the CLI
+  in a visible terminal (`claude mcp login/logout <name>`), followed by
+  `claude mcp get` so the CLI rewrites the cache and the card refreshes.
+  Plugin servers use their namespaced name (`plugin:<plugin>:<server>`). The
+  panel never reads or stores the OAuth credential; static-token and stdio
+  servers show neither button. This is what the Exa server needed: with the
+  `exa` plugin enabled, its card now offers Auth instead of failing silently.
+
 ## [0.26.1] - 2026-10-31
 
 ### Changed

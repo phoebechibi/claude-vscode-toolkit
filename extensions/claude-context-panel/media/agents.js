@@ -1710,6 +1710,33 @@
     });
     controls.appendChild(toggle);
 
+    // Claude Code owns the OAuth flow, so this button only launches the CLI
+    // command in a terminal; the panel never reads or stores the credential.
+    if (m.authState) {
+      var authBtn = el(
+        "button",
+        "mini-btn" + (m.authState === "authenticated" ? " auth-clear" : ""),
+        m.authState === "needs-auth" ? "Auth" : "Clear auth",
+      );
+      authBtn.title =
+        m.authState === "needs-auth"
+          ? "Authenticate " +
+            m.name +
+            " with Claude Code. Runs `claude mcp login` in a terminal and opens its OAuth flow."
+          : "Clear the OAuth credentials Claude Code stored for " +
+            m.name +
+            ". Runs `claude mcp logout`; the server will need authentication again.";
+      authBtn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        post({
+          type: "mcpAuth",
+          cliName: m.cliName,
+          mode: m.authState === "needs-auth" ? "login" : "logout",
+        });
+      });
+      controls.appendChild(authBtn);
+    }
+
     if (!readonly) {
       var del = el("button", "icon-btn", "✕");
       del.title = "Delete " + m.name;

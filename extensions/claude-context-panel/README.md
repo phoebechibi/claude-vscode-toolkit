@@ -119,10 +119,17 @@ enable/disable renames the file (`foo.md` ⇄ `foo.md.disabled`); skills use
 this project's `disabledMcpServers` in `~/.claude.json`, the same key
 `/mcp disable` writes, because user-scope servers have no global off switch;
 a card shows *off in N projects* when other projects keep the server
-disabled. The Hooks tab writes the `hooks` object in
-`settings.json`, including command, HTTP, MCP-tool, prompt and subagent handlers;
-the Commands tab writes plain `.md` files under `commands/`, with namespaces
-(`frontend/component.md` → `/frontend:component`). Both tabs also list what
+disabled. Remote MCP servers Claude Code can authenticate with OAuth get an
+**Auth** button on their card; once the CLI holds a credential it becomes
+**Clear auth**. Both run the CLI in a terminal
+(`claude mcp login/logout <server>`), followed by `claude mcp get`, so the
+browser flow and the resulting state stay visible. Plugin servers use their
+namespaced name (`plugin:<plugin>:<server>`); the panel reads the CLI's
+`mcp-needs-auth-cache.json` and never stores credentials. The Hooks tab writes
+the `hooks` object in `settings.json`, including command, HTTP, MCP-tool,
+prompt and subagent handlers; the Commands tab writes plain `.md` files under
+`commands/`, with namespaces (`frontend/component.md` →
+`/frontend:component`). Both tabs also list what
 enabled plugins ship — commands and hooks grouped under their plugin —
 read-only, because a plugin update replaces those files. The plugin editor
 installs
@@ -179,7 +186,7 @@ git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
 npm install
 npm run compile        # or: npm run watch
-npm run package        # produces claude-context-panel-0.26.1.vsix
+npm run package        # produces claude-context-panel-0.27.0.vsix
 ```
 
 Then install the produced `.vsix` with `code --install-extension <file>.vsix`,
@@ -208,8 +215,10 @@ Everything is read from local files. The extension reads:
 - the full Claude Code transcripts under `~/.claude/projects` (main sessions,
   subagent transcripts and workflow journals), plus `~/.claude/sessions/*.json`,
   `~/.claude/tasks`, `~/.claude/plans` and the project memory directory;
-- `~/.claude.json`, and the subagent, skill, MCP, hook, command and plugin
-  configuration files — including `~/.claude/settings.json`,
+- `~/.claude.json`, `~/.claude/mcp-needs-auth-cache.json` (which MCP servers
+  are waiting for a login; names and timestamps only), and the subagent, skill,
+  MCP, hook, command and plugin configuration files — including
+  `~/.claude/settings.json`,
   `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json`,
   `~/.claude/agents`, `~/.claude/skills`, `~/.claude/commands`,
   `.claude/commands`, `~/.claude/plugins/installed_plugins.json` and
