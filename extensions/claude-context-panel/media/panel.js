@@ -810,11 +810,69 @@
     return r;
   }
 
+  // One outline icon per section, drawn as 16x16 SVG so it takes the theme's
+  // foreground colour through `currentColor` — a shipped image could not.
+  // Kept as bare path data rather than files: these are 13px marks inside a
+  // header, not artwork, and inline paths cost no extra webview resources.
+  var SECTION_ICONS = {
+    // Stacked layers: the six-way split of the context window.
+    categories: ["M8 2 14 5 8 8 2 5Z", "M2 8l6 3 6-3", "M2 11l6 3 6-3"],
+    // A pulse line: response rates over time.
+    turnStats: ["M1.5 8h3l2-5 3 10 2-5h3"],
+    // Two figures: the agents the session delegated to.
+    subagents: [
+      "M6 3.3a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4Z",
+      "M2 13c0-2.2 1.8-3.6 4-3.6s4 1.4 4 3.6",
+      "M11.6 4.5a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Z",
+      "M11.6 9.4c1.7 0 3 1.1 3 2.9",
+    ],
+    // A hierarchy: run -> phases -> agents.
+    workflow: [
+      "M6 1.8h4v3.2H6z",
+      "M1.5 11h4v3.2h-4z",
+      "M10.5 11h4v3.2h-4z",
+      "M8 5v3M8 8H3.5v3M8 8h4.5v3",
+    ],
+    // A terminal window: background shell processes.
+    background: [
+      "M1.5 2.5h13v11h-13z",
+      "M4 6l2.2 2L4 10",
+      "M8.2 10h3.4",
+    ],
+    // A plug: the sources that feed the context window.
+    sources: ["M5 2v3M11 2v3", "M3.5 5h9v2.5a4.5 4.5 0 0 1-9 0Z", "M8 11.5V14"],
+  };
+
+  function sectionIcon(key) {
+    var paths = SECTION_ICONS[key];
+    if (!paths) {
+      return null;
+    }
+    var ns = "http://www.w3.org/2000/svg";
+    var svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("class", "sec-icon");
+    svg.setAttribute("aria-hidden", "true");
+    paths.forEach(function (d) {
+      var p = document.createElementNS(ns, "path");
+      p.setAttribute("d", d);
+      svg.appendChild(p);
+    });
+    return svg;
+  }
+
   function section(key, title, badge, builder) {
     var s = el("div", "section" + (collapsed[key] ? " collapsed" : ""));
     var head = el("div", "section-head");
-    head.appendChild(el("span", "chev", "▼"));
+    var icon = sectionIcon(key);
+    if (icon) {
+      head.appendChild(icon);
+    }
     head.appendChild(el("span", "section-title", title));
+    // The fold arrow trails its title ("Context sources ▼") instead of leading
+    // it: with a section icon in front, a leading chevron read as a second,
+    // unrelated mark; after the title it reads as that title's control.
+    head.appendChild(el("span", "chev", "▼"));
     if (badge) {
       // A badge may be:
       //   - a plain string
@@ -1084,21 +1142,14 @@
     var src = p.sources || {};
     var installed = src.installedSkills;
     var hidden = src.hiddenSkills || 0;
-    // Compact collapsed-state summary. The old "25 skills · 10 disabled"
-    // wording overflowed a narrow sidebar and just repeated the body. An
-    // active/installed fraction encodes all three counts (disabled is the
-    // gap), and MCP is only appended when actually configured.
-    // Compact skills fraction. MCP has its own body row and appending it made
-    // the badge truncate mid-token ("25/35 skills · 2 M…") on a narrow sidebar;
-    // when there are no skills at all, however, the MCP count is the only thing
-    // worth showing. The full breakdown is in the tooltip / expanded body.
-    var badgeText;
-    if (!src.skills && src.mcpServers) {
-      badgeText = src.mcpServers + " MCP";
-    } else if (installed && installed !== src.skills) {
-      badgeText = src.skills + "/" + installed + " skills";
-    } else {
-      badgeText = src.skills + " skills";
+    // Collapsed-state summary: the ACTIVE counts, which is what the session
+    // can use right now — "33 skills · 7 MCP". The installed/enabled gap used
+    // to be folded in here as a fraction; the rows carry their own "33 of 36"
+    // values now, so the badge does not repeat it. MCP is appended only when
+    // configured, and the full breakdown stays in the badge tooltip.
+    var badgeText = (src.skills || 0) + " skills";
+    if (src.mcpServers) {
+      badgeText += " · " + src.mcpServers + " MCP";
     }
     var badge = {
       text: badgeText,

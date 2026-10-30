@@ -27,6 +27,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   awaiting `.mcp.json` approval shows as a gap instead of silently
   disappearing from the count.
 
+### Changed
+
+- **Section headers carry an icon, and the fold arrow trails its title.**
+  Context windows, Turn stats, Subagents, Workflow, Background and Context
+  sources each open with an outline mark in the theme's own foreground —
+  layers, a pulse line, two people, a hierarchy, a terminal, a plug — and
+  the ▼ now sits after the title instead of leading the row, so it reads as
+  that title's control rather than as a second, unrelated mark.
+- The Context sources badge summarises the **active** counts — `33 skills ·
+  7 MCP` — instead of an installed fraction; the rows' own `33 of 36`
+  values already carry the disabled gap.
+
 ### Fixed
 
 - **The Knowledge view's signal parser counted replayed tool calls twice.**

@@ -73,6 +73,22 @@
 
 /* ---------- sections ---------- */
 
+/* Section icons: outline marks drawn on a 16px grid and scaled down, so they
+   inherit the muted foreground through currentColor and follow the theme in
+   both light and dark. Stroke-only by design — a filled glyph at 13px turns
+   to mush beside the section title. */
+.section-head .sec-icon {
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--muted);
+}
+
 /* ---------- rows ---------- */
 
 .row {
