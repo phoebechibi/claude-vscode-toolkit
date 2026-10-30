@@ -43,6 +43,20 @@ export interface SubagentScan {
   background: BackgroundTask[];
   /** Workflow launches found in subagent transcripts. */
   workflowLaunches: WorkflowLaunch[];
+  /**
+   * Skill-tool calls folded per skill name, over every agent transcript. The
+   * Context sources panel adds these to the main transcript's own maps, so
+   * usage delegated to a subagent still counts as used.
+   */
+  skillUses: Map<string, number>;
+  /** Context occupied by skill bodies the agents injected, per skill. */
+  skillSizes: Map<string, number>;
+  /** Where each measured agent skill body was read from. */
+  skillDirs: Map<string, string>;
+  /** MCP tool calls folded per server token, over every agent transcript. */
+  mcpUses: Map<string, number>;
+  /** Context occupied by the agents' MCP calls, per server. */
+  mcpPayload: Map<string, number>;
 }
 
 export function emptySubagentScan(): SubagentScan {
@@ -52,6 +66,11 @@ export function emptySubagentScan(): SubagentScan {
     byAgentId: new Map(),
     background: [],
     workflowLaunches: [],
+    skillUses: new Map(),
+    skillSizes: new Map(),
+    skillDirs: new Map(),
+    mcpUses: new Map(),
+    mcpPayload: new Map(),
   };
 }
 
@@ -106,6 +125,11 @@ export class SubagentUsageReader {
     const byAgentId = new Map<string, SubagentInfo>();
     const background: BackgroundTask[] = [];
     const workflowLaunches: WorkflowLaunch[] = [];
+    const skillUses = new Map<string, number>();
+    const skillSizes = new Map<string, number>();
+    const skillDirs = new Map<string, string>();
+    const mcpUses = new Map<string, number>();
+    const mcpPayload = new Map<string, number>();
     const now = Date.now();
 
     for (const file of files) {
@@ -144,6 +168,15 @@ export class SubagentUsageReader {
       for (const model of st.totals.unpricedModels) {
         if (!usage.unpricedModels.includes(model)) {
           usage.unpricedModels.push(model);
+        }
+      }
+      foldCounts(skillUses, st.skillUses);
+      foldCounts(skillSizes, st.skillSizes);
+      foldCounts(mcpUses, st.mcpUses);
+      foldCounts(mcpPayload, st.mcpPayload);
+      for (const [name, dir] of st.skillDirs) {
+        if (!skillDirs.has(name)) {
+          skillDirs.set(name, dir);
         }
       }
 
@@ -248,7 +281,18 @@ export class SubagentUsageReader {
       return (b.lastAt ?? 0) - (a.lastAt ?? 0);
     });
 
-    return { usage, agents, byAgentId, background, workflowLaunches };
+    return {
+      usage,
+      agents,
+      byAgentId,
+      background,
+      workflowLaunches,
+      skillUses,
+      skillSizes,
+      skillDirs,
+      mcpUses,
+      mcpPayload,
+    };
   }
 
   /** Drop every cached cursor; the next scan re-reads from byte 0. */
@@ -324,4 +368,11 @@ function sameTask(a: BackgroundTask, b: BackgroundTask): boolean {
     (!!a.taskId && a.taskId === b.taskId) ||
     (!!a.useId && a.useId === b.useId)
   );
+}
+
+/** Add every name -> count entry of `from` into `into`. */
+function foldCounts(into: Map<string, number>, from: Map<string, number>): void {
+  for (const [name, count] of from) {
+    into.set(name, (into.get(name) ?? 0) + count);
+  }
 }

@@ -738,6 +738,78 @@
     return r;
   }
 
+  /**
+   * One Context sources row.
+   *
+   * The value stays the static enumeration ("33 of 36"); what the session
+   * used lives in the tooltip, one aligned line per item: the context that
+   * use occupied in tabular figures, and the call count only where it says
+   * more than "once" — or where no size could be measured and the count is
+   * all there is. This row needs a DOM tooltip rather than the data-tip
+   * pseudo-element because the list needs real layout (column alignment and
+   * ellipsis on a long plugin-qualified name). Hover shows it, click pins it,
+   * the same contract as every other row tooltip.
+   */
+  function sourceRow(key, label, value, used, opts) {
+    used = used || [];
+    opts = opts || {};
+    var r = row(label, value, {});
+    if (!opts.title && !used.length) {
+      return r;
+    }
+    r.classList.add("hintable");
+    if (tipOpen[key]) {
+      r.classList.add("tip-open");
+    }
+    r.addEventListener("click", function () {
+      tipOpen[key] = !tipOpen[key];
+      r.classList.toggle("tip-open", !!tipOpen[key]);
+    });
+
+    var tip = el("div", "tip-pop");
+    if (opts.title) {
+      tip.appendChild(el("div", "tip-prose", opts.title));
+    }
+    if (used.length) {
+      var total = used.reduce(function (a, u) {
+        return a + (u.tokens || 0);
+      }, 0);
+      var head = el("div", "tip-used-head");
+      head.appendChild(el("span", null, "Used this session"));
+      head.appendChild(
+        el(
+          "span",
+          "tip-used-agg",
+          used.length +
+            " " +
+            (opts.noun || "item") +
+            (used.length === 1 ? "" : "s") +
+            (total ? " · ~" + fmtTokens(total) : ""),
+        ),
+      );
+      tip.appendChild(head);
+      used.forEach(function (u) {
+        var line = el("div", "tip-used-row");
+        line.appendChild(el("span", "tip-used-name", u.name));
+        // Three columns, always present, so the figures line up even when a
+        // row carries only one of them.
+        line.appendChild(
+          el("span", "tip-used-fig", u.tokens ? "~" + fmtTokens(u.tokens) : ""),
+        );
+        line.appendChild(
+          el(
+            "span",
+            "tip-used-count",
+            u.tokens ? (u.count > 1 ? "×" + u.count : "") : "×" + u.count,
+          ),
+        );
+        tip.appendChild(line);
+      });
+    }
+    r.appendChild(tip);
+    return r;
+  }
+
   function section(key, title, badge, builder) {
     var s = el("div", "section" + (collapsed[key] ? " collapsed" : ""));
     var head = el("div", "section-head");
@@ -1046,11 +1118,11 @@
         // Zero counts read as "none configured" with an em dash, not as a
         // measured value of zero.
         var skillsValue = src.skills
-          ? String(src.skills) +
-            (installed ? " of " + installed + " installed" : "")
+          ? String(src.skills) + (installed ? " of " + installed : "")
           : "—";
         body.appendChild(
-          row("Active skills", skillsValue, {
+          sourceRow("skills", "Active skills", skillsValue, src.usedSkills, {
+            noun: "skill",
             title: src.pluginSkills
               ? src.pluginSkills +
                 " of these are provided by enabled plugins (skills are listed " +
@@ -1058,9 +1130,34 @@
               : undefined,
           }),
         );
-        // The Active row's "X of Y installed" already encodes the disabled
-        // count as the gap, so a separate "Disabled skills" row repeated it.
-        body.appendChild(row("MCP servers", src.mcpServers ? String(src.mcpServers) : "—"));
+        // MCP's defined/active split mirrors skills' installed/enabled one: the
+        // gap is what `.mcp.json` approval or `disabledMcpServers` keeps off.
+        // An older host sends no total, and then the active count stands alone.
+        var mcpTotal = src.installedMcpServers || 0;
+        var mcpOff = mcpTotal - src.mcpServers;
+        body.appendChild(
+          sourceRow(
+            "mcp",
+            "MCP servers",
+            mcpTotal
+              ? src.mcpServers + " of " + mcpTotal
+              : src.mcpServers
+                ? String(src.mcpServers)
+                : "—",
+            src.usedMcpServers,
+            {
+              noun: "server",
+              title: mcpOff > 0
+                ? mcpOff +
+                  " of " +
+                  mcpTotal +
+                  " defined servers " +
+                  (mcpOff === 1 ? "is" : "are") +
+                  " disabled or awaiting .mcp.json approval."
+                : undefined,
+            },
+          ),
+        );
 
         // Plugins are their own row rather than folded away: they explain why
         // the skill/MCP counts differ from what is on disk under ~/.claude.
@@ -1080,7 +1177,12 @@
             pluginTip += "\nMCP servers from plugins: " + src.pluginMcpServers;
           }
         }
-        body.appendChild(row("Plugins", pluginValue, { title: pluginTip }));
+        body.appendChild(
+          sourceRow("plugins", "Plugins", pluginValue, src.usedPlugins, {
+            noun: "plugin",
+            title: pluginTip,
+          }),
+        );
       }),
     );
 

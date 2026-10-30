@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import type { CategoryEstimate, ContextSources } from "./types";
+import type { CategoryEstimate, ContextSources, SourceUsageCount } from "./types";
 import { claudeHome } from "./scanner";
 import { pickPluginRecord, recordScope } from "./plugin-config";
 
@@ -653,13 +653,22 @@ export function readProjectMcpApproval(
  * counted separately rather than being shadowed by a same-named user server.
  */
 export function enumerateMcpServers(cwd?: string): {
+  /** Servers the session can actually call: not disabled, project ones approved. */
   count: number;
   names: string[];
+  /**
+   * Every server name defined anywhere for this workspace — the user record,
+   * the project `.mcp.json`, the project-local record and enabled plugins —
+   * whether or not it is switched on. Skills have an installed/enabled split;
+   * MCP's equivalent is defined/active, and the panel reports it the same way.
+   */
+  total: number;
   pluginCount: number;
   errors: string[];
 } {
   const errors: string[] = [];
   const resolved = new Map<string, boolean>();
+  const defined = new Set<string>();
   const pluginKeys = new Set<string>();
 
   const cjPath = claudeJsonPath();
@@ -673,6 +682,7 @@ export function enumerateMcpServers(cwd?: string): {
   const userServers = cj?.mcpServers;
   if (userServers && typeof userServers === "object") {
     for (const name of Object.keys(userServers)) {
+      defined.add(name);
       resolved.set(name, !disabled.has(name));
     }
   }
@@ -691,6 +701,9 @@ export function enumerateMcpServers(cwd?: string): {
       const approval = readProjectMcpApproval(cwd, cj);
       errors.push(...approval.errors);
       for (const name of Object.keys(servers)) {
+        // Defined whether or not it is approved: an unapproved server is a
+        // configured source that is not in play, which the fraction shows.
+        defined.add(name);
         if (approval.disabled.has(name)) {
           continue;
         }
@@ -704,6 +717,7 @@ export function enumerateMcpServers(cwd?: string): {
   const localServers = project?.mcpServers;
   if (localServers && typeof localServers === "object") {
     for (const name of Object.keys(localServers)) {
+      defined.add(name);
       resolved.set(name, !disabled.has(name));
     }
   }
@@ -714,6 +728,7 @@ export function enumerateMcpServers(cwd?: string): {
   for (const plugin of plugins.enabled) {
     for (const server of plugin.mcpServers) {
       const key = `plugin:${plugin.name}:${server}`;
+      defined.add(key);
       resolved.set(key, !disabled.has(key));
       pluginKeys.add(key);
     }
@@ -727,6 +742,7 @@ export function enumerateMcpServers(cwd?: string): {
   return {
     count: names.length,
     names,
+    total: defined.size,
     pluginCount: names.filter((name) => pluginKeys.has(name)).length,
     errors,
   };
@@ -924,6 +940,7 @@ export function buildContextSources(cwd?: string): ContextSources {
     installedSkills: skills.entries.length,
     hiddenSkills: hidden,
     mcpServers: mcp.count,
+    installedMcpServers: mcp.total,
     plugins: plugins.enabled.length,
     installedPlugins: plugins.installed,
     pluginSkills,
@@ -931,4 +948,173 @@ export function buildContextSources(cwd?: string): ContextSources {
     pluginNames: plugins.enabled.map((p) => p.name),
     errors: [...skills.errors, ...mcp.errors],
   };
+}
+
+/**
+ * The used-context maps the scanner folds per transcript, for one scope
+ * (the main conversation, or the SubagentUsageReader's totals).
+ */
+export interface UsageMaps {
+  /** Skill-tool call counts, per skill name. */
+  skills?: Map<string, number>;
+  /** Context occupied by injected skill bodies, per skill name. */
+  skillSizes?: Map<string, number>;
+  /** Where each measured skill body was read from. */
+  skillDirs?: Map<string, string>;
+  /** MCP call counts, per server token. */
+  mcp?: Map<string, number>;
+  /** Context occupied by MCP inputs and results, per server token. */
+  mcpPayload?: Map<string, number>;
+}
+
+/**
+ * Attribute what the session actually used back to the enumerable sources.
+ *
+ * The scanner folds Skill-tool calls, injected skill bodies and MCP traffic
+ * per transcript (scanner.ts countToolUses / ingestUserContent). This
+ * function merges the main conversation's maps with its subagents' — a
+ * delegated agent calling a tool is still the session using it — and maps
+ * raw keys onto display names:
+ *
+ *   - A skill body's directory attributes the skill to a plugin by
+ *     `installPath` prefix against the enabled-plugin list, with the CLI's
+ *     cache layout (`/plugins/cache/<marketplace>/<plugin>/`) as fallback. A
+ *     slash-invoked plugin skill has no namespaced Skill-tool call, so its
+ *     body (keyed by bare directory name) is folded into the namespaced
+ *     entry when one exists, or re-keyed under the plugin prefix.
+ *   - A plugin MCP server is listed as `plugin:<plugin>:<server>` and reaches
+ *     the API with its colons sanitized to underscores (`plugin_exa_exa`), so
+ *     only a key that exactly matches `plugin_<name>_<server>` for a known
+ *     pair is attributed; anything else is reported under the raw token. A
+ *     renamed or disabled server therefore degrades to an honest raw name
+ *     instead of disappearing from the used list.
+ */
+export function buildSourceUsage(
+  main: UsageMaps,
+  sub: UsageMaps,
+  plugins: PluginInfo[],
+): {
+  usedSkills: SourceUsageCount[];
+  usedMcpServers: SourceUsageCount[];
+  usedPlugins: SourceUsageCount[];
+} {
+  const counts = mergeCounts(main.skills, sub.skills);
+  const sizes = mergeCounts(main.skillSizes, sub.skillSizes);
+  const dirs = new Map(main.skillDirs ?? []);
+  for (const [name, dir] of sub.skillDirs ?? []) {
+    if (!dirs.has(name)) {
+      dirs.set(name, dir);
+    }
+  }
+  const mcpCounts = mergeCounts(main.mcp, sub.mcp);
+  const mcpPayload = mergeCounts(main.mcpPayload, sub.mcpPayload);
+
+  const pluginNames = new Set(plugins.map((p) => p.name));
+  const installPaths = plugins
+    .filter((p) => p.installPath)
+    .map((p) => [p.installPath, p.name] as const);
+  const pluginTally = new Map<string, { count: number; tokens: number }>();
+  const bumpPlugin = (name: string, count: number, tokens: number): void => {
+    const t = pluginTally.get(name) ?? { count: 0, tokens: 0 };
+    t.count += count;
+    t.tokens += tokens;
+    pluginTally.set(name, t);
+  };
+
+  // The plugin a skill body belongs to. Anchored on the enabled-plugin list
+  // first — the same enumeration the counts come from — so a marketplace or
+  // install-layout change degrades to the cache-path fallback, then to no
+  // attribution, without ever mis-crediting a user skill.
+  const pluginOwnerOf = (dir: string | undefined): string | undefined => {
+    if (!dir) {
+      return undefined;
+    }
+    for (const [root, name] of installPaths) {
+      if (dir === root || dir.startsWith(`${root}/`)) {
+        return name;
+      }
+    }
+    const cache = /\/plugins\/cache\/[^/]+\/([^/]+)\//.exec(dir);
+    return cache?.[1];
+  };
+
+  // Fold bare slash-route bodies into their namespaced plugin entries — both
+  // routes inject the same body, and one row should carry both — then tally
+  // every skill's size toward its plugin (if any). Counts join via the same
+  // display key, so each call is credited exactly once.
+  const skillTokens = new Map<string, number>();
+  for (const [name, tokens] of sizes) {
+    const owner = pluginOwnerOf(dirs.get(name));
+    const key =
+      owner && !name.startsWith(`${owner}:`) ? `${owner}:${name}` : name;
+    skillTokens.set(key, (skillTokens.get(key) ?? 0) + tokens);
+  }
+  for (const [key, tokens] of skillTokens) {
+    const owner = ownerPrefix(key, pluginNames);
+    if (owner) {
+      bumpPlugin(owner, counts.get(key) ?? 0, tokens);
+    }
+  }
+
+  const usedSkills: SourceUsageCount[] = [];
+  for (const name of new Set([...counts.keys(), ...skillTokens.keys()])) {
+    const count = counts.get(name) ?? 0;
+    const tokens = skillTokens.get(name) ?? 0;
+    usedSkills.push(tokens ? { name, count, tokens } : { name, count });
+  }
+
+  const usedMcpServers: SourceUsageCount[] = [];
+  for (const [token, count] of mcpCounts) {
+    let name = token;
+    if (token.startsWith("plugin_")) {
+      for (const plugin of plugins) {
+        const hit = plugin.mcpServers.find(
+          (server) => `plugin_${plugin.name}_${server}` === token,
+        );
+        if (hit) {
+          name = `plugin:${plugin.name}:${hit}`;
+          bumpPlugin(plugin.name, count, mcpPayload.get(token) ?? 0);
+          break;
+        }
+      }
+    }
+    const tokens = mcpPayload.get(token) ?? 0;
+    usedMcpServers.push(tokens ? { name, count, tokens } : { name, count });
+  }
+
+  const usedPlugins: SourceUsageCount[] = [...pluginTally]
+    .map(([name, t]) => (t.tokens ? { name, count: t.count, tokens: t.tokens } : { name, count: t.count }));
+
+  return {
+    usedSkills: byCountDesc(usedSkills),
+    usedMcpServers: byCountDesc(usedMcpServers),
+    usedPlugins: byCountDesc(usedPlugins),
+  };
+}
+
+/** `plugin:skill` -> `plugin`, when `plugin` is enabled. */
+function ownerPrefix(name: string, pluginNames: Set<string>): string | undefined {
+  const cut = name.indexOf(":");
+  const owner = cut > 0 ? name.slice(0, cut) : "";
+  return pluginNames.has(owner) ? owner : undefined;
+}
+
+/** Sum two optional per-name count maps into one. */
+function mergeCounts(
+  a?: Map<string, number>,
+  b?: Map<string, number>,
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [name, count] of a ?? []) {
+    out.set(name, count);
+  }
+  for (const [name, count] of b ?? []) {
+    out.set(name, (out.get(name) ?? 0) + count);
+  }
+  return out;
+}
+
+/** Most used first, then alphabetical, so the panel reads deterministically. */
+function byCountDesc(list: SourceUsageCount[]): SourceUsageCount[] {
+  return list.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }

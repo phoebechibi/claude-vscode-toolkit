@@ -215,8 +215,10 @@ export interface ContextSources {
   installedSkills: number;
   /** Skills hidden from the model by a skillOverride or `disable-model-invocation`. */
   hiddenSkills: number;
-  /** MCP servers from user/project config and enabled plugins. */
+  /** MCP servers the session can call: enabled and approved, from every store. */
   mcpServers: number;
+  /** Every MCP server name defined for this workspace, active or not. */
+  installedMcpServers: number;
   /** Enabled plugins, of the installed ones. */
   plugins: number;
   installedPlugins: number;
@@ -228,6 +230,34 @@ export interface ContextSources {
   pluginNames: string[];
   /** Skills/mcp/plugins that failed to enumerate. */
   errors: string[];
+  /**
+   * Skills this session actually invoked, with per-skill call counts and,
+   * when the injected skill body was measured, the context that use occupied
+   * (plugin skills appear namespaced, `plugin:skill`).
+   */
+  usedSkills?: SourceUsageCount[];
+  /**
+   * MCP servers this session called, with per-server call counts and the
+   * context their inputs and results occupied.
+   */
+  usedMcpServers?: SourceUsageCount[];
+  /** Plugins used via one of their skills or MCP servers, aggregated. */
+  usedPlugins?: SourceUsageCount[];
+}
+
+/**
+ * One used-context entry.
+ *
+ * `count` is how often the session used the item (Skill-tool calls, MCP
+ * calls). `tokens` is the context that use measured out to — the injected
+ * skill body, or an MCP call's input plus its result — and is absent when the
+ * transcript did not record it, so the UI can fall back to the count alone.
+ */
+export interface SourceUsageCount {
+  name: string;
+  count: number;
+  /** Approximate tokens the use occupied in context (chars/4), when measured. */
+  tokens?: number;
 }
 
 /** One item of a session's task list, from either tool family. */
@@ -559,4 +589,40 @@ export interface ParseState {
    * separate the conversation from system overhead in the category breakdown.
    */
   messageTokens: number;
+  /**
+   * Skill-tool calls folded per skill name, counted once per assistant
+   * message. Feeds the Context sources panel's "used" figures.
+   */
+  skillUses: Map<string, number>;
+  /**
+   * Context occupied by injected skill bodies, per skill name — the text block
+   * each invocation writes into the conversation ("Base directory for this
+   * skill: …"), measured chars/4. Keyed by the Skill-tool call's name when one
+   * is pending, else by the body path's directory name.
+   */
+  skillSizes: Map<string, number>;
+  /** Where each measured skill body was read from, for plugin attribution. */
+  skillDirs: Map<string, string>;
+  /**
+   * MCP tool calls folded per server, keyed by the server token the tool name
+   * spells (`mcp__tavily__tavily_search` -> `tavily`; a plugin server arrives
+   * pre-sanitized, `plugin_exa_exa`). Extension code maps the token back to
+   * the configured server name.
+   */
+  mcpUses: Map<string, number>;
+  /**
+   * Context occupied by MCP traffic per server: each call's tool_use input
+   * plus its tool_result content, measured chars/4.
+   */
+  mcpPayload: Map<string, number>;
+  /**
+   * Parser bookkeeping for the maps above — which Skill/MCP call each
+   * tool_result belongs to, which skill bodies are still expected, and which
+   * tool_use blocks were already counted. Cleared on rotation together with
+   * the rest of the state.
+   */
+  skillCallIds: Map<string, string>;
+  mcpCallIds: Map<string, string>;
+  pendingBodies: string[];
+  countedToolUseIds: Set<string>;
 }

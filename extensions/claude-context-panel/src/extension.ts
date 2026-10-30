@@ -20,6 +20,7 @@ import { emptySubagentScan, SubagentUsageReader } from "./subagent-usage";
 import { PricingSource } from "./pricing-source";
 import {
   buildContextSources,
+  buildSourceUsage,
   claudeJsonPath,
   enumerateMcpServers,
   enumeratePluginSkills,
@@ -3081,11 +3082,31 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
     // `count` excludes skills hidden by skillOverrides or
     // `disable-model-invocation`, so the number matches what Claude Code lists.
     const hiddenSkills = skills.entries.filter((e) => e.hidden).length;
+    // What this session actually used, main transcript plus its subagents,
+    // attributed back onto the sources listed above.
+    const usage = buildSourceUsage(
+      {
+        skills: this.state?.skillUses,
+        skillSizes: this.state?.skillSizes,
+        skillDirs: this.state?.skillDirs,
+        mcp: this.state?.mcpUses,
+        mcpPayload: this.state?.mcpPayload,
+      },
+      {
+        skills: subScan.skillUses,
+        skillSizes: subScan.skillSizes,
+        skillDirs: subScan.skillDirs,
+        mcp: subScan.mcpUses,
+        mcpPayload: subScan.mcpPayload,
+      },
+      plugins.enabled,
+    );
     const sources: ContextSources = {
       skills: skills.count,
       installedSkills: skills.entries.length,
       hiddenSkills,
       mcpServers: mcpServers.count,
+      installedMcpServers: mcpServers.total,
       plugins: plugins.enabled.length,
       installedPlugins: plugins.installed,
       pluginSkills: skills.entries.filter(
@@ -3094,6 +3115,9 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       pluginMcpServers: mcpServers.pluginCount,
       pluginNames: plugins.enabled.map((p) => p.name),
       errors: [...skills.errors, ...mcpServers.errors, ...plugins.errors],
+      usedSkills: usage.usedSkills,
+      usedMcpServers: usage.usedMcpServers,
+      usedPlugins: usage.usedPlugins,
     };
     const cost = buildCostBreakdown(totals, subagentUsage);
     const pricing = this.pricing.status();

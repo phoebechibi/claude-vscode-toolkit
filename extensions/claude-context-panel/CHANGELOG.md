@@ -4,6 +4,38 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-10-30
+
+### Added
+
+- **Context sources now say what the session used, and how much context
+  that use occupied.** The row values stay the static enumeration; hovering
+  or clicking one of the three rows (Active skills, MCP servers, Plugins)
+  opens a tooltip listing every item this session actually used, one aligned
+  line each — the context it occupied, measured from the transcript in
+  characters/4 (a skill's injected body, an MCP call's input plus result, a
+  plugin's share of both), and the call count where it says more than
+  "once". Items whose size the transcript did not record fall back to the
+  count alone, and a row with no usage keeps only its static tooltip. Skill
+  bodies are recognised by their structural opening line (`Base directory
+  for this skill: …`), so both the Skill-tool and `/slash` routes are
+  priced, and usage from subagent transcripts is folded in.
+- The Active skills row now reads `33 of 36` — the word *installed* is
+  gone; the fraction already says it. MCP servers gained the same split:
+  `7 of 9` is what the session can call out of every name defined for the
+  workspace, so a server switched off by `disabledMcpServers` or still
+  awaiting `.mcp.json` approval shows as a gap instead of silently
+  disappearing from the count.
+
+### Fixed
+
+- **The Knowledge view's signal parser counted replayed tool calls twice.**
+  An `api-request-blob` record replays the final request under its own
+  `message`, re-embedding earlier `tool_use` blocks. A session that invoked
+  a skill and later streamed a blob counted that Skill call again (and could
+  resurrect background tasks and plan paths). Only `assistant` and `user`
+  records are processed now.
+
 ## [0.21.1] - 2026-10-30
 
 ### Fixed

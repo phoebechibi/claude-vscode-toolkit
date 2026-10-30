@@ -186,6 +186,15 @@ export function newParseState(transcriptPath: string): ParseState {
     totalLines: 0,
     speedSamples: [],
     messageTokens: 0,
+    skillUses: new Map(),
+    skillSizes: new Map(),
+    skillDirs: new Map(),
+    mcpUses: new Map(),
+    mcpPayload: new Map(),
+    skillCallIds: new Map(),
+    mcpCallIds: new Map(),
+    pendingBodies: [],
+    countedToolUseIds: new Set(),
   };
 }
 
@@ -260,6 +269,17 @@ export function parseIncremental(state: ParseState): void {
       // after compaction stops the "unreadable lines" warning from ever firing.
       state.badLines = 0;
       state.totalLines = 0;
+      // The used-context figures are fold-only, so a compaction replay would
+      // double them; start the maps over with the rest of the state.
+      state.skillUses.clear();
+      state.skillSizes.clear();
+      state.skillDirs.clear();
+      state.mcpUses.clear();
+      state.mcpPayload.clear();
+      state.skillCallIds.clear();
+      state.mcpCallIds.clear();
+      state.pendingBodies = [];
+      state.countedToolUseIds.clear();
     }
     if (size === state.byteOffset) {
       return;
@@ -319,9 +339,16 @@ function ingestRecord(state: ParseState, d: any): void {
       const kind = isToolResult(d) || isMachineNotice(d) ? "tool" : "human";
       state.events.push({ ts: ts ?? 0, kind });
       state.messageTokens += contentTokens(d);
+      ingestUserContent(state, d);
     }
     return;
   }
+
+  // Tool calls are counted before the usage gate below: a streamed message is
+  // redrawn with its tool_use block possibly present while the usage is still
+  // zero (or the block may land in a later redraw), so the usage-based
+  // first-sighting test is the wrong dedupe here — the block's own id is.
+  countToolUses(state, d.message);
 
   const msg = d.message;
   const usage = msg?.usage;
@@ -682,6 +709,152 @@ function toolResultText(content: unknown): string {
       .join("\n");
   }
   return "";
+}
+
+/**
+ * Fold an assistant message's tool calls into the used-context maps.
+ *
+ * Deduped by the tool_use block's own id, not by message id: a streamed
+ * message is redrawn several times with the same blocks, and the first
+ * redraw that carries a block is not reliably the one carrying its usage.
+ * An `api-request-blob` record replays earlier tool_use blocks inside its
+ * final request message but is not an assistant record, so it never reaches
+ * here at all.
+ *
+ * Plugin skills arrive namespaced (`plugin:skill`) and plugin MCP servers
+ * pre-sanitized (`plugin_<plugin>_<server>`); both are attributed later, where
+ * the enabled-plugin list is available (estimate.ts buildSourceUsage).
+ */
+function countToolUses(state: ParseState, msg: any): void {
+  const content = msg?.content;
+  if (!Array.isArray(content)) {
+    return;
+  }
+  for (const block of content) {
+    if (!block || typeof block !== "object" || block.type !== "tool_use") {
+      continue;
+    }
+    const id = typeof block.id === "string" ? block.id : "";
+    if (id) {
+      if (state.countedToolUseIds.has(id)) {
+        continue;
+      }
+      state.countedToolUseIds.add(id);
+    }
+    const name = typeof block.name === "string" ? block.name : "";
+    if (name === "Skill") {
+      const input = block.input ?? {};
+      const skill = String(input.skill ?? input.skill_name ?? input.name ?? "").trim();
+      if (skill) {
+        state.skillUses.set(skill, (state.skillUses.get(skill) ?? 0) + 1);
+        if (typeof block.id === "string") {
+          // The body lands in a later user record; pair the two there.
+          state.skillCallIds.set(block.id, skill);
+        }
+      }
+    } else if (name.startsWith("mcp__")) {
+      const server = mcpServerOfToolName(name);
+      if (server) {
+        state.mcpUses.set(server, (state.mcpUses.get(server) ?? 0) + 1);
+        state.mcpPayload.set(
+          server,
+          (state.mcpPayload.get(server) ?? 0) + approxTokens(safeStringify(block.input)),
+        );
+        if (typeof block.id === "string") {
+          state.mcpCallIds.set(block.id, server);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Fold a user record's blocks into the used-context figures.
+ *
+ * Two shapes matter, both written once per call (user records are not
+ * redrawn, unlike assistant messages):
+ *   - a tool_result closing a Skill/MCP call opens earlier, which prices the
+ *     MCP result into that server's payload and arms the skill whose body is
+ *     about to arrive;
+ *   - the skill body itself, a text block that starts "Base directory for
+ *     this skill: <path>" for both the Skill-tool and the /slash route. The
+ *     whole block is what entered context, so it is measured in full and
+ *     attributed to the pending invocation, or to the path's directory when
+ *     no call is pending (the slash route has none).
+ */
+function ingestUserContent(state: ParseState, d: any): void {
+  const content = d?.message?.content;
+  if (!Array.isArray(content)) {
+    return;
+  }
+  for (const block of content) {
+    if (!block || typeof block !== "object") {
+      continue;
+    }
+    if (block.type === "tool_result") {
+      const id = typeof block.tool_use_id === "string" ? block.tool_use_id : "";
+      const skill = id ? state.skillCallIds.get(id) : undefined;
+      if (skill !== undefined) {
+        state.skillCallIds.delete(id);
+        // A failed call injects no body; keep it out of the queue so a later
+        // slash-invoked body is not billed to it.
+        if (block.is_error !== true) {
+          state.pendingBodies.push(skill);
+        }
+        continue;
+      }
+      const server = id ? state.mcpCallIds.get(id) : undefined;
+      if (server !== undefined) {
+        state.mcpCallIds.delete(id);
+        state.mcpPayload.set(
+          server,
+          (state.mcpPayload.get(server) ?? 0) + approxTokens(toolResultText(block.content)),
+        );
+      }
+      continue;
+    }
+    if (block.type === "text") {
+      const text = typeof block.text === "string" ? block.text : "";
+      const body = skillBodyPath(text);
+      if (body) {
+        const name = state.pendingBodies.shift() ?? dirNameOf(body);
+        state.skillSizes.set(name, (state.skillSizes.get(name) ?? 0) + approxTokens(text));
+        state.skillDirs.set(name, body);
+      }
+    }
+  }
+}
+
+/**
+ * The path in a skill body's opening line, when the block really is one.
+ *
+ * Anchored at the very start of the text and requiring an absolute path, so
+ * prose that quotes the phrase ("<path>", "X") cannot pass: real injections
+ * always begin with a `/`-rooted directory followed by the body text.
+ */
+function skillBodyPath(text: string): string | null {
+  const m = /^Base directory for this skill: (\/[^\n]*)/.exec(text);
+  return m ? m[1].trim() : null;
+}
+
+/** `/a/b/skill-name` -> `skill-name`. */
+function dirNameOf(p: string): string {
+  const cut = p.replace(/\/+$/, "").lastIndexOf("/");
+  return cut >= 0 ? p.slice(cut + 1) : p;
+}
+
+/**
+ * `mcp__<server>__<tool>` -> `<server>`.
+ *
+ * The server token is whatever sits before the FIRST `__`: server names never
+ * carry a double underscore (the CLI itself uses it as the separator), while a
+ * tool name may. `mcp__` with no server is not a call we can attribute.
+ */
+export function mcpServerOfToolName(name: string): string | null {
+  const rest = name.slice("mcp__".length);
+  const cut = rest.indexOf("__");
+  const server = cut >= 0 ? rest.slice(0, cut) : rest;
+  return server || null;
 }
 
 function safeStringify(v: unknown): string {
