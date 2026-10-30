@@ -156,6 +156,13 @@ export function watchSessionTabs({
     files.some((file) => matchesTitle(tab.label, file.titles));
 
   log(`session tab detection: ${describeSessionTabTypes()}`);
+  // At registration the labels are the whole story for a hidden tab bar: these
+  // are the tabs the cap will count, whether or not anyone can see them.
+  log(
+    `session tabs open at start: ${sessionTabs()
+      .map((t) => `"${t.label}"`)
+      .join(", ") || "none"}`,
+  );
 
   /**
    * One pass. Debounced, and the close awaits settle first: the host opens a
