@@ -167,10 +167,15 @@ export function watchSessionTabs({
     const limit = cap();
     const tabs = sessionTabs();
     // One line per pass: the number the cap is working with, so a setting
-    // that is not taking effect is visible rather than inferred.
+    // that is not taking effect is visible rather than inferred. Over the cap
+    // the labels are listed too — with a hidden tab bar (modal editors, or
+    // `workbench.editor.showTabs: "none"`) the tabs the cap is counting
+    // cannot be seen otherwise.
     log(
       `cap pass: ${tabs.length} session tab(s) open, cap ${limit}` +
-        (tabs.length > limit ? "" : " — within the cap"),
+        (tabs.length > limit
+          ? ` — ${tabs.map((t) => `"${t.label}"`).join(", ")}`
+          : " — within the cap"),
     );
 
     if (tabs.length === 0) {
