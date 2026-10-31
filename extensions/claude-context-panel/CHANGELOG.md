@@ -4,6 +4,23 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.1] - 2026-10-31
+
+### Fixed
+
+- **Thinking and prose vanished from agent transcripts, leaving mostly tool
+  cards.** A streaming assistant message appends ONE jsonl line per content
+  block, all under the same message id — each line is a delta, not a
+  snapshot. 0.29.0 deduplicated records by id with last-write-wins, so only
+  the final fragment (usually a tool_use) survived and every thinking/text
+  block before it was dropped. Records are now stitched per message id,
+  position-by-position, which also handles a cumulative writer, an exact
+  duplicate line, and the id-less consolidation records some runs append on
+  completion (their blocks are all repeats; only genuinely new ones render).
+  Whitespace-only stream fragments stay dropped. Verified against the two
+  transcripts that showed the bug: 15 and 17 thinking blocks now render
+  where 0 did.
+
 ## [0.29.0] - 2026-10-31
 
 ### Changed

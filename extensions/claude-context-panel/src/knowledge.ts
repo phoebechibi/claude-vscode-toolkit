@@ -565,20 +565,23 @@ function isNoiseRecord(d: any): boolean {
 }
 
 /**
- * A stable dedupe key for one record, or null when it never renders.
+ * A stable identity for one record, or null when it never renders.
  *
- * Streaming APPENDS a new line for every step of an assistant message (same
- * message id, growing content), so the id is the dedupe key and the last
- * record per key wins. User records do not stream, but some carry no uuid;
- * those key on their byte position, which is unique in an append-only file.
+ * A streaming assistant message APPENDS ONE LINE PER CONTENT BLOCK, all
+ * carrying the same message id — each record is a delta (verified against
+ * live transcripts: no record ever repeats or extends a previous one), so
+ * every line is kept and the BUILDER stitches them together per id. A
+ * hypothetical cumulative writer is handled there too, by a prefix check.
+ * User records do not stream, but some carry no uuid; those key on their
+ * byte position, which is unique in an append-only file.
  */
 function recordKey(d: any, at: number): string | null {
   if (isNoiseRecord(d)) {
     return null;
   }
   const m = d?.message;
-  if (m?.role === "assistant" && typeof m.id === "string") {
-    return "a:" + m.id;
+  if (m?.role === "assistant") {
+    return typeof m.id === "string" ? "a:" + m.id + ":" + at : null;
   }
   if (m?.role === "user") {
     return typeof d.uuid === "string" ? "u:" + d.uuid : "p:" + at;
@@ -733,6 +736,13 @@ function buildTranscriptBlocks(records: KeptRecord[]): {
   const blocks: TranscriptBlock[] = [];
   const toolIndexByKey = new Map<string, number>();
   const tools = new Map<string, number>();
+  // Per streamed message: the serialized blocks already rendered (restated
+  // blocks are skipped position-by-position against it), and the counters
+  // behind their stable keys.
+  const seenByMessage = new Map<string, string[]>();
+  const blockCounterByMessage = new Map<string, { t: number; x: number; k: number }>();
+  const seenThinking = new Set<string>();
+  const seenText = new Set<string>();
   let startedAt: number | undefined;
   let endedAt: number | undefined;
   let counter = 0;
@@ -757,31 +767,95 @@ function buildTranscriptBlocks(records: KeptRecord[]): {
     const role = m?.role;
     const content = m?.content;
     if (role === "assistant" && Array.isArray(content)) {
-      const mid = "a:" + String(m.id ?? "unknown");
-      let ti = 0;
-      let xi = 0;
+      const mid = String(m.id ?? "unknown");
+      // One message streams across MANY records. Two writers exist in the
+      // wild: a delta writer appends ONE new content block per record (every
+      // observed transcript), and a cumulative writer re-states the blocks
+      // accumulated so far plus the new ones. Walk each record against the
+      // blocks already rendered for this id, position by position: a block
+      // that matches the record's own position in the accumulated sequence
+      // is a restatement (skip), anything else is new (render). This handles
+      // both writers, and an exact duplicate record, without ever reordering.
+      const serialized = seenByMessage.get(mid) ?? [];
+      const counters = blockCounterByMessage.get(mid) ?? { t: 0, x: 0, k: 0 };
+      let recordIndex = 0;
       for (const c of content) {
         if (!c || typeof c !== "object") {
           continue;
         }
-        if (c.type === "thinking" && typeof c.thinking === "string") {
-          blocks.push({ kind: "thinking", text: c.thinking, at, key: mid + ":t" + ti++ });
+        const sig = JSON.stringify(c);
+        const restated = recordIndex < serialized.length && serialized[recordIndex] === sig;
+        recordIndex++;
+        if (restated) {
+          continue;
+        }
+        serialized.push(sig);
+        if (c.type === "thinking" && typeof c.thinking === "string" && c.thinking.trim()) {
+          blocks.push({ kind: "thinking", text: c.thinking, at, key: mid + ":t" + counters.t++ });
         } else if (c.type === "text" && typeof c.text === "string" && c.text.trim()) {
-          blocks.push({ kind: "text", role: "assistant", text: c.text, at, key: mid + ":x" + xi++ });
+          blocks.push({ kind: "text", role: "assistant", text: c.text, at, key: mid + ":x" + counters.x++ });
         } else if (c.type === "tool_use") {
           const name = String(c.name ?? "tool");
           tools.set(name, (tools.get(name) ?? 0) + 1);
-          const id = typeof c.id === "string" && c.id ? c.id : mid + ":k" + ti++;
-          const index = blocks.push({
-            kind: "tool",
-            name,
-            summary: summarizeToolInput(name, c.input),
-            at,
-            key: id,
-            status: "running",
-            ...fileOfInput(c.input),
-            ...diffCountOf(name, c.input),
-          }) - 1;
+          const id = typeof c.id === "string" && c.id ? c.id : mid + ":k" + counters.k++;
+          if (!toolIndexByKey.has(id)) {
+            const index =
+              blocks.push({
+                kind: "tool",
+                name,
+                summary: summarizeToolInput(name, c.input),
+                at,
+                key: id,
+                status: "running",
+                ...fileOfInput(c.input),
+                ...diffCountOf(name, c.input),
+              }) - 1;
+            toolIndexByKey.set(id, index);
+          }
+        }
+      }
+      seenByMessage.set(mid, serialized);
+      blockCounterByMessage.set(mid, counters);
+    } else if (role === "assistant" && Array.isArray(content)) {
+      // No message id: consolidation records some writers append when a
+      // message completes, repeating blocks the stream already delivered
+      // (verified: every block in them is a duplicate). Render only what is
+      // genuinely new against the global registries, so a writer that means
+      // them as real messages still comes through.
+      for (const c of content) {
+        if (!c || typeof c !== "object") {
+          continue;
+        }
+        if (c.type === "thinking" && typeof c.thinking === "string" && c.thinking.trim()) {
+          if (seenThinking.has(c.thinking)) {
+            continue;
+          }
+          seenThinking.add(c.thinking);
+          blocks.push({ kind: "thinking", text: c.thinking, at, key: "an:" + counter++ });
+        } else if (c.type === "text" && typeof c.text === "string" && c.text.trim()) {
+          if (seenText.has(c.text)) {
+            continue;
+          }
+          seenText.add(c.text);
+          blocks.push({ kind: "text", role: "assistant", text: c.text, at, key: "an:" + counter++ });
+        } else if (c.type === "tool_use") {
+          const id = typeof c.id === "string" && c.id ? c.id : "";
+          if (!id || toolIndexByKey.has(id)) {
+            continue;
+          }
+          const name = String(c.name ?? "tool");
+          tools.set(name, (tools.get(name) ?? 0) + 1);
+          const index =
+            blocks.push({
+              kind: "tool",
+              name,
+              summary: summarizeToolInput(name, c.input),
+              at,
+              key: id,
+              status: "running",
+              ...fileOfInput(c.input),
+              ...diffCountOf(name, c.input),
+            }) - 1;
           toolIndexByKey.set(id, index);
         }
       }

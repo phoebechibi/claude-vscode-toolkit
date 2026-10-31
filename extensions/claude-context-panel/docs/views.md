@@ -73,9 +73,11 @@ to the webview, so a running agent is followed as it works — pinned to the
 bottom while the reader stays there, otherwise a "N new messages" pill counts
 what arrived. Tool calls render as cards with the paired result folded inside
 (eight lines first, the rest on ask, errors in the failure colour), thinking
-blocks fold to a one-line preview, a streaming assistant message replaces
-itself instead of repeating (the jsonl appends one line per stream step, so
-records dedupe by message id), Edit/Write carry a `+N −M` badge over a
+blocks fold to a one-line preview, a streaming
+assistant message's blocks are stitched back together (the jsonl appends one
+line per content block, all under the same message id — a delta stream the
+builder walks position-by-position, which also tolerates cumulative writers
+and the id-less consolidation records some runs append on completion), Edit/Write carry a `+N −M` badge over a
 tinted unified diff (the common head and tail of old/new are stripped, so the
 rows are exactly what changed), a path a
 tool named opens that file in the editor on click, and assistant prose
