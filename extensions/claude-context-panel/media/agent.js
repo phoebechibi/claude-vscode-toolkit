@@ -59,6 +59,8 @@
     var sub = el("div", "head-sub");
     if (msg.run && msg.run.name) {
       sub.appendChild(el("span", null, "workflow " + msg.run.name));
+    } else if (msg.subagentType) {
+      sub.appendChild(el("span", null, "subagent · " + msg.subagentType));
     }
     if (t.phase) {
       sub.appendChild(el("span", null, "phase " + t.phase));

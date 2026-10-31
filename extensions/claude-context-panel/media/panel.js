@@ -504,6 +504,20 @@
 
     r.setAttribute("data-tip", subagentTip(a));
     r.classList.add("sub-hintable");
+    // Click opens the transcript, the same way a workflow agent row does: the
+    // prompt, tool calls and result do not fit a 280px sidebar.
+    r.setAttribute("role", "button");
+    r.tabIndex = 0;
+    r.classList.add("is-action");
+    r.addEventListener("click", function () {
+      api.postMessage({ type: "openSubagent", agentId: a.agentId });
+    });
+    r.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        api.postMessage({ type: "openSubagent", agentId: a.agentId });
+      }
+    });
     return r;
   }
 
@@ -562,6 +576,7 @@
     } else if (!a.running) {
       tip.push("No completion notification recorded.");
     }
+    tip.push("Click to open this subagent's transcript.");
     return tip.join("\n");
   }
 

@@ -4,6 +4,27 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.27.4] - 2026-10-31
+
+### Added
+
+- **Clicking a Task subagent row opens its transcript in an editor.** The
+  Subagents section rows were read-only figures; the prompt, tool calls and
+  result a subagent produced only appeared for Workflow agents. A click now
+  opens the same panel a Workflow subagent gets, reading the same
+  `agent-<id>.jsonl` the row's numbers came from (resolved from the rendered
+  snapshot, so a refresh between click and open cannot switch agents). The
+  row tooltip says the row is clickable, and the panel header names the agent
+  type. This extension's renderer, not the official chat panel's subagent
+  transcript overlay — that one has no command or URI an outside extension
+  can call.
+
+### Removed
+
+- The header "Open in Claude Code" button, briefly present in a local 0.27.3
+  build that was never published: it opened the session, not the thing anyone
+  asked for. The Subagents row click replaces it.
+
 ## [0.27.2] - 2026-10-31
 
 ### Changed

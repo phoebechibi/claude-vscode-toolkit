@@ -538,6 +538,10 @@
   border-radius: 4px;
 }
 
+.sub-row.is-action {
+  cursor: pointer;
+}
+
 .sub-row:hover {
   box-shadow: 0 0 0 5px var(--hover);
   z-index: 1;

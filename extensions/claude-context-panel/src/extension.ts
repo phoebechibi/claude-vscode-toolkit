@@ -104,6 +104,7 @@ import type {
   ParseState,
   SessionInfo,
   SessionSignal,
+  SubagentInfo,
   WorkflowRun,
 } from "./types";
 import {
@@ -2753,20 +2754,12 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
 class AgentTranscriptPanel {
   private static openPanels = new Map<string, vscode.WebviewPanel>();
 
+  /** One workflow agent's transcript. */
   static open(
     context: vscode.ExtensionContext,
     run: WorkflowRun,
     agentId: string,
   ): void {
-    const key = `${run.runId}/${agentId}`;
-    // Reveal an already-open panel rather than stacking duplicates: clicking a
-    // row repeatedly would otherwise open one tab per click.
-    const existing = AgentTranscriptPanel.openPanels.get(key);
-    if (existing) {
-      existing.reveal();
-      return;
-    }
-
     let transcript: AgentTranscript | null = null;
     let error: string | null = null;
     try {
@@ -2774,10 +2767,80 @@ class AgentTranscriptPanel {
     } catch (e) {
       error = String(e);
     }
+    AgentTranscriptPanel.show(
+      context,
+      `agent:${run.runId}/${agentId}`,
+      transcript?.label ?? `subagent ${agentId.slice(0, 8)}`,
+      {
+        type: "transcript",
+        run: {
+          runId: run.runId,
+          name: run.name,
+          status: run.status,
+        },
+        agentId,
+        transcript,
+        error,
+      },
+    );
+  }
+
+  /**
+   * One Task subagent's transcript, from the same viewer a workflow agent
+   * gets. The file layout is identical (`agent-<id>.jsonl` beside an optional
+   * `.meta.json`), so the same reader renders it; only the header subtitle
+   * names the agent type instead of a workflow.
+   */
+  static openSubagent(
+    context: vscode.ExtensionContext,
+    sub: SubagentInfo,
+    transcriptDir: string,
+  ): void {
+    let transcript: AgentTranscript | null = null;
+    let error: string | null = null;
+    try {
+      transcript = readAgentTranscript(transcriptDir, sub.agentId);
+    } catch (e) {
+      error = String(e);
+    }
+    if (transcript && !transcript.label) {
+      transcript.label = sub.description || undefined;
+    }
+    AgentTranscriptPanel.show(
+      context,
+      `subagent:${transcriptDir}/${sub.agentId}`,
+      sub.description || `subagent ${sub.agentId.slice(0, 8)}`,
+      {
+        type: "transcript",
+        subagentType: sub.agentType,
+        agentId: sub.agentId,
+        transcript,
+        error,
+      },
+    );
+  }
+
+  /**
+   * Create or reveal the panel behind one key.
+   *
+   * Reveal an already-open panel rather than stacking duplicates: clicking a
+   * row repeatedly would otherwise open one tab per click.
+   */
+  private static show(
+    context: vscode.ExtensionContext,
+    key: string,
+    title: string,
+    payload: Record<string, unknown>,
+  ): void {
+    const existing = AgentTranscriptPanel.openPanels.get(key);
+    if (existing) {
+      existing.reveal();
+      return;
+    }
 
     const panel = vscode.window.createWebviewPanel(
       "claudeAgentTranscript",
-      transcript?.label ?? `subagent ${agentId.slice(0, 8)}`,
+      title,
       vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true },
     );
@@ -2802,7 +2865,7 @@ class AgentTranscriptPanel {
   content="default-src 'none'; style-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}';" />
 <link rel="stylesheet" href="${sharedUri}" />
 <link rel="stylesheet" href="${cssUri}" />
-<title>${escapeHtml(transcript?.label ?? agentId)}</title>
+<title>${escapeHtml(title)}</title>
 </head>
 <body>
   <div id="app" class="app"><div class="empty">Loading…</div></div>
@@ -2810,17 +2873,6 @@ class AgentTranscriptPanel {
 </body>
 </html>`;
 
-    const payload = {
-      type: "transcript",
-      run: {
-        runId: run.runId,
-        name: run.name,
-        status: run.status,
-      },
-      agentId,
-      transcript,
-      error,
-    };
     // Post now and again on the webview's `ready`: the script loads from a
     // separate file, so a single immediate postMessage can arrive before its
     // listener is attached (the same race ConfigEditor guards against).
@@ -3076,6 +3128,8 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         void openFileInEditor(String(msg.path || ""));
       } else if (msg?.type === "openAgent") {
         this.openAgentTranscript(String(msg.runId || ""), String(msg.agentId || ""));
+      } else if (msg?.type === "openSubagent") {
+        this.openSubagentTranscript(String(msg.agentId || ""));
       } else if (msg?.type === "killTask") {
         void this.killTask(String(msg.taskId || ""), String(msg.useId || ""));
       }
@@ -3229,6 +3283,26 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       this.lastSnapshot?.workflows?.find((w) => w.runId === runId),
       agentId,
     );
+  }
+
+  /**
+   * Open one Task subagent's transcript from the Subagents section.
+   *
+   * The subagent and its transcript directory are resolved from the LAST
+   * RENDERED snapshot, like every other click: a refresh between render and
+   * click must not open a different agent than the row on screen. The
+   * directory rule mirrors SubagentUsageReader's — sibling of the main
+   * transcript, `<sessionId>/subagents/` — so the panel reads exactly the
+   * file the row's figures came from.
+   */
+  private openSubagentTranscript(agentId: string): void {
+    const session = this.lastSnapshot?.session ?? null;
+    const sub = this.lastSnapshot?.subagents?.find((s) => s.agentId === agentId);
+    if (!session?.sessionId || !session.transcriptPath || !sub) {
+      return;
+    }
+    const dir = path.join(path.dirname(session.transcriptPath), session.sessionId, "subagents");
+    AgentTranscriptPanel.openSubagent(this.context, sub, dir);
   }
 
   /** Force-stop a background shell task the user clicked stop on. */

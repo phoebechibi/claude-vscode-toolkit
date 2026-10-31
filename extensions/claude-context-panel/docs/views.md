@@ -61,6 +61,14 @@ those files incrementally, so a delegated task stays visible (running pulse,
 live timer, requests, tokens, cost, context) while the main transcript is
 still.
 
+Clicking a subagent row opens that transcript in an editor — the same panel a
+Workflow subagent gets, reading the same `agent-<id>.jsonl` (plus its optional
+`.meta.json`) the row's figures came from. It is this extension's renderer,
+not the official panel's read-only subagent transcript: that one lives inside
+the official chat webview's agent map and has no command or URI an outside
+extension could call. A transcript is read once at open; follow a live agent
+by clicking the row again.
+
 A subagent row reads in three layers: what it is doing (description, and a live
 timer while running or its token total once done), what it was configured as and
 what it has spent (type, tier, requests, cost), and how full its context window
