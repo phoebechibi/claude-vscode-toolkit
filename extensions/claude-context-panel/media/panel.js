@@ -1456,6 +1456,44 @@
     return wrap;
   }
 
+  /**
+   * The header's "open in Claude Code" button, left of the info button so the
+   * row stays one line. Click hands the session to the official Claude Code
+   * panel; the HOST decides between that and the local transcript viewer, so
+   * the button never has to know which one will answer.
+   */
+  function renderOpenInClaude() {
+    var wrap = el("div", "hdr-open");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "button");
+    wrap.setAttribute("aria-label", "Open in Claude Code");
+    wrap.title =
+      "Open this session in the Claude Code panel " +
+      "(local transcript view if unavailable)";
+    wrap.appendChild(
+      svgIcon(
+        [
+          // An arrow leaving a box: the conversation opens outside this panel.
+          "M10 4.5H3.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V10",
+          "M9.5 2.5h4v4",
+          "M13.5 2.5 8 8",
+        ],
+        "hdr-open-icon",
+      ),
+    );
+    var fire = function () {
+      api.postMessage({ type: "openInClaude" });
+    };
+    wrap.addEventListener("click", fire);
+    wrap.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fire();
+      }
+    });
+    return wrap;
+  }
+
   function renderHeader(p, hasSession) {
     var h = el("div", "header");
     // The session title with its dot directly after it. The "Ctx:" prefix was
@@ -1474,6 +1512,9 @@
     dot.title = SIGNALS[sig];
     left.appendChild(dot);
     h.appendChild(left);
+    if (hasSession && p.session && p.session.sessionId) {
+      h.appendChild(renderOpenInClaude());
+    }
     h.appendChild(renderInfo(p));
     return h;
   }
