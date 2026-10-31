@@ -14,6 +14,7 @@ export interface PatchOptions {
   searchButton: boolean;
   modeSwitcher: boolean;
   inactiveIndicator: boolean;
+  separatePanelBackgrounds: boolean;
   defaultMode: string;
 }
 
@@ -31,6 +32,7 @@ export function preludeFor(opts: PatchOptions): string {
       searchButton: opts.searchButton,
       modeSwitcher: opts.modeSwitcher,
       inactiveIndicator: opts.inactiveIndicator,
+      separatePanelBackgrounds: opts.separatePanelBackgrounds,
       defaultMode: opts.defaultMode,
     }) +
     ";"

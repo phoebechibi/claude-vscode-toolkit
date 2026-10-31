@@ -14,6 +14,7 @@ export const SEARCH_BUTTON = "searchButton";
 export const MODE_SWITCHER = "modeSwitcher";
 export const DEFAULT_MODE = "defaultMode";
 export const INACTIVE_INDICATOR = "inactiveIndicator";
+export const SEPARATE_PANEL_BACKGROUNDS = "separatePanelBackgrounds";
 export const WORKBENCH = "workbenchLayout";
 export const LEGACY_WORKBENCH = "workbenchBorders";
 export const MAX_OPEN_SESSION_TABS = "maxOpenSessionTabs";
@@ -45,6 +46,9 @@ export function readPatchOptions(force = false): PatchOptions {
     searchButton: force ? true : cfg.get<boolean>(SEARCH_BUTTON, true),
     modeSwitcher: force ? true : cfg.get<boolean>(MODE_SWITCHER, true),
     inactiveIndicator: force ? true : cfg.get<boolean>(INACTIVE_INDICATOR, true),
+    separatePanelBackgrounds: force
+      ? true
+      : cfg.get<boolean>(SEPARATE_PANEL_BACKGROUNDS, true),
     defaultMode: force
       ? "timeline"
       : cfg.get<string>(DEFAULT_MODE, "timeline") === "group"

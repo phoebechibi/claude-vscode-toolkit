@@ -42,6 +42,7 @@ import {
   readMaxOpenSessionTabs,
   readWorkbenchEnabled,
   SEARCH_BUTTON,
+  SEPARATE_PANEL_BACKGROUNDS,
   WORKBENCH,
 } from "./settings";
 import { describeWorkbench, ensureWorkbench, removeWorkbench } from "./workbench/patch";
@@ -118,7 +119,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         e.affectsConfiguration(`${CFG}.${MODE_SWITCHER}`) ||
         e.affectsConfiguration(`${CFG}.${DEFAULT_MODE}`) ||
         e.affectsConfiguration(`${CFG}.${WORKBENCH}`) ||
-        e.affectsConfiguration(`${CFG}.${INACTIVE_INDICATOR}`)
+        e.affectsConfiguration(`${CFG}.${INACTIVE_INDICATOR}`) ||
+        e.affectsConfiguration(`${CFG}.${SEPARATE_PANEL_BACKGROUNDS}`)
       ) {
         const on = readEnabled();
         workbench.apply(context.extensionPath, on && readWorkbenchEnabled(), log);

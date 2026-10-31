@@ -2,7 +2,7 @@
 
 **[English](README.md)** | 简体中文
 
-这是一个 VS Code 扩展，用于调整 Claude Code 的会话管理面板：全宽搜索按钮、带日期分组的 Group/Timeline 切换、固定在底部的 Account & usage 栏、让会话行保持对齐的占位圆点，以及对打开的会话标签页数量的上限控制。
+这是一个 VS Code 扩展，用于调整 Claude Code 的会话管理面板：全宽搜索按钮、带日期分组的 Group/Timeline 切换、固定在底部的 Account & usage 栏、让会话行保持对齐的占位圆点、让两个 Claude 侧栏面板可以各自配色的底色拆分，以及对打开的会话标签页数量的上限控制。
 
 这是一个非官方扩展。它与 Anthropic 或 Microsoft 没有隶属关系，也未获得其认可或赞助。
 
@@ -54,6 +54,16 @@
 面板中的会话标题只在存在真实状态灯的行上有缩进，因此没有状态灯的行会从不同的左边缘开始。本扩展会为没有状态灯的行绘制一个小的空心虚线占位圆点（8 px，与真实状态灯相同的盒子尺寸），使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。它刻意做得低调且含义明确：虚线且半透明，不代表任何状态。
 
 占位圆点在两种模式下都会出现；Group 模式使用行的名称 span，Timeline 模式在行侧槽中使用伪元素。
+
+### 拆分的面板底色
+
+会话列表面板改用主题的 `panel.background` 绘制自身，而会话面板（聊天）继续使用 `sideBar.background`。这样配色主题就可以给两个 Claude 侧栏面板不同的表面：修改 `sideBar.background` 只会改变聊天面板的颜色，会话列表保持不动。
+
+Claude 的 webview 用它自己的 `--app-primary-background` 自定义属性绘制整个表面，其样式表在所有页面上都把它定义为 `sideBar.background`——而 VS Code 并没有 secondary side bar 的颜色 id 可供主题指定。补丁只在会话列表页面上重映射这一个自定义属性，因此所有使用它绘制的表面会一起跟随：根容器、列表、对话框与浮层，以及固定在底部的 Account & usage 栏。不修改任何 `--vscode-*` 主题变量，聊天面板不受影响。
+
+页面身份由宿主自己的 `IS_SESSION_LIST_ONLY` 标志识别，而不是 DOM 特征——聊天页面的 DOM 里同样可能出现会话列表节点，结构选择器会同时匹配两边。如果会话列表面板被拖到 secondary side bar 之外的位置（视图可以拖拽），它仍跟随 `panel.background`，此时它的表面可能与承载它的侧边栏不同。
+
+通过 `claudeUiTweaks.separatePanelBackgrounds` 关闭该功能。更改后需要重载。
 
 ### 打开的会话标签页上限
 
@@ -117,6 +127,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 | `claudeUiTweaks.defaultMode` | `"timeline"` | 会话管理器启动时使用的分组模式：`"timeline"`（按日期分组会话）或 `"group"`（使用面板自己的会话分组）。可以随时在面板中切换。更改后需要重载。 |
 | `claudeUiTweaks.workbenchLayout` | `false` | 默认关闭。开启后会改变窗口布局（primary 侧边栏固定右侧、secondary 固定左侧），并写入你的 VS Code 安装目录：向 workbench 样式表追加一段带标记的扁平边框样式，同时修改 `product.json` 的校验和。需要可写的安装目录，且必须完全退出并重新打开 VS Code 才生效；每次 VS Code 更新都会覆盖，直到扩展下次启动重新应用。关闭后会恢复样式和校验和，但不会把侧边栏移回原位。 |
 | `claudeUiTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
+| `claudeUiTweaks.separatePanelBackgrounds` | `true` | 会话列表面板改用主题的 `panel.background` 而不是 `sideBar.background` 绘制自身，使配色主题可以给聊天侧边栏和会话列表不同的表面。所有使用 webview 自身背景属性绘制的表面一起跟随——列表、对话框与浮层、固定在底部的 Account & usage 栏——且不修改任何 VS Code 主题变量。更改后需要重载。 |
 | `claudeUiTweaks.maxOpenSessionTabs` | `3` | 打开的会话标签页超过该数量时，关闭其中最近最少活跃的那些。一个窗口的会话标签页就是该窗口项目的会话，因此每个窗口只管理自己，其他窗口不受影响；激活中、已固定、预览、有未保存更改以及独占一个分组的标签页永远不会被关闭；其他编辑器不计入；`0` 关闭该功能。立即生效，无需重载。 |
 
 ## 安装与要求
@@ -160,7 +171,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 它依赖以下内容：
 
 - 官方扩展 id `anthropic.claude-code`（通过 `vscode.extensions.getExtension` 解析）及其扩展路径中的 `webview/index.js`。
-- webview bundle 在会话列表页面上暴露 `window.IS_SESSION_LIST_ONLY === true`；载荷在任何其他页面上都不做任何事。
+- webview bundle 在每个页面上暴露 `window.IS_SESSION_LIST_ONLY`——会话列表页面上为 `true`，其他页面为 false。载荷会在它运行的每个页面上打上所承载面板的标记，唯一基于该标记的规则（拆分底色的重映射）只匹配会话列表页面；其他任何页面（包括聊天面板）都不受影响。
 - 会话面板的 webview view type `claudeVSCodePanel`，打开的会话标签页上限据此识别会话标签页。标签页 API 会以主进程的 `mainThreadWebview-` 句柄前缀报告它，两种写法都接受。如果该类型发生变化，监视器就看不到会话标签页，上限随之不再生效——不会影响其他任何东西。**UI Tweaks: Check Compatibility** 会打印实际看到的 view type，因此这种变化会自己暴露，而不是静默失效。
 - 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`、`sectionHeader_`、`sectionLabel_`、`sectionToggle_`、`sectionChevron_`、`accountUsageBody_`。
 - 面板区块标签 `Account & usage` 和 `Session manager`，按可见文本匹配：它们决定固定在底部的 Account & usage 栏的位置，并用于隐藏 Session manager 标题。文案变化时，面板保持原始布局。

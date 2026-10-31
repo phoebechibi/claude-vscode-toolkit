@@ -5,6 +5,28 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-10-31
+
+### Added
+
+- Separate panel backgrounds. The session-list panel is painted with the
+  theme's `panel.background` instead of `sideBar.background`, while the
+  conversation panel keeps `sideBar.background`, so a colour theme can give
+  the two Claude side panels different surfaces — changing
+  `sideBar.background` now recolours only the conversation panel and leaves
+  the session list alone. Both panels used to share one surface: the webview
+  paints itself with its own `--app-primary-background` custom property,
+  defined as `sideBar.background` on every page, and VS Code has no
+  secondary-side-bar colour id a theme could target instead. The patch now
+  tags every page with which panel it hosts — keyed on the host's own
+  `IS_SESSION_LIST_ONLY` flag, the one marker the chat page cannot fake, its
+  DOM containing session-list nodes — and remaps that single custom property
+  on the session-list page only. Everything painting with the property
+  follows together (the list, dialogs and overlays, the pinned Account &
+  usage bar); no `--vscode-*` variable is modified. New setting
+  `claudeUiTweaks.separatePanelBackgrounds` (default `true`); a reload is
+  required after changing it.
+
 ## [0.5.3] - 2026-10-31
 
 ### Fixed

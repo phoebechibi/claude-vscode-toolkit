@@ -74,6 +74,7 @@
     searchButton: true,
     modeSwitcher: true,
     inactiveIndicator: true,
+    separatePanelBackgrounds: true,
     defaultMode: "timeline" as "timeline" | "group",
   };
 
@@ -84,6 +85,9 @@
     if (typeof b.modeSwitcher === "boolean") options.modeSwitcher = b.modeSwitcher;
     if (typeof b.inactiveIndicator === "boolean") {
       options.inactiveIndicator = b.inactiveIndicator;
+    }
+    if (typeof b.separatePanelBackgrounds === "boolean") {
+      options.separatePanelBackgrounds = b.separatePanelBackgrounds;
     }
     // "project" is the pre-rename id for Timeline mode.
     if (b.defaultMode === "group") options.defaultMode = "group";
@@ -338,6 +342,27 @@
         "background:transparent;",
         "opacity:.35;",
         "pointer-events:none;",
+        "}",
+      );
+    }
+    // Separate panel backgrounds. The webview paints itself with the app's own
+    // --app-primary-background, which :root defines as sideBar.background for
+    // EVERY page — so a theme could not colour the conversation sidebar and
+    // the session list differently (and VS Code has no secondarySideBar
+    // color id the auxiliary bar could follow instead). Remap that one custom
+    // property on the session-list page only. Deliberately narrow: no
+    // --vscode-* variable is touched, and everything that paints with the
+    // property — the root container, the list, dialogs and overlays, the
+    // pinned usage bar — follows together instead of being repainted
+    // piecemeal. The chat page carries data-stw-kind="chat", which this
+    // selector cannot match, so nothing changes there.
+    if (options.separatePanelBackgrounds) {
+      css.push(
+        'body[' + TAG + '-kind="sessions"]{',
+        // Fall back to the old surface if a future webview stops publishing
+        // panel.background, i.e. degrade to the previous behaviour.
+        "--app-primary-background:var(--vscode-panel-background," +
+          "var(--vscode-sideBar-background));",
         "}",
       );
     }
@@ -1069,6 +1094,14 @@
     if (document.body) {
       document.body.setAttribute(TAG, "");
       document.body.setAttribute(TAG + "-mode", mode);
+      // Which Claude panel this webview hosts, set on every page. The chat
+      // page's DOM can carry session-list nodes (sessionsBody_ and friends),
+      // so the only reliable marker is the host's own IS_SESSION_LIST_ONLY
+      // flag, set by an inline script before this module runs. Named -kind
+      // because -panel is taken: annotatePanel tags the panel's root element
+      // with data-stw-panel, and the panel-scoped [data-stw-panel] selectors
+      // must not start matching <body> too.
+      document.body.setAttribute(TAG + "-kind", inScope() ? "sessions" : "chat");
     }
     sync();
     try {

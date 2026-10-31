@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, a pinned Account & usage bar, placeholder dots that keep session rows aligned, and a cap on how many session tabs stay open.
+A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, a pinned Account & usage bar, placeholder dots that keep session rows aligned, separate backgrounds for the two Claude side panels, and a cap on how many session tabs stay open.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
@@ -54,6 +54,16 @@ Both changes are made with attributes and CSS on the panel's own section rows �
 Session titles in the panel are indented only on rows that have a real status light, so rows without one start at a different left edge. This extension draws a small hollow, dashed placeholder dot (8 px, same box as a real status light) in rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. It is deliberately subdued and unambiguous: dashed and semi-transparent, not a state.
 
 The placeholder appears in both modes; Group mode uses the row's name span, Timeline mode uses a pseudo-element in the row gutter.
+
+### Separate panel backgrounds
+
+The session-list panel paints itself with the theme's `panel.background` instead of `sideBar.background`, while the conversation panel keeps `sideBar.background`. A colour theme can therefore give the two Claude side panels different surfaces: changing `sideBar.background` recolours only the conversation panel and leaves the session list alone.
+
+The Claude webview paints its whole surface with its own `--app-primary-background` custom property, which its stylesheet defines as `sideBar.background` on every page — and VS Code has no colour id for the secondary side bar a theme could target instead. The patch remaps that one custom property on the session-list page only, so everything that paints with it follows together: the root container, the list, dialogs and overlays, and the pinned Account & usage bar. No `--vscode-*` theme variable is modified, and the conversation panel is untouched.
+
+The page is identified by the host's own `IS_SESSION_LIST_ONLY` flag, not by DOM features — the conversation page's DOM can contain session-list nodes, so a structural selector would match both sides. If the session-list panel is moved somewhere other than the secondary side bar (the views can be dragged), it keeps following `panel.background`, so its surface may then differ from the side bar that hosts it.
+
+Turn it off with `claudeUiTweaks.separatePanelBackgrounds`. A reload is required after changing this.
 
 ### Open-session-tab cap
 
@@ -136,6 +146,7 @@ All settings live under `claudeUiTweaks`. Changing any of them re-applies or rem
 | `claudeUiTweaks.modeSwitcher` | `true` | Add the Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date. A reload is required after changing this. |
 | `claudeUiTweaks.defaultMode` | `"timeline"` | Which grouping mode the session manager starts in: `"timeline"` (group sessions by date) or `"group"` (use the panel's own session groups). Can be switched in the panel at any time. A reload is required after changing this. |
 | `claudeUiTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
+| `claudeUiTweaks.separatePanelBackgrounds` | `true` | Paint the session-list panel with the theme's `panel.background` instead of `sideBar.background`, so a colour theme can give the conversation sidebar and the session list different surfaces. Everything that paints with the webview's own background property follows together — the list, dialogs and overlays, the pinned Account & usage bar — and no VS Code theme variable is modified. A reload is required after changing this. |
 | `claudeUiTweaks.maxOpenSessionTabs` | `3` | Close the least recently active session tabs when more than this many are open. A window's session tabs are that window's project's sessions, so each window manages only itself; other windows are never affected. Active, pinned, preview and dirty tabs and tabs alone in their group are never closed; other editors do not count; `0` turns the cap off. Applies without a reload. |
 | `claudeUiTweaks.workbenchLayout` | `false` | Pin the primary side bar right and the secondary side bar left, then write a marked flat-border block into VS Code's workbench stylesheet and update `product.json`'s checksum. Changes the window layout, needs a writable installation, and only takes full effect after quitting and reopening VS Code. Turning it off does not move the side bars back. |
 
@@ -180,7 +191,7 @@ This extension depends on details of the official Claude Code extension that are
 What it relies on:
 
 - The official extension id `anthropic.claude-code`, resolved through `vscode.extensions.getExtension`, and the `webview/index.js` inside its extension path.
-- The webview bundle exposing `window.IS_SESSION_LIST_ONLY === true` on the session-list page; the payload does nothing on any other page.
+- The webview bundle exposing `window.IS_SESSION_LIST_ONLY` on every page — `true` on the session-list page, false elsewhere. The payload tags each page it runs on with which panel it hosts, and the only rule keyed on that tag, the separate-background remap, matches the session-list page; any other page, the conversation panel included, is untouched.
 - The conversation panel's webview view type `claudeVSCodePanel`, which is how the open-session-tab cap recognises session tabs. The tab API reports it with the main process's `mainThreadWebview-` handle prefix; both spellings are accepted. If the type changes, the watcher sees no session tabs and the cap stops applying — without touching anything else. **UI Tweaks: Check Compatibility** prints the view types it actually sees, so this names itself rather than failing silently.
 - The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`, `sectionHeader_`, `sectionLabel_`, `sectionToggle_`, `sectionChevron_`, `accountUsageBody_`.
 - The panel section labels `Account & usage` and `Session manager`, matched by visible text: they place the pinned Account & usage bar and hide the Session manager header. If the copy changes, the panel keeps its original layout.

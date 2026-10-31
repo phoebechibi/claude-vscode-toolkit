@@ -2,7 +2,7 @@
   "name": "claude-ui-tweaks",
   "displayName": "Claude UI Tweaks",
   "description": "Claude Code UI tweaks: a full-width Search button, a Group/Timeline session switch, aligned session rows, a cap on open session tabs, and optional flat workbench borders (VS Code native UI only).",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -85,6 +85,11 @@
             "Use the panel's own session groups; the extra button creates a new group."
           ],
           "description": "Which grouping mode the session manager starts in. Can be switched in the panel at any time. A reload is required after changing this."
+        },
+        "claudeUiTweaks.separatePanelBackgrounds": {
+          "type": "boolean",
+          "default": true,
+          "description": "Paint the session-list panel with the theme's panel.background instead of sideBar.background, while the conversation panel keeps sideBar.background, so a colour theme can give the two Claude side panels different surfaces. Everything that paints with the webview's own background property follows together — the list, dialogs and overlays, the pinned Account & usage bar — and no VS Code theme variable is modified. A reload is required after changing this."
         },
         "claudeUiTweaks.workbenchLayout": {
           "type": "boolean",
