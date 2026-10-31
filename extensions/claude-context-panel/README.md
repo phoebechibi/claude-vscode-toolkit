@@ -48,15 +48,6 @@ write the prompt. Tokens are session consumption, not a context size. The full
 method, including which figures are exact and which are reconstructed, is in
 [measurement.md](docs/measurement.md).
 
-The header carries an **Open in Claude Code** button: one click hands the shown
-session to the official Claude Code panel — the same call the extension's own
-`vscode://anthropic.claude-code/open?session=` link makes, so an already-open
-tab is focused and a closed one resumes. When that is not possible (the
-official extension is absent, or Claude Code is set to terminal mode), the
-session transcript opens locally instead, in the same editor view the Workflow
-section uses for subagent transcripts — recent turns first when the file
-outgrows the read cap.
-
 Only metrics with an intrinsic good→bad direction are coloured (context used,
 cache hit rate, median TTFT), using VS Code's theme chart palette so they adapt
 to light/dark and any installed theme. Durations, token totals, cost and request

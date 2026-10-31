@@ -4,15 +4,6 @@ What the views show and how each section is sourced.
 
 ## What it shows
 
-The header's **Open in Claude Code** button hands the shown session to the
-official Claude Code panel (the command behind the official
-`vscode://anthropic.claude-code/open?session=` link: an open tab is focused, a
-closed one resumes). When the official panel is unavailable — extension
-absent, or `claudeCode.useTerminal` on — the same click opens the session
-transcript locally in the Workflow subagent-transcript editor instead, reading
-the session `.jsonl` with the same parser (sidechain and meta records dropped,
-tail-biased past the 8 MB read cap, with the omission said in a note block).
-
 **Context** — current context size as a share of the model's window. The bar is
 the six-way split stacked in each category's colour (the same swatches the rows
 below carry), so a band names itself; the percentage turns amber past 60% and

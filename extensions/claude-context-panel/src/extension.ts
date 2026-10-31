@@ -119,13 +119,7 @@ import {
   readCuaState,
   type CuaState,
 } from "./computer-use";
-import {
-  readAgentTranscript,
-  readMemory,
-  readSessionTranscript,
-  readWorkflows,
-  type AgentTranscript,
-} from "./knowledge";
+import { readAgentTranscript, readMemory, readWorkflows, type AgentTranscript } from "./knowledge";
 // The Context panel needs only the workflow/background signals out of a
 // transcript, so it parses increments directly rather than going through
 // KnowledgeReader — that would also read the task and plan directories every
@@ -2759,12 +2753,20 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
 class AgentTranscriptPanel {
   private static openPanels = new Map<string, vscode.WebviewPanel>();
 
-  /** One workflow agent's transcript. */
   static open(
     context: vscode.ExtensionContext,
     run: WorkflowRun,
     agentId: string,
   ): void {
+    const key = `${run.runId}/${agentId}`;
+    // Reveal an already-open panel rather than stacking duplicates: clicking a
+    // row repeatedly would otherwise open one tab per click.
+    const existing = AgentTranscriptPanel.openPanels.get(key);
+    if (existing) {
+      existing.reveal();
+      return;
+    }
+
     let transcript: AgentTranscript | null = null;
     let error: string | null = null;
     try {
@@ -2772,78 +2774,10 @@ class AgentTranscriptPanel {
     } catch (e) {
       error = String(e);
     }
-    AgentTranscriptPanel.show(
-      context,
-      `agent:${run.runId}/${agentId}`,
-      transcript?.label ?? `subagent ${agentId.slice(0, 8)}`,
-      {
-        type: "transcript",
-        run: {
-          runId: run.runId,
-          name: run.name,
-          status: run.status,
-        },
-        agentId,
-        transcript,
-        error,
-      },
-    );
-  }
-
-  /**
-   * The session's OWN transcript — the fallback when the official Claude Code
-   * panel cannot be opened (extension absent, terminal mode, the open call
-   * failed). Same renderer, different source: the session `.jsonl` instead of
-   * a workflow agent's file.
-   */
-  static openSession(context: vscode.ExtensionContext, session: SessionInfo): void {
-    let transcript: AgentTranscript | null = null;
-    let error: string | null = null;
-    if (session.transcriptPath) {
-      try {
-        transcript = readSessionTranscript(session.transcriptPath);
-      } catch (e) {
-        error = String(e);
-      }
-      if (!transcript && !error) {
-        error = "the transcript file could not be read";
-      }
-    }
-    AgentTranscriptPanel.show(
-      context,
-      `session:${session.sessionId}`,
-      session.title || `session ${session.sessionId.slice(0, 8)}`,
-      {
-        type: "transcript",
-        session: { cwd: session.cwd },
-        agentId: session.sessionId,
-        transcript,
-        error,
-      },
-    );
-  }
-
-  /**
-   * Create or reveal the panel behind one key.
-   *
-   * Reveal an already-open panel rather than stacking duplicates: clicking a
-   * row repeatedly would otherwise open one tab per click.
-   */
-  private static show(
-    context: vscode.ExtensionContext,
-    key: string,
-    title: string,
-    payload: Record<string, unknown>,
-  ): void {
-    const existing = AgentTranscriptPanel.openPanels.get(key);
-    if (existing) {
-      existing.reveal();
-      return;
-    }
 
     const panel = vscode.window.createWebviewPanel(
       "claudeAgentTranscript",
-      title,
+      transcript?.label ?? `subagent ${agentId.slice(0, 8)}`,
       vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true },
     );
@@ -2868,7 +2802,7 @@ class AgentTranscriptPanel {
   content="default-src 'none'; style-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}';" />
 <link rel="stylesheet" href="${sharedUri}" />
 <link rel="stylesheet" href="${cssUri}" />
-<title>${escapeHtml(title)}</title>
+<title>${escapeHtml(transcript?.label ?? agentId)}</title>
 </head>
 <body>
   <div id="app" class="app"><div class="empty">Loading…</div></div>
@@ -2876,6 +2810,17 @@ class AgentTranscriptPanel {
 </body>
 </html>`;
 
+    const payload = {
+      type: "transcript",
+      run: {
+        runId: run.runId,
+        name: run.name,
+        status: run.status,
+      },
+      agentId,
+      transcript,
+      error,
+    };
     // Post now and again on the webview's `ready`: the script loads from a
     // separate file, so a single immediate postMessage can arrive before its
     // listener is attached (the same race ConfigEditor guards against).
@@ -2955,61 +2900,6 @@ function openAgentTranscriptPanel(
     return;
   }
   AgentTranscriptPanel.open(context, run, agentId);
-}
-
-/**
- * The official command that opens (or focuses) one session's panel.
- *
- * It is contributed as "Claude Code: Open in New Tab" and is what the official
- * URI handler (`vscode://anthropic.claude-code/open?session=`) executes
- * internally, so it is the most public surface the official extension offers.
- */
-const CLAUDE_OPEN_COMMAND = "claude-vscode.editor.open";
-
-/**
- * Open a session in the OFFICIAL Claude Code panel. True when the call went
- * through, false when the caller should fall back to the local viewer.
- *
- * The `programmatic` option is read off the installed bundle's command body:
- * it opens the panel without stealing input focus and without rewriting the
- * user's preferred Claude location (sidebar vs tab). A session already open in
- * a tab or the sidebar is focused, not duplicated; a closed one is resumed.
- *
- * Every unprovable precondition — extension absent, terminal mode (no Claude
- * webview exists), command renamed away in a future version, or the call
- * throwing — returns false instead of erroring: the fallback viewer is the
- * answer, and a failed official call is logged rather than surfaced as a
- * dialog.
- */
-async function openOfficialClaudePanel(
-  sessionId: string,
-  log: (m: string) => void,
-): Promise<boolean> {
-  if (!vscode.extensions.getExtension(CLAUDE_CODE_EXTENSION_ID)) {
-    return false;
-  }
-  if (vscode.workspace.getConfiguration("claudeCode").get<boolean>("useTerminal") === true) {
-    return false;
-  }
-  const registered = await vscode.commands.getCommands();
-  if (!registered.includes(CLAUDE_OPEN_COMMAND)) {
-    return false;
-  }
-  try {
-    await vscode.commands.executeCommand(
-      CLAUDE_OPEN_COMMAND,
-      sessionId,
-      undefined, // initial prompt: none — this opens a transcript, not a draft
-      undefined,
-      undefined,
-      false, // fullEditor: a normal Claude tab
-      { programmatic: true },
-    );
-    return true;
-  } catch (e) {
-    log(`official open failed for ${sessionId}: ${String(e)}`);
-    return false;
-  }
 }
 
 /**
@@ -3186,8 +3076,6 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         void openFileInEditor(String(msg.path || ""));
       } else if (msg?.type === "openAgent") {
         this.openAgentTranscript(String(msg.runId || ""), String(msg.agentId || ""));
-      } else if (msg?.type === "openInClaude") {
-        void this.openInClaudeOrFallback();
       } else if (msg?.type === "killTask") {
         void this.killTask(String(msg.taskId || ""), String(msg.useId || ""));
       }
@@ -3341,33 +3229,6 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       this.lastSnapshot?.workflows?.find((w) => w.runId === runId),
       agentId,
     );
-  }
-
-  /**
-   * The header button: hand the shown session to the official Claude Code
-   * panel, falling back to the local transcript viewer when that is not
-   * possible.
-   *
-   * The session comes from the LAST RENDERED snapshot, like every other
-   * click: a tab switch between render and click must not open a different
-   * conversation than the one on screen.
-   */
-  private async openInClaudeOrFallback(): Promise<void> {
-    const session = this.lastSnapshot?.session ?? null;
-    if (!session?.sessionId) {
-      return;
-    }
-    if (await openOfficialClaudePanel(session.sessionId, this.log)) {
-      return;
-    }
-    if (!session.transcriptPath) {
-      // Nothing to fall back to — say why rather than open an empty panel.
-      void vscode.window.showInformationMessage(
-        "Claude Code could not open this session, and its transcript was not found on disk to show locally.",
-      );
-      return;
-    }
-    AgentTranscriptPanel.openSession(this.context, session);
   }
 
   /** Force-stop a background shell task the user clicked stop on. */

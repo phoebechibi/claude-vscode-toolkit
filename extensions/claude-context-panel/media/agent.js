@@ -59,10 +59,6 @@
     var sub = el("div", "head-sub");
     if (msg.run && msg.run.name) {
       sub.appendChild(el("span", null, "workflow " + msg.run.name));
-    } else if (msg.session && msg.session.cwd) {
-      // A session fallback panel: name the project the conversation ran in.
-      var segs = String(msg.session.cwd).split("/");
-      sub.appendChild(el("span", null, "session · " + segs[segs.length - 1]));
     }
     if (t.phase) {
       sub.appendChild(el("span", null, "phase " + t.phase));
@@ -109,11 +105,6 @@
           tb.appendChild(el("div", "tool-detail", b.summary));
         }
         app.appendChild(tb);
-      } else if (b.kind === "note") {
-        // A truncation notice, not conversation: quieter than any block.
-        var nt = el("div", "block note");
-        nt.appendChild(el("div", "text", b.text));
-        app.appendChild(nt);
       }
     });
   }

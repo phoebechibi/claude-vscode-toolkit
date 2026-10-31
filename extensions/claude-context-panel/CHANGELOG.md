@@ -4,23 +4,6 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.27.3] - 2026-10-31
-
-### Added
-
-- **"Open in Claude Code" button in the Context view header.** One click hands
-  the shown session to the official Claude Code panel — the command behind the
-  official extension's own `vscode://anthropic.claude-code/open?session=` URI,
-  so an already-open tab is focused and a closed one resumes, without stealing
-  input focus or rewriting the preferred Claude location. When the official
-  panel is unavailable (extension absent, `claudeCode.useTerminal` on, command
-  gone, or the open call failed), the session transcript opens locally instead,
-  in the same editor view the Workflow section uses for subagent transcripts.
-  The local viewer reads the session `.jsonl` with the same parser the
-  workflow agent view uses — sidechain and meta records dropped, and past the
-  8 MB read cap it keeps the recent end, saying what was omitted rather than
-  starting mid-line.
-
 ## [0.27.2] - 2026-10-31
 
 ### Changed

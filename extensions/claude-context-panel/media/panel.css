@@ -31,37 +31,6 @@
   color: var(--fg);
 }
 
-/* The "open in Claude Code" button, one row with the name and the info mark.
-   Native `title` tooltip like the status dot's: a 13px icon does not need the
-   info button's popover machinery. */
-.hdr-open {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  border-radius: 4px;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.hdr-open:hover {
-  color: var(--fg);
-}
-
-.hdr-open:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.hdr-open-icon {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 .hdr-info:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: 2px;

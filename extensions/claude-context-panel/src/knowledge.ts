@@ -414,90 +414,52 @@ function summarizeToolInput(name: string, input: any): string {
   }
 }
 
-/** Which end of an oversized transcript the bounded read keeps. */
-type TranscriptCut = "head" | "tail";
-
 /**
- * Read a JSONL transcript, bounded to TRANSCRIPT_MAX_BYTES.
+ * Read one workflow agent's transcript as renderable blocks.
  *
- * A file that fits is read whole. One that does not is cut at `head` (a
- * workflow agent's task definition is at the top) or `tail` (a session
- * transcript's recent conversation is what its reader wants), always on a
- * line boundary; `omitted` carries the byte count left out so the caller can
- * say so rather than show a silently shortened conversation.
+ * Whole-file, not a tail: a panel has room for the run, and the point of it is
+ * the parts a summary cannot carry (the prompt, each tool call, the final
+ * structured result). The transcript is JSONL where each line is one record;
+ * `api-request*` records are dropped — they repeat the whole prompt on every
+ * turn and would triple the output.
+ *
+ * A line that fails to parse is skipped, not fatal: a transcript still being
+ * written has a partial last line.
  */
-function readTranscriptBounded(
-  file: string,
-  cut: TranscriptCut,
-): { raw: string; omitted: number } | null {
-  let size: number;
-  try {
-    size = fs.statSync(file).size;
-  } catch {
-    return null;
-  }
-  if (size <= TRANSCRIPT_MAX_BYTES) {
-    try {
-      return { raw: fs.readFileSync(file, "utf8"), omitted: 0 };
-    } catch {
-      return null;
-    }
-  }
-  const from = cut === "head" ? 0 : size - TRANSCRIPT_MAX_BYTES;
+export function readAgentTranscript(
+  transcriptDir: string,
+  agentId: string,
+): AgentTranscript | null {
+  const file = path.join(transcriptDir, `agent-${agentId}.jsonl`);
   let raw: string;
   try {
-    const fd = fs.openSync(file, "r");
-    try {
-      // One byte before the window, so a cut that lands mid-line has that
-      // line's start available to find and drop.
-      const buf = Buffer.alloc(TRANSCRIPT_MAX_BYTES + 1);
-      fs.readSync(fd, buf, 0, buf.length, cut === "head" ? 0 : from - 1);
-      raw = buf.toString("utf8");
-    } finally {
-      fs.closeSync(fd);
+    const size = fs.statSync(file).size;
+    if (size > TRANSCRIPT_MAX_BYTES) {
+      // Read only the head: the task definition is at the top, and an
+      // 8MB+ transcript is a runaway agent whose tail is not worth a
+      // second of parsing time.
+      const fd = fs.openSync(file, "r");
+      try {
+        const buf = Buffer.alloc(TRANSCRIPT_MAX_BYTES);
+        fs.readSync(fd, buf, 0, buf.length, 0);
+        raw = buf.toString("utf8");
+      } finally {
+        fs.closeSync(fd);
+      }
+      raw = raw.slice(0, raw.lastIndexOf("\n") + 1);
+    } else {
+      raw = fs.readFileSync(file, "utf8");
     }
   } catch {
     return null;
   }
-  if (cut === "head") {
-    // Drop the partial last line a mid-line cut can end on.
-    raw = raw.slice(0, raw.lastIndexOf("\n") + 1);
-  } else {
-    const nl = raw.indexOf("\n");
-    raw = nl >= 0 ? raw.slice(nl + 1) : "";
-  }
-  return { raw, omitted: size - TRANSCRIPT_MAX_BYTES };
-}
 
-interface ParsedRecords {
-  blocks: TranscriptBlock[];
-  toolCounts: { name: string; count: number }[];
-  startedAt?: number;
-  endedAt?: number;
-}
-
-/**
- * Turn transcript JSONL into renderable blocks.
- *
- * One record loop shared by workflow agent transcripts and session
- * transcripts — both are JSONL where each line carries `message.role` and a
- * content array, so the same loop renders both. A line that fails to parse is
- * skipped, not fatal: a transcript still being written has a partial last
- * line.
- *
- * Two filters keep a session transcript honest to what the official renderer
- * shows in the main flow: `isSidechain` records are the session's own Task
- * subagents, which write transcripts of their own, and `isMeta` records are
- * harness lines, not conversation.
- */
-function parseTranscriptRecords(
-  raw: string,
-  opts?: { skipSidechain?: boolean },
-): ParsedRecords {
   const blocks: TranscriptBlock[] = [];
   const tools = new Map<string, number>();
   let startedAt: number | undefined;
   let endedAt: number | undefined;
+  let label: string | undefined;
+  let phase: string | undefined;
 
   const ts = (d: any): number | undefined => {
     const t = Date.parse(d?.timestamp);
@@ -512,12 +474,6 @@ function parseTranscriptRecords(
     try {
       d = JSON.parse(line);
     } catch {
-      continue;
-    }
-    if (opts?.skipSidechain && d.isSidechain === true) {
-      continue;
-    }
-    if (d.isMeta === true) {
       continue;
     }
     const at = ts(d);
@@ -580,39 +536,7 @@ function parseTranscriptRecords(
     }
   }
 
-  return {
-    blocks,
-    toolCounts: [...tools.entries()]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count),
-    startedAt,
-    endedAt,
-  };
-}
-
-/**
- * Read one workflow agent's transcript as renderable blocks.
- *
- * Bounded at the head, not a tail: a panel has room for the run, and the point
- * of it is the parts a summary cannot carry (the prompt, each tool call, the
- * final structured result). `api-request*` records are dropped by the role
- * filter — they repeat the whole prompt on every turn and would triple the
- * output.
- */
-export function readAgentTranscript(
-  transcriptDir: string,
-  agentId: string,
-): AgentTranscript | null {
-  const file = path.join(transcriptDir, `agent-${agentId}.jsonl`);
-  const read = readTranscriptBounded(file, "head");
-  if (read === null) {
-    return null;
-  }
-  const parsed = parseTranscriptRecords(read.raw);
-
   // `label`/`phase` come from the sibling meta file, when it is there.
-  let label: string | undefined;
-  let phase: string | undefined;
   try {
     const meta = JSON.parse(
       fs.readFileSync(path.join(transcriptDir, `agent-${agentId}.meta.json`), "utf8"),
@@ -631,65 +555,12 @@ export function readAgentTranscript(
     agentId,
     label,
     phase,
-    startedAt: parsed.startedAt,
-    endedAt: parsed.endedAt,
-    blocks: parsed.blocks,
-    toolCounts: parsed.toolCounts,
-  };
-}
-
-/**
- * A session transcript's block cap, on top of the byte cap.
- *
- * A long session parses to thousands of blocks, and the fallback panel builds
- * one DOM node per block — past a few thousand the tab spends seconds
- * laying out text the reader would have to scroll for minutes to reach. The
- * cap keeps the RECENT part, like the byte cap does, and the dropped count is
- * said in the note, not silent.
- */
-const SESSION_MAX_BLOCKS = 4000;
-
-/**
- * Read one MAIN session transcript as renderable blocks — the local fallback
- * when the official Claude Code panel cannot be opened.
- *
- * Same record shape as a subagent transcript, so the same loop renders it, but
- * cut at the TAIL: a session transcript can outgrow the byte cap many times
- * over, and the reader who fell back to this panel wants the recent
- * conversation.
- */
-export function readSessionTranscript(transcriptPath: string): AgentTranscript | null {
-  const read = readTranscriptBounded(transcriptPath, "tail");
-  if (read === null) {
-    return null;
-  }
-  const parsed = parseTranscriptRecords(read.raw, { skipSidechain: true });
-  let blocks = parsed.blocks;
-  const dropped = Math.max(0, blocks.length - SESSION_MAX_BLOCKS);
-  if (dropped > 0) {
-    blocks = blocks.slice(dropped);
-  }
-  if (dropped > 0 || read.omitted > 0) {
-    const parts: string[] = [];
-    if (dropped > 0) {
-      parts.push(`${dropped} earlier messages`);
-    }
-    if (read.omitted > 0) {
-      parts.push(
-        `${Math.max(1, Math.round(read.omitted / (1024 * 1024)))} MB of older transcript`,
-      );
-    }
-    blocks.unshift({
-      kind: "note",
-      text: `Earlier history omitted (${parts.join(" and ")}); showing the most recent part.`,
-    });
-  }
-  return {
-    agentId: path.basename(transcriptPath, ".jsonl"),
-    startedAt: parsed.startedAt,
-    endedAt: parsed.endedAt,
+    startedAt,
+    endedAt,
     blocks,
-    toolCounts: parsed.toolCounts,
+    toolCounts: [...tools.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count),
   };
 }
 
