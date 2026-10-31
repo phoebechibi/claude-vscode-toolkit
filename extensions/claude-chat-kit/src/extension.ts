@@ -41,6 +41,7 @@ import {
   claudeHome,
   PLUGIN_ID,
 } from "./plugin-sync";
+import { openSessionHistory } from "./session-history-panel";
 
 const CFG = "claudeChatKit";
 const ENABLED = "enabled";
@@ -2756,6 +2757,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       await vscode.env.clipboard.writeText(sid);
       void vscode.window.showInformationMessage(`Chat Kit: session ID copied (${sid.slice(0, 8)}…).`);
+    }),
+    // The session ledger: one line per event of the workspace's Claude Code
+    // transcripts, opened beside the current editor from the editor title bar
+    // or the editor context menu.
+    vscode.commands.registerCommand(`${CFG}.sessionHistory`, () => {
+      const editor = vscode.window.activeTextEditor;
+      const folder = editor
+        ? vscode.workspace.getWorkspaceFolder(editor.document.uri)
+        : vscode.workspace.workspaceFolders?.[0];
+      openSessionHistory(context, log, folder);
     }),
     // An official-extension auto-update swaps in a pristine bundle under a new
     // directory while this window is running; patch the new files on disk at

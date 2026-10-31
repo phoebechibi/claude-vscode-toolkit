@@ -195,6 +195,26 @@ effect immediately.
 **Chat Kit: Copy Session ID** in the Claude tab's right-click / `···` menu
 copies the focused session's id.
 
+### Session history panel
+
+The `$(history)` button in an editor's title bar — also in the editor
+right-click menu, and as **Chat Kit: Open Session History** — opens a split
+panel that lays the workspace's Claude Code transcripts out as a ledger, one
+line per event: your prompts, the responses with their token counts and
+stream duration, one line per tool call with its result (failures in red),
+and the harness-injected context between turns. Rows group into collapsible
+**Turn N** sections, a stats line totals the responses and tokens, a filter
+box narrows the list, and a toggle folds the tool rows away. Click a row for
+the full record in the pane on the right — the whole prompt, response text
+and thinking, or the tool's input and output. A dropdown at the top picks
+between the workspace's recent sessions, and the open session is followed
+live: a poll reads only the bytes the transcript appended, so a running turn
+grows in place.
+
+The ledger reads `~/.claude/projects/<project>/<session>.jsonl` the same way
+the restored-history feature does — read-only and local, nothing leaves the
+machine.
+
 ## Install and requirements
 
 - **VS Code 1.94.0 or newer** (`engines.vscode`).
@@ -249,6 +269,7 @@ All settings live under `claudeChatKit`.
 | **Chat Kit: Check Compatibility** | One-line verdict: applied, not applied yet, or incompatible with this Claude Code build. |
 | **Chat Kit: Doctor (Anchors, Generation, Backup)** | Report the installed Claude Code version, anchor hit counts, patch generation, backup state, settings and plugin state. Details go to the **Claude Chat Kit** output channel. |
 | **Chat Kit: Copy Session ID** | Copy the focused session's id. |
+| **Chat Kit: Open Session History** | Open the session history ledger for the focused editor's workspace in a split panel. Also on every editor's title bar (`$(history)`) and right-click menu. |
 | **Chat Kit: Disable and Restore Everything** | Turn the feature off, restore the bundles, and remove the plugin, cache, marketplace entry and state. |
 
 After a Claude Code update, run **Chat Kit: Re-apply After an Official Extension
@@ -291,10 +312,11 @@ set):
 - **The session transcript, read-only.** The host patch and the hook read
   `~/.claude/projects/<project>/<session-id>.jsonl` to restore history, pair
   tool durations, name a card's turn, and decide whether a template tab is
-  still blank. The file is never written to. **Edit & rewind** is the one
-  exception: it cuts the current session's transcript and first saves the
-  removed turns beside it as `<session>.jsonl.rewound-<timestamp>` (pruned
-  after 7 days).
+  still blank. The session history panel reads the same transcripts to project
+  the ledger; only the newest bytes are polled while it is open. The file is
+  never written to. **Edit & rewind** is the one exception: it cuts the
+  current session's transcript and first saves the removed turns beside it as
+  `<session>.jsonl.rewound-<timestamp>` (pruned after 7 days).
 - **A cleanup helper** at `~/.claude/hooks/chat-kit-cleanup.cjs`.
 - **One VS Code setting.** While `reviewFileList` is on and you have not set
   `multiDiffEditor.experimental.fileList` yourself, it is written once (global

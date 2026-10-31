@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.80] - 2026-11-01
+
+### Added
+
+- **Session history panel.** **Chat Kit: Open Session History** — also a
+  `$(history)` button on every editor's title bar and an editor right-click
+  entry — opens a split panel that lays the workspace's Claude Code
+  transcripts out as a ledger: one line per prompt, response (with token
+  counts and stream duration), tool call (with its result, failures in red),
+  injected context and compaction boundary, grouped into collapsible turns.
+  A stats line totals the responses and tokens, a filter box and a
+  hide-tool-rows toggle narrow the list, a dropdown switches between the
+  workspace's recent sessions, and clicking a row shows the full record in a
+  pane on the right. The open session is followed live by polling only the
+  bytes the transcript appended. Read-only over
+  `~/.claude/projects/<project>/<session>.jsonl`; nothing leaves the machine.
+
 ## [0.11.79] - 2026-10-31
 
 ### Changed

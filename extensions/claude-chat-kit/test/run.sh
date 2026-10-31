@@ -18,6 +18,8 @@ ESBUILD="../node_modules/.bin/esbuild"
   --outfile=.artifacts/extension.js --log-level=error || exit 1
 "$ESBUILD" ../src/plugin-sync.ts --format=cjs --platform=node \
   --outfile=.artifacts/plugin-sync.js --log-level=error || exit 1
+"$ESBUILD" ../src/session-ledger.ts --format=cjs --platform=node \
+  --outfile=.artifacts/session-ledger.js --log-level=error || exit 1
 # Chat Polish is a browser IIFE appended to the official webview bundle.
 "$ESBUILD" ../media-src/polish.ts --bundle --format=iife --platform=browser \
   --outfile=.artifacts/chat-polish.js --log-level=error || exit 1

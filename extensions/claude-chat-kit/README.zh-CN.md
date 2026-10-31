@@ -83,6 +83,12 @@
 
 Claude 标签页的右键 / `···` 菜单里有 **Chat Kit: Copy Session ID**，复制当前焦点会话的 id。
 
+### 会话历史面板
+
+编辑器标题栏的 `$(history)` 按钮——也在编辑器右键菜单里，对应命令 **Chat Kit: Open Session History**——会在旁边分栏打开一个面板，把本工作区的 Claude Code 会话转录铺成一本台账，每个事件一行：你的提示词、带 token 数和流式耗时的回复、每次工具调用及其结果（失败标红），以及轮次之间注入的上下文。行按 **Turn N** 分组、可折叠；统计行汇总回复数和 token；筛选框可过滤列表；开关可把工具行收起。点击一行，右侧面板展示完整记录——完整提示词、回复正文与思考过程，或工具的输入与输出。顶部下拉框可在本工作区最近的会话之间切换，当前打开的会话会被实时跟随：轮询只读取转录新追加的字节，进行中的轮次会原地增长。
+
+台账读取 `~/.claude/projects/<project>/<session>.jsonl`，与"压缩后恢复历史"是同一份数据——只读且全部在本地完成，没有任何数据离开本机。
+
 ## 安装与要求
 
 - **VS Code 1.94.0 或更高版本**（`engines.vscode`）。
@@ -131,6 +137,7 @@ code --install-extension claude-chat-kit-<版本>.vsix
 | **Chat Kit: Check Compatibility** | 一行结论：已应用、尚未应用，或与该 Claude Code 构建不兼容。 |
 | **Chat Kit: Doctor (Anchors, Generation, Backup)** | 报告已安装的 Claude Code 版本、锚点命中次数、补丁代次、备份状态、设置与插件状态。详情写入 **Claude Chat Kit** 输出通道。 |
 | **Chat Kit: Copy Session ID** | 复制当前焦点会话的 id。 |
+| **Chat Kit: Open Session History** | 在分栏面板中打开焦点编辑器所属工作区的会话历史台账。也出现在每个编辑器标题栏（`$(history)`）和右键菜单里。 |
 | **Chat Kit: Disable and Restore Everything** | 关闭功能、还原 bundle，并删除插件、缓存、市场条目与状态。 |
 
 Claude Code 更新后，执行 **Chat Kit: Re-apply After an Official Extension
@@ -160,7 +167,8 @@ Update**（或重载窗口）。激活时会自动重跑。
   内容或对话记录。
 - **会话转录，只读。** 宿主补丁与 hook 读取
   `~/.claude/projects/<project>/<session-id>.jsonl`，用于恢复历史、配对工具耗时、
-  把卡片归位到所属轮次，以及判断模板会话标签页是否仍为空白。该文件不会被写入。
+  把卡片归位到所属轮次，以及判断模板会话标签页是否仍为空白。会话历史面板读取
+  同样的转录来生成台账；面板打开期间只轮询新追加的字节。该文件不会被写入。
   **编辑并回退**是唯一例外：它会截断当前会话的转录，并先把被删掉的几轮另存为
   `<会话>.jsonl.rewound-<时间戳>`（7 天后清理）。
 - **清理辅助脚本**位于 `~/.claude/hooks/chat-kit-cleanup.cjs`。

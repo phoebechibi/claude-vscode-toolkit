@@ -44,9 +44,27 @@ const polishOptions = {
   logLevel: "info",
 };
 
+/**
+ * Standalone webview for the Session History editor panel. A plain IIFE like
+ * Chat Polish, but loaded from its own file via a nonce'd script tag rather
+ * than appended to the official bundle.
+ */
+const ledgerPanelOptions = {
+  entryPoints: [path.join(__dirname, "media-src", "ledger-panel.ts")],
+  bundle: true,
+  outfile: path.join(__dirname, "media", "ledger-panel.js"),
+  format: "iife",
+  platform: "browser",
+  target: "chrome120",
+  sourcemap: false,
+  minify: production,
+  legalComments: "none",
+  logLevel: "info",
+};
+
 (async () => {
   try {
-    const builds = [extOptions, polishOptions];
+    const builds = [extOptions, polishOptions, ledgerPanelOptions];
     if (watch) {
       const contexts = await Promise.all(builds.map((o) => esbuild.context(o)));
       await Promise.all(contexts.map((c) => c.watch()));

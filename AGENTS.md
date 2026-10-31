@@ -254,6 +254,7 @@ Bumps to 0.12.0; webview generation gen59.
   hand-written files are tracked** — so check which one you are in before
   staging:
   - `claude-chat-kit/media/chat-polish.js`,
+    `claude-chat-kit/media/ledger-panel.js`,
     `claude-ui-tweaks/media/session-tweaks.js` — esbuild output from
     `media-src/`, gitignored. `npm run compile` and `vscode:prepublish`
     regenerate them, so the VSIX is complete without them being committed.
