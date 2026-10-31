@@ -4,6 +4,24 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2026-10-31
+
+### Changed
+
+- **The transcript panel reads like a rendered document now.** Assistant
+  prose renders as markdown (marked + DOMPurify — headings, lists, tables,
+  blockquotes; user prompts stay verbatim), code blocks get highlight.js
+  syntax colours mapped to the editor theme, and https links open in a real
+  browser via the host. Edit/Write changes render as a tinted unified diff
+  under their `+N −M` badge, computed by stripping the common head and tail
+  of old/new — exact for the contiguous region an Edit patches; oversized
+  changes (>200 rows or 8 KB per side) degrade to the badge alone.
+- The renderer moved to `media-src/agent.ts`, bundled by esbuild with the
+  markdown stack inlined (`media/agent.js` is build output now, gitignored);
+  `media/third-party-licenses.txt` tracks the bundled licenses. No
+  `media-src/` change bypasses `npm run typecheck`, per repo convention the
+  file is plain browser TypeScript with no `vscode` import.
+
 ## [0.28.0] - 2026-10-31
 
 ### Changed

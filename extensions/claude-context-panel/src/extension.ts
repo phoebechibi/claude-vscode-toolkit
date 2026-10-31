@@ -2856,6 +2856,17 @@ async function openTranscriptFile(p: string): Promise<void> {
   await openFileInEditor(p);
 }
 
+/**
+ * Open a link the markdown renderer routed here. Web URLs only: a relative
+ * href would resolve against the webview's own scheme and mean nothing.
+ */
+async function openTranscriptUrl(url: string): Promise<void> {
+  if (!/^https?:\/\//i.test(url)) {
+    return;
+  }
+  await vscode.env.openExternal(vscode.Uri.parse(url));
+}
+
 class AgentTranscriptPanel {
   private static openPanels = new Map<string, vscode.WebviewPanel>();
   /** Live state per panel: the reader, the poll timer, what was last sent. */
@@ -2974,11 +2985,13 @@ class AgentTranscriptPanel {
     // Post now and again on the webview's `ready`: the script loads from a
     // separate file, so a single immediate postMessage can arrive before its
     // listener is attached (the same race ConfigEditor guards against).
-    panel.webview.onDidReceiveMessage((msg: { type?: string; path?: string }) => {
+    panel.webview.onDidReceiveMessage((msg: { type?: string; path?: string; url?: string }) => {
       if (msg?.type === "ready") {
         AgentTranscriptPanel.postCurrent(live);
       } else if (msg?.type === "openFile" && typeof msg.path === "string") {
         void openTranscriptFile(msg.path);
+      } else if (msg?.type === "openUrl" && typeof msg.url === "string") {
+        void openTranscriptUrl(msg.url);
       }
     });
     AgentTranscriptPanel.postCurrent(live);

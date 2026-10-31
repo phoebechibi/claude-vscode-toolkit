@@ -17,3 +17,6 @@ extensions/claude-ui-tweaks/test/.artifacts/
 extensions/claude-chat-kit/test/preview/card-renderer.js
 extensions/claude-chat-kit/test/preview/chat-polish.js
 extensions/claude-chat-kit/test/preview/shot.png
+
+# generated transcript-panel bundle (media-src/agent.ts)
+extensions/claude-context-panel/media/agent.js

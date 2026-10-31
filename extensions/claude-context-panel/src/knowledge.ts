@@ -362,6 +362,12 @@ export type TranscriptBlock =
       file?: string;
       /** Line counts for Edit/Write, for the +N −M badge. */
       diff?: { added: number; removed: number };
+      /**
+       * The change itself as unified-diff rows (removed then added), for the
+       * rendered diff view. Present only when the change is small enough to
+       * be worth sending; the counts above stay full either way.
+       */
+      diffLines?: { t: "+" | "-"; s: string }[];
       endedAt?: number;
     }
   | { kind: "thinking"; text: string; at?: number; key: string }
@@ -469,15 +475,33 @@ function fileOfInput(input: any): { file?: string } {
   return typeof p === "string" && p.startsWith("/") ? { file: p } : {};
 }
 
+/** One rendered row of the diff view: removed then added, in file order. */
+const DIFF_MAX_ROWS = 200;
+/** Above this per-string size the change renders as a badge, not lines. */
+const DIFF_STRING_MAX_CHARS = 8192;
+
 /**
- * Line counts for the Edit/Write badge, without a real diff: strip the common
- * head and tail of old/new, and the remains are what changed (the same
- * approach the chat-kit card takes for its ±N).
+ * The Edit/Write change as a badge and, when small enough, as diff rows:
+ * strip the common head and tail of old/new and the remains are what changed
+ * (the same approach the chat-kit card takes for its ±N). A real LCS diff
+ * would interleave better, but Edit patches one contiguous region in
+ * practice, and stripped head/tail is exact for that — the common case buys
+ * the simplicity.
  */
-function diffCountOf(name: string, input: any): { diff?: { added: number; removed: number } } {
+function diffCountOf(
+  name: string,
+  input: any,
+): { diff?: { added: number; removed: number }; diffLines?: { t: "+" | "-"; s: string }[] } {
   if (name === "Edit") {
-    const o = typeof input?.old_string === "string" ? input.old_string.split("\n") : [];
-    const n = typeof input?.new_string === "string" ? input.new_string.split("\n") : [];
+    const oldS = typeof input?.old_string === "string" ? input.old_string : "";
+    const newS = typeof input?.new_string === "string" ? input.new_string : "";
+    if (oldS.length > DIFF_STRING_MAX_CHARS || newS.length > DIFF_STRING_MAX_CHARS) {
+      const o = oldS.split("\n").length;
+      const n = newS.split("\n").length;
+      return { diff: { added: n, removed: o } };
+    }
+    const o = oldS ? oldS.split("\n") : [];
+    const n = newS ? newS.split("\n") : [];
     let head = 0;
     while (head < o.length && head < n.length && o[head] === n[head]) {
       head++;
@@ -490,11 +514,28 @@ function diffCountOf(name: string, input: any): { diff?: { added: number; remove
     ) {
       tail++;
     }
-    return { diff: { added: n.length - head - tail, removed: o.length - head - tail } };
+    const removed: string[] = o.slice(head, o.length - tail);
+    const added: string[] = n.slice(head, n.length - tail);
+    const diff = { added: added.length, removed: removed.length };
+    if (removed.length + added.length > DIFF_MAX_ROWS) {
+      return { diff };
+    }
+    return {
+      diff,
+      diffLines: [
+        ...removed.map((s) => ({ t: "-" as const, s })),
+        ...added.map((s) => ({ t: "+" as const, s })),
+      ],
+    };
   }
   if (name === "Write") {
-    const n = typeof input?.content === "string" && input.content ? input.content.split("\n").length : 0;
-    return { diff: { added: n, removed: 0 } };
+    const content = typeof input?.content === "string" ? input.content : "";
+    const added: string[] = content ? content.split("\n") : [];
+    const diff = { added: added.length, removed: 0 };
+    if (content.length > DIFF_STRING_MAX_CHARS || added.length > DIFF_MAX_ROWS) {
+      return { diff };
+    }
+    return { diff, diffLines: added.map((s) => ({ t: "+" as const, s })) };
   }
   return {};
 }

@@ -75,9 +75,16 @@ what arrived. Tool calls render as cards with the paired result folded inside
 (eight lines first, the rest on ask, errors in the failure colour), thinking
 blocks fold to a one-line preview, a streaming assistant message replaces
 itself instead of repeating (the jsonl appends one line per stream step, so
-records dedupe by message id), Edit/Write carry a `+N −M` badge, and a path a
-tool named opens that file in the editor on click. Older panels' read-once
-behaviour is gone; the click is the only step.
+records dedupe by message id), Edit/Write carry a `+N −M` badge over a
+tinted unified diff (the common head and tail of old/new are stripped, so the
+rows are exactly what changed), a path a
+tool named opens that file in the editor on click, and assistant prose
+renders as markdown — marked, sanitized with DOMPurify, code blocks
+highlighted by highlight.js, links routed back to the host to open in a real
+browser. The renderer ships as `media-src/agent.ts`, bundled with the
+markdown stack inline (licenses in `media/third-party-licenses.txt`), the
+same pipeline the chat-kit extension uses for its webview payload. Older
+panels' read-once behaviour is gone; the click is the only step.
 
 A subagent row reads in three layers: what it is doing (description, and a live
 timer while running or its token total once done), what it was configured as and
