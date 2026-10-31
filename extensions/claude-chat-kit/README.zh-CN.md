@@ -85,7 +85,9 @@ Claude 标签页的右键 / `···` 菜单里有 **Chat Kit: Copy Session ID**�
 
 ### 会话历史面板
 
-编辑器标题栏的 `$(history)` 按钮——也在编辑器右键菜单里，对应命令 **Chat Kit: Open Session History**——会在旁边分栏打开一个面板，把本工作区的 Claude Code 会话转录铺成一本台账，每个事件一行：你的提示词、带 token 数和流式耗时的回复、每次工具调用及其结果（失败标红），以及轮次之间注入的上下文。行按 **Turn N** 分组、可折叠；统计行汇总回复数和 token；筛选框可过滤列表；开关可把工具行收起。点击一行，右侧面板展示完整记录——完整提示词、回复正文与思考过程，或工具的输入与输出。顶部下拉框可在本工作区最近的会话之间切换，当前打开的会话会被实时跟随：轮询只读取转录新追加的字节，进行中的轮次会原地增长。
+编辑器标题栏的 `$(history)` 按钮——也在编辑器右键菜单、Claude 面板右键菜单里，对应命令 **Chat Kit: Open Session History**——会在旁边分栏打开一个面板，把本工作区的 Claude Code 会话转录铺成一本台账，每个事件一行：你的提示词、带 token 数和流式耗时的回复、每次工具调用及其结果（失败标红），以及轮次之间注入的上下文。行按 **Turn N** 分组、可折叠，分组头带本轮汇总（`1 call · in 25k · out 239 · 3 tools · 29m58s`），还有一个按钮一键折叠/展开所有轮次。
+
+台账上方是三泳道 minimap——输入、模型、工具——铺开整个已加载会话：失败的调用保持通栏红色标记，聚焦带跟随可见区域，点击任意位置跳到对应行；一个开关可改按调用时长定宽，让慢调用一目了然。统计行汇总回复数和 token；筛选框显示 `shown/total`、在行内高亮命中并用 Enter 循环跳转；开关可把工具行收起。点击一行，右侧面板展示完整记录，带 **Readable** 和 **Raw** 两个标签页——格式化正文，或按存储原样呈现的 JSONL 记录。顶部下拉框可在本工作区最近的会话之间切换，当前打开的会话会被实时跟随：轮询只读取转录新追加的字节，进行中的轮次会原地增长。
 
 台账读取 `~/.claude/projects/<project>/<session>.jsonl`，与"压缩后恢复历史"是同一份数据——只读且全部在本地完成，没有任何数据离开本机。
 
@@ -137,7 +139,7 @@ code --install-extension claude-chat-kit-<版本>.vsix
 | **Chat Kit: Check Compatibility** | 一行结论：已应用、尚未应用，或与该 Claude Code 构建不兼容。 |
 | **Chat Kit: Doctor (Anchors, Generation, Backup)** | 报告已安装的 Claude Code 版本、锚点命中次数、补丁代次、备份状态、设置与插件状态。详情写入 **Claude Chat Kit** 输出通道。 |
 | **Chat Kit: Copy Session ID** | 复制当前焦点会话的 id。 |
-| **Chat Kit: Open Session History** | 在分栏面板中打开焦点编辑器所属工作区的会话历史台账。也出现在每个编辑器标题栏（`$(history)`）和右键菜单里。 |
+| **Chat Kit: Open Session History** | 在分栏面板中打开焦点编辑器所属工作区的会话历史台账。也出现在每个编辑器标题栏（`$(history)`）、编辑器右键菜单和 Claude 面板右键菜单里。 |
 | **Chat Kit: Disable and Restore Everything** | 关闭功能、还原 bundle，并删除插件、缓存、市场条目与状态。 |
 
 Claude Code 更新后，执行 **Chat Kit: Re-apply After an Official Extension

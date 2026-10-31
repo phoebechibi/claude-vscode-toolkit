@@ -198,15 +198,24 @@ copies the focused session's id.
 ### Session history panel
 
 The `$(history)` button in an editor's title bar — also in the editor
-right-click menu, and as **Chat Kit: Open Session History** — opens a split
-panel that lays the workspace's Claude Code transcripts out as a ledger, one
-line per event: your prompts, the responses with their token counts and
-stream duration, one line per tool call with its result (failures in red),
-and the harness-injected context between turns. Rows group into collapsible
-**Turn N** sections, a stats line totals the responses and tokens, a filter
-box narrows the list, and a toggle folds the tool rows away. Click a row for
-the full record in the pane on the right — the whole prompt, response text
-and thinking, or the tool's input and output. A dropdown at the top picks
+right-click menu, in the Claude panel's right-click menu, and as **Chat Kit:
+Open Session History** — opens a split panel that lays the workspace's Claude
+Code transcripts out as a ledger, one line per event: your prompts, the
+responses with their token counts and stream duration, one line per tool call
+with its result (failures in red), and the harness-injected context between
+turns. Rows group into collapsible **Turn N** sections whose headers carry
+the turn's own aggregates (`1 call · in 25k · out 239 · 3 tools · 29m58s`),
+and one button folds or unfolds every turn.
+
+A three-lane minimap — input, model, tools — lays the whole loaded session
+out above the ledger: failed calls keep full-height red marks, a focus band
+tracks the visible rows, and clicking anywhere jumps to that row. A toggle
+sizes the spans by call duration instead of equal width, so slow calls stand
+out. A stats line totals the responses and tokens, the filter box shows
+`shown/total`, highlights its matches inside the rows and cycles them with
+Enter, and a toggle folds the tool rows away. Click a row for the full record
+in the pane on the right, with **Readable** and **Raw** tabs — the formatted
+body, or the JSONL record exactly as stored. A dropdown at the top picks
 between the workspace's recent sessions, and the open session is followed
 live: a poll reads only the bytes the transcript appended, so a running turn
 grows in place.
@@ -269,7 +278,7 @@ All settings live under `claudeChatKit`.
 | **Chat Kit: Check Compatibility** | One-line verdict: applied, not applied yet, or incompatible with this Claude Code build. |
 | **Chat Kit: Doctor (Anchors, Generation, Backup)** | Report the installed Claude Code version, anchor hit counts, patch generation, backup state, settings and plugin state. Details go to the **Claude Chat Kit** output channel. |
 | **Chat Kit: Copy Session ID** | Copy the focused session's id. |
-| **Chat Kit: Open Session History** | Open the session history ledger for the focused editor's workspace in a split panel. Also on every editor's title bar (`$(history)`) and right-click menu. |
+| **Chat Kit: Open Session History** | Open the session history ledger for the focused editor's workspace in a split panel. Also on every editor's title bar (`$(history)`), the editor right-click menu, and the Claude panel's right-click menu. |
 | **Chat Kit: Disable and Restore Everything** | Turn the feature off, restore the bundles, and remove the plugin, cache, marketplace entry and state. |
 
 After a Claude Code update, run **Chat Kit: Re-apply After an Official Extension

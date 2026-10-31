@@ -7,6 +7,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.81] - 2026-11-01
+
+### Added
+
+- **Minimap over the ledger.** Three lanes — input, model, tools — lay the
+  loaded session out like cc-haha's trajectory view: spans merge, failed tool
+  calls keep full-height red marks, a focus band tracks the visible rows, and
+  clicking anywhere jumps to that row. A toolbar toggle sizes the spans by
+  call duration instead of giving every row equal width, so slow calls stand
+  out.
+- **Turn aggregates.** Each turn header now reads like `1 call · in 25k ·
+  out 239 · 3 tools · 1 failed · 29m58s`, and a toolbar button folds or
+  unfolds every turn at once.
+- **Detail tabs.** The detail pane now has **Readable** and **Raw** tabs: the
+  formatted body, and the JSONL record exactly as stored.
+
+### Changed
+
+- **The filter counts and navigates.** The box shows `shown/total`, highlights
+  the matches inside row text, and Enter / Shift+Enter cycles through them.
+- **The panel opens from the Claude panel's right-click menu too**, beside
+  Copy Session ID; the editor title-bar button and editor context menu are
+  unchanged. Response and tool durations now sit in fixed right-aligned
+  columns, and the kind chips read as badges.
+
 ## [0.11.80] - 2026-11-01
 
 ### Added

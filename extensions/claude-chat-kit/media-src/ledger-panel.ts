@@ -6,6 +6,11 @@
 // reset (full row list) or a delta (rows from an index onward, because a tool
 // row mutates when its result arrives). Rows only ever append or rewrite the
 // tail, so the list is rebuilt splices, never re-rendered wholesale.
+//
+// Above the ledger sits a three-lane minimap (input / model / tools) like
+// cc-haha's trajectory view: spans are bucketed so the DOM stays bounded,
+// failures keep full-height red marks, and a click jumps to the row. A toggle
+// widens slow calls by duration instead of giving every row equal width.
 
 interface LedgerRow {
   kind: "user" | "context" | "assistant" | "tool" | "compact";
@@ -49,7 +54,7 @@ type InMsg =
   | { type: "sessions"; list: SessionSummary[]; currentId: string | null; dir: string }
   | { type: "reset"; rows: LedgerRow[]; totals: Totals; truncated: boolean; totalRows: number }
   | { type: "delta"; from: number; rows: LedgerRow[]; totals: Totals }
-  | { type: "detail"; byteStart: number; byteEnd: number; text: string }
+  | { type: "detail"; byteStart: number; byteEnd: number; text: string; raw: string }
   | { type: "error"; message: string };
 
 const vsCode = acquireVsCodeApi();
@@ -66,6 +71,8 @@ let sessions: SessionSummary[] = [];
 let currentId: string | null = null;
 let dir = "";
 let hideTools = false;
+let durationMode = false;
+let foldedAll = false;
 let query = "";
 /** Selected row's byte range, so a late detail reply can find its pane. */
 let selected: { byteStart: number; byteEnd: number } | null = null;
@@ -87,80 +94,220 @@ sessionSelect.addEventListener("change", () => {
   vsCode.postMessage({ type: "pick", id: sessionSelect.value });
 });
 
-const refreshBtn = document.createElement("button");
-refreshBtn.className = "btn";
-refreshBtn.title = "Reload the session list and the transcript";
-refreshBtn.textContent = "⟳ Reload";
-
-const hideToolsToggle = document.createElement("label");
-hideToolsToggle.className = "toggle";
-const hideToolsBox = document.createElement("input");
-hideToolsBox.type = "checkbox";
-hideToolsBox.checked = false;
-hideToolsBox.addEventListener("change", () => {
-  hideTools = hideToolsBox.checked;
-  app.classList.toggle("hide-tools", hideTools);
-});
-hideToolsToggle.append(hideToolsBox, document.createTextNode("Tool rows"));
-
-const search = document.createElement("input");
-search.className = "search";
-search.placeholder = "Filter rows…";
-search.type = "search";
-search.addEventListener("input", () => {
-  query = search.value.trim().toLowerCase();
-  applyFilter();
-});
-
-bar.append(sessionSelect, refreshBtn, hideToolsToggle, search);
-
-const stats = document.createElement("div");
-stats.className = "stats";
-
-const main = document.createElement("div");
-main.className = "main";
-
-const list = document.createElement("div");
-list.className = "list";
-
-const detail = document.createElement("div");
-detail.className = "detail";
-const detailHead = document.createElement("div");
-detailHead.className = "detail-head";
-const detailTitle = document.createElement("span");
-detailTitle.className = "detail-title";
-const detailClose = document.createElement("button");
-detailClose.className = "btn";
-detailClose.textContent = "✕";
-detailClose.addEventListener("click", () => {
-  selected = null;
-  detail.classList.remove("open");
-  for (const n of list.querySelectorAll(".row.selected")) n.classList.remove("selected");
-});
-const detailBody = document.createElement("pre");
-detailBody.className = "detail-body";
-detailHead.append(detailTitle, detailClose);
-detail.append(detailHead, detailBody);
-
-main.append(list, detail);
-app.replaceChildren(bar, stats, main);
-
+const refreshBtn = mkBtn("⟳", "Reload the session list and the transcript");
 refreshBtn.addEventListener("click", () => {
   selected = null;
   vsCode.postMessage({ type: "refresh" });
 });
 
-// ---- rendering -------------------------------------------------------------
+const hideToolsToggle = document.createElement("label");
+hideToolsToggle.className = "toggle";
+const hideToolsBox = document.createElement("input");
+hideToolsBox.type = "checkbox";
+hideToolsBox.addEventListener("change", () => {
+  hideTools = hideToolsBox.checked;
+  app.classList.toggle("hide-tools", hideTools);
+});
+hideToolsToggle.append(hideToolsBox, document.createTextNode("Tools"));
 
-interface ListNode {
-  el: HTMLElement;
-  /** Row index for rows; undefined for turn headers. */
-  i?: number;
-  turn?: number;
+const durBtn = mkBtn("⏱", "Size minimap spans by call duration");
+durBtn.className = "btn toggle-btn";
+durBtn.setAttribute("aria-pressed", "false");
+durBtn.addEventListener("click", () => {
+  durationMode = !durationMode;
+  durBtn.setAttribute("aria-pressed", String(durationMode));
+  renderAll();
+});
+
+const foldBtn = mkBtn("⊟", "Fold every turn");
+foldBtn.className = "btn toggle-btn";
+foldBtn.addEventListener("click", () => {
+  foldedAll = !foldedAll;
+  foldBtn.textContent = foldedAll ? "⊞" : "⊟";
+  foldBtn.title = foldedAll ? "Unfold every turn" : "Fold every turn";
+  for (const n of nodes) {
+    if (n.i === undefined) setFold(n.el, foldedAll);
+  }
+});
+
+const searchWrap = document.createElement("div");
+searchWrap.className = "searchwrap";
+const search = document.createElement("input");
+search.className = "search";
+search.placeholder = "Filter…";
+search.type = "search";
+const searchCount = document.createElement("span");
+searchCount.className = "search-count";
+searchWrap.append(search, searchCount);
+search.addEventListener("input", () => {
+  query = search.value.trim().toLowerCase();
+  applyFilter();
+});
+search.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter") {
+    ev.preventDefault();
+    nextMatch(ev.shiftKey ? -1 : 1);
+  }
+});
+
+bar.append(sessionSelect, refreshBtn, hideToolsToggle, durBtn, foldBtn, searchWrap);
+
+function mkBtn(label: string, title: string): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.className = "btn";
+  b.textContent = label;
+  b.title = title;
+  return b;
 }
 
-const nodes: ListNode[] = [];
-let lastTurn = 0;
+// ---- list shell (declared before the minimap: its scroll listener and the
+// viewport band both read it) ------------------------------------------------
+
+const main = document.createElement("div");
+main.className = "main";
+const list = document.createElement("div");
+list.className = "list";
+main.append(list);
+
+// ---- minimap ---------------------------------------------------------------
+
+const minimap = document.createElement("div");
+minimap.className = "minimap";
+const LANES: Array<{ label: string; kinds: LedgerRow["kind"][] }> = [
+  { label: "Input", kinds: ["user", "context", "compact"] },
+  { label: "Model", kinds: ["assistant"] },
+  { label: "Tools", kinds: ["tool"] },
+];
+// Labels live in their own column so the viewport band can overlay just the
+// lane tracks.
+const minimapLabels = document.createElement("div");
+minimapLabels.className = "minimap-labels";
+const minimapLanes = document.createElement("div");
+minimapLanes.className = "minimap-lanes";
+const laneEls = LANES.map((l) => {
+  const label = document.createElement("span");
+  label.className = "lane-label";
+  label.textContent = l.label;
+  minimapLabels.append(label);
+  const lane = document.createElement("div");
+  lane.className = "lane";
+  minimapLanes.append(lane);
+  return lane;
+});
+const band = document.createElement("div");
+band.className = "band";
+minimapLanes.append(band);
+minimap.append(minimapLabels, minimapLanes);
+minimapLanes.addEventListener("click", (ev) => jumpToMinimapX(ev as MouseEvent));
+
+/** Per-row x position (fraction) under the current mode, for clicks and jumps. */
+let rowX: number[] = [];
+
+function buildMinimap(): void {
+  for (const lane of laneEls) lane.replaceChildren();
+  rowX = [];
+  if (!rows.length) return;
+  // Index mode gives every row equal width; duration mode sizes spans by the
+  // call duration (stream time for responses, call-to-result for tools), with
+  // a floor so zero-duration rows stay visible.
+  let weights = rows.map((r) => (r.durMs !== undefined && r.durMs >= 0 ? r.durMs : 0));
+  const durationTotal = weights.reduce((a, b) => a + b, 0);
+  if (durationMode && durationTotal > 0) {
+    const floor = (durationTotal / rows.length) * 0.15;
+    weights = weights.map((w) => Math.max(w, floor));
+  } else {
+    weights = rows.map(() => 1);
+  }
+  const total = weights.reduce((a, b) => a + b, 0);
+  let acc = 0;
+  for (let i = 0; i < rows.length; i++) {
+    rowX.push(acc / total);
+    acc += weights[i];
+  }
+  rowX.push(1);
+  const spans: Array<{ lane: number; x0: number; x1: number; error: boolean }> = [];
+  const MERGE_GAP = 0.002;
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const lane = LANES.findIndex((l) => l.kinds.includes(r.kind));
+    if (lane < 0) continue;
+    const x0 = rowX[i];
+    const x1 = Math.max(rowX[i + 1], x0 + 0.0015);
+    const last = spans[spans.length - 1];
+    if (last && last.lane === lane && !last.error && !r.error && x0 - last.x1 < MERGE_GAP) {
+      last.x1 = Math.max(last.x1, x1);
+    } else {
+      spans.push({ lane, x0, x1, error: r.error === true });
+    }
+  }
+  for (const s of spans) {
+    const el = document.createElement("span");
+    el.className = `span lane-${s.lane}${s.error ? " span-error" : ""}`;
+    el.style.left = `${(s.x0 * 100).toFixed(3)}%`;
+    el.style.width = `${Math.max(0.15, (s.x1 - s.x0) * 100).toFixed(3)}%`;
+    laneEls[s.lane].append(el);
+  }
+  updateBand();
+}
+
+function jumpToMinimapX(ev: MouseEvent): void {
+  const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+  if (!rect.width || !rowX.length) return;
+  const frac = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+  // rowX is ascending; find the last row whose span starts at or before frac.
+  let lo = 0;
+  let hi = rows.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (rowX[mid] <= frac) lo = mid;
+    else hi = mid - 1;
+  }
+  const n = nodes.find((x) => x.i === lo);
+  if (n) {
+    n.el.scrollIntoView({ block: "center" });
+    selectRow(rows[lo], n.el);
+  }
+}
+
+/** Viewport band over the lanes (index mode: pixel-linear = row-linear). */
+let bandQueued = false;
+function updateBand(): void {
+  if (durationMode) {
+    band.style.display = "none";
+    return;
+  }
+  band.style.display = "";
+  const visible = nodes.filter((n) => {
+    const top = n.el.offsetTop;
+    return top + n.el.offsetHeight > list.scrollTop && top < list.scrollTop + list.clientHeight;
+  });
+  const first = visible.find((n) => n.i !== undefined) ?? visible[0];
+  const last = [...visible].reverse().find((n) => n.i !== undefined) ?? visible[visible.length - 1];
+  if (!first || !last || !rows.length) {
+    band.style.width = "0";
+    return;
+  }
+  const i0 = first.i !== undefined ? first.i : 0;
+  const i1 = last.i !== undefined ? last.i + 1 : rows.length;
+  const x0 = rowX.length ? rowX[Math.min(i0, rows.length - 1)] : 0;
+  const x1 = rowX.length ? rowX[Math.min(i1, rows.length)] : 1;
+  band.style.left = `${(x0 * 100).toFixed(3)}%`;
+  band.style.width = `${Math.max(0.5, (x1 - x0) * 100).toFixed(3)}%`;
+}
+
+list.addEventListener("scroll", () => {
+  if (bandQueued) return;
+  bandQueued = true;
+  requestAnimationFrame(() => {
+    bandQueued = false;
+    updateBand();
+  });
+});
+
+// ---- stats -----------------------------------------------------------------
+
+const stats = document.createElement("div");
+stats.className = "stats";
 
 function fmtTime(ts?: string): string {
   if (!ts) return "";
@@ -183,81 +330,10 @@ function fmtTokens(n: number): string {
 function fmtDur(ms?: number): string {
   if (ms === undefined || ms < 0) return "";
   if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function rowSearchText(r: LedgerRow): string {
-  return `${r.text} ${r.result ?? ""} ${r.toolName ?? ""}`.toLowerCase();
-}
-
-function chip(kind: LedgerRow["kind"]): HTMLElement {
-  const el = document.createElement("span");
-  el.className = `chip kind-${kind}`;
-  el.textContent = kind === "assistant" ? "ASSISTANT" : kind === "context" ? "CONTEXT" : kind.toUpperCase();
-  return el;
-}
-
-function makeTurnHeader(turn: number, ts?: string): HTMLElement {
-  const el = document.createElement("div");
-  el.className = "turn";
-  const label = document.createElement("span");
-  label.textContent = turn > 0 ? `Turn ${turn}` : "Before first prompt";
-  const time = document.createElement("span");
-  time.className = "turn-time";
-  time.textContent = ts ? fmtTime(ts) : "";
-  el.append(label, time);
-  // CSS sibling selectors cannot stop at the next header, so folding walks
-  // the rows of this turn explicitly and stops at the next one.
-  el.addEventListener("click", () => {
-    const fold = !el.classList.contains("collapsed");
-    el.classList.toggle("collapsed", fold);
-    let s = el.nextElementSibling;
-    while (s && !s.classList.contains("turn")) {
-      if (s.classList.contains("row")) s.classList.toggle("folded", fold);
-      s = s.nextElementSibling;
-    }
-  });
-  return el;
-}
-
-function makeRow(r: LedgerRow, i: number): HTMLElement {
-  const el = document.createElement("div");
-  el.className = "row";
-  el.dataset.kind = r.kind;
-  el.dataset.i = String(i);
-  const left = chip(r.kind);
-  const body = document.createElement("span");
-  body.className = "row-text";
-  const label =
-    r.kind === "assistant" && r.toolCallsOnly ? "(tool calls only)" : r.kind === "tool" ? r.text || r.toolName || "tool" : r.text || "—";
-  body.textContent = label;
-  body.title = label;
-  const meta = document.createElement("span");
-  meta.className = "row-meta";
-  const bits: string[] = [];
-  if (r.kind === "tool" && r.result) bits.push(r.running ? "…" : r.error ? `✗ ${r.result}` : `→ ${r.result}`);
-  if (r.kind === "assistant" && r.model) bits.push(r.model);
-  if (r.kind === "assistant" && (r.inTok || r.outTok)) bits.push(`in ${fmtTokens(r.inTok ?? 0)} · out ${fmtTokens(r.outTok ?? 0)}`);
-  const dur = fmtDur(r.durMs);
-  if (dur) bits.push(dur);
-  if (r.ts) bits.push(fmtTime(r.ts));
-  meta.textContent = bits.join("  ");
-  el.append(left, body, meta);
-  if (r.error) el.classList.add("errored");
-  if (r.running) el.classList.add("running");
-  el.addEventListener("click", () => selectRow(r, el));
-  return el;
-}
-
-function selectRow(r: LedgerRow, el: HTMLElement): void {
-  for (const n of list.querySelectorAll(".row.selected")) n.classList.remove("selected");
-  el.classList.add("selected");
-  selected = { byteStart: r.byteStart, byteEnd: r.byteEnd };
-  detail.classList.add("open");
-  const t = r.kind === "tool" ? `Tool — ${r.toolName ?? "tool"}` : r.kind === "assistant" ? "Assistant response" : r.kind === "user" ? "User prompt" : r.kind === "compact" ? "Compaction" : "Context";
-  detailTitle.textContent = `${t}${r.ts ? ` · ${fmtTime(r.ts)}` : ""}`;
-  detailBody.textContent = "Loading…";
-  vsCode.postMessage({ type: "detail", byteStart: r.byteStart, byteEnd: r.byteEnd });
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;
+  const m = Math.floor(ms / 60000);
+  const s = Math.round((ms % 60000) / 1000);
+  return `${m}m${s ? `${s}s` : ""}`;
 }
 
 function renderStats(): void {
@@ -268,12 +344,11 @@ function renderStats(): void {
     `${totals.tools} tool call${totals.tools === 1 ? "" : "s"}${totals.toolErrors ? ` · ${totals.toolErrors} failed` : ""}`,
   ];
   if (totals.compactions) bits.push(`${totals.compactions} compaction${totals.compactions === 1 ? "" : "s"}`);
-  const span = totals.startTs ? `${fmtTime(totals.startTs)}–${fmtTime(totals.endTs)}` : "";
   const label = document.createElement("span");
   label.textContent = bits.join(" · ");
   const range = document.createElement("span");
   range.className = "stats-range";
-  range.textContent = span;
+  range.textContent = totals.startTs ? `${fmtTime(totals.startTs)}–${fmtTime(totals.endTs)}` : "";
   stats.replaceChildren(label, range);
   if (truncated) {
     const note = document.createElement("span");
@@ -281,6 +356,155 @@ function renderStats(): void {
     note.textContent = `showing the newest ${rows.length} of ${totalRows} rows`;
     stats.append(note);
   }
+}
+
+/** One pass over rows updating every turn header's aggregate line. */
+function renderTurnStats(): void {
+  const agg = new Map<number, { calls: number; inTok: number; outTok: number; tools: number; errors: number; first?: string; last?: string }>();
+  for (const r of rows) {
+    let a = agg.get(r.turn);
+    if (!a) {
+      a = { calls: 0, inTok: 0, outTok: 0, tools: 0, errors: 0 };
+      agg.set(r.turn, a);
+    }
+    if (r.kind === "assistant") {
+      a.calls++;
+      a.inTok += r.inTok ?? 0;
+      a.outTok += r.outTok ?? 0;
+    } else if (r.kind === "tool") {
+      a.tools++;
+      if (r.error) a.errors++;
+    }
+    if (r.ts) {
+      if (!a.first) a.first = r.ts;
+      a.last = r.ts;
+    }
+  }
+  for (const n of nodes) {
+    if (n.i !== undefined) continue;
+    const el = n.el.querySelector(".turn-stats");
+    if (!el) continue;
+    const a = agg.get(n.turn ?? -1);
+    if (!a || (!a.calls && !a.tools)) {
+      el.textContent = "";
+      continue;
+    }
+    const bits = [`${a.calls} call${a.calls === 1 ? "" : "s"}`, `in ${fmtTokens(a.inTok)} · out ${fmtTokens(a.outTok)}`];
+    if (a.tools) bits.push(`${a.tools} tool${a.tools === 1 ? "" : "s"}${a.errors ? ` · ${a.errors} failed` : ""}`);
+    const span = a.first && a.last ? Date.parse(a.last) - Date.parse(a.first) : NaN;
+    if (Number.isFinite(span) && span > 0) bits.push(fmtDur(span));
+    el.textContent = bits.join(" · ");
+  }
+}
+
+// ---- ledger rendering ------------------------------------------------------
+
+interface ListNode {
+  el: HTMLElement;
+  /** Row index for rows; undefined for turn headers. */
+  i?: number;
+  turn?: number;
+}
+
+const nodes: ListNode[] = [];
+let lastTurn = 0;
+
+app.replaceChildren(bar, minimap, stats, main);
+
+function chip(kind: LedgerRow["kind"]): HTMLElement {
+  const el = document.createElement("span");
+  el.className = `chip kind-${kind}`;
+  el.textContent = kind === "assistant" ? "ASSISTANT" : kind === "context" ? "CONTEXT" : kind.toUpperCase();
+  return el;
+}
+
+function setFold(header: HTMLElement, fold: boolean): void {
+  header.classList.toggle("collapsed", fold);
+  let s = header.nextElementSibling;
+  while (s && !s.classList.contains("turn")) {
+    if (s.classList.contains("row")) s.classList.toggle("folded", fold);
+    s = s.nextElementSibling;
+  }
+}
+
+function makeTurnHeader(turn: number, ts?: string): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "turn";
+  const label = document.createElement("span");
+  label.className = "turn-label";
+  label.textContent = turn > 0 ? `Turn ${turn}` : "Before first prompt";
+  const foldMark = document.createElement("span");
+  foldMark.className = "turn-fold";
+  foldMark.textContent = "▾";
+  const statsEl = document.createElement("span");
+  statsEl.className = "turn-stats";
+  const time = document.createElement("span");
+  time.className = "turn-time";
+  time.textContent = ts ? fmtTime(ts) : "";
+  el.append(label, foldMark, statsEl, time);
+  el.title = "Click to fold or unfold this turn";
+  // CSS sibling selectors cannot stop at the next header, so folding walks
+  // the rows of this turn explicitly and stops at the next one.
+  el.addEventListener("click", () => setFold(el, !el.classList.contains("collapsed")));
+  return el;
+}
+
+/** Row text with query matches highlighted; plain text node when no query. */
+function rowTextEl(r: LedgerRow): HTMLElement {
+  const el = document.createElement("span");
+  el.className = "row-text";
+  const label =
+    r.kind === "assistant" && r.toolCallsOnly ? "(tool calls only)" : r.kind === "tool" ? r.text || r.toolName || "tool" : r.text || "—";
+  if (!query) {
+    el.textContent = label;
+  } else {
+    const hay = label.toLowerCase();
+    let at = hay.indexOf(query);
+    if (at < 0) {
+      el.textContent = label;
+    } else {
+      let pos = 0;
+      while (at >= 0) {
+        if (at > pos) el.append(label.slice(pos, at));
+        const mark = document.createElement("mark");
+        mark.textContent = label.slice(at, at + query.length);
+        el.append(mark);
+        pos = at + query.length;
+        at = hay.indexOf(query, pos);
+      }
+      if (pos < label.length) el.append(label.slice(pos));
+    }
+  }
+  el.title = label;
+  return el;
+}
+
+function makeRow(r: LedgerRow, i: number): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "row";
+  el.dataset.kind = r.kind;
+  el.dataset.i = String(i);
+  el.append(chip(r.kind), rowTextEl(r));
+  const meta = document.createElement("span");
+  meta.className = "row-meta";
+  const bits: string[] = [];
+  if (r.kind === "tool" && r.result) bits.push(r.running ? "…" : r.error ? `✗ ${r.result}` : `→ ${r.result}`);
+  if (r.kind === "assistant" && r.model) bits.push(r.model);
+  meta.textContent = bits.join("  ");
+  const tok = document.createElement("span");
+  tok.className = "row-tok";
+  tok.textContent = r.kind === "assistant" && (r.inTok || r.outTok) ? `↑${fmtTokens(r.inTok ?? 0)} ↓${fmtTokens(r.outTok ?? 0)}` : "";
+  const dur = document.createElement("span");
+  dur.className = "row-dur";
+  dur.textContent = fmtDur(r.durMs);
+  const time = document.createElement("span");
+  time.className = "row-time";
+  time.textContent = fmtTime(r.ts);
+  el.append(meta, tok, dur, time);
+  if (r.error) el.classList.add("errored");
+  if (r.running) el.classList.add("running");
+  el.addEventListener("click", () => selectRow(r, el));
+  return el;
 }
 
 function renderSessions(): void {
@@ -316,6 +540,13 @@ function renderAll(): void {
   list.replaceChildren(frag);
   renderStats();
   applyFilter();
+  renderTurnStats();
+  buildMinimap();
+  if (foldedAll) {
+    for (const n of nodes) {
+      if (n.i === undefined) setFold(n.el, true);
+    }
+  }
 }
 
 /** Splice: rows below `from` are unchanged, then re-append from `rows[from]`. */
@@ -350,6 +581,8 @@ function renderFrom(from: number): void {
   }
   renderStats();
   applyFilter();
+  renderTurnStats();
+  buildMinimap();
   if (pinned) list.scrollTop = list.scrollHeight;
 }
 
@@ -357,13 +590,57 @@ function nearBottom(): boolean {
   return list.scrollHeight - list.scrollTop - list.clientHeight < 60;
 }
 
+function rowSearchText(r: LedgerRow): string {
+  return `${r.text} ${r.result ?? ""} ${r.toolName ?? ""}`.toLowerCase();
+}
+
 function applyFilter(): void {
+  let shown = 0;
   for (const n of nodes) {
     if (n.i === undefined) continue;
     const r = rows[n.i];
     const hit = !query || rowSearchText(r).includes(query);
     n.el.classList.toggle("filtered", !hit);
+    if (hit) shown++;
+    // Rebuild the row text so <mark> highlights follow the current query.
+    const text = n.el.querySelector(".row-text");
+    if (text) text.replaceWith(rowTextEl(r));
   }
+  searchCount.textContent = query ? `${shown}/${rows.length}` : "";
+}
+
+/** Jump to the next (or previous) row matching the query, cycling. */
+function nextMatch(dir: number): void {
+  if (!query) return;
+  const visible = nodes.filter((n) => n.i !== undefined && !n.el.classList.contains("filtered"));
+  if (!visible.length) return;
+  const at = visible.findIndex((n) => n.el.classList.contains("selected"));
+  const next = visible[(at + dir + visible.length * 2) % visible.length];
+  const i = next.i as number;
+  next.el.scrollIntoView({ block: "center" });
+  selectRow(rows[i], next.el);
+}
+
+function selectRow(r: LedgerRow, el: HTMLElement): void {
+  for (const n of list.querySelectorAll(".row.selected")) n.classList.remove("selected");
+  el.classList.add("selected");
+  selected = { byteStart: r.byteStart, byteEnd: r.byteEnd };
+  detail.classList.add("open");
+  const t =
+    r.kind === "tool"
+      ? `Tool — ${r.toolName ?? "tool"}`
+      : r.kind === "assistant"
+        ? "Assistant response"
+        : r.kind === "user"
+          ? "User prompt"
+          : r.kind === "compact"
+            ? "Compaction"
+            : "Context";
+  detailTitle.textContent = `${t}${r.ts ? ` · ${fmtTime(r.ts)}` : ""}`;
+  readableBody.textContent = "Loading…";
+  rawBody.textContent = "";
+  showDetailTab("readable");
+  vsCode.postMessage({ type: "detail", byteStart: r.byteStart, byteEnd: r.byteEnd });
 }
 
 function emptyState(title: string, sub?: string): void {
@@ -381,7 +658,47 @@ function emptyState(title: string, sub?: string): void {
   list.replaceChildren(el);
   stats.replaceChildren();
   nodes.length = 0;
+  buildMinimap();
 }
+
+// ---- detail pane -----------------------------------------------------------
+
+const detail = document.createElement("div");
+detail.className = "detail";
+const detailHead = document.createElement("div");
+detailHead.className = "detail-head";
+const detailTitle = document.createElement("span");
+detailTitle.className = "detail-title";
+const tabs = document.createElement("div");
+tabs.className = "detail-tabs";
+const tabReadable = mkBtn("Readable", "The record, read back");
+const tabRaw = mkBtn("Raw", "The JSONL record as stored");
+for (const b of [tabReadable, tabRaw]) b.classList.add("tab");
+let detailTab: "readable" | "raw" = "readable";
+function showDetailTab(tab: "readable" | "raw"): void {
+  detailTab = tab;
+  tabReadable.setAttribute("aria-pressed", String(tab === "readable"));
+  tabRaw.setAttribute("aria-pressed", String(tab === "raw"));
+  readableBody.style.display = tab === "readable" ? "" : "none";
+  rawBody.style.display = tab === "raw" ? "" : "none";
+}
+tabReadable.addEventListener("click", () => showDetailTab("readable"));
+tabRaw.addEventListener("click", () => showDetailTab("raw"));
+const detailClose = mkBtn("✕", "Close the detail pane");
+detailClose.addEventListener("click", () => {
+  selected = null;
+  detail.classList.remove("open");
+  for (const n of list.querySelectorAll(".row.selected")) n.classList.remove("selected");
+});
+tabs.append(tabReadable, tabRaw);
+detailHead.append(detailTitle, tabs, detailClose);
+const readableBody = document.createElement("pre");
+readableBody.className = "detail-body";
+const rawBody = document.createElement("pre");
+rawBody.className = "detail-body detail-raw";
+rawBody.style.display = "none";
+detail.append(detailHead, readableBody, rawBody);
+list.after(detail);
 
 // ---- messages --------------------------------------------------------------
 
@@ -427,7 +744,8 @@ window.addEventListener("message", (ev: MessageEvent<InMsg>) => {
   } else if (msg.type === "detail") {
     if (!selected) return;
     if (selected.byteStart !== msg.byteStart || selected.byteEnd !== msg.byteEnd) return;
-    detailBody.textContent = msg.text;
+    readableBody.textContent = msg.text;
+    rawBody.textContent = msg.raw;
   } else if (msg.type === "error") {
     emptyState("Could not read this session", msg.message);
   }

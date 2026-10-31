@@ -27,16 +27,17 @@ body {
 .bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: 6px;
+  padding: 5px 10px;
   border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
   flex: none;
+  white-space: nowrap;
 }
 
 .sessions {
   flex: 1 1 auto;
-  min-width: 120px;
-  max-width: 46%;
+  min-width: 90px;
+  max-width: 42%;
   padding: 3px 6px;
   color: var(--vscode-foreground);
   background: var(--vscode-dropdown-background, var(--vscode-input-background));
@@ -45,6 +46,7 @@ body {
 }
 
 .btn {
+  flex: none;
   padding: 3px 8px;
   color: var(--vscode-foreground);
   background: var(--vscode-button-secondaryBackground);
@@ -57,22 +59,124 @@ body {
   background: var(--vscode-button-secondaryHoverBackground);
 }
 
+.btn[aria-pressed="true"] {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
 .toggle {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  white-space: nowrap;
   color: var(--vscode-descriptionForeground);
   cursor: pointer;
 }
 
+.searchwrap {
+  position: relative;
+  flex: 0 1 190px;
+  min-width: 90px;
+  display: flex;
+  align-items: center;
+}
+
 .search {
-  flex: 0 1 200px;
+  width: 100%;
   padding: 3px 6px;
+  padding-right: 52px;
   color: var(--vscode-input-foreground);
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border, transparent);
   border-radius: 3px;
+}
+
+.search-count {
+  position: absolute;
+  right: 7px;
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  pointer-events: none;
+}
+
+/* ---- minimap ----------------------------------------------------------- */
+
+.minimap {
+  display: flex;
+  gap: 8px;
+  padding: 5px 10px 4px;
+  border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
+  flex: none;
+}
+
+.minimap-labels {
+  flex: none;
+  width: 42px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lane-label {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  font-size: 9px;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--vscode-descriptionForeground);
+}
+
+.minimap-lanes {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: crosshair;
+}
+
+.lane {
+  position: relative;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+  overflow: hidden;
+}
+
+.lane .span {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  border-radius: 1px;
+  min-width: 1px;
+}
+
+.span.lane-0 {
+  background: color-mix(in srgb, var(--vscode-charts-blue) 70%, transparent);
+}
+
+.span.lane-1 {
+  background: color-mix(in srgb, var(--vscode-charts-green) 70%, transparent);
+}
+
+.span.lane-2 {
+  background: color-mix(in srgb, var(--vscode-charts-orange) 70%, transparent);
+}
+
+.span-error {
+  background: var(--vscode-errorForeground) !important;
+}
+
+.band {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  border: 1px solid var(--vscode-focusBorder);
+  border-radius: 2px;
+  pointer-events: none;
 }
 
 /* ---- stats ------------------------------------------------------------ */
@@ -89,7 +193,6 @@ body {
 }
 
 .stats-range {
-  color: var(--vscode-descriptionForeground);
   opacity: 0.8;
 }
 
@@ -107,13 +210,12 @@ body {
 }
 
 .main:has(.detail.open) {
-  grid-template-columns: minmax(280px, 1fr) minmax(240px, 42%);
+  grid-template-columns: minmax(260px, 1fr) minmax(260px, 44%);
 }
 
 .list {
   overflow-y: auto;
   min-width: 0;
-  padding-bottom: 24px;
 }
 
 .turn {
@@ -121,11 +223,11 @@ body {
   top: 0;
   z-index: 2;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 3px 10px;
+  gap: 8px;
+  height: 24px;
+  padding: 0 10px;
   font-size: 11px;
-  font-weight: 600;
   color: var(--vscode-sideBar-foreground, var(--vscode-foreground));
   background: var(--vscode-sideBar-background, var(--vscode-editor-background));
   border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
@@ -133,23 +235,44 @@ body {
   user-select: none;
 }
 
-.turn-time {
+.turn-label {
+  font-weight: 600;
+  flex: none;
+}
+
+.turn-fold {
+  flex: none;
+  font-size: 9px;
+  color: var(--vscode-descriptionForeground);
+  transition: transform 0.1s ease-out;
+}
+
+.turn.collapsed .turn-fold {
+  transform: rotate(-90deg);
+}
+
+.turn-stats {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 400;
   color: var(--vscode-descriptionForeground);
 }
 
-/* Folding is applied per row by the script (CSS sibling selectors cannot
-   stop at the next header); the header keeps the collapsed marker. */
-.row.folded {
-  display: none;
+.turn-time {
+  flex: none;
+  font-weight: 400;
+  color: var(--vscode-descriptionForeground);
 }
 
 .row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
-  padding: 2px 10px;
-  line-height: 1.5;
+  height: 24px;
+  padding: 0 10px;
   cursor: pointer;
   border-left: 2px solid transparent;
 }
@@ -164,7 +287,8 @@ body {
   border-left-color: var(--vscode-focusBorder);
 }
 
-.row.filtered {
+.row.filtered,
+.row.folded {
   display: none;
 }
 
@@ -173,39 +297,48 @@ body {
   color: var(--vscode-errorForeground);
 }
 
-.row.running .row-meta {
+.row.running .row-meta,
+.row.running .row-dur,
+.row.running .row-time {
   opacity: 0.7;
   font-style: italic;
 }
 
 .chip {
   flex: none;
-  width: 74px;
+  width: 72px;
+  padding: 0 4px;
+  border-radius: 6px;
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.4px;
-  text-align: left;
-  opacity: 0.9;
+  line-height: 14px;
+  text-align: center;
 }
 
 .kind-user {
   color: var(--vscode-charts-blue);
+  background: color-mix(in srgb, var(--vscode-charts-blue) 14%, transparent);
 }
 
 .kind-assistant {
   color: var(--vscode-charts-green);
+  background: color-mix(in srgb, var(--vscode-charts-green) 14%, transparent);
 }
 
 .kind-tool {
   color: var(--vscode-charts-orange);
+  background: color-mix(in srgb, var(--vscode-charts-orange) 14%, transparent);
 }
 
 .kind-context {
   color: var(--vscode-descriptionForeground);
+  background: color-mix(in srgb, var(--vscode-descriptionForeground) 12%, transparent);
 }
 
 .kind-compact {
   color: var(--vscode-charts-purple);
+  background: color-mix(in srgb, var(--vscode-charts-purple) 14%, transparent);
 }
 
 .row-text {
@@ -216,14 +349,47 @@ body {
   white-space: nowrap;
 }
 
+.row-text mark {
+  background: var(--vscode-editor-findMatchHighlightBackground, #613214);
+  color: inherit;
+  border-radius: 2px;
+}
+
 .row-meta {
-  flex: none;
-  max-width: 55%;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
   color: var(--vscode-descriptionForeground);
+}
+
+.row-tok {
+  flex: none;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+  min-width: 76px;
+  text-align: right;
+}
+
+.row-dur {
+  flex: none;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+  min-width: 42px;
+  text-align: right;
+}
+
+.row-time {
+  flex: none;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+  min-width: 34px;
+  text-align: right;
 }
 
 /* Tool rows fold away with the toggle in the header. */
@@ -247,20 +413,31 @@ body {
 
 .detail-head {
   display: flex;
-  justify-content: space-between;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px;
+  padding: 4px 8px 4px 10px;
   border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
   flex: none;
 }
 
 .detail-title {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 11px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.detail-tabs {
+  display: flex;
+  gap: 2px;
+}
+
+.detail-tabs .tab {
+  padding: 2px 7px;
+  font-size: 10px;
 }
 
 .detail-body {
@@ -272,6 +449,12 @@ body {
   font-family: var(--vscode-editor-font-family, monospace);
   font-size: 12px;
   line-height: 1.45;
+  flex: 1 1 auto;
+}
+
+.detail-raw {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
 }
 
 /* ---- empty states ----------------------------------------------------- */

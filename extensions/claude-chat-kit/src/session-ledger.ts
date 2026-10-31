@@ -685,12 +685,20 @@ export class SessionLedger {
 
 // ---- detail ----------------------------------------------------------------
 
+/** One row's body: a readable projection and the raw record beside it. */
+export interface RowDetail {
+  text: string;
+  raw: string;
+}
+
+const RAW_CAP = 128_000;
+
 /**
  * Readable body for one row, read straight from the record's byte range.
  * Nothing is cached: a detail view is opened rarely, and the record may have
  * grown since the ledger row was cut.
  */
-export async function readRowDetail(file: string, byteStart: number, byteEnd: number): Promise<string> {
+export async function readRowDetail(file: string, byteStart: number, byteEnd: number): Promise<RowDetail> {
   let text = "";
   try {
     const handle = await fs.promises.open(file, "r");
@@ -703,14 +711,22 @@ export async function readRowDetail(file: string, byteStart: number, byteEnd: nu
       await handle.close();
     }
   } catch (e) {
-    return `Could not read the record: ${(e as Error).message}`;
+    const failed = `Could not read the record: ${(e as Error).message}`;
+    return { text: failed, raw: failed };
   }
   const line = text.split("\n").find((l) => l.trim()) ?? "";
   let o: any;
   try {
     o = JSON.parse(line.trim());
   } catch {
-    return cut(text, DETAIL_CAP);
+    const fallback = cut(text, DETAIL_CAP);
+    return { text: fallback, raw: fallback };
+  }
+  let raw: string;
+  try {
+    raw = cut(JSON.stringify(o, null, 2), RAW_CAP);
+  } catch {
+    raw = cut(line, RAW_CAP);
   }
   const parts: string[] = [];
   const head: string[] = [];
@@ -763,7 +779,7 @@ export async function readRowDetail(file: string, byteStart: number, byteEnd: nu
       parts.push(line);
     }
   }
-  return cut(parts.filter(Boolean).join("\n\n"), DETAIL_CAP);
+  return { text: cut(parts.filter(Boolean).join("\n\n"), DETAIL_CAP), raw };
 }
 
 /** Bounded forward scan for one tool_use_id's result record. */

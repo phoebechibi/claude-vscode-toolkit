@@ -187,15 +187,16 @@ function feed(lines) {
   check('fixture has a tool row for the detail test', Boolean(toolRow));
   if (toolRow) {
     const detail = await L.readRowDetail(file, toolRow.byteStart, toolRow.byteEnd);
-    check('tool detail carries the input JSON', detail.includes('tool call: Read') && detail.includes('"file_path"'));
-    check('tool detail splices the later result record in', detail.includes('── result') && detail.includes('body of x'));
+    check('tool detail carries the input JSON', detail.text.includes('tool call: Read') && detail.text.includes('"file_path"'));
+    check('tool detail splices the later result record in', detail.text.includes('── result') && detail.text.includes('body of x'));
+    check('raw detail is the stored record', detail.raw.includes('"tool_use"') && detail.raw.includes('"Read"'));
   }
   const asstRow = full.rows.find((r) => r.kind === 'assistant' && r.text === 'tail text');
   check('fixture has the streamed assistant row', Boolean(asstRow));
   if (asstRow) {
     const detail = await L.readRowDetail(file, asstRow.byteStart, asstRow.byteEnd);
-    check('assistant detail carries model and tokens', detail.includes('model: m') && detail.includes('tokens in/out: 7/1'));
-    check('assistant detail carries the text', detail.includes('tail'));
+    check('assistant detail carries model and tokens', detail.text.includes('model: m') && detail.text.includes('tokens in/out: 7/1'));
+    check('assistant detail carries the text', detail.text.includes('tail text'));
   }
 
   fs.rmSync(root, { recursive: true, force: true });

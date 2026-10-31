@@ -33,7 +33,7 @@ type OutMsg =
       totalRows: number;
     }
   | { type: "delta"; from: number; rows: LedgerRow[]; totals: LedgerTotals }
-  | { type: "detail"; byteStart: number; byteEnd: number; text: string }
+  | { type: "detail"; byteStart: number; byteEnd: number; text: string; raw: string }
   | { type: "error"; message: string };
 
 interface Live {
@@ -137,9 +137,15 @@ export function openSessionHistory(
         const start = msg.byteStart;
         const end = msg.byteEnd;
         void readRowDetail(state.file, start, end)
-          .then((text) => {
+          .then((detail) => {
             if (!state.disposed) {
-              void state.panel.webview.postMessage({ type: "detail", byteStart: start, byteEnd: end, text });
+              void state.panel.webview.postMessage({
+                type: "detail",
+                byteStart: start,
+                byteEnd: end,
+                text: detail.text,
+                raw: detail.raw,
+              });
             }
           })
           .catch((e) => log(`session history detail failed: ${(e as Error).message}`));
