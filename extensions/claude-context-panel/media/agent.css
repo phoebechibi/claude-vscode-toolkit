@@ -400,12 +400,13 @@ body {
 
 /* ---------- markdown (assistant prose) ---------- */
 
-/* marked output inside one .text.md. The base .text is pre-wrap for quoted
-   prose, but markdown source newlines between tags must not render as blank
-   lines, so the container reverts to normal wrapping. Spacing is tighter
-   than a browser default: a transcript is dense prose, not a document. */
+/* Typography, code-block chrome and the highlight palette are ported from
+   the chat-kit extension's Chat Polish, so a fence renders identically in
+   the chat window and here. chat-kit reads the official webview's --app-*
+   variables; this panel uses their VS Code token equivalents. */
 .md {
-  white-space: normal;
+  font-size: calc(var(--vscode-chat-font-size, 13px) + 1px);
+  line-height: 1.6;
 }
 
 .md > *:first-child {
@@ -417,216 +418,333 @@ body {
 }
 
 .md p {
-  margin: 0 0 10px;
+  margin: 0.4em 0 0.5em;
 }
 
-.md h1,
-.md h2,
-.md h3,
-.md h4,
-.md h5,
-.md h6 {
-  margin: 14px 0 6px;
-  line-height: 1.3;
+.md :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .md h1 {
-  font-size: 15px;
+  font-size: 1.28em;
+  margin: 0.7em 0 0.35em;
 }
 
 .md h2 {
-  font-size: 14px;
+  font-size: 1.14em;
+  margin: 0.7em 0 0.35em;
 }
 
-.md h3,
-.md h4,
-.md h5,
-.md h6 {
-  font-size: 13px;
+.md h3 {
+  font-size: 1.05em;
+  margin: 0.6em 0 0.3em;
 }
 
-.md ul,
+.md :is(h4, h5, h6) {
+  font-size: 1em;
+  margin: 0.55em 0 0.25em;
+}
+
+.md ul {
+  padding-inline-start: 1.35em;
+}
+
 .md ol {
-  margin: 0 0 10px;
-  padding-left: 22px;
+  padding-inline-start: max(1.25rem, 3ch);
+}
+
+.md ol:has(> li:nth-child(10)) {
+  padding-inline-start: max(1.25rem, 4ch);
+}
+
+.md ol:has(> li:nth-child(100)) {
+  padding-inline-start: max(1.25rem, 5ch);
 }
 
 .md li {
-  margin: 2px 0;
+  margin: 0.12em 0;
+}
+
+.md li::marker {
+  color: var(--vscode-descriptionForeground);
+}
+
+.md li:has(> input[type="checkbox"]) {
+  list-style: none;
+  padding-inline-start: 0;
 }
 
 .md blockquote {
-  margin: 0 0 10px;
-  padding: 2px 12px;
+  margin: 0.55em 0;
+  padding: 1px 0 1px 11px;
   border-left: 3px solid var(--border);
   color: var(--muted);
 }
 
+.md blockquote code {
+  color: inherit;
+}
+
 .md hr {
-  border: none;
+  border: 0;
   border-top: 1px solid var(--border);
-  margin: 12px 0;
+  margin: 0.9em 0;
 }
 
 .md a {
   color: var(--accent);
+  text-underline-offset: 2px;
 }
 
-.md code {
-  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
-  font-size: 12px;
-  background: var(--code-bg);
-  border-radius: 3px;
-  padding: 1px 4px;
-}
-
+/* Fenced code: the bordered block with a language label and, past twenty
+   lines, a fold to about twelve lines behind a gradient. */
 .md pre {
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  border-radius: 4px;
+  position: relative;
+  box-sizing: border-box;
+  margin: 9px 0;
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
   background: var(--code-bg);
+  line-height: 1.55;
+  tab-size: 4;
   overflow-x: auto;
 }
 
+.md pre.cc-codelabelled {
+  padding-top: 26px;
+}
+
 .md pre code {
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 12px;
   background: none;
+  border-radius: 0;
   padding: 0;
+  line-height: 1.55;
   white-space: pre;
 }
 
+.md pre::-webkit-scrollbar {
+  height: 6px;
+}
+
+.md pre::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 9999px;
+}
+
+.cc-codelabel {
+  position: absolute;
+  top: 5px;
+  left: 11px;
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 1;
+  color: var(--muted);
+  opacity: 0.75;
+  pointer-events: none;
+  user-select: none;
+}
+
+.cc-codelabel.cc-foldable {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 3px;
+  margin: -2px -3px;
+  border-radius: 4px;
+  opacity: 0.85;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.cc-codelabel.cc-foldable:hover {
+  opacity: 1;
+  background: var(--vscode-input-background, rgba(128, 128, 128, 0.12));
+}
+
+.cc-codelabel.cc-foldable:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.cc-codelabel.cc-foldable::after {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid currentColor;
+  transition: transform 0.13s ease;
+}
+
+.cc-codelabel.cc-foldable[aria-expanded="true"]::after {
+  transform: rotate(180deg);
+}
+
+.md pre.cc-foldable.cc-folded {
+  max-height: calc(1.55em * 12 + 23px);
+  overflow-y: hidden;
+}
+
+.md pre.cc-folded::after {
+  content: "";
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  height: 34px;
+  pointer-events: none;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(to bottom, transparent, var(--bg));
+}
+
+/* Tables: chat-kit's density — smaller type, tight cells, nowrap code, and
+   the whole table scrolls sideways instead of blowing out the column. */
 .md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
-  margin: 0 0 10px;
-  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: calc(var(--vscode-font-size, 13px) - 1px);
+  margin: 0.6em 0;
 }
 
 .md th,
 .md td {
+  padding: 4px 9px;
   border: 1px solid var(--border);
-  padding: 3px 8px;
   text-align: left;
 }
 
 .md th {
-  background: var(--code-bg);
+  font-weight: 600;
+}
+
+.md table code {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.md table::-webkit-scrollbar {
+  height: 6px;
+}
+
+.md table::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 9999px;
 }
 
 .md img {
   max-width: 100%;
 }
 
-/* Highlight.js tokens, mapped to the editor theme instead of a fixed theme:
-   the default palette leans on VS Code symbol-token variables, and a light
-   variant keyed off the body class VS Code sets on webviews corrects it. */
-.hljs-keyword,
-.hljs-selector-tag,
-.hljs-literal,
-.hljs-section,
-.hljs-doctag,
-.hljs-name,
-.hljs-type {
-  color: var(--vscode-symbolIcon-classForeground, #c586c0);
+/* Highlight tokens: the chat-kit palette — CSS variables per light/dark body
+   class, each falling back to the Light/Dark+ hex so custom themes adapt and
+   default themes still look native. */
+.vscode-dark .md .hljs,
+.vscode-high-contrast .md .hljs {
+  --cc-hl-kw: var(--vscode-symbolIcon-keywordForeground, var(--vscode-terminal-ansiBlue, #569cd6));
+  --cc-hl-str: var(--vscode-symbolIcon-stringForeground, #ce9178);
+  --cc-hl-num: var(--vscode-symbolIcon-numberForeground, #b5cea8);
+  --cc-hl-fn: var(--vscode-symbolIcon-functionForeground, #dcdcaa);
+  --cc-hl-type: var(--vscode-symbolIcon-classForeground, var(--vscode-terminal-ansiCyan, #4ec9b0));
+  --cc-hl-var: #9cdcfe;
+  --cc-hl-comment: var(--vscode-terminal-ansiBrightBlack, #6a9955);
+  --cc-hl-add: rgba(0, 160, 80, 0.18);
+  --cc-hl-del: rgba(250, 80, 80, 0.18);
 }
 
-.hljs-string,
-.hljs-regexp,
-.hljs-addition,
-.hljs-attribute,
-.hljs-meta .hljs-string {
-  color: var(--vscode-symbolIcon-stringForeground, #ce9178);
+.vscode-light .md .hljs {
+  --cc-hl-kw: var(--vscode-symbolIcon-keywordForeground, var(--vscode-terminal-ansiBlue, #0000ff));
+  --cc-hl-str: var(--vscode-symbolIcon-stringForeground, #a31515);
+  --cc-hl-num: var(--vscode-symbolIcon-numberForeground, #098658);
+  --cc-hl-fn: var(--vscode-symbolIcon-functionForeground, #795e26);
+  --cc-hl-type: var(--vscode-symbolIcon-classForeground, var(--vscode-terminal-ansiCyan, #267f99));
+  --cc-hl-var: #001080;
+  --cc-hl-comment: var(--vscode-terminal-ansiBrightBlack, #008000);
+  --cc-hl-add: rgba(0, 128, 0, 0.1);
+  --cc-hl-del: rgba(180, 0, 0, 0.1);
 }
 
-.hljs-number,
-.hljs-symbol,
-.hljs-bullet,
-.hljs-variable,
-.hljs-template-variable,
-.hljs-link {
-  color: var(--vscode-symbolIcon-variableForeground, #b5cea8);
-}
-
-.hljs-title,
-.hljs-title.class_,
-.hljs-title.function_,
-.hljs-built_in,
-.hljs-class {
-  color: var(--vscode-symbolIcon-methodForeground, #dcdcaa);
-}
-
-.hljs-comment,
-.hljs-quote,
-.hljs-deletion {
-  color: var(--vscode-descriptionForeground, #6a9955);
+.md .hljs-comment,
+.md .hljs-quote {
+  color: var(--cc-hl-comment);
   font-style: italic;
 }
 
-.hljs-attr,
-.hljs-property,
-.hljs-selector-attr,
-.hljs-selector-class,
-.hljs-selector-id {
-  color: var(--vscode-symbolIcon-propertyForeground, #9cdcfe);
+.md .hljs-keyword,
+.md .hljs-selector-tag,
+.md .hljs-doctag,
+.md .hljs-name {
+  color: var(--cc-hl-kw);
 }
 
-.hljs-emphasis {
+.md .hljs-string,
+.md .hljs-regexp,
+.md .hljs-char {
+  color: var(--cc-hl-str);
+}
+
+.md .hljs-number,
+.md .hljs-literal,
+.md .hljs-symbol,
+.md .hljs-bullet {
+  color: var(--cc-hl-num);
+}
+
+.md .hljs-title,
+.md .hljs-section {
+  color: var(--cc-hl-fn);
+}
+
+.md .hljs-title.class_,
+.md .hljs-type,
+.md .hljs-built_in,
+.md .hljs-class .hljs-title {
+  color: var(--cc-hl-type);
+}
+
+.md .hljs-attr,
+.md .hljs-attribute,
+.md .hljs-variable,
+.md .hljs-template-variable,
+.md .hljs-property,
+.md .hljs-params {
+  color: var(--cc-hl-var);
+}
+
+.md .hljs-meta {
+  color: var(--muted);
+}
+
+.md .hljs-addition {
+  background: var(--cc-hl-add);
+  border-radius: 2px;
+}
+
+.md .hljs-deletion {
+  background: var(--cc-hl-del);
+  border-radius: 2px;
+}
+
+.md .hljs-emphasis {
   font-style: italic;
 }
 
-.hljs-strong {
-  font-weight: 600;
+.md .hljs-strong {
+  font-weight: 700;
 }
 
-body.vscode-light .hljs-keyword,
-body.vscode-light .hljs-selector-tag,
-body.vscode-light .hljs-literal,
-body.vscode-light .hljs-section,
-body.vscode-light .hljs-doctag,
-body.vscode-light .hljs-name,
-body.vscode-light .hljs-type {
-  color: #af00db;
-}
-
-body.vscode-light .hljs-string,
-body.vscode-light .hljs-regexp,
-body.vscode-light .hljs-addition,
-body.vscode-light .hljs-attribute {
-  color: #a31515;
-}
-
-body.vscode-light .hljs-number,
-body.vscode-light .hljs-symbol,
-body.vscode-light .hljs-bullet,
-body.vscode-light .hljs-variable,
-body.vscode-light .hljs-template-variable {
-  color: #098658;
-}
-
-body.vscode-light .hljs-title,
-body.vscode-light .hljs-built_in,
-body.vscode-light .hljs-class {
-  color: #795e26;
-}
-
-body.vscode-light .hljs-comment,
-body.vscode-light .hljs-quote,
-body.vscode-light .hljs-deletion {
-  color: #008000;
-}
-
-body.vscode-light .hljs-attr,
-body.vscode-light .hljs-property,
-body.vscode-light .hljs-selector-attr,
-body.vscode-light .hljs-selector-class,
-body.vscode-light .hljs-selector-id {
-  color: #001080;
-}
-
-.hljs-emphasis {
-  font-style: italic;
-}
-
-.hljs-strong {
-  font-weight: 600;
+.vscode-high-contrast .md code [class^="hljs-"] {
+  color: inherit !important;
+  background: 0 0 !important;
 }
 
 /* ---------- jump to latest ---------- */

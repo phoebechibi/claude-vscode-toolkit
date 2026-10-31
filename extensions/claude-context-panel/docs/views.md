@@ -85,8 +85,11 @@ renders as markdown — marked, sanitized with DOMPurify, code blocks
 highlighted by highlight.js, links routed back to the host to open in a real
 browser. The renderer ships as `media-src/agent.ts`, bundled with the
 markdown stack inline (licenses in `media/third-party-licenses.txt`), the
-same pipeline the chat-kit extension uses for its webview payload. Older
-panels' read-once behaviour is gone; the click is the only step.
+same pipeline the chat-kit extension uses for its webview payload, and the
+rendering matches Chat Polish on purpose: the same type scale, code-block
+chrome (language label, fold past 20 lines), curated highlight.js language
+set and token palette, so a fence reads identically in the chat window and
+here. Older panels' read-once behaviour is gone; the click is the only step.
 
 A subagent row reads in three layers: what it is doing (description, and a live
 timer while running or its token total once done), what it was configured as and

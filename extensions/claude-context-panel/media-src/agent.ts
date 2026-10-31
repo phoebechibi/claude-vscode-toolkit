@@ -8,7 +8,76 @@
    text nodes for plain text, one sanitized innerHTML per markdown block. */
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import hljs from "highlight.js/lib/common";
+import hljs from "highlight.js/lib/core";
+import typescript from "highlight.js/lib/languages/typescript";
+import javascript from "highlight.js/lib/languages/javascript";
+import python from "highlight.js/lib/languages/python";
+import json from "highlight.js/lib/languages/json";
+import bash from "highlight.js/lib/languages/bash";
+import xml from "highlight.js/lib/languages/xml";
+import css from "highlight.js/lib/languages/css";
+import markdown from "highlight.js/lib/languages/markdown";
+import sql from "highlight.js/lib/languages/sql";
+import yaml from "highlight.js/lib/languages/yaml";
+import go from "highlight.js/lib/languages/go";
+import rust from "highlight.js/lib/languages/rust";
+import java from "highlight.js/lib/languages/java";
+import c from "highlight.js/lib/languages/c";
+import cpp from "highlight.js/lib/languages/cpp";
+import csharp from "highlight.js/lib/languages/csharp";
+import ruby from "highlight.js/lib/languages/ruby";
+import php from "highlight.js/lib/languages/php";
+import dockerfile from "highlight.js/lib/languages/dockerfile";
+import ini from "highlight.js/lib/languages/ini";
+import diff from "highlight.js/lib/languages/diff";
+import plaintext from "highlight.js/lib/languages/plaintext";
+import kotlin from "highlight.js/lib/languages/kotlin";
+import swift from "highlight.js/lib/languages/swift";
+import powershell from "highlight.js/lib/languages/powershell";
+
+// The exact language set the chat-kit extension's Chat Polish ships, so a
+// fence highlights identically in the chat window and in this panel.
+hljs.registerLanguage("typescript", typescript);
+hljs.registerLanguage("javascript", javascript);
+hljs.registerLanguage("python", python);
+hljs.registerLanguage("json", json);
+hljs.registerLanguage("bash", bash);
+hljs.registerLanguage("xml", xml);
+hljs.registerLanguage("css", css);
+hljs.registerLanguage("markdown", markdown);
+hljs.registerLanguage("sql", sql);
+hljs.registerLanguage("yaml", yaml);
+hljs.registerLanguage("go", go);
+hljs.registerLanguage("rust", rust);
+hljs.registerLanguage("java", java);
+hljs.registerLanguage("c", c);
+hljs.registerLanguage("cpp", cpp);
+hljs.registerLanguage("csharp", csharp);
+hljs.registerLanguage("ruby", ruby);
+hljs.registerLanguage("php", php);
+hljs.registerLanguage("dockerfile", dockerfile);
+hljs.registerLanguage("ini", ini);
+hljs.registerLanguage("toml", ini); // highlight.js has no TOML grammar; INI is the closest neutral fallback
+hljs.registerLanguage("diff", diff);
+hljs.registerLanguage("plaintext", plaintext);
+hljs.registerLanguage("kotlin", kotlin);
+hljs.registerLanguage("swift", swift);
+hljs.registerLanguage("powershell", powershell);
+
+hljs.registerAliases(["ts", "tsx", "mts", "cts"], { languageName: "typescript" });
+hljs.registerAliases(["js", "jsx", "mjs", "cjs", "node"], { languageName: "javascript" });
+hljs.registerAliases(["sh", "shell", "zsh", "fish"], { languageName: "bash" });
+hljs.registerAliases(["py", "python3"], { languageName: "python" });
+hljs.registerAliases(["yml"], { languageName: "yaml" });
+hljs.registerAliases(["html", "htm", "vue", "svelte", "svg", "xhtml"], { languageName: "xml" });
+hljs.registerAliases(["md", "mdx"], { languageName: "markdown" });
+hljs.registerAliases(["cs"], { languageName: "csharp" });
+hljs.registerAliases(["c++", "cc", "cxx", "hpp"], { languageName: "cpp" });
+hljs.registerAliases(["rb", "erb"], { languageName: "ruby" });
+hljs.registerAliases(["ps1", "pwsh"], { languageName: "powershell" });
+hljs.registerAliases(["docker"], { languageName: "dockerfile" });
+hljs.registerAliases(["text", "txt", "conf"], { languageName: "plaintext" });
+hljs.registerAliases(["jsonc"], { languageName: "json" });
 
 interface TextBlock {
   kind: "text";
@@ -149,7 +218,7 @@ const openKeys: Record<string, boolean> = {};
  * are highlighted in place, and links are routed through the host (a webview
  * anchor cannot navigate the editor).
  */
-function renderMarkdown(host: HTMLElement, md: string): void {
+function renderMarkdown(host: HTMLElement, md: string, foldKey: string): void {
   let html: string;
   try {
     html = DOMPurify.sanitize(marked.parse(md) as string);
@@ -158,12 +227,8 @@ function renderMarkdown(host: HTMLElement, md: string): void {
     return;
   }
   host.innerHTML = html;
-  host.querySelectorAll("pre code").forEach((code) => {
-    try {
-      hljs.highlightElement(code as HTMLElement);
-    } catch {
-      /* an unknown grammar is not fatal */
-    }
+  host.querySelectorAll("pre code").forEach((code, i) => {
+    decorateCode(code.parentElement as HTMLElement, code as HTMLElement, foldKey + ":c" + i);
   });
   host.querySelectorAll("a[href]").forEach((a) => {
     const href = a.getAttribute("href") ?? "";
@@ -180,6 +245,98 @@ function renderMarkdown(host: HTMLElement, md: string): void {
   });
 }
 
+/**
+ * Dress one fenced code block the way Chat Polish does: a language label in
+ * the top-left corner, and — past FOLD_MIN lines — the block starts folded to
+ * about twelve lines behind a gradient, with the label as the toggle. Fold
+ * state rides openKeys, keyed per block and per code block, so a patch that
+ * rebuilds this node does not re-open what the reader closed. An unknown
+ * grammar still gets its label but never autodetection (wrong colours).
+ */
+const FOLD_MIN = 20;
+
+function lineCount(text: string): number {
+  const body = text.replace(/\s+$/, "");
+  if (!body) return 0;
+  let n = 1;
+  for (let i = 0; i < body.length; i++) if (body.charCodeAt(i) === 10) n++;
+  return n;
+}
+
+function decorateCode(pre: HTMLElement, code: HTMLElement, foldKey: string): void {
+  if (!pre || pre.tagName !== "PRE") {
+    return;
+  }
+  const m = /(?:^|\s)language-([\w#+-]+)(?:\s|$)/.exec(code.className || "");
+  const lang = m ? m[1].toLowerCase() : null;
+  const known = lang ? hljs.getLanguage(lang) : null;
+  const rawText = code.textContent ?? "";
+  const lines = lineCount(rawText);
+
+  let label = pre.querySelector(":scope > .cc-codelabel") as HTMLElement | null;
+  if (!label) {
+    label = el("span", "cc-codelabel");
+    pre.insertBefore(label, pre.firstChild);
+    pre.classList.add("cc-codelabelled");
+  }
+  label.textContent = (known ? known.name : lang || "") + (lines > FOLD_MIN ? " · " + lines + " lines" : "");
+
+  const foldable = lines > FOLD_MIN;
+  pre.classList.toggle("cc-foldable", foldable);
+  label.classList.toggle("cc-foldable", foldable);
+  if (foldable) {
+    const open = openKeys[foldKey] === true;
+    pre.classList.toggle("cc-folded", !open);
+    label.setAttribute("role", "button");
+    label.setAttribute("aria-expanded", String(open));
+    label.title = (open ? "Collapse " : "Expand ") + lines + " lines";
+    label.tabIndex = 0;
+    if (!label.dataset.wired) {
+      label.dataset.wired = "1";
+      label.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const nowOpen = openKeys[foldKey] !== true;
+        openKeys[foldKey] = nowOpen;
+        pre.classList.toggle("cc-folded", !nowOpen);
+        label.setAttribute("aria-expanded", String(nowOpen));
+        label.title = (nowOpen ? "Collapse " : "Expand ") + lines + " lines";
+        scrollAfterGrowth();
+      });
+      label.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          (label as HTMLElement).click();
+        }
+      });
+    }
+  } else {
+    pre.classList.remove("cc-folded");
+    label.removeAttribute("role");
+    label.removeAttribute("aria-expanded");
+    label.removeAttribute("title");
+    label.tabIndex = -1;
+  }
+
+  if (!known || rawText.length > 50_000) {
+    return;
+  }
+  // textContent of an already-highlighted block recovers the exact source
+  // (token spans add no characters), so signature = length + tail suffices.
+  const sig = rawText.length + ":" + rawText.slice(-32);
+  if (code.dataset.ccSig === sig) {
+    return;
+  }
+  try {
+    const out = hljs.highlight(rawText, { language: lang!, ignoreIllegals: true });
+    code.innerHTML = out.value; // hljs output is entity-escaped; safe to assign
+    code.classList.add("hljs");
+    code.dataset.ccSig = sig;
+  } catch {
+    /* leave plain on any grammar failure */
+  }
+}
+
 /** Assistant prose is markdown; the user's own prompt is quoted verbatim. */
 function buildText(b: TextBlock): HTMLElement {
   const box = el("div", "block " + (b.role === "user" ? "user" : "assistant"));
@@ -187,7 +344,7 @@ function buildText(b: TextBlock): HTMLElement {
   const body = el("div", "text");
   if (b.role === "assistant") {
     body.classList.add("md");
-    renderMarkdown(body, b.text);
+    renderMarkdown(body, b.text, b.key);
   } else {
     body.textContent = b.text;
   }

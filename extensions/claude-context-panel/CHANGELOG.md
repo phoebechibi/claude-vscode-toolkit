@@ -4,6 +4,19 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.0] - 2026-10-31
+
+### Changed
+
+- **The transcript panel matches the chat window.** Markdown typography,
+  code-block chrome (language label, fold past 20 lines with a gradient and a
+  clickable label that remembers its state across live patches), the curated
+  highlight.js language set (26 grammars plus aliases — swapped in for the
+  broader common bundle) and the theme token palette are ported from the
+  chat-kit extension's Chat Polish, so a fence renders identically in both.
+  Tables gain Chat Polish's density and sideways scroll; blockquotes, list
+  markers and heading scale follow the same measures.
+
 ## [0.29.1] - 2026-10-31
 
 ### Fixed
