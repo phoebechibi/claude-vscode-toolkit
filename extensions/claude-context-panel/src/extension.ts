@@ -120,7 +120,15 @@ import {
   readCuaState,
   type CuaState,
 } from "./computer-use";
-import { readAgentTranscript, readMemory, readWorkflows, type AgentTranscript } from "./knowledge";
+import {
+  AgentTranscriptReader,
+  buildAgentTranscript,
+  readMemory,
+  readTranscriptMeta,
+  readWorkflows,
+  type AgentTranscript,
+  type TranscriptBlock,
+} from "./knowledge";
 // The Context panel needs only the workflow/background signals out of a
 // transcript, so it parses increments directly rather than going through
 // KnowledgeReader — that would also read the task and plan directories every
@@ -2747,12 +2755,111 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
  * opening the raw `.jsonl` is worse (thousands of lines of JSON, most of it
  * repeated prompt).
  *
- * The transcript is read once at open. It is not re-read while the panel is
- * open: the file belongs to a run that is usually already finished, and a live
- * run's agent is better followed by reopening.
+ * The panel is LIVE: a reader polls the file once a second and the webview
+ * only hears about what changed, so a running agent is followed as it works —
+ * sticky to the bottom until the reader scrolls away, then a "N new messages"
+ * pill. The renderer is hand-written DOM (media/agent.js): tool calls are
+ * cards with their result folded inside, thinking blocks fold, paths open in
+ * the editor.
  */
+interface TranscriptPanelOptions {
+  /** Fallback tab title until the meta file's description is known. */
+  title: string;
+  agentId: string;
+  subagentType?: string;
+  run?: { runId: string; name: string; status: string };
+  /** Directory holding `agent-<id>.meta.json`, for label/phase. */
+  metaDir: string | null;
+}
+
+/** The header state the webview renders; identical on transcript and patch. */
+interface TranscriptMetaPayload {
+  agentId: string;
+  label?: string;
+  phase?: string;
+  subagentType?: string;
+  run?: { runId: string; name: string; status: string };
+  running: boolean;
+  startedAt?: number;
+  endedAt?: number;
+  toolCounts: { name: string; count: number }[];
+}
+
+interface LiveTranscript {
+  key: string;
+  panel: vscode.WebviewPanel;
+  opts: TranscriptPanelOptions;
+  /** Null when there was no file to read at all; the panel shows why. */
+  reader: AgentTranscriptReader | null;
+  label?: string;
+  phase?: string;
+  timer: ReturnType<typeof setInterval> | null;
+  /** The blocks last sent, for the prefix diff. */
+  lastBlocks: TranscriptBlock[];
+  lastMetaSig: string;
+  disposed: boolean;
+}
+
+/**
+ * Fingerprint of one block's visible content — key equality alone would miss
+ * a streaming message growing in place, full equality would stringify every
+ * poll. Length-based: content that changes without changing length does not
+ * happen in practice.
+ */
+function blockFingerprint(b: TranscriptBlock): string {
+  switch (b.kind) {
+    case "text":
+    case "thinking":
+    case "note":
+      return String(b.text.length);
+    case "tool":
+      return `${b.summary.length}:${b.result?.length ?? -1}:${b.status}:${b.resultLines ?? 0}:${
+        b.diff ? b.diff.added + "/" + b.diff.removed : ""
+      }`;
+  }
+}
+
+/** How much of two block lists is identical, for the patch's splice point. */
+function commonPrefixLen(a: TranscriptBlock[], b: TranscriptBlock[]): number {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (
+    i < n &&
+    a[i].key === b[i].key &&
+    a[i].kind === b[i].kind &&
+    blockFingerprint(a[i]) === blockFingerprint(b[i])
+  ) {
+    i++;
+  }
+  return i;
+}
+
+function metaOf(model: AgentTranscript, opts: TranscriptPanelOptions): TranscriptMetaPayload {
+  return {
+    agentId: model.agentId,
+    label: model.label,
+    phase: model.phase,
+    subagentType: opts.subagentType,
+    run: opts.run,
+    running: model.running,
+    startedAt: model.startedAt,
+    endedAt: model.endedAt,
+    toolCounts: model.toolCounts,
+  };
+}
+
+/** Open a path a transcript block names. Absolute and existing, or nothing. */
+async function openTranscriptFile(p: string): Promise<void> {
+  if (!p || !path.isAbsolute(p) || !fs.existsSync(p)) {
+    return;
+  }
+  await openFileInEditor(p);
+}
+
 class AgentTranscriptPanel {
   private static openPanels = new Map<string, vscode.WebviewPanel>();
+  /** Live state per panel: the reader, the poll timer, what was last sent. */
+  private static live = new Map<string, LiveTranscript>();
 
   /** One workflow agent's transcript. */
   static open(
@@ -2760,77 +2867,49 @@ class AgentTranscriptPanel {
     run: WorkflowRun,
     agentId: string,
   ): void {
-    let transcript: AgentTranscript | null = null;
-    let error: string | null = null;
-    try {
-      transcript = run.transcriptDir ? readAgentTranscript(run.transcriptDir, agentId) : null;
-    } catch (e) {
-      error = String(e);
-    }
-    AgentTranscriptPanel.show(
-      context,
-      `agent:${run.runId}/${agentId}`,
-      transcript?.label ?? `subagent ${agentId.slice(0, 8)}`,
-      {
-        type: "transcript",
-        run: {
-          runId: run.runId,
-          name: run.name,
-          status: run.status,
-        },
-        agentId,
-        transcript,
-        error,
-      },
-    );
+    const file = run.transcriptDir
+      ? path.join(run.transcriptDir, `agent-${agentId}.jsonl`)
+      : null;
+    AgentTranscriptPanel.start(context, `agent:${run.runId}/${agentId}`, file, {
+      title: `subagent ${agentId.slice(0, 8)}`,
+      agentId,
+      run: { runId: run.runId, name: run.name, status: run.status },
+      metaDir: run.transcriptDir ?? null,
+    });
   }
 
   /**
-   * One Task subagent's transcript, from the same viewer a workflow agent
+   * One Task subagent's transcript — the same live panel a workflow agent
    * gets. The file layout is identical (`agent-<id>.jsonl` beside an optional
-   * `.meta.json`), so the same reader renders it; only the header subtitle
-   * names the agent type instead of a workflow.
+   * `.meta.json`); only the header names the agent type instead of a workflow.
    */
   static openSubagent(
     context: vscode.ExtensionContext,
     sub: SubagentInfo,
     transcriptDir: string,
   ): void {
-    let transcript: AgentTranscript | null = null;
-    let error: string | null = null;
-    try {
-      transcript = readAgentTranscript(transcriptDir, sub.agentId);
-    } catch (e) {
-      error = String(e);
-    }
-    if (transcript && !transcript.label) {
-      transcript.label = sub.description || undefined;
-    }
-    AgentTranscriptPanel.show(
-      context,
-      `subagent:${transcriptDir}/${sub.agentId}`,
-      sub.description || `subagent ${sub.agentId.slice(0, 8)}`,
-      {
-        type: "transcript",
-        subagentType: sub.agentType,
-        agentId: sub.agentId,
-        transcript,
-        error,
-      },
-    );
+    const file = path.join(transcriptDir, `agent-${sub.agentId}.jsonl`);
+    AgentTranscriptPanel.start(context, `subagent:${transcriptDir}/${sub.agentId}`, file, {
+      title: sub.description || `subagent ${sub.agentId.slice(0, 8)}`,
+      agentId: sub.agentId,
+      subagentType: sub.agentType,
+      metaDir: transcriptDir,
+    });
   }
 
   /**
-   * Create or reveal the panel behind one key.
+   * Create the panel and keep it live.
    *
-   * Reveal an already-open panel rather than stacking duplicates: clicking a
-   * row repeatedly would otherwise open one tab per click.
+   * A 1s poll costs one statSync and, while the agent works, the appended
+   * bytes; the webview only hears about what changed (the prefix diff), so a
+   * live transcript appends DOM instead of re-rendering. Clicking a row
+   * repeatedly reveals the existing panel rather than stacking tabs.
    */
-  private static show(
+  private static start(
     context: vscode.ExtensionContext,
     key: string,
-    title: string,
-    payload: Record<string, unknown>,
+    file: string | null,
+    opts: TranscriptPanelOptions,
   ): void {
     const existing = AgentTranscriptPanel.openPanels.get(key);
     if (existing) {
@@ -2840,13 +2919,32 @@ class AgentTranscriptPanel {
 
     const panel = vscode.window.createWebviewPanel(
       "claudeAgentTranscript",
-      title,
+      opts.title,
       vscode.ViewColumn.Active,
       { enableScripts: true, retainContextWhenHidden: true },
     );
+    const meta = file ? readTranscriptMeta(path.dirname(file), opts.agentId) : {};
+    const live: LiveTranscript = {
+      key,
+      panel,
+      opts,
+      reader: file ? new AgentTranscriptReader(file) : null,
+      label: meta.label,
+      phase: meta.phase,
+      timer: null,
+      lastBlocks: [],
+      lastMetaSig: "",
+      disposed: false,
+    };
     AgentTranscriptPanel.openPanels.set(key, panel);
+    AgentTranscriptPanel.live.set(key, live);
     panel.onDidDispose(() => {
+      live.disposed = true;
+      if (live.timer) {
+        clearInterval(live.timer);
+      }
       AgentTranscriptPanel.openPanels.delete(key);
+      AgentTranscriptPanel.live.delete(key);
     });
 
     const nonce = nonceOf();
@@ -2865,7 +2963,7 @@ class AgentTranscriptPanel {
   content="default-src 'none'; style-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}';" />
 <link rel="stylesheet" href="${sharedUri}" />
 <link rel="stylesheet" href="${cssUri}" />
-<title>${escapeHtml(title)}</title>
+<title>${escapeHtml(opts.title)}</title>
 </head>
 <body>
   <div id="app" class="app"><div class="empty">Loading…</div></div>
@@ -2876,14 +2974,103 @@ class AgentTranscriptPanel {
     // Post now and again on the webview's `ready`: the script loads from a
     // separate file, so a single immediate postMessage can arrive before its
     // listener is attached (the same race ConfigEditor guards against).
-    void panel.webview.postMessage(payload);
-    panel.webview.onDidReceiveMessage((msg) => {
+    panel.webview.onDidReceiveMessage((msg: { type?: string; path?: string }) => {
       if (msg?.type === "ready") {
-        void panel.webview.postMessage(payload);
+        AgentTranscriptPanel.postCurrent(live);
+      } else if (msg?.type === "openFile" && typeof msg.path === "string") {
+        void openTranscriptFile(msg.path);
       }
     });
+    AgentTranscriptPanel.postCurrent(live);
+    live.timer = setInterval(() => AgentTranscriptPanel.poll(live), 1000);
+  }
+
+  private static buildModel(live: LiveTranscript): AgentTranscript | null {
+    if (!live.reader) {
+      return null;
+    }
+    return buildAgentTranscript(live.reader, {
+      agentId: live.opts.agentId,
+      label: live.label,
+      phase: live.phase,
+    });
+  }
+
+  /** Full (re)send: the webview clears and renders everything. */
+  private static postCurrent(live: LiveTranscript): void {
+    if (live.disposed) {
+      return;
+    }
+    if (!live.reader) {
+      void live.panel.webview.postMessage({
+        type: "transcript",
+        meta: metaOf(
+          {
+            agentId: live.opts.agentId,
+            running: false,
+            blocks: [],
+            toolCounts: [],
+          },
+          live.opts,
+        ),
+        blocks: [],
+        error: "no transcript file was found for this agent",
+      } satisfies TranscriptMessage);
+      return;
+    }
+    const model = AgentTranscriptPanel.buildModel(live);
+    if (!model) {
+      return;
+    }
+    if (model.label && live.panel.title !== model.label) {
+      live.panel.title = model.label;
+    }
+    void live.panel.webview.postMessage({
+      type: "transcript",
+      meta: metaOf(model, live.opts),
+      blocks: model.blocks,
+    } satisfies TranscriptMessage);
+    live.lastBlocks = model.blocks;
+    live.lastMetaSig = JSON.stringify(metaOf(model, live.opts));
+  }
+
+  /**
+   * One poll: read what appeared, rebuild, and send only the delta. A quiet
+   * transcript posts nothing at all.
+   */
+  private static poll(live: LiveTranscript): void {
+    if (live.disposed || !live.reader) {
+      return;
+    }
+    live.reader.read();
+    const model = AgentTranscriptPanel.buildModel(live);
+    if (!model) {
+      return;
+    }
+    const meta = metaOf(model, live.opts);
+    const sig = JSON.stringify(meta);
+    const from = commonPrefixLen(live.lastBlocks, model.blocks);
+    if (from === live.lastBlocks.length && from === model.blocks.length && sig === live.lastMetaSig) {
+      return; // nothing changed
+    }
+    if (model.label && live.panel.title !== model.label) {
+      live.panel.title = model.label;
+    }
+    void live.panel.webview.postMessage({
+      type: "patch",
+      meta,
+      from,
+      blocks: model.blocks.slice(from),
+    } satisfies TranscriptMessage);
+    live.lastBlocks = model.blocks;
+    live.lastMetaSig = sig;
   }
 }
+
+/** Either message the transcript panel understands. */
+type TranscriptMessage =
+  | { type: "transcript"; meta: TranscriptMetaPayload; blocks: TranscriptBlock[]; error?: string }
+  | { type: "patch"; meta: TranscriptMetaPayload; from: number; blocks: TranscriptBlock[] };
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) =>

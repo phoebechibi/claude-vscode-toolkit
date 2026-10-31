@@ -66,8 +66,18 @@ Workflow subagent gets, reading the same `agent-<id>.jsonl` (plus its optional
 `.meta.json`) the row's figures came from. It is this extension's renderer,
 not the official panel's read-only subagent transcript: that one lives inside
 the official chat webview's agent map and has no command or URI an outside
-extension could call. A transcript is read once at open; follow a live agent
-by clicking the row again.
+extension could call.
+
+The panel is live: the file is polled once a second and only the delta crosses
+to the webview, so a running agent is followed as it works — pinned to the
+bottom while the reader stays there, otherwise a "N new messages" pill counts
+what arrived. Tool calls render as cards with the paired result folded inside
+(eight lines first, the rest on ask, errors in the failure colour), thinking
+blocks fold to a one-line preview, a streaming assistant message replaces
+itself instead of repeating (the jsonl appends one line per stream step, so
+records dedupe by message id), Edit/Write carry a `+N −M` badge, and a path a
+tool named opens that file in the editor on click. Older panels' read-once
+behaviour is gone; the click is the only step.
 
 A subagent row reads in three layers: what it is doing (description, and a live
 timer while running or its token total once done), what it was configured as and
@@ -138,9 +148,10 @@ result, *completed* when every started subagent has one, and *incomplete* when i
 stopped with subagents that never reported. A run whose directory is missing still
 appears (from its launch) with no subagents, rather than vanishing.
 
-Clicking a subagent opens its transcript in a real editor panel: the prompt it was
-handed, every tool call and the structured result do not fit a 280px sidebar,
-and the raw `.jsonl` is thousands of lines of repeated prompt.
+Clicking a subagent opens its transcript in the live editor panel described
+under Subagents above: the prompt it was handed, every tool call and the
+structured result do not fit a 280px sidebar, and the raw `.jsonl` is
+thousands of lines of repeated prompt.
 
 ### Background
 

@@ -1,4 +1,4 @@
-/* Agent transcript panel — one workflow agent's work in an editor tab.
+/* Agent transcript panel — one agent's work in an editor tab, kept live.
    Theme-aware: every colour comes from a VS Code variable. */
 
 :root {
@@ -7,7 +7,9 @@
   --fg: var(--vscode-foreground, #cccccc);
   --accent: var(--vscode-focusBorder, #4daafc);
   --ok: var(--vscode-testing-iconPassed, #3fb950);
+  --err: var(--vscode-testing-iconFailed, #f14c4c);
   --code-bg: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.1));
+  --bg: var(--vscode-editor-background, transparent);
 }
 
 * {
@@ -25,21 +27,27 @@ body {
   font-size: var(--vscode-font-size, 13px);
   line-height: 1.55;
   color: var(--fg);
-  background: var(--vscode-editor-background, transparent);
+  background: var(--bg);
 }
 
 .app {
   max-width: 900px;
   margin: 0 auto;
-  padding: 20px 24px 64px;
+  padding: 0 24px 96px;
 }
 
 /* ---------- header ---------- */
 
+/* Sticky: a live transcript grows underneath it, and the running state plus
+   the ticking timer stay visible wherever the reader has scrolled to. */
 .head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
-  padding-bottom: 14px;
-  margin-bottom: 20px;
+  padding: 14px 0 12px;
+  margin-bottom: 18px;
 }
 
 .head h1 {
@@ -56,6 +64,38 @@ body {
   gap: 8px;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* Live state, in the same vocabulary as the Cockpit session dot: pulsing
+   green while the transcript is still being written, grey once it ended. */
+.head-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.head-dot.running {
+  background: var(--ok);
+  animation: live-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .head-dot.running,
+  .tool-dot.pulse {
+    animation: none;
+  }
 }
 
 .run-link {
@@ -82,6 +122,11 @@ body {
 
 /* ---------- blocks ---------- */
 
+.blocks {
+  /* room for the fixed pill */
+  position: relative;
+}
+
 .block {
   margin: 0 0 16px;
   padding-left: 12px;
@@ -96,9 +141,12 @@ body {
   border-left-color: color-mix(in srgb, var(--ok) 45%, transparent);
 }
 
-.block.thinking {
+/* A truncation notice ("earlier blocks omitted"): not conversation, so no
+   role line and no accent edge — quieter than a thinking block. */
+.block.note {
   border-left-color: transparent;
-  opacity: 0.72;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .role {
@@ -109,8 +157,7 @@ body {
   margin-bottom: 3px;
 }
 
-/* Markdown-ish rendering: the transcript holds real prose, so newlines and
-   code fences would otherwise be unreadable in one paragraph. */
+/* Markdown arrives later; for now prose keeps its shape verbatim. */
 .text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -125,31 +172,218 @@ body {
   padding: 1px 4px;
 }
 
-.tool {
-  margin: 0 0 8px;
+/* ---------- thinking ---------- */
+
+.block.thinking {
+  border-left-color: transparent;
+  padding-left: 0;
+}
+
+.th-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.th-toggle:hover {
+  background: var(--code-bg);
+  color: var(--fg);
+}
+
+.th-caret {
+  flex: 0 0 auto;
+  transition: transform 0.12s ease;
+}
+
+.block.thinking.open .th-caret {
+  transform: rotate(90deg);
+}
+
+.th-body {
+  display: none;
+  margin: 6px 0 2px 14px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
+  opacity: 0.72;
+}
+
+.block.thinking.open .th-body {
+  display: block;
+}
+
+/* ---------- tool cards ---------- */
+
+.block.tool-card {
+  border-left-color: transparent;
+  padding-left: 0;
+}
+
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tool-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.tool-dot.pulse {
+  background: var(--accent);
+  animation: live-pulse 1.2s ease-in-out infinite;
+}
+
+.block.tool-card.is-error .tool-dot {
+  background: var(--err);
+}
+
+.block.tool-card.is-error .tool-name {
+  color: var(--err);
 }
 
 .tool-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  flex: 0 0 auto;
   font-size: 11px;
   font-weight: 600;
   color: var(--accent);
 }
 
-.tool-name.is-result {
+.tool-diff {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+
+.tool-time {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .tool-detail {
   display: block;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  padding: 6px 8px;
-  margin-top: 4px;
+  padding: 5px 8px;
+  margin-top: 5px;
   border-radius: 4px;
   color: var(--fg);
+}
+
+.tool-detail.mono {
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+/* A path the tool named: click opens it in the workspace. */
+.file-link {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.file-link:hover {
+  background: var(--code-bg);
+  text-decoration: underline;
+}
+
+.file-link:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tool-wait {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* The paired result, folded: eight lines on first sight, the rest on ask. */
+.tool-result {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--code-bg);
+  font-family: var(--vscode-editor-font-family, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-result.is-error {
+  color: var(--err);
+}
+
+.fold-toggle {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 6px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.fold-toggle:hover {
+  background: var(--code-bg);
+  color: var(--fg);
+}
+
+.tool-cap {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---------- jump to latest ---------- */
+
+.new-pill {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: none;
+  padding: 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--vscode-button-background, var(--accent));
+  color: var(--vscode-button-foreground, #fff);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.new-pill.show {
+  display: block;
 }
 
 .empty {

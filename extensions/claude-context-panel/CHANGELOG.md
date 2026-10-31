@@ -4,6 +4,38 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2026-10-31
+
+### Changed
+
+- **The agent transcript panel is live and much richer.** Subagents and
+  workflow agents share one panel that now follows a running agent instead of
+  reading the file once: a reader polls the transcript every second and the
+  webview receives only the delta (a prefix diff over stable block keys), so
+  it appends DOM instead of re-rendering. Sticky-follow keeps the newest work
+  on screen while you stay at the bottom; scroll away and a "N new messages"
+  pill counts what arrived, click it to catch up.
+- **Tool calls are cards, not loose rows.** Each call shows its state dot
+  (pulsing while running), name, duration, a `+N −M` badge for Edit/Write
+  (common head/tail stripped, the same approach the chat-kit card takes), and
+  the paired tool_result folded INSIDE the card — eight lines first, the rest
+  on ask, errors in the failure colour. Previously results rendered as
+  separate "result" rows and streamed messages repeated themselves, because
+  the parser rendered every jsonl line; records now dedupe by message id
+  (last write wins), which is what the usage parser always did.
+- **Thinking blocks fold** to a one-line preview ("Thinking · …"), expanded on
+  click, state kept across patches.
+- **Paths a tool named are clickable** and open the file in the editor —
+  guarded to absolute, existing paths.
+- The header is sticky and carries a live elapsed timer and a running pulse;
+  `mcp__server__tool` names render as `server: tool`; summaries gained Read
+  ranges and WebFetch/WebSearch targets.
+
+### Fixed
+
+- A transcript over the 8 MB read cap no longer loses its head byte-alignment
+  in the tail window (the first line could begin mid-line).
+
 ## [0.27.4] - 2026-10-31
 
 ### Added

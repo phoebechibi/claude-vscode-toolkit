@@ -336,12 +336,36 @@ export function readWorkflows(
   return runs;
 }
 
-/** One rendered block of an agent transcript, for the detail panel. */
+/**
+ * One rendered block of an agent transcript, for the detail panel.
+ *
+ * Every block carries a `key` that is stable across rebuilds: message id (or
+ * tool-use id) for records that stream, a byte-position-derived id for ones
+ * that do not. The live reader dedupes and patches by it.
+ */
 export type TranscriptBlock =
-  | { kind: "text"; role: "user" | "assistant"; text: string; at?: number }
-  | { kind: "tool"; role: "user" | "assistant"; name: string; summary: string; detail?: string; at?: number }
-  | { kind: "thinking"; text: string; at?: number }
-  | { kind: "note"; text: string; at?: number };
+  | { kind: "text"; role: "user" | "assistant"; text: string; at?: number; key: string }
+  | {
+      kind: "tool";
+      name: string;
+      summary: string;
+      at?: number;
+      /** The tool_use id — a tool_result attaches back to it. */
+      key: string;
+      /** "running" until a tool_result names this id. */
+      status: "running" | "ok" | "error";
+      /** The paired result text, capped; absent while running. */
+      result?: string;
+      resultTruncated?: boolean;
+      resultLines?: number;
+      /** A path the tool named, which the webview can open in an editor. */
+      file?: string;
+      /** Line counts for Edit/Write, for the +N −M badge. */
+      diff?: { added: number; removed: number };
+      endedAt?: number;
+    }
+  | { kind: "thinking"; text: string; at?: number; key: string }
+  | { kind: "note"; text: string; at?: number; key: string };
 
 export interface AgentTranscript {
   agentId: string;
@@ -351,12 +375,24 @@ export interface AgentTranscript {
   /** Wall-clock duration across the transcript, when timestamps allow it. */
   startedAt?: number;
   endedAt?: number;
+  /**
+   * True while the transcript is still being written: the file grew on the
+   * last read, or some tool call has no result yet. Drives the panel's live
+   * timer and pulse.
+   */
+  running: boolean;
   blocks: TranscriptBlock[];
   toolCounts: { name: string; count: number }[];
 }
 
 /** Long enough that no observed transcript is truncated; still bounded. */
 const TRANSCRIPT_MAX_BYTES = 8 * 1024 * 1024;
+
+/** A tool_result keeps this many characters in memory for the fold-out. */
+const RESULT_MAX_CHARS = 4096;
+
+/** Blocks kept in one model; older ones are replaced by a note block. */
+const TRANSCRIPT_MAX_BLOCKS = 4000;
 
 function shortText(s: string, n: number): string {
   const t = s.trim();
@@ -385,14 +421,27 @@ function summarizeToolInput(name: string, input: any): string {
     case "Edit":
     case "MultiEdit":
     case "Write":
-    case "NotebookEdit":
-      return shortText(pick("file_path", "path"), 160);
+    case "NotebookEdit": {
+      const extra: string[] = [];
+      if (typeof input?.offset === "number") {
+        extra.push("from line " + input.offset);
+      }
+      if (typeof input?.limit === "number") {
+        extra.push(input.limit + " lines");
+      }
+      const base = shortText(pick("file_path", "path", "notebook_path"), 160);
+      return extra.length ? base + " (" + extra.join(", ") + ")" : base;
+    }
     case "Grep":
       return shortText([pick("pattern"), pick("path")].filter(Boolean).join(" in "), 160);
     case "Glob":
       return shortText(pick("pattern"), 160);
     case "Agent":
+    case "Task":
       return shortText(pick("description", "subagent_type"), 160);
+    case "WebFetch":
+    case "WebSearch":
+      return shortText(pick("url", "query"), 160);
     case "StructuredOutput": {
       // The deliverable: a single-line status plus the first string field.
       const parts: string[] = [];
@@ -408,74 +457,251 @@ function summarizeToolInput(name: string, input: any): string {
       return shortText(parts.join(" · "), 200);
     }
     default: {
-      const s = pick("prompt", "query", "description", "file_path");
+      const s = pick("prompt", "query", "url", "description", "file_path");
       return shortText(s || JSON.stringify(input ?? {}), 160);
     }
   }
 }
 
+/** The first absolute path a tool's input names, if any — clickable later. */
+function fileOfInput(input: any): { file?: string } {
+  const p = input?.file_path ?? input?.path ?? input?.notebook_path;
+  return typeof p === "string" && p.startsWith("/") ? { file: p } : {};
+}
+
 /**
- * Read one workflow agent's transcript as renderable blocks.
- *
- * Whole-file, not a tail: a panel has room for the run, and the point of it is
- * the parts a summary cannot carry (the prompt, each tool call, the final
- * structured result). The transcript is JSONL where each line is one record;
- * `api-request*` records are dropped — they repeat the whole prompt on every
- * turn and would triple the output.
- *
- * A line that fails to parse is skipped, not fatal: a transcript still being
- * written has a partial last line.
+ * Line counts for the Edit/Write badge, without a real diff: strip the common
+ * head and tail of old/new, and the remains are what changed (the same
+ * approach the chat-kit card takes for its ±N).
  */
-export function readAgentTranscript(
-  transcriptDir: string,
-  agentId: string,
-): AgentTranscript | null {
-  const file = path.join(transcriptDir, `agent-${agentId}.jsonl`);
-  let raw: string;
-  try {
-    const size = fs.statSync(file).size;
-    if (size > TRANSCRIPT_MAX_BYTES) {
-      // Read only the head: the task definition is at the top, and an
-      // 8MB+ transcript is a runaway agent whose tail is not worth a
-      // second of parsing time.
-      const fd = fs.openSync(file, "r");
-      try {
-        const buf = Buffer.alloc(TRANSCRIPT_MAX_BYTES);
-        fs.readSync(fd, buf, 0, buf.length, 0);
-        raw = buf.toString("utf8");
-      } finally {
-        fs.closeSync(fd);
-      }
-      raw = raw.slice(0, raw.lastIndexOf("\n") + 1);
-    } else {
-      raw = fs.readFileSync(file, "utf8");
+function diffCountOf(name: string, input: any): { diff?: { added: number; removed: number } } {
+  if (name === "Edit") {
+    const o = typeof input?.old_string === "string" ? input.old_string.split("\n") : [];
+    const n = typeof input?.new_string === "string" ? input.new_string.split("\n") : [];
+    let head = 0;
+    while (head < o.length && head < n.length && o[head] === n[head]) {
+      head++;
     }
-  } catch {
+    let tail = 0;
+    while (
+      tail < o.length - head &&
+      tail < n.length - head &&
+      o[o.length - 1 - tail] === n[n.length - 1 - tail]
+    ) {
+      tail++;
+    }
+    return { diff: { added: n.length - head - tail, removed: o.length - head - tail } };
+  }
+  if (name === "Write") {
+    const n = typeof input?.content === "string" && input.content ? input.content.split("\n").length : 0;
+    return { diff: { added: n, removed: 0 } };
+  }
+  return {};
+}
+
+/** Cap a tool result for in-memory display; the fold-out unfolds to this. */
+function capResult(text: string): { text: string; truncated: boolean; lines: number } {
+  const lines = text.split("\n").length;
+  if (text.length <= RESULT_MAX_CHARS) {
+    return { text, truncated: false, lines };
+  }
+  return { text: text.slice(0, RESULT_MAX_CHARS), truncated: true, lines };
+}
+
+/**
+ * True for records that never render, whatever their shape.
+ *
+ * Deliberately NOT `isSidechain`: inside a subagent's own file every record
+ * carries that flag (it marks "not in the main flow"), so filtering on it
+ * would empty the panel. Only the reader's caller decides whose transcript
+ * this is, and agent files are always read whole.
+ */
+function isNoiseRecord(d: any): boolean {
+  if (d?.type === "attachment" && d.attachment?.type === "instructions") {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * A stable dedupe key for one record, or null when it never renders.
+ *
+ * Streaming APPENDS a new line for every step of an assistant message (same
+ * message id, growing content), so the id is the dedupe key and the last
+ * record per key wins. User records do not stream, but some carry no uuid;
+ * those key on their byte position, which is unique in an append-only file.
+ */
+function recordKey(d: any, at: number): string | null {
+  if (isNoiseRecord(d)) {
     return null;
   }
+  const m = d?.message;
+  if (m?.role === "assistant" && typeof m.id === "string") {
+    return "a:" + m.id;
+  }
+  if (m?.role === "user") {
+    return typeof d.uuid === "string" ? "u:" + d.uuid : "p:" + at;
+  }
+  return null;
+}
 
+/** One kept record, in first-appearance order. */
+interface KeptRecord {
+  key: string;
+  record: any;
+}
+
+/**
+ * Incremental reader over one transcript file.
+ *
+ * A poll costs one statSync plus the appended bytes; the block rebuild over
+ * the deduped records happens only in `buildAgentTranscript`, which the
+ * caller runs after `read()` and diffs against what it last sent. A file
+ * that shrank (rewound, replaced) restarts from zero.
+ */
+export class AgentTranscriptReader {
+  private offset = 0;
+  private kept: KeptRecord[] = [];
+  private indexByKey = new Map<string, number>();
+  /** True when the next successful read must restart from zero. */
+  private stale = true;
+  /** True once one read has completed; before that "grew" is unknowable. */
+  private primed = false;
+  /**
+   * True when the last read saw the file grow. Meaningless on the very first
+   * read (every file "grows" from zero), so it stays false until primed — a
+   * finished agent's panel must not flash its running pulse.
+   */
+  grew = false;
+
+  constructor(private readonly file: string) {}
+
+  private reset(): void {
+    this.offset = 0;
+    this.kept = [];
+    this.indexByKey.clear();
+    this.stale = false;
+  }
+
+  /** Read whatever appeared since the last poll. Cheap when nothing changed. */
+  read(): void {
+    let size: number;
+    try {
+      size = fs.statSync(this.file).size;
+    } catch {
+      this.stale = true;
+      this.grew = false;
+      return;
+    }
+    if (size < this.offset) {
+      this.reset();
+    }
+    this.grew = this.primed && size > this.offset;
+    if (size === this.offset && !this.stale) {
+      return;
+    }
+    if (this.stale && size > TRANSCRIPT_MAX_BYTES) {
+      // A runaway transcript: live views keep the TAIL, recent conversation
+      // first. The window starts one byte early so a cut mid-line can be
+      // found and dropped; absorb() is told the window's TRUE start.
+      const from = size - TRANSCRIPT_MAX_BYTES;
+      const window = this.readWindow(from - 1, TRANSCRIPT_MAX_BYTES + 1);
+      this.reset();
+      const nl = window.indexOf("\n");
+      if (nl < 0) {
+        return;
+      }
+      this.absorb(window.slice(nl + 1), from + nl);
+      return;
+    }
+    const window = this.readWindow(this.offset, size - this.offset);
+    this.absorb(window, this.offset);
+  }
+
+  private readWindow(position: number, length: number): string {
+    if (length <= 0) {
+      return "";
+    }
+    const fd = fs.openSync(this.file, "r");
+    try {
+      const buf = Buffer.alloc(length);
+      const read = fs.readSync(fd, buf, 0, length, Math.max(0, position));
+      return buf.toString("utf8", 0, read);
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+
+  /** Ingest complete lines from `window`, which starts at byte `base`. */
+  private absorb(window: string, base: number): void {
+    const nl = window.lastIndexOf("\n");
+    if (nl < 0) {
+      return; // no complete line yet
+    }
+    const complete = window.slice(0, nl + 1);
+    this.offset = base + Buffer.byteLength(complete, "utf8");
+    this.stale = false;
+    this.primed = true;
+    let pos = base;
+    for (const line of complete.split("\n")) {
+      const lineStart = pos;
+      pos += Buffer.byteLength(line + "\n", "utf8");
+      if (!line.trim()) {
+        continue;
+      }
+      let d: any;
+      try {
+        d = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const key = recordKey(d, lineStart);
+      if (key === null) {
+        continue;
+      }
+      const existing = this.indexByKey.get(key);
+      if (existing !== undefined) {
+        // Streaming rewrite: same key, fuller content — same slot.
+        this.kept[existing] = { key, record: d };
+      } else {
+        this.indexByKey.set(key, this.kept.length);
+        this.kept.push({ key, record: d });
+      }
+    }
+  }
+
+  get records(): KeptRecord[] {
+    return this.kept;
+  }
+}
+
+/**
+ * Rebuild renderable blocks from deduped records.
+ *
+ * One pass in first-appearance order; tool_results attach to their tool_use
+ * block by id, so a result and its call render as ONE card (the standalone
+ * "result" rows the old parser emitted are gone). Whether the transcript is
+ * still running is the caller's call — it also knows whether the file grew.
+ */
+function buildTranscriptBlocks(records: KeptRecord[]): {
+  blocks: TranscriptBlock[];
+  toolCounts: { name: string; count: number }[];
+  startedAt?: number;
+  endedAt?: number;
+} {
   const blocks: TranscriptBlock[] = [];
+  const toolIndexByKey = new Map<string, number>();
   const tools = new Map<string, number>();
   let startedAt: number | undefined;
   let endedAt: number | undefined;
-  let label: string | undefined;
-  let phase: string | undefined;
+  let counter = 0;
 
   const ts = (d: any): number | undefined => {
     const t = Date.parse(d?.timestamp);
     return Number.isFinite(t) ? t : undefined;
   };
 
-  for (const line of raw.split("\n")) {
-    if (!line.trim()) {
-      continue;
-    }
-    let d: any;
-    try {
-      d = JSON.parse(line);
-    } catch {
-      continue;
-    }
+  for (const { record: d } of records) {
     const at = ts(d);
     if (at) {
       if (startedAt === undefined || at < startedAt) {
@@ -486,83 +712,137 @@ export function readAgentTranscript(
       }
     }
 
-    if (d?.type === "attachment" && d.attachment?.type === "instructions") {
-      continue;
-    }
-
     const m = d?.message;
     const role = m?.role;
-    if (role !== "user" && role !== "assistant") {
-      continue;
-    }
-    const content = m.content;
-    if (typeof content === "string") {
-      blocks.push({ kind: "text", role, text: content, at });
-      continue;
-    }
-    if (!Array.isArray(content)) {
-      continue;
-    }
-    for (const c of content) {
-      if (!c || typeof c !== "object") {
-        continue;
-      }
-      if (c.type === "thinking" && typeof c.thinking === "string") {
-        blocks.push({ kind: "thinking", text: c.thinking, at });
-      } else if (c.type === "text" && typeof c.text === "string") {
-        blocks.push({ kind: "text", role, text: c.text, at });
-      } else if (c.type === "tool_use") {
-        const name = String(c.name ?? "tool");
-        tools.set(name, (tools.get(name) ?? 0) + 1);
-        blocks.push({
-          kind: "tool",
-          role: "assistant",
-          name,
-          summary: summarizeToolInput(name, c.input),
-          at,
-        });
-      } else if (c.type === "tool_result") {
-        const text = toolResultText(c.content);
-        if (text.trim()) {
-          blocks.push({
+    const content = m?.content;
+    if (role === "assistant" && Array.isArray(content)) {
+      const mid = "a:" + String(m.id ?? "unknown");
+      let ti = 0;
+      let xi = 0;
+      for (const c of content) {
+        if (!c || typeof c !== "object") {
+          continue;
+        }
+        if (c.type === "thinking" && typeof c.thinking === "string") {
+          blocks.push({ kind: "thinking", text: c.thinking, at, key: mid + ":t" + ti++ });
+        } else if (c.type === "text" && typeof c.text === "string" && c.text.trim()) {
+          blocks.push({ kind: "text", role: "assistant", text: c.text, at, key: mid + ":x" + xi++ });
+        } else if (c.type === "tool_use") {
+          const name = String(c.name ?? "tool");
+          tools.set(name, (tools.get(name) ?? 0) + 1);
+          const id = typeof c.id === "string" && c.id ? c.id : mid + ":k" + ti++;
+          const index = blocks.push({
             kind: "tool",
-            role: "user",
-            name: "Result",
-            summary: shortText(text, 400),
+            name,
+            summary: summarizeToolInput(name, c.input),
             at,
-          });
+            key: id,
+            status: "running",
+            ...fileOfInput(c.input),
+            ...diffCountOf(name, c.input),
+          }) - 1;
+          toolIndexByKey.set(id, index);
         }
       }
+    } else if (role === "user" && Array.isArray(content)) {
+      for (const c of content) {
+        if (!c || typeof c !== "object") {
+          continue;
+        }
+        if (c.type === "tool_result") {
+          const id = typeof c.tool_use_id === "string" ? c.tool_use_id : "";
+          const index = id ? toolIndexByKey.get(id) : undefined;
+          const block = index === undefined ? undefined : blocks[index];
+          if (!block || block.kind !== "tool" || block.status !== "running") {
+            continue; // no visible call, or a duplicate result line
+          }
+          block.status = c.is_error === true ? "error" : "ok";
+          const text = toolResultText(c.content);
+          if (text.trim()) {
+            const capped = capResult(text);
+            block.result = capped.text;
+            block.resultTruncated = capped.truncated || undefined;
+            block.resultLines = capped.lines;
+          } else {
+            block.result = "";
+          }
+          block.endedAt = at;
+        } else if (c.type === "text" && typeof c.text === "string" && c.text.trim()) {
+          blocks.push({ kind: "text", role: "user", text: c.text, at, key: "ut" + counter++ });
+        }
+      }
+    } else if (role === "user" && typeof content === "string" && content.trim()) {
+      blocks.push({ kind: "text", role: "user", text: content, at, key: "u" + counter++ });
     }
-  }
-
-  // `label`/`phase` come from the sibling meta file, when it is there.
-  try {
-    const meta = JSON.parse(
-      fs.readFileSync(path.join(transcriptDir, `agent-${agentId}.meta.json`), "utf8"),
-    );
-    if (typeof meta?.description === "string") {
-      label = meta.description;
-    }
-    if (typeof meta?.workflowPhase === "string") {
-      phase = meta.workflowPhase;
-    }
-  } catch {
-    /* the meta file is optional */
   }
 
   return {
-    agentId,
-    label,
-    phase,
-    startedAt,
-    endedAt,
     blocks,
     toolCounts: [...tools.entries()]
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count),
+    startedAt,
+    endedAt,
   };
 }
+
+/**
+ * Assemble the full model from a reader's records, with the block cap: past
+ * TRANSCRIPT_MAX_BLOCKS the oldest blocks give way to a note that says so —
+ * a panel that appends live would otherwise grow without bound.
+ */
+export function buildAgentTranscript(
+  reader: AgentTranscriptReader,
+  base: { agentId: string; label?: string; phase?: string },
+): AgentTranscript {
+  const built = buildTranscriptBlocks(reader.records);
+  let blocks = built.blocks;
+  const running =
+    reader.grew ||
+    blocks.some((b) => b.kind === "tool" && b.status === "running");
+  const dropped = Math.max(0, blocks.length - TRANSCRIPT_MAX_BLOCKS);
+  if (dropped > 0) {
+    blocks = blocks.slice(dropped);
+    blocks.unshift({
+      kind: "note",
+      text: `${dropped} earlier blocks omitted — showing the most recent part.`,
+      key: "cap",
+    });
+  }
+  return {
+    agentId: base.agentId,
+    label: base.label,
+    phase: base.phase,
+    startedAt: built.startedAt,
+    endedAt: built.endedAt,
+    running,
+    blocks,
+    toolCounts: built.toolCounts,
+  };
+}
+
+/**
+ * `label`/`phase` come from the sibling meta file, when it is there.
+ */
+export function readTranscriptMeta(
+  transcriptDir: string,
+  agentId: string,
+): { label?: string; phase?: string } {
+  try {
+    const meta = JSON.parse(
+      fs.readFileSync(path.join(transcriptDir, `agent-${agentId}.meta.json`), "utf8"),
+    );
+    return {
+      label: typeof meta?.description === "string" ? meta.description : undefined,
+      phase: typeof meta?.workflowPhase === "string" ? meta.workflowPhase : undefined,
+    };
+  } catch {
+    /* the meta file is optional */
+    return {};
+  }
+}
+
+
 
 interface JournalEntry {
   label: string;
