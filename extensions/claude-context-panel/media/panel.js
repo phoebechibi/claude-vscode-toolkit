@@ -1556,6 +1556,138 @@
     return c;
   }
 
+  // ---------- context menu ----------
+
+  /**
+   * One shared right-click menu for the panel's rows. A webview has no native
+   * menu API and the browser's own menu offers nothing useful here, so rows
+   * that want one build this instead. Only one is open at a time; a click
+   * outside it, Escape, a scroll or a resize dismisses it.
+   */
+  var menuEl = null;
+  // What had focus when the menu opened, restored only on Escape — a click
+  // dismissal moves focus to whatever was clicked, and must not fight it.
+  var menuReturnFocus = null;
+
+  function closeMenu() {
+    if (!menuEl) {
+      return;
+    }
+    menuEl.remove();
+    menuEl = null;
+    document.removeEventListener("click", onMenuDismiss);
+    window.removeEventListener("keydown", onMenuKey, true);
+    window.removeEventListener("scroll", closeMenu, true);
+    window.removeEventListener("resize", closeMenu);
+  }
+
+  /** Clicks land here only when they missed the menu; its items stop theirs. */
+  function onMenuDismiss() {
+    closeMenu();
+  }
+
+  function onMenuKey(e) {
+    if (!menuEl) {
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      var back = menuReturnFocus;
+      closeMenu();
+      if (back && back.isConnected) {
+        back.focus();
+      }
+      return;
+    }
+    // Arrows walk the items, Enter activates: the native menu's shape, for a
+    // row whose menu was opened from the keyboard instead of a pointer.
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      var items = menuEl.querySelectorAll(".ctx-item");
+      var at = Array.prototype.indexOf.call(items, document.activeElement);
+      var to = e.key === "ArrowDown" ? at + 1 : at - 1;
+      if (to < 0) {
+        to = items.length - 1;
+      }
+      if (to >= items.length) {
+        to = 0;
+      }
+      items[to].focus();
+    }
+  }
+
+  function showMenu(x, y, items) {
+    closeMenu();
+    menuEl = el("div", "ctx-menu");
+    items.forEach(function (it) {
+      var b = el("div", "ctx-item", it.label);
+      b.tabIndex = -1;
+      b.addEventListener("click", function (e) {
+        // Off the document dismiss listener: a menu item's click is its
+        // action, not a dismissal.
+        e.stopPropagation();
+        closeMenu();
+        it.run();
+      });
+      menuEl.appendChild(b);
+    });
+    document.body.appendChild(menuEl);
+    menuReturnFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    // Clamp inside the viewport — the sidebar can be narrower than the menu,
+    // so the menu is what has to give.
+    var r = menuEl.getBoundingClientRect();
+    menuEl.style.left =
+      Math.max(4, Math.min(x, window.innerWidth - r.width - 4)) + "px";
+    menuEl.style.top =
+      Math.max(4, Math.min(y, window.innerHeight - r.height - 4)) + "px";
+    document.addEventListener("click", onMenuDismiss);
+    window.addEventListener("keydown", onMenuKey, true);
+    window.addEventListener("scroll", closeMenu, true);
+    window.addEventListener("resize", closeMenu);
+    var first = menuEl.querySelector(".ctx-item");
+    if (first) {
+      first.focus();
+    }
+  }
+
+  /**
+   * Open a row's menu from a contextmenu event. A keyboard invocation
+   * (Shift+F10, the Menu key) reports no pointer, so the menu anchors to the
+   * row's own box the way a native menu does.
+   */
+  function openRowMenu(row, items, e) {
+    var x = e.clientX;
+    var y = e.clientY;
+    if (e.detail === 0 || (!x && !y)) {
+      var rc = row.getBoundingClientRect();
+      x = rc.left;
+      y = rc.bottom;
+    }
+    e.preventDefault();
+    showMenu(x, y, items);
+  }
+
+  /**
+   * The file-manager verb for this OS. The host's `revealFileInOS` command
+   * already picks the right surface (Finder, Explorer, the desktop's file
+   * manager); only the label is platform-specific, and the webview can read
+   * it straight off the browser.
+   */
+  function revealLabel() {
+    var p =
+      (navigator.userAgentData && navigator.userAgentData.platform) ||
+      navigator.platform ||
+      "";
+    if (/^Mac/i.test(p)) {
+      return "Reveal in Finder";
+    }
+    if (/^Win/i.test(p)) {
+      return "Reveal in File Explorer";
+    }
+    return "Reveal in File Manager";
+  }
+
   // ---------- memory ----------
 
   /**
@@ -1610,7 +1742,8 @@
    * One row per memory file: the relative path, when it was last written, and
    * a dot that is filled when this session actually loaded the file. Loaded
    * files come first from the host, so the eye lands on what is in context.
-   * Clicking opens the file; the row is focusable so the panel stays usable
+   * Clicking opens the file; right-click offers open, reveal in the OS file
+   * manager and delete. The row is focusable so the panel stays usable
    * without a pointer.
    */
   function renderMemory(body, files, memoryDir) {
@@ -1654,6 +1787,33 @@
           e.preventDefault();
           open();
         }
+      });
+      r.addEventListener("contextmenu", function (e) {
+        openRowMenu(r, [
+          { label: "Open", run: open },
+          {
+            label: revealLabel(),
+            run: function () {
+              api.postMessage({ type: "revealFile", path: m.path });
+            },
+          },
+          {
+            // The ellipsis says a dialog follows; the host asks once more
+            // before anything is touched on disk.
+            label: "Delete…",
+            run: function () {
+              if (
+                confirm(
+                  "Delete memory file '" +
+                    m.relative +
+                    "'?\n\nIt moves to the trash, so it can be restored from there.",
+                )
+              ) {
+                api.postMessage({ type: "deleteMemory", path: m.path });
+              }
+            },
+          },
+        ], e);
       });
       body.appendChild(r);
     });

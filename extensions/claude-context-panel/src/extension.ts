@@ -3134,6 +3134,26 @@ async function openFileInEditor(p: string): Promise<void> {
 }
 
 /**
+ * Reveal a file in the OS file manager, from the memory rows' context menu.
+ *
+ * VS Code's own `revealFileInOS` command picks the right surface per platform
+ * (Finder on macOS, Explorer on Windows, the desktop's file manager on Linux)
+ * and selects the file, so there is no per-OS shell-out here. Only the menu
+ * label differs, and that lives in the webview next to the menu itself.
+ */
+async function revealFileInFileManager(p: string): Promise<void> {
+  if (!p) {
+    return;
+  }
+  try {
+    await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(p));
+  } catch (e) {
+    logToChannel(`could not reveal ${p}: ${String(e)}`);
+    vscode.window.showErrorMessage(`Could not reveal ${p}`);
+  }
+}
+
+/**
  * Open one workflow agent's transcript in an editor panel.
  *
  * An agent's work does not fit a 280px sidebar: the prompt, every tool call
@@ -3326,12 +3346,16 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         void this.refresh();
       } else if (msg?.type === "openFile") {
         void openFileInEditor(String(msg.path || ""));
+      } else if (msg?.type === "revealFile") {
+        void revealFileInFileManager(String(msg.path || ""));
       } else if (msg?.type === "openAgent") {
         this.openAgentTranscript(String(msg.runId || ""), String(msg.agentId || ""));
       } else if (msg?.type === "openSubagent") {
         this.openSubagentTranscript(String(msg.agentId || ""));
       } else if (msg?.type === "killTask") {
         void this.killTask(String(msg.taskId || ""), String(msg.useId || ""));
+      } else if (msg?.type === "deleteMemory") {
+        void this.deleteMemoryFile(String(msg.path || ""));
       }
     });
 
@@ -3503,6 +3527,52 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
     }
     const dir = path.join(path.dirname(session.transcriptPath), session.sessionId, "subagents");
     AgentTranscriptPanel.openSubagent(this.context, sub, dir);
+  }
+
+  /**
+   * Delete a memory file, from the rows' context menu.
+   *
+   * Two confirmations by design: the webview's confirm() dialog is the first,
+   * this modal is the second, so a stray double-click on the menu cannot take
+   * a file you wrote. The target must also be a path the last snapshot listed
+   * — the webview never gets to name an arbitrary file (the same contract
+   * killTask uses to resolve tasks). The delete itself moves the file to the
+   * OS trash, so an accidental yes is recoverable; a trash that is
+   * unavailable (some Linux setups) is reported, never silently hardened
+   * into an unlink.
+   */
+  private async deleteMemoryFile(p: string): Promise<void> {
+    if (!p) {
+      return;
+    }
+    const entry = this.lastSnapshot?.memory?.find((m) => m.path === p);
+    if (!entry) {
+      logToChannel(`refusing to delete ${p}: not a memory file in the last snapshot`);
+      return;
+    }
+    const confirm = await vscode.window.showWarningMessage(
+      `Delete memory file "${entry.relative}"?`,
+      {
+        modal: true,
+        detail: `${entry.path}\n\nThe file moves to the trash, so it can be restored from there.`,
+      },
+      "Delete",
+    );
+    if (confirm !== "Delete") {
+      return;
+    }
+    try {
+      await vscode.workspace.fs.delete(vscode.Uri.file(entry.path), {
+        useTrash: true,
+      });
+    } catch (e) {
+      logToChannel(`could not trash ${entry.path}: ${String(e)}`);
+      vscode.window.showErrorMessage(
+        `Could not move ${entry.relative} to the trash.`,
+      );
+      return;
+    }
+    void this.refresh();
   }
 
   /** Force-stop a background shell task the user clicked stop on. */

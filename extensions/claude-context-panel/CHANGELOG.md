@@ -4,6 +4,19 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.0] - 2026-11-01
+
+### Added
+
+- **A context menu on the memory-file rows.** Right-clicking a row offers
+  Open, Reveal in the OS file manager (Reveal in Finder on macOS, Reveal in
+  File Explorer on Windows, Reveal in File Manager elsewhere — VS Code's own
+  `revealFileInOS` picks the surface) and Delete. Deleting asks twice — once
+  in the panel, once in a modal — and then moves the file to the trash, so an
+  accidental yes is recoverable; only a path the last snapshot listed can be
+  deleted. The menu also works from the keyboard (Shift+F10), closes on
+  Escape (returning focus to the row), click-away, scroll or resize.
+
 ## [0.30.0] - 2026-10-31
 
 ### Changed

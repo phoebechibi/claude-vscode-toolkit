@@ -714,4 +714,50 @@
   opacity: 1;
 }
 
+/* ---------- context menu ---------- */
+
+/* The rows' right-click menu, positioned fixed against the viewport (the
+   webview iframe is the whole page, so client coordinates are enough).
+   Native menu tokens so it reads as one of the workbench's menus; the shadow
+   and fallbacks are the editor hover-widget's, the closest thing a webview
+   gets when a theme leaves the menu tokens unset. */
+.ctx-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 140px;
+  padding: 4px 0;
+  background: var(
+    --vscode-menu-background,
+    var(--vscode-editorHoverWidget-background, #252526)
+  );
+  color: var(
+    --vscode-menu-foreground,
+    var(--vscode-editorHoverWidget-foreground, #ddd)
+  );
+  border: 1px solid
+    var(--vscode-menu-border, var(--vscode-editorHoverWidget-border, #454545));
+  border-radius: 5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  font-size: var(--vscode-font-size, 12px);
+}
+
+.ctx-item {
+  padding: 3px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ctx-item:hover,
+.ctx-item:focus {
+  background: var(
+    --vscode-menu-selectionBackground,
+    var(--vscode-list-hoverBackground, rgba(255, 255, 255, 0.08))
+  );
+  color: var(
+    --vscode-menu-selectionForeground,
+    var(--vscode-list-hoverForeground, inherit)
+  );
+  outline: none;
+}
+
 /* ---------- warnings ---------- */
