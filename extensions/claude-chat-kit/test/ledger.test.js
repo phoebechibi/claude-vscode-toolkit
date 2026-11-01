@@ -110,6 +110,17 @@ function feed(lines) {
   check('newest rows survive the drop', st.rows[st.rows.length - 1].text === `p${L.ROW_CAP + 4}`);
 }
 
+// subagent transcripts: sidechain records are skipped in main sessions but
+// kept when the reader is pointed at a subagent file
+{
+  const side = rec({ type: 'user', isSidechain: true, origin: { kind: 'human' }, timestamp: '2026-10-01T10:00:00Z', message: { content: [{ type: 'text', text: 'the task prompt' }] } });
+  const mainSt = feed([side]);
+  check('main session skips sidechain records', mainSt.rows.length === 0);
+  const subSt = L.createLedgerState(true);
+  L.applyRecord(subSt, JSON.parse(side), 0, 10);
+  check('subagent reader keeps sidechain records', subSt.rows.length === 1 && subSt.rows[0].text === 'the task prompt');
+}
+
 // ---- reader ----------------------------------------------------------------
 
 (async () => {
@@ -180,6 +191,29 @@ function feed(lines) {
   check('title from the summary record', list[1].title === 'Older one');
   check('title from the first prompt when no summary', list[2].title === 'oldest prompt');
   check('unknown workspace lists nothing', L.listSessions('/Users/nobody/nowhere').length === 0);
+
+  // ---- subagent transcripts ------------------------------------------------
+  const sid = 'aaaaaaaa-0000-0000-0000-000000000001';
+  const subDir = path.join(projectDir, sid, 'subagents');
+  fs.mkdirSync(subDir, { recursive: true });
+  const agentFile = path.join(subDir, 'agent-abc123.jsonl');
+  fs.writeFileSync(agentFile, [
+    rec({ type: 'user', isSidechain: true, agentId: 'abc123', timestamp: '2026-10-01T11:01:00Z',
+      message: { content: 'Review the uncommitted changes strictly' } }),
+    rec({ type: 'assistant', isSidechain: true, agentId: 'abc123', timestamp: '2026-10-01T11:01:30Z',
+      message: { content: [{ type: 'text', text: 'done' }] } }),
+  ].join('\n') + '\n');
+  const runs = L.listSubagents(file);
+  check('subagent run listed with prompt title', runs.length === 1 && runs[0].id === 'abc123' && runs[0].title.includes('Review the uncommitted'));
+  check('subagent run carries its first timestamp', runs[0].ts === '2026-10-01T11:01:00Z');
+  const near = L.subagentsForCall(runs, '2026-10-01T11:00:30Z');
+  const far = L.subagentsForCall(runs, '2026-10-01T12:00:00Z');
+  check('call window matches runs started just after it', near.length === 1);
+  check('call window excludes unrelated calls', far.length === 0);
+  check('no subagents dir lists nothing', L.listSubagents(path.join(projectDir, 'aaaaaaaa-0000-0000-0000-000000000002.jsonl')).length === 0);
+  const agentLedger = new L.SessionLedger(agentFile, true);
+  const agentSnap = await agentLedger.load();
+  check('subagent transcript projects its own rows', agentSnap.rows.length === 2 && agentSnap.rows[0].kind === 'user');
 
   // ---- detail reader -------------------------------------------------------
   const full = await ledger.load();

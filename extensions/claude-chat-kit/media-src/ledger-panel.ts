@@ -1,4 +1,4 @@
-// Webview renderer for the Session History panel: a fixed-line ledger of one
+// Webview renderer for the Trajectory panel: a fixed-line ledger of one
 // Claude Code session, one row per event, grouped into turns. Hand-written
 // DOM like every webview in this repo — no framework.
 //
@@ -11,6 +11,30 @@
 // cc-haha's trajectory view: spans are bucketed so the DOM stays bounded,
 // failures keep full-height red marks, and a click jumps to the row. A toggle
 // widens slow calls by duration instead of giving every row equal width.
+// Task subagent transcripts stack on top of the session source with a Back
+// entry, mirroring cc-haha's agent drill-down.
+
+import hljs from "highlight.js/lib/core";
+import bash from "highlight.js/lib/languages/bash";
+import diff from "highlight.js/lib/languages/diff";
+import json from "highlight.js/lib/languages/json";
+import markdown from "highlight.js/lib/languages/markdown";
+import python from "highlight.js/lib/languages/python";
+import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
+
+hljs.registerLanguage("typescript", typescript);
+hljs.registerLanguage("javascript", typescript);
+hljs.registerLanguage("json", json);
+hljs.registerLanguage("bash", bash);
+hljs.registerLanguage("shell", bash);
+hljs.registerLanguage("python", python);
+hljs.registerLanguage("xml", xml);
+hljs.registerLanguage("html", xml);
+hljs.registerLanguage("yaml", yaml);
+hljs.registerLanguage("markdown", markdown);
+hljs.registerLanguage("diff", diff);
 
 interface LedgerRow {
   kind: "user" | "context" | "assistant" | "tool" | "compact";
@@ -50,11 +74,28 @@ interface SessionSummary {
   title: string;
 }
 
+interface SubagentRun {
+  id: string;
+  file: string;
+  ts?: string;
+  title: string;
+  size: number;
+  mtime: number;
+}
+
 type InMsg =
-  | { type: "sessions"; list: SessionSummary[]; currentId: string | null; dir: string }
-  | { type: "reset"; rows: LedgerRow[]; totals: Totals; truncated: boolean; totalRows: number }
+  | {
+      type: "sessions";
+      list: SessionSummary[];
+      currentId: string | null;
+      dir: string;
+      depth: number;
+      parentLabel: string | null;
+    }
+  | { type: "reset"; rows: LedgerRow[]; totals: Totals; truncated: boolean; totalRows: number; label: string }
   | { type: "delta"; from: number; rows: LedgerRow[]; totals: Totals }
-  | { type: "detail"; byteStart: number; byteEnd: number; text: string; raw: string }
+  | { type: "subagents"; list: SubagentRun[] }
+  | { type: "detail"; byteStart: number; byteEnd: number; detail: RowDetail }
   | { type: "error"; message: string };
 
 const vsCode = acquireVsCodeApi();
@@ -70,6 +111,9 @@ let totalRows = 0;
 let sessions: SessionSummary[] = [];
 let currentId: string | null = null;
 let dir = "";
+let sourceDepth = 1;
+let parentLabel: string | null = null;
+let subagents: SubagentRun[] = [];
 let hideTools = false;
 let durationMode = false;
 let foldedAll = false;
@@ -85,6 +129,12 @@ function emptyTotals(): Totals {
 
 const bar = document.createElement("header");
 bar.className = "bar";
+
+const backBtn = mkBtn("←", "Back", "Back to the parent transcript");
+backBtn.addEventListener("click", () => {
+  vsCode.postMessage({ type: "back" });
+});
+backBtn.style.display = "none";
 
 const sessionSelect = document.createElement("select");
 sessionSelect.className = "sessions";
@@ -153,7 +203,7 @@ search.addEventListener("keydown", (ev) => {
   }
 });
 
-bar.append(sessionSelect, refreshBtn, hideToolsToggle, durBtn, foldBtn, searchWrap);
+bar.append(backBtn, sessionSelect, refreshBtn, hideToolsToggle, durBtn, foldBtn, searchWrap);
 
 /** A toolbar button: a glyph plus a text label (the label hides when narrow). */
 function mkBtn(glyph: string, label: string, title: string): HTMLButtonElement {
@@ -699,28 +749,6 @@ function nextMatch(dir: number): void {
   selectRow(rows[i], next.el);
 }
 
-function selectRow(r: LedgerRow, el: HTMLElement): void {
-  for (const n of list.querySelectorAll(".row.selected")) n.classList.remove("selected");
-  el.classList.add("selected");
-  selected = { byteStart: r.byteStart, byteEnd: r.byteEnd };
-  detail.classList.add("open");
-  const t =
-    r.kind === "tool"
-      ? `Tool — ${r.toolName ?? "tool"}`
-      : r.kind === "assistant"
-        ? "Assistant response"
-        : r.kind === "user"
-          ? "User prompt"
-          : r.kind === "compact"
-            ? "Compaction"
-            : "Context";
-  detailTitle.textContent = `${t}${r.ts ? ` · ${fmtTime(r.ts)}` : ""}`;
-  readableBody.textContent = "Loading…";
-  rawBody.textContent = "";
-  showDetailTab("readable");
-  vsCode.postMessage({ type: "detail", byteStart: r.byteStart, byteEnd: r.byteEnd });
-}
-
 function emptyState(title: string, sub?: string): void {
   const el = document.createElement("div");
   el.className = "empty";
@@ -796,6 +824,44 @@ detailBody.className = "detail-body";
 detail.append(detailHead, detailBody);
 list.after(detail);
 
+// Drag the pane's left edge to resize (side-by-side mode only; the drawer
+// covers the list). Double-click resets. The width survives reloads via the
+// webview state store.
+const savedState = vsCode.getState() as { detailWidth?: number } | undefined;
+let detailWidth = Math.min(Math.max(savedState?.detailWidth ?? 420, 260), 640);
+const resize = document.createElement("div");
+resize.className = "rsz";
+resize.title = "Drag to resize; double-click resets";
+resize.setAttribute("role", "separator");
+resize.setAttribute("aria-orientation", "vertical");
+detail.append(resize);
+function applyDetailWidth(): void {
+  detail.style.setProperty("--detail-w", `${detailWidth}px`);
+}
+applyDetailWidth();
+resize.addEventListener("pointerdown", (ev) => {
+  ev.preventDefault();
+  resize.setPointerCapture(ev.pointerId);
+  const startX = ev.clientX;
+  const startW = detailWidth;
+  const onMove = (mv: PointerEvent) => {
+    detailWidth = Math.min(Math.max(startW + startX - mv.clientX, 260), 900);
+    applyDetailWidth();
+  };
+  const onUp = () => {
+    resize.removeEventListener("pointermove", onMove);
+    resize.removeEventListener("pointerup", onUp);
+    vsCode.setState({ detailWidth });
+  };
+  resize.addEventListener("pointermove", onMove);
+  resize.addEventListener("pointerup", onUp);
+});
+resize.addEventListener("dblclick", () => {
+  detailWidth = 420;
+  applyDetailWidth();
+  vsCode.setState({ detailWidth });
+});
+
 let currentRow: LedgerRow | null = null;
 let currentDetail: RowDetail | null = null;
 let detailLoading = false;
@@ -835,6 +901,166 @@ function metaList(items: HTMLElement[]): HTMLElement {
 
 function emptyNote(text: string): HTMLElement {
   return el("div", "detail-empty", text);
+}
+
+// ---- markdown ----------------------------------------------------------------
+
+// A small, safe markdown renderer for previews: fenced code via highlight.js,
+// headings, lists, quotes, and a conservative inline pass (code, bold, italics,
+// links). Text always lands as text nodes — nothing is ever assigned to
+// innerHTML — so transcript content cannot inject markup. Links open through
+// the host (vscode.env.openExternal), never from inside the webview.
+
+const MD_INLINE_RE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+
+function mdInline(target: HTMLElement, text: string): void {
+  let pos = 0;
+  for (const m of text.matchAll(MD_INLINE_RE)) {
+    const at = m.index ?? 0;
+    if (at > pos) target.append(text.slice(pos, at));
+    const tok = m[0];
+    if (tok.startsWith("`")) {
+      const c = el("code", "md-code", tok.slice(1, -1));
+      target.append(c);
+    } else if (tok.startsWith("**")) {
+      target.append(el("strong", undefined, tok.slice(2, -2)));
+    } else if (tok.startsWith("*")) {
+      target.append(el("em", undefined, tok.slice(1, -1)));
+    } else {
+      const label = tok.slice(1, tok.indexOf("]"));
+      const href = tok.slice(tok.indexOf("](") + 2, -1);
+      const a = el("a", "md-link", label);
+      a.title = href;
+      a.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        vsCode.postMessage({ type: "openUrl", url: href });
+      });
+      target.append(a);
+    }
+    pos = at + tok.length;
+  }
+  if (pos < text.length) target.append(text.slice(pos));
+}
+
+function mdInlineLine(par: HTMLElement, text: string): void {
+  mdInline(par, text);
+}
+
+function mdBlock(out: HTMLElement, lines: string[]): void {
+  const first = lines[0] ?? "";
+  const heading = /^(#{1,4})\s+(.*)$/.exec(first);
+  if (heading) {
+    out.append(el(`h${heading[1].length}`, `md-h md-h${heading[1].length}`, heading[2]));
+    if (lines.length > 1) mdBlock(out, lines.slice(1));
+    return;
+  }
+  // Paragraphs interleave with list runs, so walk the lines: consecutive
+  // bullets/numbers become lists, everything else accumulates into one
+  // paragraph.
+  const BULLET = /^\s*[-*]\s+/;
+  const NUMBERED = /^\s*\d+[.)]\s+/;
+  let textRun: string[] = [];
+  const flushText = (): void => {
+    if (!textRun.length) return;
+    const p = el("p", "md-p");
+    textRun.forEach((l, i) => {
+      if (i) p.append(document.createTextNode(" "));
+      mdInlineLine(p, l);
+    });
+    out.append(p);
+    textRun = [];
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    if (BULLET.test(line)) {
+      flushText();
+      const ul = el("ul", "md-ul");
+      while (i < lines.length && BULLET.test(lines[i])) {
+        const li = el("li", "md-li");
+        mdInlineLine(li, lines[i].replace(BULLET, ""));
+        ul.append(li);
+        i++;
+      }
+      out.append(ul);
+      i--;
+      continue;
+    }
+    if (NUMBERED.test(line)) {
+      flushText();
+      const ol = el("ol", "md-ol");
+      while (i < lines.length && NUMBERED.test(lines[i])) {
+        const li = el("li", "md-li");
+        mdInlineLine(li, lines[i].replace(NUMBERED, ""));
+        ol.append(li);
+        i++;
+      }
+      out.append(ol);
+      i--;
+      continue;
+    }
+    if (line.startsWith(">")) {
+      flushText();
+      const q = el("blockquote", "md-quote");
+      mdInlineLine(q, line.replace(/^>\s?/, ""));
+      out.append(q);
+      continue;
+    }
+    textRun.push(line);
+  }
+  flushText();
+}
+
+function renderMarkdown(src: string): HTMLElement {
+  const out = el("div", "md");
+  const segments = src.split(/```/);
+  // Even segments are prose; odd ones are fenced code (first line = language).
+  segments.forEach((seg, i) => {
+    if (i % 2 === 1) {
+      const nl = seg.indexOf("\n");
+      const lang = (nl >= 0 ? seg.slice(0, nl) : "").trim().toLowerCase();
+      const code = nl >= 0 ? seg.slice(nl + 1) : seg;
+      const pre = el("pre", "detail-pre md-pre");
+      const codeEl = document.createElement("code");
+      try {
+        codeEl.innerHTML = hljs.highlight(code.replace(/\n$/, ""), { language: lang || "plaintext" }).value;
+      } catch {
+        codeEl.textContent = code.replace(/\n$/, "");
+      }
+      pre.append(codeEl);
+      out.append(pre);
+      return;
+    }
+    let para: string[] = [];
+    for (const line of seg.split("\n")) {
+      if (!line.trim()) {
+        if (para.length) {
+          mdBlock(out, para);
+          para = [];
+        }
+        continue;
+      }
+      para.push(line);
+    }
+    if (para.length) mdBlock(out, para);
+  });
+  return out;
+}
+
+/** Subagent runs plausibly spawned by one tool call, newest first. */
+function subagentsForCall(r: LedgerRow): SubagentRun[] {
+  if (!r.ts) return [];
+  const ms = Date.parse(r.ts);
+  if (!Number.isFinite(ms)) return [];
+  const from = ms - 5000;
+  const to = ms + 15 * 60_000;
+  return subagents
+    .filter((s) => {
+      if (s.ts === undefined) return false;
+      const t = Date.parse(s.ts);
+      return Number.isFinite(t) && t >= from && t <= to;
+    })
+    .sort((a, b) => Date.parse(b.ts ?? "") - Date.parse(a.ts ?? ""));
 }
 
 function renderTabs(): void {
@@ -908,10 +1134,36 @@ function renderDetailBody(): void {
       if (d.toolResult !== undefined) {
         detailBody.append(detailSection("Result", el("pre", "detail-pre", d.toolResult || "(empty result)"), 4000));
       }
+      // Task calls may have spawned subagent transcripts; offer the drill-in.
+      const runs = subagentsForCall(r);
+      if (runs.length) {
+        const sec = detailSection(`Subagent runs (${runs.length})`, el("div", "tool-chips"));
+        const chips = sec.querySelector(".tool-chips") as HTMLElement;
+        for (const run of runs) {
+          const b = mkTextBtn(run.title || `subagent ${run.id.slice(0, 8)}`, `Open this subagent's trajectory`);
+          b.classList.add("tool-chip", "subagent-chip");
+          b.addEventListener("click", () => {
+            vsCode.postMessage({ type: "openSubagent", file: run.file, label: `subagent ${run.id.slice(0, 8)}` });
+          });
+          chips.append(b);
+        }
+        detailBody.append(sec);
+      }
     } else if (d.preview) {
-      detailBody.append(detailSection("Preview", el("div", "preview-text", d.preview), 4000));
+      const md = renderMarkdown(d.preview);
+      if (md.textContent && md.textContent.length > 4000) {
+        detailBody.append(detailSection("Preview", renderMarkdown(d.preview.slice(0, 4000) + "…")));
+      } else {
+        detailBody.append(detailSection("Preview", md));
+      }
     } else if (r.kind === "assistant" && r.toolCallsOnly) {
       detailBody.append(emptyNote("This response only issued tool calls — see the tool rows below."));
+    }
+    if (r.kind === "user" || r.kind === "assistant" || r.kind === "tool") {
+      const reveal = mkTextBtn("Reveal in chat", "Bring the Claude Code panel to the front");
+      reveal.classList.add("reveal-btn");
+      reveal.addEventListener("click", () => vsCode.postMessage({ type: "reveal" }));
+      detailBody.append(reveal);
     }
     if (d.truncated) detailBody.append(el("div", "detail-notice", "Oversized record: some bodies were truncated."));
     return;
@@ -943,11 +1195,11 @@ function renderDetailBody(): void {
     const box = el("details", "thinking-box");
     box.open = !d.preview;
     box.append(el("summary", "thinking-summary", "Thinking"));
-    box.append(el("div", "preview-text thinking-text", d.thinking));
+    box.append(renderMarkdown(d.thinking));
     detailBody.append(box);
   }
   if (d.preview) {
-    detailBody.append(el("div", "preview-text", d.preview));
+    detailBody.append(renderMarkdown(d.preview.length > 4000 ? d.preview.slice(0, 4000) + "…" : d.preview));
   } else if (r.kind !== "assistant" || !d.thinking) {
     detailBody.append(emptyNote("Nothing to show."));
   }
@@ -1027,10 +1279,17 @@ window.addEventListener("message", (ev: MessageEvent<InMsg>) => {
     sessions = msg.list;
     currentId = msg.currentId;
     dir = msg.dir;
+    sourceDepth = msg.depth;
+    parentLabel = msg.parentLabel;
+    backBtn.style.display = sourceDepth > 1 ? "" : "none";
+    backBtn.title = parentLabel ? `Back to ${parentLabel}` : "Back";
+    sessionSelect.disabled = sessions.length === 0;
     renderSessions();
     if (!sessions.length) {
       emptyState("No Claude Code sessions found for this workspace", `Looked in ${dir}`);
     }
+  } else if (msg.type === "subagents") {
+    subagents = msg.list;
   } else if (msg.type === "reset") {
     rows.length = 0;
     rows.push(...msg.rows);
@@ -1040,7 +1299,10 @@ window.addEventListener("message", (ev: MessageEvent<InMsg>) => {
     if (!msg.totalRows && !sessions.length) {
       emptyState("No Claude Code sessions found for this workspace", `Looked in ${dir}`);
     } else if (!msg.totalRows) {
-      emptyState("This session has no rows yet", "Send a prompt in the Claude Code panel; the ledger fills as the session runs.");
+      emptyState(
+        msg.label ? `${msg.label} has no rows yet` : "This transcript has no rows yet",
+        sourceDepth > 1 ? "" : "Send a prompt in the Claude Code panel; the ledger fills as the session runs.",
+      );
     } else {
       renderAll();
       list.scrollTop = list.scrollHeight;

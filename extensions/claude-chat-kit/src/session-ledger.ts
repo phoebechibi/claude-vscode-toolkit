@@ -201,6 +201,8 @@ export interface LedgerState {
   totals: LedgerTotals;
   sessionId?: string;
   turn: number;
+  /** Subagent transcripts mark every record sidechain; the drill-down keeps them. */
+  includeSidechain: boolean;
   /** tool_use_id -> row, so a later tool_result can complete it. */
   pendingTools: Map<string, LedgerRow>;
   /** Streamed assistant records share one requestRef; the last row per ref. */
@@ -211,7 +213,7 @@ export interface LedgerState {
   prevTsMs: number | null;
 }
 
-export function createLedgerState(): LedgerState {
+export function createLedgerState(includeSidechain = false): LedgerState {
   return {
     rows: [],
     totalRows: 0,
@@ -229,6 +231,7 @@ export function createLedgerState(): LedgerState {
       cacheWrite: 0,
     },
     turn: 0,
+    includeSidechain,
     pendingTools: new Map(),
     lastAsstRef: null,
     lastAsstRow: null,
@@ -283,10 +286,12 @@ const INJECTION_RE = /^(<command-name>|<command-message>|<local-command-|\[Reque
  * A real user prompt: not a tool result, not harness-injected. Newer records
  * say `origin.kind === "human"`; older ones carry no origin, so a text-only
  * user record that does not start with a known injection marker stands in.
+ * Subagent transcripts mark every record sidechain, so the drill-down passes
+ * `allowSidechain`.
  */
-function isRealPrompt(o: any): boolean {
+function isRealPrompt(o: any, allowSidechain = false): boolean {
   if (o?.type !== "user") return false;
-  if (o.isSidechain || o.isMeta || o.isCompactSummary || o.isVisibleInTranscriptOnly) return false;
+  if ((o.isSidechain && !allowSidechain) || o.isMeta || o.isCompactSummary || o.isVisibleInTranscriptOnly) return false;
   if (blocksOf(o).some((b) => b?.type === "tool_result")) return false;
   if (o.origin && o.origin.kind !== "human") return false;
   const t = textOfUser(o).trimStart();
@@ -356,7 +361,7 @@ export function applyRecord(
   const ms = tsMs(o);
 
   if (type === "user") {
-    if (o.isSidechain || o.isCompactSummary || o.isVisibleInTranscriptOnly) return;
+    if ((o.isSidechain && !st.includeSidechain) || o.isCompactSummary || o.isVisibleInTranscriptOnly) return;
     const blocks = blocksOf(o);
     const results = blocks.filter((b) => b?.type === "tool_result");
     if (results.length) {
@@ -385,7 +390,7 @@ export function applyRecord(
       });
       return;
     }
-    if (isRealPrompt(o)) {
+    if (isRealPrompt(o, st.includeSidechain)) {
       st.turn++;
       st.totals.turns++;
       st.lastAsstRef = null;
@@ -415,7 +420,7 @@ export function applyRecord(
   }
 
   if (type === "assistant") {
-    if (o.isSidechain || o.isCompactSummary || o.isVisibleInTranscriptOnly) return;
+    if ((o.isSidechain && !st.includeSidechain) || o.isCompactSummary || o.isVisibleInTranscriptOnly) return;
     const blocks = blocksOf(o);
     if (!blocks.length) return;
     const msg = o.message ?? {};
@@ -571,14 +576,19 @@ export function snapshotOf(st: LedgerState, sizeBytes: number): LedgerSnapshot {
  * also answer a full reset, because ordinals shift.
  */
 export class SessionLedger {
-  private st = createLedgerState();
+  private st: LedgerState;
   private offset = 0;
   private remainder = "";
 
-  constructor(private readonly file: string) {}
+  constructor(
+    private readonly file: string,
+    includeSidechain = false,
+  ) {
+    this.st = createLedgerState(includeSidechain);
+  }
 
   async load(): Promise<LedgerSnapshot> {
-    this.st = createLedgerState();
+    this.st = createLedgerState(this.st.includeSidechain);
     this.offset = 0;
     this.remainder = "";
     const size = await this.readFrom(0);
@@ -681,6 +691,103 @@ export class SessionLedger {
     }
     applyRecord(this.st, parsed, byteStart, Math.max(byteEnd, byteStart + 1));
   }
+}
+
+// ---- subagent transcripts --------------------------------------------------
+
+/** One Task subagent's transcript beside a session file. */
+export interface SubagentRun {
+  id: string;
+  file: string;
+  /** Timestamp of the first record — the moment the task was issued. */
+  ts?: string;
+  /** The Task prompt's head, as the label. */
+  title: string;
+  size: number;
+  mtime: number;
+}
+
+/**
+ * List `<sessionDir>/subagents/agent-*.jsonl`, newest first, each labelled by
+ * the first user record (the Task prompt). Bounded: only the head of each
+ * file is read. Agent transcripts mark every record sidechain, so a drill-in
+ * reads them with `includeSidechain`.
+ */
+export function listSubagents(sessionFile: string, limit = 30): SubagentRun[] {
+  const sessionId = path.basename(sessionFile, ".jsonl");
+  const dir = path.join(path.dirname(sessionFile), sessionId, "subagents");
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const out: SubagentRun[] = [];
+  for (const name of names) {
+    if (!name.startsWith("agent-") || !name.endsWith(".jsonl")) continue;
+    const file = path.join(dir, name);
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(file);
+    } catch {
+      continue;
+    }
+    if (!st.isFile()) continue;
+    const id = name.slice(6, -6);
+    const run: SubagentRun = { id, file, title: "", size: st.size, mtime: st.mtimeMs };
+    // Head read: the Task prompt is the first user record.
+    try {
+      const fd = fs.openSync(file, "r");
+      try {
+        const buf = Buffer.alloc(32 * 1024);
+        const read = fs.readSync(fd, buf, 0, buf.length, 0);
+        for (const line of buf.toString("utf8", 0, read).split("\n")) {
+          if (!line.trim()) continue;
+          let o: any;
+          try {
+            o = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (run.ts === undefined && typeof o.timestamp === "string") run.ts = o.timestamp;
+          if (o?.type === "user" && !run.title) {
+            const c = o.message?.content;
+            const t = typeof c === "string" ? c : textOfBlocks(Array.isArray(c) ? c : []);
+            const clean = singleLine(t);
+            if (clean && !clean.startsWith("<system-reminder")) {
+              run.title = cut(clean, 80);
+              break;
+            }
+          }
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch {
+      continue;
+    }
+    out.push(run);
+  }
+  out.sort((a, b) => b.mtime - a.mtime);
+  return out.slice(0, Math.max(1, limit));
+}
+
+/**
+ * The subagent runs plausibly spawned by one tool call: runs that started
+ * within the window after the call's timestamp. Window keeps the match honest
+ * without needing the next row's timestamp.
+ */
+export function subagentsForCall(runs: SubagentRun[], callTs: string | undefined): SubagentRun[] {
+  if (!callTs) return [];
+  const callMs = Date.parse(callTs);
+  if (!Number.isFinite(callMs)) return [];
+  const from = callMs - 5000;
+  const to = callMs + 15 * 60_000;
+  return runs.filter((r) => {
+    if (r.ts === undefined) return false;
+    const ms = Date.parse(r.ts);
+    return Number.isFinite(ms) && ms >= from && ms <= to;
+  });
 }
 
 // ---- detail ----------------------------------------------------------------

@@ -7,7 +7,9 @@ import {
   RowDetail,
   SessionLedger,
   SessionSummary,
+  SubagentRun,
   listSessions,
+  listSubagents,
   projectDirFor,
   readRowDetail,
 } from "./session-ledger";
@@ -18,13 +20,25 @@ import {
 //
 // Live like the context-panel's transcript reader: a 1s poll reads only the
 // bytes appended to the transcript, and the webview hears about what changed.
+//
+// Sources form a stack: depth 1 is the workspace session; drilling into a
+// Task subagent pushes its transcript (sidechain records included) and the
+// toolbar grows a Back entry. No patch of the official chat webview is
+// involved anywhere — see the README note on what "Reveal in chat" does.
 
-const VIEW_TYPE = "claudeSessionHistory";
+const VIEW_TYPE = "claudeSessionTrajectory";
 const POLL_MS = 1000;
 const SESSIONS_REFRESH_MS = 5000;
 
 type OutMsg =
-  | { type: "sessions"; list: SessionSummary[]; currentId: string | null; dir: string }
+  | {
+      type: "sessions";
+      list: SessionSummary[];
+      currentId: string | null;
+      dir: string;
+      depth: number;
+      parentLabel: string | null;
+    }
   | {
       type: "reset";
       rows: LedgerRow[];
@@ -32,18 +46,29 @@ type OutMsg =
       sessionId?: string;
       truncated: boolean;
       totalRows: number;
+      label: string;
     }
   | { type: "delta"; from: number; rows: LedgerRow[]; totals: LedgerTotals }
+  | { type: "subagents"; list: SubagentRun[] }
   | { type: "detail"; byteStart: number; byteEnd: number; detail: RowDetail }
   | { type: "error"; message: string };
+
+interface Source {
+  file: string;
+  /** Toolbar label; the session title or "subagent <id>". */
+  label: string;
+  /** Session id for the dropdown, only on depth 1. */
+  id?: string;
+}
 
 interface Live {
   key: string;
   cwd: string;
   panel: vscode.WebviewPanel;
-  file: string | null;
+  /** Source stack; depth 1 is the picked session, deeper are subagents. */
+  stack: Source[];
   ledger: SessionLedger | null;
-  currentId: string | null;
+  subagents: SubagentRun[];
   timer: ReturnType<typeof setInterval> | null;
   sessionsTimer: ReturnType<typeof setInterval> | null;
   disposed: boolean;
@@ -52,15 +77,15 @@ interface Live {
 
 const live = new Map<string, Live>();
 
-/** Open (or reveal) the ledger panel for a workspace folder. */
-export function openSessionHistory(
+/** Open (or reveal) the trajectory panel for a workspace folder. */
+export function openTrajectoryPanel(
   context: vscode.ExtensionContext,
   log: (msg: string) => void,
   folder: vscode.WorkspaceFolder | undefined,
 ): void {
   if (!folder) {
     void vscode.window.showInformationMessage(
-      "Chat Kit: open a file in the workspace whose Claude Code history you want to see.",
+      "Chat Kit: open a file in the workspace whose Claude Code trajectory you want to see.",
     );
     return;
   }
@@ -81,9 +106,9 @@ export function openSessionHistory(
     key,
     cwd: key,
     panel,
-    file: null,
+    stack: [],
     ledger: null,
-    currentId: null,
+    subagents: [],
     timer: null,
     sessionsTimer: null,
     disposed: false,
@@ -120,7 +145,7 @@ export function openSessionHistory(
   // Post now and again on `ready`: the script loads from a separate file, so a
   // single immediate postMessage can arrive before its listener is attached.
   panel.webview.onDidReceiveMessage(
-    (msg: { type?: string; id?: string; byteStart?: number; byteEnd?: number }) => {
+    (msg: { type?: string; id?: string; file?: string; label?: string; url?: string; byteStart?: number; byteEnd?: number }) => {
       if (msg?.type === "ready") {
         void postSessions(state);
         void reloadSession(state, null);
@@ -128,22 +153,30 @@ export function openSessionHistory(
         void reloadSession(state, msg.id);
       } else if (msg?.type === "refresh") {
         void postSessions(state);
-        void reloadSession(state, state.currentId);
+        void reloadSession(state, state.stack[0]?.id ?? null);
+      } else if (msg?.type === "back") {
+        void backOut(state);
+      } else if (msg?.type === "openSubagent" && typeof msg.file === "string") {
+        void openSubagent(state, msg.file, typeof msg.label === "string" ? msg.label : "");
+      } else if (msg?.type === "reveal") {
+        void revealChatTab();
+      } else if (msg?.type === "openUrl" && typeof msg.url === "string") {
+        void openExternalUrl(msg.url);
       } else if (
         msg?.type === "detail" &&
         typeof msg.byteStart === "number" &&
         typeof msg.byteEnd === "number" &&
-        state.file
+        state.stack.length
       ) {
         const start = msg.byteStart;
         const end = msg.byteEnd;
-        void readRowDetail(state.file, start, end)
+        void readRowDetail(top(state).file, start, end)
           .then((detail) => {
             if (!state.disposed) {
               void state.panel.webview.postMessage({ type: "detail", byteStart: start, byteEnd: end, detail });
             }
           })
-          .catch((e) => log(`session history detail failed: ${(e as Error).message}`));
+          .catch((e) => log(`trajectory detail failed: ${(e as Error).message}`));
       }
     },
   );
@@ -152,24 +185,53 @@ export function openSessionHistory(
   state.sessionsTimer = setInterval(() => void postSessions(state), SESSIONS_REFRESH_MS);
   void postSessions(state);
   void reloadSession(state, null);
-  log(`session history opened for ${key}`);
+  log(`trajectory panel opened for ${key}`);
 }
 
-/** Switch the panel to a session file (or the newest when id is null). */
+function top(state: Live): Source {
+  return state.stack[state.stack.length - 1];
+}
+
+/** Switch to a session file (or the newest when id is null); resets the stack. */
 async function reloadSession(state: Live, id: string | null): Promise<void> {
   if (state.disposed) return;
   const sessions = listSessions(state.cwd);
   const pick = id ? sessions.find((s) => s.id === id) : sessions[0];
   if (!pick) {
-    state.file = null;
+    state.stack = [];
     state.ledger = null;
-    state.currentId = null;
-    post(state, { type: "reset", rows: [], totals: emptyTotals(), truncated: false, totalRows: 0 });
+    state.subagents = [];
+    post(state, { type: "reset", rows: [], totals: emptyTotals(), truncated: false, totalRows: 0, label: "" });
     return;
   }
-  state.file = pick.file;
-  state.currentId = pick.id;
-  state.ledger = new SessionLedger(pick.file);
+  state.stack = [{ file: pick.file, label: pick.title, id: pick.id }];
+  await loadTop(state);
+  state.subagents = listSubagents(pick.file);
+  post(state, { type: "subagents", list: state.subagents });
+}
+
+async function openSubagent(state: Live, file: string, label: string): Promise<void> {
+  if (state.disposed || !state.stack.length) return;
+  // The dropdown owns depth 1; subagents always stack on top of it.
+  state.stack.push({ file, label: label || `subagent ${path.basename(file, ".jsonl").slice(0, 8)}` });
+  await loadTop(state);
+  post(state, { type: "subagents", list: [] });
+}
+
+async function backOut(state: Live): Promise<void> {
+  if (state.disposed || state.stack.length <= 1) return;
+  state.stack.pop();
+  await loadTop(state);
+  if (state.stack.length === 1) {
+    state.subagents = listSubagents(top(state).file);
+  }
+  post(state, { type: "subagents", list: state.stack.length === 1 ? state.subagents : [] });
+}
+
+/** Rebuild the reader for the top of the stack and answer a full reset. */
+async function loadTop(state: Live): Promise<void> {
+  const src = top(state);
+  state.ledger = new SessionLedger(src.file, state.stack.length > 1);
   await poll(state, true);
 }
 
@@ -186,6 +248,7 @@ async function poll(state: Live, force = false): Promise<void> {
       ? toResetDelta(await state.ledger.load())
       : await state.ledger.poll();
     if (!delta || state.disposed) return;
+    const label = top(state)?.label ?? "";
     if (delta.reset) {
       post(state, {
         type: "reset",
@@ -194,6 +257,7 @@ async function poll(state: Live, force = false): Promise<void> {
         sessionId: delta.sessionId,
         truncated: delta.truncated,
         totalRows: delta.rows.length,
+        label,
       });
     } else if (delta.rows.length) {
       post(state, { type: "delta", from: delta.from ?? 0, rows: delta.rows, totals: delta.totals });
@@ -219,15 +283,46 @@ function toResetDelta(snap: Awaited<ReturnType<SessionLedger["load"]>>): LedgerD
 async function postSessions(state: Live): Promise<void> {
   if (state.disposed) return;
   try {
-    const list = listSessions(state.cwd);
+    const list = state.stack.length ? listSessions(state.cwd) : listSessions(state.cwd);
     post(state, {
       type: "sessions",
       list,
-      currentId: state.currentId,
+      currentId: state.stack[0]?.id ?? null,
       dir: projectDirFor(state.cwd),
+      depth: state.stack.length,
+      parentLabel: state.stack.length > 1 ? state.stack[state.stack.length - 2].label : null,
     });
   } catch (e) {
     post(state, { type: "error", message: (e as Error).message });
+  }
+}
+
+/** Reveal the official Claude Code panel tab in this window, without patching. */
+async function revealChatTab(): Promise<void> {
+  for (const group of vscode.window.tabGroups.all) {
+    for (const tab of group.tabs) {
+      const input = tab.input;
+      if (input && typeof input === "object" && "viewType" in input && (input as { viewType?: unknown }).viewType === "claudeVSCodePanel") {
+        // TabGroups.activate is in the runtime API but missing from these
+        // typings; call it structurally and degrade to a hint.
+        const groups = vscode.window.tabGroups as unknown as {
+          activate?: (tab: vscode.Tab) => Thenable<void>;
+        };
+        if (typeof groups.activate === "function") {
+          await groups.activate(tab);
+        } else {
+          void vscode.window.showInformationMessage("Chat Kit: the Claude Code panel is open in this window's tab bar.");
+        }
+        return;
+      }
+    }
+  }
+  void vscode.window.showInformationMessage("Chat Kit: no Claude Code panel is open in this window.");
+}
+
+async function openExternalUrl(url: string): Promise<void> {
+  if (/^https?:\/\//i.test(url)) {
+    await vscode.env.openExternal(vscode.Uri.parse(url));
   }
 }
 

@@ -223,9 +223,22 @@ between the workspace's recent sessions, and the open session is followed
 live: a poll reads only the bytes the transcript appended, so a running turn
 grows in place.
 
+A tool call that spawned Task subagents lists them in its detail — labelled
+by the prompt each was handed — and opening one stacks its transcript on top
+of the session's, with a Back button in the toolbar. The detail pane's left
+edge drags to resize (double-click resets), and a **Reveal in chat** button
+brings the Claude Code panel tab to the front; it does not scroll to the
+message, which would require patching the official webview bundle, and the
+patch surface stays untouched.
+
 The ledger reads `~/.claude/projects/<project>/<session>.jsonl` the same way
 the restored-history feature does — read-only and local, nothing leaves the
-machine.
+machine. Raw API request capture is out of reach here: the official CLI does
+not record raw requests, unlike cc-haha's own agent runtime.
+
+The Trajectory panel is modelled on the Trajectory feature of
+[cc-haha](https://github.com/NanmiCoder/cc-haha) — reimplemented from scratch
+for this panel (vanilla DOM, no shared code).
 
 ## Install and requirements
 

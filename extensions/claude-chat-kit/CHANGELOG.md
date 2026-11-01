@@ -1,3 +1,28 @@
+## [0.11.84] - 2026-11-01
+
+### Added
+
+- **Subagent drill-down.** A tool call that spawned Task subagents shows a
+  *Subagent runs* section in its detail — each run labelled by the Task
+  prompt it was handed — and opening one stacks its transcript on top of the
+  session's, with sidechain records kept and a Back button in the toolbar.
+- **Markdown previews.** Response and prompt previews render as markdown:
+  fenced code goes through highlight.js (a reduced language set), plus
+  headings, lists, quotes, inline code, bold/italics, and links — links open
+  through the host, and no transcript content ever reaches innerHTML.
+- **Resizable detail pane.** Drag the pane's left edge to resize (side-by-side
+  mode only; double-click resets). The width survives reloads.
+- **Reveal in chat.** The detail pane gains a button that brings the Claude
+  Code panel tab to the front. It does not scroll to the message: that would
+  need a new bridge inside the official webview bundle, and the patch surface
+  stays untouched on purpose.
+
+### Changed
+
+- Attribution for the Trajectory panel's design reference (cc-haha) is noted
+  in the README. Raw API request capture is documented as out of reach: the
+  official CLI does not record raw requests, unlike cc-haha's own runtime.
+
 ## [0.11.83] - 2026-11-01
 
 ### Changed
