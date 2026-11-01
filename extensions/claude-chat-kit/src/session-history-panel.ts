@@ -4,6 +4,7 @@ import {
   LedgerDelta,
   LedgerRow,
   LedgerTotals,
+  RowDetail,
   SessionLedger,
   SessionSummary,
   listSessions,
@@ -33,7 +34,7 @@ type OutMsg =
       totalRows: number;
     }
   | { type: "delta"; from: number; rows: LedgerRow[]; totals: LedgerTotals }
-  | { type: "detail"; byteStart: number; byteEnd: number; text: string; raw: string }
+  | { type: "detail"; byteStart: number; byteEnd: number; detail: RowDetail }
   | { type: "error"; message: string };
 
 interface Live {
@@ -139,13 +140,7 @@ export function openSessionHistory(
         void readRowDetail(state.file, start, end)
           .then((detail) => {
             if (!state.disposed) {
-              void state.panel.webview.postMessage({
-                type: "detail",
-                byteStart: start,
-                byteEnd: end,
-                text: detail.text,
-                raw: detail.raw,
-              });
+              void state.panel.webview.postMessage({ type: "detail", byteStart: start, byteEnd: end, detail });
             }
           })
           .catch((e) => log(`session history detail failed: ${(e as Error).message}`));

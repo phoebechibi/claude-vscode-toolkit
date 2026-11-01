@@ -214,8 +214,11 @@ sizes the spans by call duration instead of equal width, so slow calls stand
 out. A stats line totals the responses and tokens, the filter box shows
 `shown/total`, highlights its matches inside the rows and cycles them with
 Enter, and a toggle folds the tool rows away. Click a row for the full record
-in the pane on the right, with **Readable** and **Raw** tabs — the formatted
-body, or the JSONL record exactly as stored. A dropdown at the top picks
+in the pane on the right: **Overview** (a meta table plus a body preview),
+**Input** and **Result** for tool calls, **Preview** for response text with
+the thinking folded above it, and **Raw** — the JSONL record exactly as
+stored. The tab set follows the row kind, Esc closes the pane, and the
+minimap names the row under the cursor as you hover it. A dropdown at the top picks
 between the workspace's recent sessions, and the open session is followed
 live: a poll reads only the bytes the transcript appended, so a running turn
 grows in place.

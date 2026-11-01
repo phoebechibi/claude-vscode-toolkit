@@ -226,9 +226,12 @@ minimapLanes.addEventListener("click", (ev) => jumpToMinimapX(ev as MouseEvent))
 
 /** Per-row x position (fraction) under the current mode, for clicks and jumps. */
 let rowX: number[] = [];
+/** Rendered spans with the row range they cover, for hover highlighting. */
+let spanRanges: Array<{ el: HTMLElement; i0: number; i1: number }> = [];
 
 function buildMinimap(): void {
   for (const lane of laneEls) lane.replaceChildren();
+  spanRanges = [];
   rowX = [];
   if (!rows.length) return;
   // Index mode gives every row equal width; duration mode sizes spans by the
@@ -249,7 +252,7 @@ function buildMinimap(): void {
     acc += weights[i];
   }
   rowX.push(1);
-  const spans: Array<{ lane: number; x0: number; x1: number; error: boolean }> = [];
+  const spans: Array<{ lane: number; x0: number; x1: number; error: boolean; i0: number; i1: number }> = [];
   const MERGE_GAP = 0.002;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
@@ -260,8 +263,9 @@ function buildMinimap(): void {
     const last = spans[spans.length - 1];
     if (last && last.lane === lane && !last.error && !r.error && x0 - last.x1 < MERGE_GAP) {
       last.x1 = Math.max(last.x1, x1);
+      last.i1 = i;
     } else {
-      spans.push({ lane, x0, x1, error: r.error === true });
+      spans.push({ lane, x0, x1, error: r.error === true, i0: i, i1: i });
     }
   }
   for (const s of spans) {
@@ -270,15 +274,13 @@ function buildMinimap(): void {
     el.style.left = `${(s.x0 * 100).toFixed(3)}%`;
     el.style.width = `${Math.max(0.15, (s.x1 - s.x0) * 100).toFixed(3)}%`;
     laneEls[s.lane].append(el);
+    spanRanges.push({ el, i0: s.i0, i1: s.i1 });
   }
   updateBand();
 }
 
-function jumpToMinimapX(ev: MouseEvent): void {
-  const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
-  if (!rect.width || !rowX.length) return;
-  const frac = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
-  // rowX is ascending; find the last row whose span starts at or before frac.
+/** The row under a minimap x fraction (rowX is ascending). */
+function rowAtFraction(frac: number): number {
   let lo = 0;
   let hi = rows.length - 1;
   while (lo < hi) {
@@ -286,12 +288,64 @@ function jumpToMinimapX(ev: MouseEvent): void {
     if (rowX[mid] <= frac) lo = mid;
     else hi = mid - 1;
   }
-  const n = nodes.find((x) => x.i === lo);
+  return lo;
+}
+
+function jumpToMinimapX(ev: MouseEvent): void {
+  const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+  if (!rect.width || !rowX.length) return;
+  const frac = Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width));
+  const i = rowAtFraction(frac);
+  const n = nodes.find((x) => x.i === i);
   if (n) {
     n.el.scrollIntoView({ block: "center" });
-    selectRow(rows[lo], n.el);
+    selectRow(rows[i], n.el);
   }
 }
+
+// Hover: a tooltip naming the row under the cursor, plus a highlight on the
+// spans that cover it. rAF-throttled like the viewport band.
+const mmTip = document.createElement("div");
+mmTip.className = "mm-tip";
+mmTip.style.display = "none";
+document.body.append(mmTip);
+let mmQueued = false;
+let mmEvent: MouseEvent | null = null;
+
+function updateMinimapHover(): void {
+  mmQueued = false;
+  const ev = mmEvent;
+  if (!ev) return;
+  const lanesRect = minimapLanes.getBoundingClientRect();
+  const frac = Math.min(1, Math.max(0, (ev.clientX - lanesRect.left) / lanesRect.width));
+  const i = rowAtFraction(frac);
+  const r = rows[i];
+  if (!r) return;
+  for (const s of spanRanges) s.el.classList.toggle("span-hi", i >= s.i0 && i <= s.i1);
+  const time = fmtTime(r.ts);
+  const label = r.kind === "tool" ? `${r.toolName ?? "tool"} ${r.text}` : r.text || r.kind;
+  mmTip.textContent = `${time ? `${time} · ` : ""}${label}`;
+  mmTip.style.display = "";
+  const pad = 8;
+  const w = mmTip.offsetWidth || 200;
+  const x = Math.min(Math.max(pad, ev.clientX - w / 2), window.innerWidth - w - pad);
+  const y = minimap.getBoundingClientRect().top - mmTip.offsetHeight - 6;
+  mmTip.style.left = `${x}px`;
+  mmTip.style.top = `${Math.max(2, y)}px`;
+}
+
+minimapLanes.addEventListener("mousemove", (ev) => {
+  mmEvent = ev as MouseEvent;
+  if (!mmQueued) {
+    mmQueued = true;
+    requestAnimationFrame(updateMinimapHover);
+  }
+});
+minimapLanes.addEventListener("mouseleave", () => {
+  mmEvent = null;
+  mmTip.style.display = "none";
+  for (const s of spanRanges) s.el.classList.remove("span-hi");
+});
 
 /** Viewport band over the lanes (index mode: pixel-linear = row-linear). */
 let bandQueued = false;
@@ -686,43 +740,284 @@ function emptyState(title: string, sub?: string): void {
 }
 
 // ---- detail pane -----------------------------------------------------------
+// Tabs follow cc-haha's trajectory: Overview always, then Preview (text rows),
+// Input/Result (tool rows) and Raw, with a meta table up top.
+
+interface RowDetail {
+  model?: string;
+  stopReason?: string;
+  preview?: string;
+  thinking?: string;
+  toolUses?: Array<{ id: string; name: string }>;
+  toolInput?: string;
+  toolResult?: string;
+  truncated: boolean;
+  raw: string;
+}
+
+type DetailTab = "overview" | "preview" | "input" | "result" | "raw";
+
+function tabsFor(r: LedgerRow): DetailTab[] {
+  switch (r.kind) {
+    case "tool":
+      return ["overview", "input", "result", "raw"];
+    case "assistant":
+      return ["overview", "preview", "raw"];
+    case "compact":
+      return ["overview", "raw"];
+    default:
+      return ["overview", "preview", "raw"];
+  }
+}
+
+const TAB_LABELS: Record<DetailTab, string> = {
+  overview: "Overview",
+  preview: "Preview",
+  input: "Input",
+  result: "Result",
+  raw: "Raw",
+};
 
 const detail = document.createElement("div");
 detail.className = "detail";
 const detailHead = document.createElement("div");
 detailHead.className = "detail-head";
-const detailTitle = document.createElement("span");
-detailTitle.className = "detail-title";
-const tabs = document.createElement("div");
-tabs.className = "detail-tabs";
-const tabReadable = mkTextBtn("Readable", "The record, read back");
-const tabRaw = mkTextBtn("Raw", "The JSONL record as stored");
-for (const b of [tabReadable, tabRaw]) b.classList.add("tab");
-let detailTab: "readable" | "raw" = "readable";
-function showDetailTab(tab: "readable" | "raw"): void {
-  detailTab = tab;
-  tabReadable.setAttribute("aria-pressed", String(tab === "readable"));
-  tabRaw.setAttribute("aria-pressed", String(tab === "raw"));
-  readableBody.style.display = tab === "readable" ? "" : "none";
-  rawBody.style.display = tab === "raw" ? "" : "none";
+const detailChip = document.createElement("span");
+detailChip.className = "chip";
+const detailSub = document.createElement("span");
+detailSub.className = "detail-title";
+const tabsEl = document.createElement("div");
+tabsEl.className = "detail-tabs";
+const detailClose = mkTextBtn("✕", "Close the detail pane (Esc)");
+detailClose.addEventListener("click", closeDetail);
+detailHead.append(detailChip, detailSub, tabsEl, detailClose);
+const detailBody = document.createElement("div");
+detailBody.className = "detail-body";
+detail.append(detailHead, detailBody);
+list.after(detail);
+
+let currentRow: LedgerRow | null = null;
+let currentDetail: RowDetail | null = null;
+let detailLoading = false;
+let preferredTab: DetailTab = "overview";
+
+function el(tag: string, cls: string, text?: string): HTMLElement {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
 }
-tabReadable.addEventListener("click", () => showDetailTab("readable"));
-tabRaw.addEventListener("click", () => showDetailTab("raw"));
-const detailClose = mkTextBtn("✕", "Close the detail pane");
-detailClose.addEventListener("click", () => {
+
+function detailSection(title: string, body: HTMLElement, cap?: number): HTMLElement {
+  const s = el("div", "detail-section");
+  s.append(el("div", "section-title", title));
+  if (cap !== undefined && body.textContent && body.textContent.length > cap) {
+    body.textContent = body.textContent.slice(0, cap) + "…";
+  }
+  s.append(body);
+  return s;
+}
+
+function metaRow(label: string, value: HTMLElement | string): HTMLElement {
+  const row = el("div", "meta-row");
+  row.append(el("span", "meta-label", label));
+  const v = value instanceof HTMLElement ? value : el("span", "meta-value", value);
+  v.classList.add("meta-value");
+  row.append(v);
+  return row;
+}
+
+function metaList(items: HTMLElement[]): HTMLElement {
+  const box = el("div", "meta-list");
+  for (const i of items) box.append(i);
+  return box;
+}
+
+function emptyNote(text: string): HTMLElement {
+  return el("div", "detail-empty", text);
+}
+
+function renderTabs(): void {
+  if (!currentRow) return;
+  const tabs = tabsFor(currentRow);
+  const tab = tabs.includes(preferredTab) ? preferredTab : tabs[0];
+  tabsEl.replaceChildren();
+  for (const t of tabs) {
+    const b = mkTextBtn(TAB_LABELS[t], TAB_LABELS[t]);
+    b.classList.add("seg");
+    if (t === tab) b.classList.add("on");
+    b.addEventListener("click", () => {
+      preferredTab = t;
+      renderTabs();
+      renderDetailBody();
+    });
+    tabsEl.append(b);
+  }
+}
+
+/** Build the whole detail body for the current tab. */
+function renderDetailBody(): void {
+  const r = currentRow;
+  if (!r) return;
+  const tabs = tabsFor(r);
+  const tab = tabs.includes(preferredTab) ? preferredTab : tabs[0];
+  detailBody.replaceChildren();
+  if (detailLoading) {
+    detailBody.append(el("div", "detail-empty", "Loading…"));
+    return;
+  }
+  const d = currentDetail ?? { truncated: false, raw: "" };
+
+  if (tab === "raw") {
+    if (d.truncated) detailBody.append(el("div", "detail-notice", "This record was truncated; the body below is capped."));
+    const pre = el("pre", "detail-pre detail-raw", d.raw || "(no record)");
+    detailBody.append(pre);
+    return;
+  }
+
+  if (tab === "overview") {
+    const items: HTMLElement[] = [];
+    if (r.ts) {
+      const t = el("span", "meta-value", fmtTime(r.ts));
+      t.title = r.ts;
+      items.push(metaRow("Time", t));
+    }
+    items.push(metaRow("Turn", r.turn > 0 ? `Turn ${r.turn}` : "Before first prompt"));
+    if (r.kind === "tool") {
+      const status = r.running
+        ? el("span", "meta-value running-note", "Running…")
+        : r.error
+          ? el("span", "meta-value error-note", "Failed")
+          : el("span", "meta-value", r.result || d.toolResult ? "Done" : "No result");
+      items.push(metaRow("Status", status));
+      if (r.toolName) items.push(metaRow("Tool", el("span", "mono", r.toolName)));
+    }
+    if (r.kind === "assistant" && d.model) items.push(metaRow("Model", el("span", "mono", d.model)));
+    if (r.kind === "assistant" && d.stopReason) items.push(metaRow("Stop reason", el("span", "mono", d.stopReason)));
+    if (r.kind === "assistant" && (r.inTok || r.outTok)) {
+      items.push(metaRow("Tokens", `in ${fmtTokens(r.inTok ?? 0)} · out ${fmtTokens(r.outTok ?? 0)}`));
+    }
+    const dur = fmtDur(r.durMs);
+    if (dur) items.push(metaRow("Duration", r.kind === "assistant" ? `≈ ${dur}` : dur));
+    detailBody.append(metaList(items));
+
+    if (r.kind === "tool") {
+      if (d.toolInput !== undefined) {
+        detailBody.append(detailSection("Input", el("pre", "detail-pre", d.toolInput), 24 * 120));
+      }
+      if (d.toolResult !== undefined) {
+        detailBody.append(detailSection("Result", el("pre", "detail-pre", d.toolResult || "(empty result)"), 4000));
+      }
+    } else if (d.preview) {
+      detailBody.append(detailSection("Preview", el("div", "preview-text", d.preview), 4000));
+    } else if (r.kind === "assistant" && r.toolCallsOnly) {
+      detailBody.append(emptyNote("This response only issued tool calls — see the tool rows below."));
+    }
+    if (d.truncated) detailBody.append(el("div", "detail-notice", "Oversized record: some bodies were truncated."));
+    return;
+  }
+
+  if (tab === "input") {
+    if (d.toolInput === undefined) {
+      detailBody.append(emptyNote("Arguments were not loaded for this call."));
+    } else {
+      detailBody.append(el("pre", "detail-pre", d.toolInput));
+    }
+    return;
+  }
+
+  if (tab === "result") {
+    if (r.running) {
+      detailBody.append(emptyNote("Still running — the result has not arrived yet."));
+    } else if (d.toolResult !== undefined) {
+      detailBody.append(el("pre", "detail-pre", d.toolResult || "(empty result)"));
+    } else {
+      detailBody.append(emptyNote("No result was recorded for this call."));
+    }
+    return;
+  }
+
+  // preview: thinking (folded) above the response text; tool chips jump to
+  // the tool rows that came out of this same record.
+  if (r.kind === "assistant" && d.thinking) {
+    const box = el("details", "thinking-box");
+    box.open = !d.preview;
+    box.append(el("summary", "thinking-summary", "Thinking"));
+    box.append(el("div", "preview-text thinking-text", d.thinking));
+    detailBody.append(box);
+  }
+  if (d.preview) {
+    detailBody.append(el("div", "preview-text", d.preview));
+  } else if (r.kind !== "assistant" || !d.thinking) {
+    detailBody.append(emptyNote("Nothing to show."));
+  }
+  if (r.kind === "assistant" && d.toolUses?.length) {
+    const sec = detailSection(`Tool calls (${d.toolUses.length})`, el("div", "tool-chips"));
+    const chips = sec.querySelector(".tool-chips") as HTMLElement;
+    // Tool rows of this response share the record's byte range.
+    const toolRows = rows.filter((x) => x.kind === "tool" && x.byteStart === r.byteStart);
+    d.toolUses.forEach((u, k) => {
+      const chipBtn = mkTextBtn(u.name, `Jump to the ${u.name} call`);
+      chipBtn.classList.add("tool-chip");
+      chipBtn.addEventListener("click", () => {
+        const target = toolRows[k] ?? toolRows[toolRows.length - 1];
+        const n = target ? nodes.find((x) => x.i === rows.indexOf(target)) : undefined;
+        if (n && target) {
+          n.el.scrollIntoView({ block: "center" });
+          selectRow(target, n.el);
+        }
+      });
+      chips.append(chipBtn);
+    });
+    detailBody.append(sec);
+  }
+}
+
+function renderDetailHeader(): void {
+  const r = currentRow;
+  if (!r) return;
+  detailChip.className = `chip kind-${r.kind}`;
+  detailChip.textContent = r.kind === "assistant" ? "ASSISTANT" : r.kind === "context" ? "CONTEXT" : r.kind.toUpperCase();
+  const bits = [r.turn > 0 ? `Turn ${r.turn}` : "Before first prompt"];
+  if (r.kind === "tool" && r.toolName) bits.push(r.toolName);
+  if (r.running) bits.push("running");
+  detailSub.textContent = bits.join(" · ");
+  detailSub.title = r.ts ?? "";
+}
+
+function selectRow(r: LedgerRow, el_: HTMLElement): void {
+  for (const n of list.querySelectorAll(".row.selected")) n.classList.remove("selected");
+  el_.classList.add("selected");
+  selected = { byteStart: r.byteStart, byteEnd: r.byteEnd };
+  currentRow = r;
+  currentDetail = null;
+  detailLoading = true;
+  detail.classList.add("open");
+  renderDetailHeader();
+  renderTabs();
+  renderDetailBody();
+  vsCode.postMessage({ type: "detail", byteStart: r.byteStart, byteEnd: r.byteEnd });
+}
+
+function closeDetail(): void {
   selected = null;
+  currentRow = null;
+  currentDetail = null;
   detail.classList.remove("open");
   for (const n of list.querySelectorAll(".row.selected")) n.classList.remove("selected");
+}
+
+// Esc closes the detail (or clears an active filter first).
+window.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  if (query) {
+    query = "";
+    search.value = "";
+    applyFilter();
+    return;
+  }
+  if (currentRow) closeDetail();
 });
-tabs.append(tabReadable, tabRaw);
-detailHead.append(detailTitle, tabs, detailClose);
-const readableBody = document.createElement("pre");
-readableBody.className = "detail-body";
-const rawBody = document.createElement("pre");
-rawBody.className = "detail-body detail-raw";
-rawBody.style.display = "none";
-detail.append(detailHead, readableBody, rawBody);
-list.after(detail);
 
 // ---- messages --------------------------------------------------------------
 
@@ -766,10 +1061,11 @@ window.addEventListener("message", (ev: MessageEvent<InMsg>) => {
       else renderFrom(msg.from);
     }
   } else if (msg.type === "detail") {
-    if (!selected) return;
+    if (!currentRow || !selected) return;
     if (selected.byteStart !== msg.byteStart || selected.byteEnd !== msg.byteEnd) return;
-    readableBody.textContent = msg.text;
-    rawBody.textContent = msg.raw;
+    currentDetail = msg.detail;
+    detailLoading = false;
+    renderDetailBody();
   } else if (msg.type === "error") {
     emptyState("Could not read this session", msg.message);
   }

@@ -685,19 +685,36 @@ export class SessionLedger {
 
 // ---- detail ----------------------------------------------------------------
 
-/** One row's body: a readable projection and the raw record beside it. */
+/**
+ * One row's body, read straight from the record's byte range and split the
+ * way the detail tabs consume it: overview meta, the text preview (with the
+ * assistant's thinking beside it), a tool call's input and its result, and
+ * the raw record. Nothing is cached: a detail view is opened rarely, and the
+ * record may have grown since the ledger row was cut.
+ */
 export interface RowDetail {
-  text: string;
+  /** Model / stop reason for a response record. */
+  model?: string;
+  stopReason?: string;
+  /** The response text, prompt text or injected-context body. */
+  preview?: string;
+  /** Assistant thinking, shown collapsed above the preview. */
+  thinking?: string;
+  /** Assistant tool calls, rendered as chips that jump to their rows. */
+  toolUses?: Array<{ id: string; name: string }>;
+  /** Tool arguments, pretty-printed. */
+  toolInput?: string;
+  /** The tool's result text, spliced in from the later result record. */
+  toolResult?: string;
+  /** The body was capped (oversized record), so tabs show a notice. */
+  truncated: boolean;
   raw: string;
 }
 
 const RAW_CAP = 128_000;
+const TEXT_CAP = DETAIL_CAP;
+const RESULT_CAP = DETAIL_CAP / 2;
 
-/**
- * Readable body for one row, read straight from the record's byte range.
- * Nothing is cached: a detail view is opened rarely, and the record may have
- * grown since the ledger row was cut.
- */
 export async function readRowDetail(file: string, byteStart: number, byteEnd: number): Promise<RowDetail> {
   let text = "";
   try {
@@ -712,15 +729,14 @@ export async function readRowDetail(file: string, byteStart: number, byteEnd: nu
     }
   } catch (e) {
     const failed = `Could not read the record: ${(e as Error).message}`;
-    return { text: failed, raw: failed };
+    return { truncated: false, raw: failed };
   }
   const line = text.split("\n").find((l) => l.trim()) ?? "";
   let o: any;
   try {
     o = JSON.parse(line.trim());
   } catch {
-    const fallback = cut(text, DETAIL_CAP);
-    return { text: fallback, raw: fallback };
+    return { truncated: true, raw: cut(text, RAW_CAP) };
   }
   let raw: string;
   try {
@@ -728,58 +744,65 @@ export async function readRowDetail(file: string, byteStart: number, byteEnd: nu
   } catch {
     raw = cut(line, RAW_CAP);
   }
-  const parts: string[] = [];
-  const head: string[] = [];
-  if (typeof o?.timestamp === "string") head.push(`time: ${o.timestamp}`);
-  if (typeof o?.message?.model === "string") head.push(`model: ${o.message.model}`);
-  const usage = o?.message?.usage;
-  if (usage && typeof usage === "object") {
-    const inTok = num(usage.input_tokens);
-    const outTok = num(usage.output_tokens);
-    if (inTok !== undefined || outTok !== undefined) head.push(`tokens in/out: ${inTok ?? 0}/${outTok ?? 0}`);
-  }
-  if (head.length) parts.push(head.join("\n"));
+  const truncated = raw.length < JSON.stringify(o, null, 2).length || byteEnd - byteStart > DETAIL_CAP * 4;
 
-  const content = o?.message?.content;
+  const msg = o?.message ?? {};
+  const detail: RowDetail = { truncated, raw };
+  if (typeof msg.model === "string" && msg.model) detail.model = msg.model;
+  if (typeof msg.stop_reason === "string" && msg.stop_reason) detail.stopReason = msg.stop_reason;
+
+  const content = msg.content;
   if (Array.isArray(content)) {
+    const texts: string[] = [];
+    const thinks: string[] = [];
+    const uses: Array<{ id: string; name: string }> = [];
+    const results: string[] = [];
     let toolUseId = "";
     for (const b of content) {
       if (b?.type === "text" && typeof b.text === "string") {
-        parts.push(`── text ──\n${b.text}`);
+        texts.push(b.text);
       } else if (b?.type === "thinking" && typeof b.thinking === "string") {
-        parts.push(`── thinking ──\n${b.thinking}`);
+        thinks.push(b.thinking);
       } else if (b?.type === "tool_use") {
-        toolUseId = String(b.id ?? "");
-        let input = "";
-        try {
-          input = JSON.stringify(b.input, null, 2);
-        } catch {
-          input = String(b.input);
+        if (!toolUseId) toolUseId = String(b.id ?? "");
+        uses.push({ id: String(b.id ?? ""), name: String(b.name ?? "tool") });
+        if (detail.toolInput === undefined) {
+          try {
+            detail.toolInput = JSON.stringify(b.input, null, 2);
+          } catch {
+            detail.toolInput = String(b.input);
+          }
         }
-        parts.push(`── tool call: ${b.name ?? "?"} ──\n${input}`);
       } else if (b?.type === "tool_result") {
         const c = typeof b.content === "string" ? b.content : Array.isArray(b.content) ? textOfBlocks(b.content) : "";
-        parts.push(`── result${b.is_error ? " (error)" : ""} ──\n${c || "(empty result)"}`);
+        results.push(c || (b.is_error ? "(error)" : "(empty result)"));
       }
     }
+    if (texts.length) detail.preview = cut(texts.join("\n\n"), TEXT_CAP);
+    if (thinks.length) detail.thinking = cut(thinks.join("\n\n"), TEXT_CAP);
+    if (uses.length) detail.toolUses = uses;
     // A tool row's record holds only the call; its result lives in a later
     // user record. Walk forward, bounded, and splice it in.
-    if (toolUseId && !parts.some((p) => p.startsWith("── result"))) {
+    if (toolUseId && !results.length) {
       const result = await findToolResult(file, toolUseId, byteEnd);
-      if (result) parts.push(`── result ──\n${result}`);
+      if (result) {
+        detail.toolResult = result;
+        detail.truncated = detail.truncated || result.length >= RESULT_CAP;
+      }
+    } else if (results.length) {
+      detail.toolResult = cut(results.join("\n\n"), RESULT_CAP);
     }
   } else if (typeof content === "string") {
-    parts.push(content);
+    detail.preview = cut(content, TEXT_CAP);
   } else if (Array.isArray(o?.rendered)) {
-    parts.push(o.rendered.map((r: any) => (typeof r?.content === "string" ? r.content : "")).join("\n"));
-  } else {
-    try {
-      parts.push(JSON.stringify(o, null, 2));
-    } catch {
-      parts.push(line);
-    }
+    detail.preview = cut(
+      o.rendered.map((r: any) => (typeof r?.content === "string" ? r.content : "")).join("\n"),
+      TEXT_CAP,
+    );
+  } else if (typeof o?.summary === "string") {
+    detail.preview = o.summary;
   }
-  return { text: cut(parts.filter(Boolean).join("\n\n"), DETAIL_CAP), raw };
+  return detail;
 }
 
 /** Bounded forward scan for one tool_use_id's result record. */

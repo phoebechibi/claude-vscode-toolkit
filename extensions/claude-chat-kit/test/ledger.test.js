@@ -160,10 +160,10 @@ function feed(lines) {
   // a tool exchange and a plain response for the detail reader
   fs.appendFileSync(file, [
     rec({ type: 'assistant', timestamp: '2026-10-01T11:00:05Z', requestRef: 'rT',
-      message: { model: 'm', content: [{ type: 'tool_use', id: 't9', name: 'Read', input: { file_path: 'x.ts' } }], usage: { input_tokens: 8, output_tokens: 3 } } }),
+      message: { model: 'm', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't9', name: 'Read', input: { file_path: 'x.ts' } }], usage: { input_tokens: 8, output_tokens: 3 } } }),
     toolResult('t9', 'body of x', '2026-10-01T11:00:06Z'),
     rec({ type: 'assistant', timestamp: '2026-10-01T11:00:07Z', requestRef: 'rA',
-      message: { model: 'm', content: [{ type: 'text', text: 'tail text' }], usage: { input_tokens: 7, output_tokens: 1 } } }),
+      message: { model: 'm', stop_reason: 'end_turn', content: [{ type: 'text', text: 'tail text' }], usage: { input_tokens: 7, output_tokens: 1 } } }),
   ].join('\n') + '\n');
   const withTool = await ledger.poll();
   check('tool exchange and response append three rows', withTool && !withTool.reset && withTool.rows.length === 3);
@@ -187,16 +187,24 @@ function feed(lines) {
   check('fixture has a tool row for the detail test', Boolean(toolRow));
   if (toolRow) {
     const detail = await L.readRowDetail(file, toolRow.byteStart, toolRow.byteEnd);
-    check('tool detail carries the input JSON', detail.text.includes('tool call: Read') && detail.text.includes('"file_path"'));
-    check('tool detail splices the later result record in', detail.text.includes('── result') && detail.text.includes('body of x'));
+    check('tool detail carries the input JSON', typeof detail.toolInput === 'string' && detail.toolInput.includes('"file_path"'));
+    check('tool detail splices the later result record in', detail.toolResult === 'body of x');
     check('raw detail is the stored record', detail.raw.includes('"tool_use"') && detail.raw.includes('"Read"'));
+    check('clean detail is not flagged truncated', detail.truncated === false);
   }
   const asstRow = full.rows.find((r) => r.kind === 'assistant' && r.text === 'tail text');
   check('fixture has the streamed assistant row', Boolean(asstRow));
   if (asstRow) {
     const detail = await L.readRowDetail(file, asstRow.byteStart, asstRow.byteEnd);
-    check('assistant detail carries model and tokens', detail.text.includes('model: m') && detail.text.includes('tokens in/out: 7/1'));
-    check('assistant detail carries the text', detail.text.includes('tail text'));
+    check('assistant detail carries model and stop reason', detail.model === 'm' && detail.stopReason === 'end_turn');
+    check('assistant detail carries the text as preview', detail.preview === 'tail text');
+    check('assistant detail has no tool section', detail.toolInput === undefined && detail.toolResult === undefined);
+  }
+  // a response with thinking + tool calls exposes all three parts
+  const callRow = full.rows.find((r) => r.kind === 'tool');
+  if (callRow) {
+    const detail = await L.readRowDetail(file, callRow.byteStart, callRow.byteEnd);
+    check('tool detail names the call', Array.isArray(detail.toolUses) && detail.toolUses[0].name === 'Read');
   }
 
   fs.rmSync(root, { recursive: true, force: true });

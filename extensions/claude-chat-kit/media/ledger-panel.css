@@ -443,15 +443,14 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 8px 4px 10px;
-  border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
+  padding: 6px 8px 4px 10px;
   flex: none;
 }
 
 .detail-title {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -461,29 +460,174 @@ body {
 .detail-tabs {
   display: flex;
   gap: 2px;
+  border-bottom: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
+  padding: 0 10px;
+  flex: none;
 }
 
-.detail-tabs .tab {
-  padding: 2px 7px;
-  font-size: 10px;
+.detail-tabs .seg {
+  padding: 4px 8px 5px;
+  font-size: 11px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+.detail-tabs .seg:hover {
+  color: var(--vscode-foreground);
+  background: none;
+}
+
+.detail-tabs .seg.on {
+  color: var(--vscode-foreground);
+  border-bottom-color: var(--vscode-focusBorder);
 }
 
 .detail-body {
-  margin: 0;
-  padding: 8px 10px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: var(--vscode-editor-font-family, monospace);
+  padding: 8px 12px 16px;
+  overflow-y: auto;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.5;
   flex: 1 1 auto;
   min-height: 0;
 }
 
-.detail-raw {
+.meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+
+.meta-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.meta-label {
+  flex: none;
+  width: 84px;
   color: var(--vscode-descriptionForeground);
+}
+
+.meta-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meta-value.mono,
+.mono {
+  font-family: var(--vscode-editor-font-family, monospace);
   font-size: 11px;
+}
+
+.error-note {
+  color: var(--vscode-errorForeground);
+}
+
+.running-note {
+  color: var(--vscode-charts-orange);
+  font-style: italic;
+}
+
+.detail-section {
+  margin-top: 12px;
+}
+
+.section-title {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 4px;
+}
+
+.detail-pre {
+  margin: 0;
+  padding: 6px 8px;
+  overflow-x: auto;
+  white-space: pre;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.08));
+  border-radius: 4px;
+}
+
+.preview-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.thinking-box {
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
+  border-radius: 4px;
+}
+
+.thinking-summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  user-select: none;
+}
+
+.thinking-text {
+  margin-top: 6px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.tool-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tool-chip {
+  padding: 1px 7px;
+  font-size: 11px;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.detail-empty {
+  padding: 14px 0;
+  color: var(--vscode-descriptionForeground);
+  text-align: center;
+}
+
+.detail-notice {
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+/* Minimap hover tooltip (fixed, follows the cursor). */
+.mm-tip {
+  position: fixed;
+  z-index: 50;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 8px;
+  font-size: 11px;
+  color: var(--vscode-foreground);
+  background: var(--vscode-editorHoverWidget-background, #252526);
+  border: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
+  border-radius: 3px;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.span-hi {
+  filter: brightness(1.45);
+  outline: 1px solid var(--vscode-focusBorder);
 }
 
 /* ---- narrow panels ---------------------------------------------------- */

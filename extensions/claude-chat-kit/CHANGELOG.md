@@ -1,3 +1,19 @@
+## [0.11.83] - 2026-11-01
+
+### Changed
+
+- **The detail pane now matches the Trajectory tab set: Overview, Input,
+  Result, Raw.** Overview is a meta table (time, turn, status, model, stop
+  reason, tokens, duration) above a preview of the body; tool rows get Input
+  (the call arguments) and Result (the spliced-in output) tabs, response rows
+  get a Preview tab with the thinking folded above the text and chips that
+  jump to the tool calls it issued. The tab set follows the row kind, Esc
+  closes the pane (or clears an active filter first), and oversized records
+  say so.
+- **The minimap talks back.** Hovering it shows a tooltip naming the row
+  under the cursor, highlights the spans that cover it, and clicking still
+  jumps to the row and opens its detail.
+
 ## [0.11.82] - 2026-11-01
 
 ### Changed
