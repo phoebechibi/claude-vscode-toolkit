@@ -72,7 +72,7 @@ export function openSessionHistory(
 
   const panel = vscode.window.createWebviewPanel(
     VIEW_TYPE,
-    `Session History — ${path.basename(key)}`,
+    `Trajectory — ${path.basename(key)}`,
     vscode.ViewColumn.Beside,
     { enableScripts: true, retainContextWhenHidden: true },
   );
@@ -108,7 +108,7 @@ export function openSessionHistory(
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'none'; style-src ${panel.webview.cspSource}; script-src 'nonce-${nonce}';" />
 <link rel="stylesheet" href="${cssUri}" />
-<title>Session History</title>
+<title>Trajectory</title>
 </head>
 <body>
   <div id="app" class="app"><div class="empty">Loading…</div></div>

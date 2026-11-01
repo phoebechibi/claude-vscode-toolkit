@@ -47,7 +47,12 @@ body {
 
 .btn {
   flex: none;
-  padding: 3px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  font-size: 12px;
+  line-height: 18px;
   color: var(--vscode-foreground);
   background: var(--vscode-button-secondaryBackground);
   border: none;
@@ -64,13 +69,30 @@ body {
   color: var(--vscode-button-foreground);
 }
 
+.btn-glyph {
+  font-size: 13px;
+  line-height: 18px;
+}
+
 .toggle {
   flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
+  padding: 3px 6px;
+  font-size: 12px;
   color: var(--vscode-descriptionForeground);
   cursor: pointer;
+  border-radius: 3px;
+}
+
+.toggle:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.toggle input {
+  accent-color: var(--vscode-checkbox-background, var(--vscode-focusBorder));
+  margin: 0;
 }
 
 .searchwrap {
@@ -202,20 +224,26 @@ body {
 
 /* ---- ledger ----------------------------------------------------------- */
 
+/* The row must be constrained to the panel's own height, or the list grows
+   with its content and never scrolls. */
 .main {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(280px, 1fr) minmax(0, 0px);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
   flex: 1 1 auto;
   min-height: 0;
 }
 
 .main:has(.detail.open) {
-  grid-template-columns: minmax(260px, 1fr) minmax(260px, 44%);
+  grid-template-columns: minmax(260px, 1fr) minmax(260px, 46%);
 }
 
 .list {
   overflow-y: auto;
   min-width: 0;
+  padding-bottom: 12px;
 }
 
 .turn {
@@ -450,11 +478,67 @@ body {
   font-size: 12px;
   line-height: 1.45;
   flex: 1 1 auto;
+  min-height: 0;
 }
 
 .detail-raw {
   color: var(--vscode-descriptionForeground);
   font-size: 11px;
+}
+
+/* ---- narrow panels ---------------------------------------------------- */
+
+/* Below 760px the side-by-side layout would crush the ledger, so the detail
+   becomes a drawer overlaying the list (cc-haha does the same). */
+@media (max-width: 760px) {
+  .main:has(.detail.open) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .main:has(.detail.open) .detail.open {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    width: min(460px, 88%);
+    min-width: 240px;
+    z-index: 5;
+    border-left: 1px solid var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.25));
+    box-shadow: -6px 0 12px rgba(0, 0, 0, 0.35);
+    background: var(--vscode-editor-background);
+  }
+
+  .stats-range {
+    display: none;
+  }
+}
+
+/* Very narrow: the toolbar keeps one row by dropping the button labels; the
+   glyphs remain and every control keeps its tooltip. */
+@media (max-width: 640px) {
+  .bar {
+    gap: 4px;
+    padding: 5px 8px;
+  }
+
+  .sessions {
+    min-width: 70px;
+    max-width: 38%;
+  }
+
+  .btn .btn-label,
+  .toggle .btn-label {
+    display: none;
+  }
+
+  .btn {
+    padding: 3px 7px;
+  }
+
+  .searchwrap {
+    flex-basis: 120px;
+  }
 }
 
 /* ---- empty states ----------------------------------------------------- */

@@ -1,3 +1,22 @@
+## [0.11.82] - 2026-11-01
+
+### Changed
+
+- **The panel and command are now "Trajectory".** The command reads **Chat
+  Kit: Open Session Trajectory**, the editor title-bar icon is `$(git-commit)`
+  (a step on a timeline), and the tab title reads `Trajectory — <workspace>`.
+
+### Fixed
+
+- **The ledger scrolls again.** The grid row that holds the list was sized to
+  its content instead of the panel, so a tall transcript pushed the content
+  area out of reach instead of scrolling inside it.
+- **Narrow splits stay usable.** Below 760px the detail pane becomes a drawer
+  overlaying the list instead of crushing both columns; below 640px the
+  toolbar keeps its single row by dropping the button labels, glyphs remain.
+- **Toolbar buttons carry text and tooltips.** Reload, Duration and Fold all
+  now read as words with glyphs, the Tools toggle has a hover background, and
+  every control states what it does on hover.
 # Changelog
 
 All notable changes to the Claude Chat Kit extension are documented in this

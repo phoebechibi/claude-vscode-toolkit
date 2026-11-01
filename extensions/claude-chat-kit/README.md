@@ -195,9 +195,9 @@ effect immediately.
 **Chat Kit: Copy Session ID** in the Claude tab's right-click / `···` menu
 copies the focused session's id.
 
-### Session history panel
+### Session trajectory panel
 
-The `$(history)` button in an editor's title bar — also in the editor
+The `$(git-commit)` button in an editor's title bar — also in the editor
 right-click menu, in the Claude panel's right-click menu, and as **Chat Kit:
 Open Session History** — opens a split panel that lays the workspace's Claude
 Code transcripts out as a ledger, one line per event: your prompts, the
@@ -278,7 +278,7 @@ All settings live under `claudeChatKit`.
 | **Chat Kit: Check Compatibility** | One-line verdict: applied, not applied yet, or incompatible with this Claude Code build. |
 | **Chat Kit: Doctor (Anchors, Generation, Backup)** | Report the installed Claude Code version, anchor hit counts, patch generation, backup state, settings and plugin state. Details go to the **Claude Chat Kit** output channel. |
 | **Chat Kit: Copy Session ID** | Copy the focused session's id. |
-| **Chat Kit: Open Session History** | Open the session history ledger for the focused editor's workspace in a split panel. Also on every editor's title bar (`$(history)`), the editor right-click menu, and the Claude panel's right-click menu. |
+| **Chat Kit: Open Session Trajectory** | Open the session trajectory ledger for the focused editor's workspace in a split panel. Also on every editor's title bar (`$(git-commit)`), the editor right-click menu, and the Claude panel's right-click menu. |
 | **Chat Kit: Disable and Restore Everything** | Turn the feature off, restore the bundles, and remove the plugin, cache, marketplace entry and state. |
 
 After a Claude Code update, run **Chat Kit: Re-apply After an Official Extension
@@ -321,7 +321,7 @@ set):
 - **The session transcript, read-only.** The host patch and the hook read
   `~/.claude/projects/<project>/<session-id>.jsonl` to restore history, pair
   tool durations, name a card's turn, and decide whether a template tab is
-  still blank. The session history panel reads the same transcripts to project
+  still blank. The session trajectory panel reads the same transcripts to project
   the ledger; only the newest bytes are polled while it is open. The file is
   never written to. **Edit & rewind** is the one exception: it cuts the
   current session's transcript and first saves the removed turns beside it as

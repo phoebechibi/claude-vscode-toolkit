@@ -94,7 +94,7 @@ sessionSelect.addEventListener("change", () => {
   vsCode.postMessage({ type: "pick", id: sessionSelect.value });
 });
 
-const refreshBtn = mkBtn("⟳", "Reload the session list and the transcript");
+const refreshBtn = mkBtn("⟳", "Reload", "Reload the session list and the transcript");
 refreshBtn.addEventListener("click", () => {
   selected = null;
   vsCode.postMessage({ type: "refresh" });
@@ -102,16 +102,19 @@ refreshBtn.addEventListener("click", () => {
 
 const hideToolsToggle = document.createElement("label");
 hideToolsToggle.className = "toggle";
+hideToolsToggle.title = "Hide the tool call rows";
 const hideToolsBox = document.createElement("input");
 hideToolsBox.type = "checkbox";
 hideToolsBox.addEventListener("change", () => {
   hideTools = hideToolsBox.checked;
   app.classList.toggle("hide-tools", hideTools);
 });
-hideToolsToggle.append(hideToolsBox, document.createTextNode("Tools"));
+const hideToolsLabel = document.createElement("span");
+hideToolsLabel.className = "btn-label";
+hideToolsLabel.textContent = "Tools";
+hideToolsToggle.append(hideToolsBox, hideToolsLabel);
 
-const durBtn = mkBtn("⏱", "Size minimap spans by call duration");
-durBtn.className = "btn toggle-btn";
+const durBtn = mkBtn("⏱", "Duration", "Size minimap spans by call duration");
 durBtn.setAttribute("aria-pressed", "false");
 durBtn.addEventListener("click", () => {
   durationMode = !durationMode;
@@ -119,11 +122,10 @@ durBtn.addEventListener("click", () => {
   renderAll();
 });
 
-const foldBtn = mkBtn("⊟", "Fold every turn");
-foldBtn.className = "btn toggle-btn";
+const foldBtn = mkBtn("⊟", "Fold all", "Fold every turn");
 foldBtn.addEventListener("click", () => {
   foldedAll = !foldedAll;
-  foldBtn.textContent = foldedAll ? "⊞" : "⊟";
+  setBtnLabel(foldBtn, foldedAll ? "⊞" : "⊟", foldedAll ? "Unfold all" : "Fold all");
   foldBtn.title = foldedAll ? "Unfold every turn" : "Fold every turn";
   for (const n of nodes) {
     if (n.i === undefined) setFold(n.el, foldedAll);
@@ -136,6 +138,7 @@ const search = document.createElement("input");
 search.className = "search";
 search.placeholder = "Filter…";
 search.type = "search";
+search.title = "Filter rows; Enter jumps to the next match";
 const searchCount = document.createElement("span");
 searchCount.className = "search-count";
 searchWrap.append(search, searchCount);
@@ -152,10 +155,31 @@ search.addEventListener("keydown", (ev) => {
 
 bar.append(sessionSelect, refreshBtn, hideToolsToggle, durBtn, foldBtn, searchWrap);
 
-function mkBtn(label: string, title: string): HTMLButtonElement {
+/** A toolbar button: a glyph plus a text label (the label hides when narrow). */
+function mkBtn(glyph: string, label: string, title: string): HTMLButtonElement {
   const b = document.createElement("button");
   b.className = "btn";
-  b.textContent = label;
+  b.title = title;
+  const g = document.createElement("span");
+  g.className = "btn-glyph";
+  g.textContent = glyph;
+  const t = document.createElement("span");
+  t.className = "btn-label";
+  t.textContent = label;
+  b.append(g, t);
+  return b;
+}
+
+function setBtnLabel(b: HTMLButtonElement, glyph: string, label: string): void {
+  (b.querySelector(".btn-glyph") as HTMLElement).textContent = glyph;
+  (b.querySelector(".btn-label") as HTMLElement).textContent = label;
+}
+
+/** A text-only button (tabs, close) with a tooltip. */
+function mkTextBtn(text: string, title: string): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.className = "btn";
+  b.textContent = text;
   b.title = title;
   return b;
 }
@@ -671,8 +695,8 @@ const detailTitle = document.createElement("span");
 detailTitle.className = "detail-title";
 const tabs = document.createElement("div");
 tabs.className = "detail-tabs";
-const tabReadable = mkBtn("Readable", "The record, read back");
-const tabRaw = mkBtn("Raw", "The JSONL record as stored");
+const tabReadable = mkTextBtn("Readable", "The record, read back");
+const tabRaw = mkTextBtn("Raw", "The JSONL record as stored");
 for (const b of [tabReadable, tabRaw]) b.classList.add("tab");
 let detailTab: "readable" | "raw" = "readable";
 function showDetailTab(tab: "readable" | "raw"): void {
@@ -684,7 +708,7 @@ function showDetailTab(tab: "readable" | "raw"): void {
 }
 tabReadable.addEventListener("click", () => showDetailTab("readable"));
 tabRaw.addEventListener("click", () => showDetailTab("raw"));
-const detailClose = mkBtn("✕", "Close the detail pane");
+const detailClose = mkTextBtn("✕", "Close the detail pane");
 detailClose.addEventListener("click", () => {
   selected = null;
   detail.classList.remove("open");
