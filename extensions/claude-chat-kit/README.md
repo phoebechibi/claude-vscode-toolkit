@@ -234,11 +234,8 @@ patch surface stays untouched.
 The ledger reads `~/.claude/projects/<project>/<session>.jsonl` the same way
 the restored-history feature does — read-only and local, nothing leaves the
 machine. Raw API request capture is out of reach here: the official CLI does
-not record raw requests, unlike cc-haha's own agent runtime.
+not record raw requests.
 
-The Trajectory panel is modelled on the Trajectory feature of
-[cc-haha](https://github.com/NanmiCoder/cc-haha) — reimplemented from scratch
-for this panel (vanilla DOM, no shared code).
 
 ## Install and requirements
 

@@ -91,9 +91,8 @@ Claude 标签页的右键 / `···` 菜单里有 **Chat Kit: Copy Session ID**�
 
 产生 Task 子代理的工具调用会在详情里列出它派生的子代理运行——以各自拿到的任务提示词为标签——打开后其转录会叠加在会话之上，工具栏出现返回按钮。详情栏左缘可拖拽调宽（双击复位）；**Reveal in chat** 按钮把 Claude Code 面板标签页带到前台——它不会滚动到对应消息，那需要给官方 webview 打新补丁，补丁面保持不动。
 
-台账读取 `~/.claude/projects/<project>/<session>.jsonl`，与"压缩后恢复历史"是同一份数据——只读且全部在本地完成，没有任何数据离开本机。原始 API 请求捕获在这里无法实现：官方 CLI 不记录原始请求，这与 cc-haha 自带的运行时不同。
+台账读取 `~/.claude/projects/<project>/<session>.jsonl`，与"压缩后恢复历史"是同一份数据——只读且全部在本地完成，没有任何数据离开本机。原始 API 请求捕获在这里无法实现：官方 CLI 不记录原始请求。
 
-Trajectory 面板的设计参考自 [cc-haha](https://github.com/NanmiCoder/cc-haha) 的 Trajectory 功能——为本面板从零重新实现（原生 DOM，无共享代码）。
 
 ## 安装与要求
 

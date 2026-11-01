@@ -1,3 +1,12 @@
+## [0.11.85] - 2026-11-01
+
+### Removed
+
+- The Trajectory section's third-party design-reference note. The panel is a
+  from-scratch implementation sharing no code with any project, and UI
+  concepts carry no licence obligation; the note was over-caution. The
+  standing rule stays: no third-party code enters this panel.
+
 ## [0.11.84] - 2026-11-01
 
 ### Added
