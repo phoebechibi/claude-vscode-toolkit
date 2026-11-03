@@ -17,7 +17,7 @@ the Claude Code experience inside VS Code. Publisher id: `phoebechibi`.
 | --- | --- | --- | --- |
 | `extensions/claude-context-panel` → `context-panel` | `phoebechibi.claude-context-panel` | Context breakdown, cost, Token Usage page, config editors | reads Claude Code transcripts from disk |
 | `extensions/claude-chat-kit` → `chat-kit` | `phoebechibi.claude-chat-kit` | Chat cards, restored history, turn rail, find, rewind, tool rows, highlighting, typography | **patches** the installed `anthropic.claude-code` bundle |
-| `extensions/claude-ui-tweaks` → `ui-tweaks` | `phoebechibi.claude-ui-tweaks` | Session-manager UI tweaks | patches the webview bundle **and** VS Code's own workbench CSS |
+| `extensions/claude-ui-tweaks` → `ui-tweaks` | `phoebechibi.claude-ui-tweaks` | Session-manager UI tweaks | patches the webview bundle, the host `extension.js`, **and** VS Code's own workbench CSS |
 | `extensions/claude-actions` → `actions` | `phoebechibi.claude-actions` | Commit messages, explanations, fixes, reviews, conflicts, terminal | spawns the Claude Code CLI |
 
 Cross-cutting files (root `README*`, `CONTRIBUTING.md`, `.github/`, `scripts/`)
@@ -40,8 +40,10 @@ take the scope `repo`.
    copy of the official Claude Code bundle or the workbench CSS — those files
    live outside the repo and are patched in place.
 4. **Never leave two copies of a patching extension active.** `chat-kit` and
-   `ui-tweaks` both own a marker block in the same webview bundle and each
-   removes the other's. When the publisher or version changes,
+   `ui-tweaks` both own a marker block in the same webview bundle, and each
+   own a separate marker block in the same host `extension.js`; every patcher
+   removes only its own block, never the other file's or the other
+   extension's. When the publisher or version changes,
    `code --uninstall-extension <old-id>` first.
 5. **Version fragility is the product risk.** These extensions key off private
    formats that change between releases. A fix must be anchored on structure,
@@ -272,9 +274,10 @@ Bumps to 0.12.0; webview generation gen59.
   collapse it or overlay it.
 - Patch marker strings are load-bearing. When changing a patch block in
   `chat-kit`/`ui-tweaks`, bump the generation markers (`PATCH_GEN`, e.g.
-  `/*cc-changed-files-card-genNN*/`, and `HOST_CASE_VERSION`, e.g. `vNN`) so a
-  stale patched bundle cannot be mistaken for the current one, and record the
-  bump in the commit body. New markers are matched by the catch-all pattern
+  `/*cc-changed-files-card-genNN*/`, `HOST_CASE_VERSION`, e.g. `vNN`, and
+  ui-tweaks' host snippet `HOST_GEN`, e.g. `/*cc-stw-host-vN*/`) so a stale
+  patched bundle cannot be mistaken for the current one, and record the bump
+  in the commit body. New markers are matched by the catch-all pattern
   (`PATCH_ANY`, `cc-changed-files-card-gen\d+`), not by a growing list, so
   adding a generation needs no second edit — do not introduce an enumerated
   list of past generations, or the next release forgets to update it and old

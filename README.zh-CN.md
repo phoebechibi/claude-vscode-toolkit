@@ -12,14 +12,14 @@
 | --- | --- | --- |
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | **Claude Cockpit**：上下文窗口用量明细、轮次统计与成本、子代理/工作流/后台任务、状态栏当日 token 用量与 Token Usage 页面，以及 subagents、skills、MCP、hooks、斜杠命令、plugins 与 Computer Use 的编辑器。 | 首次公开发布。 |
 | [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | 聊天窗工具集：每次运行一张变更文件卡片（逐文件 diff 与行数）、跨压缩恢复历史、轮次时间轴、会话内查找、就地编辑并回退、单行工具调用，以及语法高亮与窄面板排版。 | 预发布。 |
-| [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、Group/Timeline 按日期分组、会话行对齐、固定 Account & usage 栏、打开会话标签数上限，以及可选的扁平化 workbench 边框。 | 预发布。 |
+| [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、Group/Timeline 按日期分组、会话行对齐、固定 Account & usage 栏、打开会话标签数上限、New session 复用已打开的空白对话，以及可选的扁平化 workbench 边框。 | 预发布。 |
 | [`extensions/claude-actions`](extensions/claude-actions) | 就地使用 Claude：Source Control 消息框生成提交信息、解释代码与改动、根据诊断快速修复、提交前审阅、解决合并冲突，以及解释与修复终端命令。 | 预发布。 |
 
 ## 工作原理
 
 这些扩展通过对接 VS Code 和 Claude Code 中并非公开扩展 API 的部分来工作：
 
-- 其中两个（`claude-chat-kit` 和 `claude-ui-tweaks`）以追加方式修改官方 `anthropic.claude-code` webview bundle，修改位于标记注释之间，因此原始 bundle 内容得以保留，新增代码也有清晰边界。`claude-chat-kit` 还独立拥有宿主 `extension.js` 补丁（审阅与聊天功能），并为它的 hooks 发布一个本地 Claude Code 插件。
+- 其中两个（`claude-chat-kit` 和 `claude-ui-tweaks`）以追加方式修改官方 `anthropic.claude-code` webview bundle，修改位于标记注释之间，因此原始 bundle 内容得以保留，新增代码也有清晰边界。二者还会各自向官方宿主 `extension.js` 注入一段带标记的代码——`claude-chat-kit` 负责审阅与聊天功能，`claude-ui-tweaks` 负责 New session 复用——并且只移除自己那一块。`claude-chat-kit` 还为它的 hooks 发布一个本地 Claude Code 插件。
 - 其中一个（`claude-context-panel`）读取 Claude Code 的本地 transcript 文件，以计算其上下文、耗时、成本和每日 token 用量数据。
 - `claude-ui-tweaks` 还可以向 VS Code 自身的 workbench 样式表追加一段带标记的样式（扁平化浮岛边框、隐藏接缝），并同步更新 `product.json` 中对应的校验和，使修改后的 workbench 仍能正常加载。这部分会写入 VS Code 安装目录，**默认关闭**，可单独关闭。
 - `claude-actions` 对当前选区、某条诊断或仓库 diff 运行 Claude Code CLI，并通过稳定 API 写回结果（内置 git 扩展的消息框、快速修复、Markdown 文档）。消息框内的按钮使用 VS Code 的预览版 `scm/inputBox` 菜单，需要在用户的 `argv.json` 中登记扩展 id，扩展会提示一次并代为添加。
