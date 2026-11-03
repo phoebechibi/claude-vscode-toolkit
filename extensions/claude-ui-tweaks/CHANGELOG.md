@@ -5,6 +5,31 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-11-03
+
+### Added
+
+- New session no longer creates the duplicate tab at all. A marked snippet is
+  spliced into the official extension's `extension.js`: when the host's panel
+  factory is asked for a new conversation (no session id) and an empty
+  conversation panel is already open — the placeholder `Claude Code` title,
+  which is replaced from the transcript once the session has one — that panel
+  is revealed instead of a second one being created. **Open in New Window**
+  keeps its own path. The block is insert-only and marker-delimited
+  (`/*cc-stw-host-start*/` … `/*cc-stw-host-end*/`), the whole file is
+  re-parsed before it is written, and a build whose anchor moved or repeated
+  is skipped rather than guessed at. **Claude Chat Kit**'s host patch in the
+  same file is untouched: both sides splice their own markers only. A reload
+  is required.
+
+### Changed
+
+- `claudeUiTweaks.reuseEmptySession` now needs a reload after it is changed,
+  because the decision moved into the host bundle. The public tab API keeps
+  providing the same behaviour as a fallback for a build the snippet cannot
+  patch: there the duplicate tab is still created and closed on the activation
+  event, a frame or two later.
+
 ## [0.7.2] - 2026-11-03
 
 ### Changed

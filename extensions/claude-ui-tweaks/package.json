@@ -2,7 +2,7 @@
   "name": "claude-ui-tweaks",
   "displayName": "Claude UI Tweaks",
   "description": "Claude Code UI tweaks: a full-width Search button, a Group/Timeline session switch, aligned session rows, a cap on open session tabs, reuse of an open empty session tab, and optional flat workbench borders (VS Code native UI only).",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -50,7 +50,7 @@
         "claudeUiTweaks.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Master switch for all tweaks: the Search button, the Group/Timeline switch, the placeholder dots that keep session rows aligned, the pinned Account & usage bar, the open-session-tab cap, reusing an open empty conversation tab for new sessions, and the flat workbench borders. Turning this off restores the original bundles, stops the tab watchers and removes the workbench block. A reload is required for the panel patch and the workbench block."
+          "description": "Master switch for all tweaks: the Search button, the Group/Timeline switch, the placeholder dots that keep session rows aligned, the pinned Account & usage bar, the open-session-tab cap, reusing an open empty conversation tab for new sessions, and the flat workbench borders. Turning this off restores the original bundles, removes the host snippet, stops the tab watchers and removes the workbench block. A reload is required for the panel patch, the host snippet and the workbench block."
         },
         "claudeUiTweaks.maxOpenSessionTabs": {
           "type": "number",
@@ -61,7 +61,7 @@
         "claudeUiTweaks.reuseEmptySession": {
           "type": "boolean",
           "default": true,
-          "description": "When New session would open another conversation tab while an empty one is already open — the placeholder \"Claude Code\" tab of a conversation that has no message yet — the new tab is closed and the existing one is brought to the front instead. Also applies to any other action that creates an empty conversation tab. A tab that opens in the background, a batch of tabs appearing at once, and a tab whose title already names a conversation are left alone. Applies without a reload."
+          "description": "When New session is clicked while an empty conversation is already open — the placeholder \"Claude Code\" tab of a conversation that has no message yet — that tab is brought to the front instead of another one being created. A marked snippet in the official extension's host bundle makes the decision before the tab exists; on a build it cannot patch, the duplicate tab is created and closed again a frame later by the public tab API. \"Open in New Window\" is untouched. A reload is required after changing this."
         },
         "claudeUiTweaks.inactiveIndicator": {
           "type": "boolean",

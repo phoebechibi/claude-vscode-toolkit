@@ -1,15 +1,19 @@
 /**
- * Applying the patch to the installed Claude Code webview bundle.
+ * Applying the patches to the installed Claude Code extension: the session
+ * list webview bundle and, for New session reuse, the host bundle.
  *
  * The only module that touches the official extension's files. The string
- * surgery itself is in `splice.ts`; this file is discovery, I/O and the
- * decision of what to do with what is on disk.
+ * surgery itself is in `splice.ts` (webview) and `host.ts` (extension.js);
+ * this file is discovery, I/O and the decision of what to do with what is on
+ * disk.
  */
 import * as fs from "fs";
 import * as path from "path";
+import * as vm from "vm";
 import * as vscode from "vscode";
 import type { Log } from "../log";
-import { readPatchOptions, type PatchOptions } from "../settings";
+import { readPatchOptions, readReuseEmptySession, type PatchOptions } from "../settings";
+import { HOST_ANCHOR, HOST_GEN, patchHostText, stripHost } from "./host";
 import {
   isPatched,
   patchWebview,
@@ -25,6 +29,8 @@ export const OFFICIAL_EXTENSION = "anthropic.claude-code";
 /** The injected payload, built by esbuild from `media-src/session-tweaks.ts`. */
 const PAYLOAD = path.join("media", "session-tweaks.js");
 const BUNDLE = path.join("webview", "index.js");
+/** The official extension's host bundle; New session reuse is patched here. */
+const HOST_BUNDLE = "extension.js";
 
 /**
  * Resolved through the Extension API instead of scanning well-known folders:
@@ -130,6 +136,102 @@ export function restoreBundles(log: Log): string[] {
       log(`restore failed for ${name}: ${(e as Error).message}`);
     }
   }
+  restored.push(...restoreHostBundles(log));
+  return restored;
+}
+
+/** Does this build still have the anchor the host snippet needs? */
+function parses(src: string): boolean {
+  try {
+    new vm.Script(src);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Write only when nobody else has written since `seen`. chat-kit patches the
+ * same file and both extensions activate at window start, so a blind write
+ * could drop whichever segment landed first.
+ */
+function writeIfUnchanged(file: string, seen: fs.Stats, text: string): boolean {
+  const now = fs.statSync(file);
+  if (now.mtimeMs !== seen.mtimeMs || now.size !== seen.size) return false;
+  fs.writeFileSync(file, text);
+  return true;
+}
+
+/**
+ * Splice the host snippet into `extension.js`. Returns the names that changed;
+ * a build whose anchor moved is named in `skipped` rather than guessed at.
+ */
+export function patchHostBundles(log: Log): {
+  patched: string[];
+  skipped: string[];
+} {
+  const patched: string[] = [];
+  const skipped: string[] = [];
+  for (const dir of extensionDirs(log)) {
+    const file = path.join(dir, HOST_BUNDLE);
+    const name = bundleName(dir);
+    if (!fs.existsSync(file)) {
+      skipped.push(`${name} (host: extension.js missing)`);
+      continue;
+    }
+    let written = false;
+    let reason = "";
+    // Two attempts: the second re-reads after a concurrent writer touched the
+    // file, so our segment is inserted into what is actually there.
+    for (let attempt = 0; attempt < 2 && !written && reason === ""; attempt++) {
+      try {
+        const seen = fs.statSync(file);
+        const onDisk = fs.readFileSync(file, "utf8");
+        const result = patchHostText(onDisk);
+        if (result.status === "current") break;
+        if (result.status !== "patched") {
+          reason = result.status;
+          break;
+        }
+        if (!parses(result.text)) {
+          reason = "patched host would not parse";
+          break;
+        }
+        written = writeIfUnchanged(file, seen, result.text);
+        if (!written) reason = attempt === 0 ? "" : "bundle changed while patching";
+      } catch (e) {
+        reason = (e as Error).message;
+      }
+    }
+    if (written) {
+      patched.push(`${name} (host)`);
+      log(`host patched: ${name}`);
+    } else if (reason) {
+      skipped.push(`${name} (host: ${reason})`);
+      log(`host: ${reason} in ${name}; left untouched`);
+    }
+  }
+  return { patched, skipped };
+}
+
+/** Remove our host segment; returns the names that changed. */
+export function restoreHostBundles(log: Log): string[] {
+  const restored: string[] = [];
+  for (const dir of extensionDirs(log)) {
+    const file = path.join(dir, HOST_BUNDLE);
+    const name = bundleName(dir);
+    try {
+      if (!fs.existsSync(file)) continue;
+      const cur = fs.readFileSync(file, "utf8");
+      const out = stripHost(cur);
+      if (out === cur) continue;
+      fs.writeFileSync(file, out);
+      restored.push(`${bundleName(dir)} (host)`);
+      log(`restored host: ${name}`);
+    } catch (e) {
+      log(`host restore failed for ${name}: ${(e as Error).message}`);
+    }
+  }
   return restored;
 }
 
@@ -147,8 +249,14 @@ export function install(
   try {
     const renderer = fs.readFileSync(payloadPath(context), "utf8");
     const { patched, skipped } = patchBundles(renderer, readPatchOptions(force), log);
-    if (patched.length > 0) onPatched(patched);
-    for (const s of skipped) log(`skipped: ${s}`);
+    // The host snippet is what keeps the duplicate tab from being created at
+    // all; the tab watcher stays as the fallback for a build it cannot patch.
+    const host = force || readReuseEmptySession()
+      ? patchHostBundles(log)
+      : { patched: restoreHostBundles(log), skipped: [] as string[] };
+    const changed = [...patched, ...host.patched];
+    if (changed.length > 0) onPatched(changed);
+    for (const s of [...skipped, ...host.skipped]) log(`skipped: ${s}`);
   } catch (e) {
     log(`install failed: ${(e as Error).message}`);
     void vscode.window.showWarningMessage(
@@ -203,12 +311,24 @@ export function checkCompatibility(
       verdict = "not applied yet";
     }
 
+    // The host snippet is optional (the tab watcher covers the same click),
+    // so it is reported without changing the verdict.
+    const hostFile = dir ? path.join(dir, HOST_BUNDLE) : undefined;
+    let host: string | undefined;
+    if (hostFile && fs.existsSync(hostFile)) host = fs.readFileSync(hostFile, "utf8");
+    const hostAnchors = host ? host.split(HOST_ANCHOR).length - 1 : 0;
+
     log(`compatibility check: official version ${version}`);
     log(`webview bundle: ${src ? file : "missing (webview/index.js)"}`);
     log(`marker block: ${patched ? "present" : "absent"}`);
     log(
       `DOM anchors: ${anchors.length - missing.length}/${anchors.length} present` +
         (missing.length > 0 ? ` (missing: ${missing.join(", ")})` : ""),
+    );
+    log(`host extension.js: ${host ? hostFile : "missing"}`);
+    log(
+      `host marker block: ${host && host.includes(HOST_GEN) ? "present" : "absent"}` +
+        `; anchor ${HOST_ANCHOR} ${hostAnchors}×`,
     );
     log(`verdict: ${verdict}`);
     log(describeWorkbench());

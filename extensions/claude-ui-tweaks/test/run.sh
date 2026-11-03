@@ -22,6 +22,9 @@ ESBUILD="../node_modules/.bin/esbuild"
 # transpiled one file at a time.
 "$ESBUILD" ../src/session-tabs/blank.ts --bundle --format=cjs --platform=node \
   --outfile=.artifacts/blank.js --log-level=error || exit 1
+# The host splice is pure string work over the official extension.js.
+"$ESBUILD" ../src/session-patch/host.ts --format=cjs --platform=node \
+  --outfile=.artifacts/host.js --log-level=error || exit 1
 # The session-tweaks payload is a browser IIFE appended to the official
 # webview bundle; the panel suite evaluates it against a hand-rolled DOM.
 "$ESBUILD" ../media-src/session-tweaks.ts --bundle --format=iife --platform=browser \

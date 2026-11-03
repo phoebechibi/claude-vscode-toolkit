@@ -1,0 +1,145 @@
+/**
+ * The host half of "New session reuses an empty conversation".
+ *
+ * The session-list webview's New session button asks the official extension
+ * host for a new panel, and the host unconditionally creates one. The tab
+ * watcher in `session-tabs/reuse.ts` can only undo that after the fact, which
+ * leaves the duplicate tab on screen for a frame or two. This snippet moves
+ * the decision in front of the creation: when the host's own `createPanel` is
+ * called for a new conversation (no session id), an empty conversation panel
+ * that is already open is revealed instead of a second one being created.
+ *
+ * Empty is the host's placeholder title, `Claude Code`: it names every new
+ * panel and is replaced from the transcript once the session has one, so a
+ * panel still carrying it has nothing in it.
+ *
+ * The snippet is ES5 inside a try/catch. It reads its first argument through
+ * `arguments` rather than a parameter name (minified), and touches only
+ * property names minification preserves — `panelComms`, `title`, `reveal` —
+ * plus the method name in the anchor, because a class method's name is a
+ * property name too. Anything unexpected (anchor missing or repeated, no body
+ * brace) leaves the file untouched; the caller reports a skip.
+ *
+ * Coexistence: only this module's own marker block is removed and re-inserted.
+ * chat-kit patches the same file with its own markers, and both sides splice
+ * their own text only, so neither can eat the other's.
+ */
+
+export const HOST_OPEN = "/*cc-stw-host-start*/";
+export const HOST_CLOSE = "/*cc-stw-host-end*/";
+/** Bumped whenever the snippet changes, so a stale block is rewritten. */
+export const HOST_GEN = "/*cc-stw-host-v1*/";
+
+/**
+ * The host's panel factory. `async createPanel(` appears exactly once in every
+ * build so far (the other occurrences are call sites, without `async`).
+ */
+export const HOST_ANCHOR = "async createPanel(";
+
+/** The host's placeholder title for a conversation that has no session yet. */
+const PLACEHOLDER = "Claude Code";
+
+/**
+ * The inserted statement list.
+ *
+ * `arguments.length > 2` keeps "Open in New Window" (`createPanel(void 0,
+ * void 0)` followed by moving the editor to a new window) on its own path:
+ * that command promises a new window, not a reveal of an existing tab.
+ */
+export function hostSnippet(): string {
+  return (
+    HOST_OPEN +
+    HOST_GEN +
+    "try{if(arguments[0]===void 0&&arguments.length>2)" +
+    "for(var __ccStw=this.panelComms.keys();;)" +
+    "{var __ccStwN=__ccStw.next();if(__ccStwN.done)break;" +
+    "var __ccStwP=__ccStwN.value;" +
+    'if(__ccStwP&&__ccStwP.title==="' +
+    PLACEHOLDER +
+    '"){__ccStwP.reveal();return{startedInNewColumn:!1};}}}catch(__ccStwE){}' +
+    HOST_CLOSE
+  );
+}
+
+export function isHostPatched(src: string): boolean {
+  return src.includes(HOST_OPEN) || src.includes(HOST_CLOSE);
+}
+
+/** Remove every segment of ours; every other patcher's text stays put. */
+export function stripHost(src: string): string {
+  let out = src;
+  for (;;) {
+    const at = out.indexOf(HOST_OPEN);
+    if (at < 0) break;
+    const end = out.indexOf(HOST_CLOSE, at + HOST_OPEN.length);
+    if (end < 0) break;
+    out = out.slice(0, at) + out.slice(end + HOST_CLOSE.length);
+  }
+  // A close marker without its open (a hand-edited install) is still ours.
+  return out.split(HOST_CLOSE).join("");
+}
+
+export type HostPatchStatus =
+  /** The current snippet is in place; nothing to write. */
+  | "current"
+  /** The snippet was (re)inserted into `text`. */
+  | "patched"
+  | "anchor-missing"
+  | "anchor-ambiguous"
+  | "body-missing";
+
+export interface HostPatchResult {
+  status: HostPatchStatus;
+  /** The text to write back; equals the input for every non-`patched` status. */
+  text: string;
+}
+
+/**
+ * Insert the snippet into `src`, or report why it cannot be. Idempotent: a
+ * current snippet is reported as such, and an older generation of ours is
+ * stripped before the new one goes in.
+ */
+export function patchHostText(src: string): HostPatchResult {
+  if (src.includes(hostSnippet())) return { status: "current", text: src };
+
+  const base = stripHost(src);
+  const at = base.indexOf(HOST_ANCHOR);
+  if (at < 0) return { status: "anchor-missing", text: base };
+  if (base.indexOf(HOST_ANCHOR, at + HOST_ANCHOR.length) >= 0) {
+    return { status: "anchor-ambiguous", text: base };
+  }
+  const body = bodyStart(base, at + HOST_ANCHOR.length);
+  if (body < 0) return { status: "body-missing", text: base };
+  return {
+    status: "patched",
+    text: base.slice(0, body) + hostSnippet() + base.slice(body),
+  };
+}
+
+/**
+ * The index just past the `{` that opens the method body, or -1.
+ *
+ * `from` is the index just past the anchor's `(`, so the parameter list is
+ * already open; close it, then take the next non-space character, which must
+ * be the body's brace. The parameter lists this build emits are plain
+ * identifiers (`e,t,n,r,o,i,s,a=!1`), so no string or regex literal can hide a
+ * parenthesis — and a build that changes that fails the check and is skipped.
+ */
+function bodyStart(src: string, from: number): number {
+  let depth = 1;
+  let i = from;
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (c === "(") depth++;
+    else if (c === ")") {
+      depth--;
+      if (depth === 0) {
+        i++;
+        break;
+      }
+    }
+  }
+  if (depth !== 0) return -1;
+  while (i < src.length && /\s/.test(src[i])) i++;
+  return src[i] === "{" ? i + 1 : -1;
+}

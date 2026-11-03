@@ -8,7 +8,7 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 
 ## What it does
 
-Most of this is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)). The one exception is the [open-session-tab cap](#open-session-tab-cap), which works on the editor tabs themselves through the public tab API and patches nothing.
+Most of this is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)). The [New session reuse](#new-session-reuses-an-empty-conversation) and the [open-session-tab cap](#open-session-tab-cap) work on the editor tabs themselves; the cap uses the public tab API alone, and reuse uses it as a fallback behind a small host patch.
 
 ### Full-width Search button
 
@@ -67,15 +67,15 @@ Turn it off with `claudeUiTweaks.separatePanelBackgrounds`. A reload is required
 
 ### New session reuses an empty conversation
 
-**New session** always opened another tab, so a few clicks could leave a stack of identical empty conversations. With `claudeUiTweaks.reuseEmptySession` (on by default), a new empty conversation tab is closed again when one is already open, and the existing tab is brought to the front — the click behaves like "go to the empty conversation I already have".
+**New session** always opened another tab, so a few clicks could leave a stack of identical empty conversations. With `claudeUiTweaks.reuseEmptySession` (on by default), clicking it while an empty conversation is already open brings that tab to the front instead — the click behaves like "go to the empty conversation I already have", and no second tab is created.
 
-The trigger is the tab rather than the button, because the button lives inside the official panel and the public tab API is the only thing on this side that sees it. Any action that creates an empty conversation tab is therefore covered — **New session**, **Open in New Tab** from the editor toolbar — and the result is the same either way.
+An empty conversation is the host's own placeholder title, `Claude Code`, on a tab with no message yet; the title is replaced from the transcript once the session has one. A session that happens to be titled "Claude Code" is not treated as empty.
 
-The host creates the tab itself and no public API can veto it, so the tab cannot be prevented from existing. It is closed as soon as VS Code reports it as the shown tab — the activation is a separate event, normally the very next one — so it is on screen for about a frame rather than a noticeable moment. A true "never opens" would need a patch of the official host bundle, which this part of the extension deliberately does not do.
+**How it is enforced.** The official host creates the tab itself and no public API can veto it, so the decision is made inside the host: a small marked snippet is spliced into the official extension's `extension.js`. When its panel factory is asked for a new conversation (no session id) and an empty conversation panel is already open, that panel is revealed instead of a second one being created. **Open in New Window** is left on its own path, because that command promises a new window rather than a reveal.
 
-An empty conversation is recognised by the host's own placeholder title, `Claude Code`, on a tab with no transcript in this workspace. A session that happens to be titled "Claude Code", and a conversation of another project, therefore never count as the empty one. The new tab is left alone when it opens in the background, when several tabs appear at once (a restore, not a click), and when it is the only tab in its editor group — closing that would close the group and rearrange the window.
+The snippet is the only part of this extension that writes `extension.js`. It is insert-only and marker-delimited: removal cuts exactly our own block, so **Claude Chat Kit**'s host patch in the same file is untouched, and the patched file is re-parsed before it is written — a build that moves the anchor is skipped, not guessed at. It needs a window reload, like the panel patch.
 
-This part patches nothing, like the cap: it watches the public tab API and applies without a reload. It also degrades quietly — if the host stops titling new conversations `Claude Code`, the new tab simply stays open.
+**Fallback.** On a build the host snippet cannot patch, the same behaviour is provided by the public tab API: the duplicate tab is created by the host and closed a frame later, with the existing tab brought forward. That half patches nothing and applies without a reload. Any action that creates an empty conversation tab is covered there — **New session**, **Open in New Tab** — and a tab that opens in the background, a batch of tabs appearing at once, and a tab alone in its editor group are left alone.
 
 ### Open-session-tab cap
 
@@ -160,7 +160,7 @@ All settings live under `claudeUiTweaks`. Changing any of them re-applies or rem
 | `claudeUiTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
 | `claudeUiTweaks.separatePanelBackgrounds` | `true` | Paint the session-list panel with the theme's `panel.background` instead of `sideBar.background`, so a colour theme can give the conversation sidebar and the session list different surfaces. Everything that paints with the webview's own background property follows together — the list, dialogs and overlays, the pinned Account & usage bar — and no VS Code theme variable is modified. A reload is required after changing this. |
 | `claudeUiTweaks.maxOpenSessionTabs` | `3` | Close the least recently active session tabs when more than this many are open. A window's session tabs are that window's project's sessions, so each window manages only itself; other windows are never affected. Active, pinned, preview and dirty tabs and tabs alone in their group are never closed; other editors do not count; `0` turns the cap off. Applies without a reload. |
-| `claudeUiTweaks.reuseEmptySession` | `true` | New session closes the new empty conversation tab and brings an already-open one forward instead. The empty tab is the host's placeholder `Claude Code` with no transcript; background tabs, batched restores, and a tab alone in its group are left alone. Applies without a reload. |
+| `claudeUiTweaks.reuseEmptySession` | `true` | New session brings an already-open empty conversation tab to the front instead of creating another. A marked snippet in the official host bundle makes the decision before the tab exists; on a build it cannot patch, the duplicate tab is closed a frame later through the public tab API. **Open in New Window** is untouched. A reload is required after changing this. |
 | `claudeUiTweaks.workbenchLayout` | `false` | Pin the primary side bar right and the secondary side bar left, then write a marked flat-border block into VS Code's workbench stylesheet and update `product.json`'s checksum. Changes the window layout, needs a writable installation, and only takes full effect after quitting and reopening VS Code. Turning it off does not move the side bars back. |
 
 ## Install and requirements
@@ -185,17 +185,18 @@ Everything runs locally. Nothing is uploaded, there is no telemetry, no analytic
 Files read:
 
 - The extension's own `media/session-tweaks.js` (the payload it injects) from its installed folder.
-- The installed official extension's `webview/index.js`, located through the VS Code Extension API (no folder scan).
+- The installed official extension's `webview/index.js` and `extension.js`, located through the VS Code Extension API (no folder scan).
 - VS Code configuration values for `claudeUiTweaks.*`.
 - Which editor tabs are Claude Code sessions — their webview view type and title, read through the public tab API to enforce the open-session-tab cap and to recognise an already-open empty conversation tab. Titles appear only in the output channel.
 - Transcript files under `~/.claude/projects/<escaped-folder>/`, read-only, to attribute a session tab to its conversation and see whether it is still generating (only title entries are parsed; the files are never written to).
 
 Files written:
 
-- The same `webview/index.js` file. The extension appends `window.__ccStweaksOpts={…};` plus one IIFE delimited by `/*cc-session-tweaks-start*/` and `/*cc-session-tweaks-end*/` at the very end of the file. When the feature is disabled or a setting changes, it removes only that trailing segment. These are the only files it ever modifies.
+- The same `webview/index.js` file. The extension appends `window.__ccStweaksOpts={…};` plus one IIFE delimited by `/*cc-session-tweaks-start*/` and `/*cc-session-tweaks-end*/` at the very end of the file. When the feature is disabled or a setting changes, it removes only that trailing segment.
+- The official extension's `extension.js`, for New session reuse only: one statement list delimited by `/*cc-stw-host-start*/` and `/*cc-stw-host-end*/`, inserted at the top of the host's panel factory. Removal cuts exactly that block; every other patcher's text in the file is neither read nor rewritten beyond the insertion point.
 - Your user (`global`) settings: `workbench.sideBar.location` and the build's secondary-side-bar position key when `claudeUiTweaks.workbenchLayout` is on, and `claudeUiTweaks.enabled: false` when you run **UI Tweaks: Disable and Restore Everything**.
 
-It never touches the official extension's host bundle (`extension.js`), never creates or reads a `.ccbak` backup file, and never writes to your workspace, your Claude Code transcripts, or any other location. Diagnostics go to the **Claude UI Tweaks** output channel in VS Code, not to a log file on disk.
+It never creates or reads a `.ccbak` backup file, and never writes to your workspace, your Claude Code transcripts, or any other location. Diagnostics go to the **Claude UI Tweaks** output channel in VS Code, not to a log file on disk.
 
 ## Compatibility
 
@@ -210,6 +211,7 @@ What it relies on:
 - The panel section labels `Account & usage` and `Session manager`, matched by visible text: they place the pinned Account & usage bar and hide the Session manager header. If the copy changes, the panel keeps its original layout.
 - The host's `[data-status-dot]` marker for real status lights.
 - The host's placeholder tab title `Claude Code` for a conversation that has no session yet, which is how New session recognises an empty tab worth reusing. If the copy changes, a new tab simply stays open.
+- The host's panel factory: the method `async createPanel(` (the name of a class method, which minification keeps) and its first parameter (the session id) read through `arguments`, plus the `panelComms` registry and each panel's `title`/`reveal()`. When that anchor is missing or appears more than once, the host snippet is skipped and the tab-API fallback keeps the behaviour — with the frame of flash.
 - Group headers labelled `title="Expand …"` / `title="Collapse …"`, which are clicked programmatically to reveal collapsed sections in Timeline mode.
 - The host's relative time labels (`Now`, `5m`, `2h`, `3d`, `2mo`, `1y`) for date bucketing.
 - The host's own filter, active-only, search and new-group buttons, which the toolbar mirrors click rather than replace.
@@ -219,7 +221,7 @@ What you see when those change:
 - The patch is append-only and marker-based, so an official update that reshapes the session panel does not break it: the selectors simply stop matching, the adjustments stop applying, and the panel keeps working exactly as shipped. The same applies if an element is renamed or the bundle is restructured.
 - Patch progress is logged to the **Claude UI Tweaks** output channel, including per-install entries that were skipped and why.
 - After a Claude Code update, run **UI Tweaks: Re-apply After an Official Extension Update** (or reload the window; activation re-runs automatically). A new version installs into a new folder, which is picked up on the next activation.
-- Removal is a single tail splice of the marker-delimited segment, so co-installed patchers — notably **Claude Chat Kit** — are unaffected: their segments and the `.ccbak` they own are never read, written, or disturbed.
+- Removal is a splice of the marker-delimited segments — the webview tail, and the host block — so co-installed patchers, notably **Claude Chat Kit**, are unaffected: their segments and the `.ccbak` they own are never read, written, or disturbed. In `extension.js` both patchers splice only their own markers, and a file is re-parsed before it is written, so neither can leave the other's code broken.
 
 If an official build ever stops being patched, the safe outcome is an unmodified panel, not a broken one.
 

@@ -139,6 +139,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         e.affectsConfiguration(`${CFG}.${DEFAULT_MODE}`) ||
         e.affectsConfiguration(`${CFG}.${WORKBENCH}`) ||
         e.affectsConfiguration(`${CFG}.${INACTIVE_INDICATOR}`) ||
+        e.affectsConfiguration(`${CFG}.${REUSE_EMPTY_SESSION}`) ||
         e.affectsConfiguration(`${CFG}.${SEPARATE_PANEL_BACKGROUNDS}`)
       ) {
         const on = readEnabled();
