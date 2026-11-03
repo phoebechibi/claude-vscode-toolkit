@@ -5,6 +5,24 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-11-04
+
+### Fixed
+
+- The host snippet intercepted panel opens that already carry the
+  conversation's first prompt. Claude Chat Kit's template-tab handoff spawns
+  its fresh conversation with `primaryEditor.open(void 0, prompt)` — no
+  session id, which is exactly the shape the snippet reused — so the handoff
+  revealed the template instead of starting a conversation, and no new session
+  could be created from it. A prompt-carrying open is now never intercepted
+  (`arguments[1]` must be empty); the official fork and rewind flows keep the
+  same protection. Host snippet generation v2; it is re-applied on the next
+  activation, which prompts for a reload.
+- The tab-API fallback no longer closes a newly opened tab on its activation
+  event: a conversation opened with a first prompt looks empty until its
+  transcript is written, so the close now waits two seconds and re-checks.
+  Only builds the host snippet cannot patch pay the wait.
+
 ## [0.8.0] - 2026-11-03
 
 ### Added

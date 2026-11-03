@@ -129,6 +129,16 @@ function panel(title) {
 }
 
 {
+  // chat-kit's template-tab handoff spawns its fresh conversation with
+  // `primaryEditor.open(void 0, prompt)` — a call that already knows what the
+  // conversation is for must not be redirected to the blank template.
+  const blank = panel('Claude Code');
+  const { out } = run([[blank, {}]], [undefined, 'the first prompt', 'x']);
+  check('a prompt-carrying open is never intercepted',
+    blank.revealed === 0 && out === undefined);
+}
+
+{
   const fn = new Function(bodyOf());
   const out = fn.apply({}, [undefined, undefined, 'x']);
   check('a host without panelComms does not throw', out === undefined);

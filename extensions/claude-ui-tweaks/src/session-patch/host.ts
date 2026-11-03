@@ -28,7 +28,7 @@
 export const HOST_OPEN = "/*cc-stw-host-start*/";
 export const HOST_CLOSE = "/*cc-stw-host-end*/";
 /** Bumped whenever the snippet changes, so a stale block is rewritten. */
-export const HOST_GEN = "/*cc-stw-host-v1*/";
+export const HOST_GEN = "/*cc-stw-host-v2*/";
 
 /**
  * The host's panel factory. `async createPanel(` appears exactly once in every
@@ -42,15 +42,23 @@ const PLACEHOLDER = "Claude Code";
 /**
  * The inserted statement list.
  *
- * `arguments.length > 2` keeps "Open in New Window" (`createPanel(void 0,
- * void 0)` followed by moving the editor to a new window) on its own path:
- * that command promises a new window, not a reveal of an existing tab.
+ * Two callers must keep their own path:
+ *
+ *   - "Open in New Window" passes two arguments and then moves the editor to
+ *     a new window; revealing a tab there would move the user's existing
+ *     blank conversation (`arguments.length > 2`).
+ *   - A call that already carries the conversation's first prompt — the
+ *     official fork/rewind flows, and chat-kit's template-tab handoff, which
+ *     spawns its fresh conversation with
+ *     `primaryEditor.open(void 0, prompt)` — wants a new panel, not a
+ *     reveal. Intercepting it swallowed the prompt, which is why a template
+ *     tab could no longer start a conversation (`arguments[1] === void 0`).
  */
 export function hostSnippet(): string {
   return (
     HOST_OPEN +
     HOST_GEN +
-    "try{if(arguments[0]===void 0&&arguments.length>2)" +
+    "try{if(arguments[0]===void 0&&arguments[1]===void 0&&arguments.length>2)" +
     "for(var __ccStw=this.panelComms.keys();;)" +
     "{var __ccStwN=__ccStw.next();if(__ccStwN.done)break;" +
     "var __ccStwP=__ccStwN.value;" +

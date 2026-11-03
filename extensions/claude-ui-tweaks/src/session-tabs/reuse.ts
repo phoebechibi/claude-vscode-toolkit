@@ -46,6 +46,15 @@ export interface BlankReuseOptions {
  * opened in the background and is left alone.
  */
 const PENDING_TTL_MS = 3_000;
+/**
+ * How long a tab that looks empty is watched for a transcript before it is
+ * closed. A conversation opened with a first prompt (the template-tab handoff,
+ * the fork flows) writes its transcript within a beat, so the wait is what
+ * tells "New session clicked into an empty window" apart from "a conversation
+ * is starting". Only the tab-API fallback pays it: while the host snippet is
+ * in place, the duplicate tab is never created.
+ */
+const GRACE_MS = 2_000;
 
 /**
  * The built-in commands that make the Nth editor group the active one. The tab
@@ -178,11 +187,21 @@ export function watchBlankReuse({
   /** Reuse `tab` as soon as it is known to be the tab the host showed. */
   const settle = (tab: vscode.Tab): void => {
     if (!pending.delete(tab)) return;
-    queue = queue
-      .then(() => reuse(tab))
-      .catch((e) => {
-        log(`empty conversation reuse failed: ${(e as Error).message}`);
-      });
+    // One grace beat before deciding: a conversation that opened with a first
+    // prompt — chat-kit's template-tab handoff, the fork and rewind flows —
+    // looks blank until its transcript is written, which happens within a beat
+    // of the panel. Closing on the activation event would kill exactly those.
+    // The delay costs nothing while the host snippet is in place, because
+    // there the duplicate tab is never created at all.
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      queue = queue
+        .then(() => reuse(tab))
+        .catch((e) => {
+          log(`empty conversation reuse failed: ${(e as Error).message}`);
+        });
+    }, GRACE_MS);
+    timers.add(timer);
   };
 
   const listener = vscode.window.tabGroups.onDidChangeTabs((e) => {
