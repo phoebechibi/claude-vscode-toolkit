@@ -88,14 +88,48 @@ const HOST = [
 const bodyOf = () =>
   hostSnippet().split(HOST_OPEN).join('').split(HOST_CLOSE).join('')
     .split(HOST_GEN).join('');
-const run = (panels, args) => {
-  const fn = new Function(bodyOf());
+
+// The snippet calls the host bundle's own `require("vscode")` in its second
+// tier, so the test injects a stub through the same name without shifting the
+// `arguments` the snippet is supposed to inspect.
+function fakeVscode(groups, executed) {
+  return {
+    window: {
+      tabGroups: {
+        all: groups,
+        get activeTabGroup() { return groups.find((g) => g.active) || null; },
+      },
+    },
+    commands: {
+      executeCommand(cmd, arg) { executed.push([cmd, arg]); return Promise.resolve(); },
+    },
+  };
+}
+function run(panels, args, groups, executed) {
+  const factory = new Function('require', 'return function(){' + bodyOf() + '}');
+  const fn = factory((m) => {
+    if (m !== 'vscode') throw new Error('no module ' + m);
+    return fakeVscode(groups || [], executed || (executed = []));
+  });
   const self = { panelComms: new Map(panels) };
-  return { out: fn.apply(self, args), self };
-};
+  return { out: fn.apply(self, args), executed: executed || [] };
+}
 
 function panel(title) {
   return { title, revealed: 0, reveal() { this.revealed += 1; } };
+}
+function tab(label) {
+  return { label, input: { viewType: 'mainThreadWebview-claudeVSCodePanel' } };
+}
+function run(panels, args, groups) {
+  const executed = [];
+  const factory = new Function('require', 'return function(){' + bodyOf() + '}');
+  const fn = factory((m) => {
+    if (m !== 'vscode') throw new Error('no module ' + m);
+    return fakeVscode(groups || [], executed);
+  });
+  const self = { panelComms: new Map(panels) };
+  return { out: fn.apply(self, args), executed };
 }
 
 {
@@ -142,6 +176,51 @@ function panel(title) {
   const fn = new Function(bodyOf());
   const out = fn.apply({}, [undefined, undefined, 'x']);
   check('a host without panelComms does not throw', out === undefined);
+}
+
+// ---- tier two: restored tabs whose panels do not exist yet -----------------
+{
+  const blank = panel('Claude Code');
+  const { out } = run([], [undefined, undefined, 'x'], []);
+  check('no live panel and no tab creates as usual', out === undefined && blank.revealed === 0);
+}
+
+{
+  const group = { tabs: [tab('Other'), tab('Claude Code')], active: true };
+  const { out, executed } = run([], [undefined, undefined, 'x'], [group]);
+  check('a restored blank tab is activated instead of a new panel',
+    out && out.startedInNewColumn === false &&
+      JSON.stringify(executed) === JSON.stringify([
+        ['workbench.action.openEditorAtIndex', 1],
+      ]),
+    JSON.stringify(executed));
+}
+
+{
+  const other = { tabs: [tab('Session A')], active: true };
+  const claude = { tabs: [tab('Claude Code')], active: false };
+  const { out, executed } = run([], [undefined, undefined, 'x'], [other, claude]);
+  check('a blank in another group is focused first, then activated',
+    out && out.startedInNewColumn === false &&
+      executed[0][0] === 'workbench.action.focusSecondEditorGroup' &&
+      executed[1][0] === 'workbench.action.openEditorAtIndex' && executed[1][1] === 0,
+    JSON.stringify(executed));
+}
+
+{
+  const group = { tabs: [{ label: 'Claude Code', input: { kind: 1 } }], active: true };
+  const { out, executed } = run([], [undefined, undefined, 'x'], [group]);
+  check('a non-session tab is not activated',
+    out === undefined && executed.length === 0, JSON.stringify(executed));
+}
+
+{
+  const group = { tabs: [tab('Claude Code')], active: true };
+  const { out, executed } = run(
+    [], ['session-id', undefined, 'x'], [group],
+  );
+  check('an explicit session open skips the tab tier too',
+    out === undefined && executed.length === 0, JSON.stringify(executed));
 }
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');

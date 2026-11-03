@@ -28,7 +28,7 @@
 export const HOST_OPEN = "/*cc-stw-host-start*/";
 export const HOST_CLOSE = "/*cc-stw-host-end*/";
 /** Bumped whenever the snippet changes, so a stale block is rewritten. */
-export const HOST_GEN = "/*cc-stw-host-v3*/";
+export const HOST_GEN = "/*cc-stw-host-v4*/";
 
 /**
  * The host's panel factory. `async createPanel(` appears exactly once in every
@@ -57,29 +57,59 @@ export const HOST_LOG = require("os").tmpdir() + "/claude-ui-tweaks-host.log";
  *     reveal. Intercepting it swallowed the prompt, which is why a template
  *     tab could no longer start a conversation (`arguments[1] === void 0`).
  *
+ * The candidates come in two tiers. The host registers a panel in
+ * `panelComms` when it is set up, but a tab restored by a window reload is
+ * only deserialized when it is first shown, so right after a reload the map
+ * is empty and the restored blank conversation exists only as a tab. Stage
+ * two therefore looks at the tab API itself: a tab labelled with the
+ * placeholder, of the panel's view type, is brought to the front with the
+ * editor's own commands — which is what deserializes it on demand, so no
+ * panel object is needed and no tab is created.
+ *
  * The snippet cannot reach this extension's output channel, so every open
- * without a session id that did not end in a reveal leaves one line in
- * `os.tmpdir()/claude-ui-tweaks-host.log` — the arguments it saw and the
- * panel titles it had to choose from. The official host works exactly as
- * shipped when the reveal does not happen; the file only ever grows by a
+ * without a session id that ends in neither a reveal nor a tab activation
+ * leaves one line in `os.tmpdir()/claude-ui-tweaks-host.log` — the arguments
+ * it saw and the panel titles and tab labels it had to choose from. The
+ * official host works exactly as shipped then; the file only ever grows by a
  * line per click.
  */
 export function hostSnippet(): string {
   const logLine =
     'require("fs").appendFileSync(require("os").tmpdir()+"/claude-ui-tweaks-host.log",new Date().toISOString()+" "+__ccStwM+"\\n");';
+  const fresh =
+    "arguments[1]===void 0&&arguments.length>2";
   return (
     HOST_OPEN +
     HOST_GEN +
     "try{if(arguments[0]===void 0){" +
     'var __ccStwM="open args="+arguments.length+" arg1="+typeof arguments[1]+" panels=";' +
     'var __ccStwT="";' +
+    // Tier one: live panels the host has set up.
     "for(var __ccStwK=this.panelComms.keys();;)" +
     "{var __ccStwN=__ccStwK.next();if(__ccStwN.done)break;" +
     "var __ccStwP=__ccStwN.value;" +
-    "if(arguments[1]===void 0&&arguments.length>2&&__ccStwP&&__ccStwP.title===" +
+    `if(${fresh}&&__ccStwP&&__ccStwP.title===` +
     `"${PLACEHOLDER}")` +
     "{__ccStwP.reveal();return{startedInNewColumn:!1};}" +
     '__ccStwT+=(__ccStwT?",":"")+(__ccStwP&&__ccStwP.title);}' +
+    // Tier two: tabs restored by a reload, whose panels do not exist yet.
+    `if(${fresh}){` +
+    'var __ccStwV=require("vscode"),__ccStwL="",__ccStwF=null;' +
+    "for(var __ccStwGi=0;__ccStwGi<__ccStwV.window.tabGroups.all.length&&!__ccStwF;__ccStwGi++)" +
+    "{var __ccStwG=__ccStwV.window.tabGroups.all[__ccStwGi];" +
+    "for(var __ccStwTi=0;__ccStwTi<__ccStwG.tabs.length&&!__ccStwF;__ccStwTi++)" +
+    "{var __ccStwTb=__ccStwG.tabs[__ccStwTi];" +
+    '__ccStwL+=(__ccStwL?",":"")+__ccStwTb.label;' +
+    'if(__ccStwTb.label==="' +
+    PLACEHOLDER +
+    '"&&__ccStwTb.input&&typeof __ccStwTb.input.viewType==="string"&&__ccStwTb.input.viewType.indexOf("claudeVSCodePanel")>=0)' +
+    "__ccStwF={g:__ccStwG,i:__ccStwTi,gi:__ccStwGi};}}" +
+    "__ccStwM+=__ccStwT+\" tabs=\"+__ccStwL;" +
+    "if(__ccStwF){" +
+    'var __ccStwFG=["workbench.action.focusFirstEditorGroup","workbench.action.focusSecondEditorGroup","workbench.action.focusThirdEditorGroup","workbench.action.focusFourthEditorGroup","workbench.action.focusFifthEditorGroup","workbench.action.focusSixthEditorGroup","workbench.action.focusSeventhEditorGroup","workbench.action.focusEighthEditorGroup"];' +
+    "if(__ccStwV.window.tabGroups.activeTabGroup!==__ccStwF.g&&__ccStwFG[__ccStwF.gi])__ccStwV.commands.executeCommand(__ccStwFG[__ccStwF.gi]);" +
+    '__ccStwV.commands.executeCommand("workbench.action.openEditorAtIndex",__ccStwF.i);' +
+    "return{startedInNewColumn:!1};}}" +
     logLine +
     "}}catch(__ccStwE){" +
     'try{require("fs").appendFileSync(require("os").tmpdir()+"/claude-ui-tweaks-host.log",new Date().toISOString()+" error "+__ccStwE+"\\n");}catch(e){}}' +

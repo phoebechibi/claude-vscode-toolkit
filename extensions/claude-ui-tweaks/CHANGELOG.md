@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The first New session after a window reload created a second blank tab.
+  Restored tabs are only deserialized when first shown, so the host's panel
+  registry was still empty and the snippet had no candidate to reveal. The
+  snippet now falls back to the tab API itself: a restored tab still carrying
+  the placeholder title is brought to the front with the editor's own
+  commands, which deserializes it on demand. Host snippet generation v4.
 - The host snippet intercepted panel opens that already carry the
   conversation's first prompt. Claude Chat Kit's template-tab handoff spawns
   its fresh conversation with `primaryEditor.open(void 0, prompt)` — no

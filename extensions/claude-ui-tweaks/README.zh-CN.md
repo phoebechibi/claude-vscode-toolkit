@@ -71,7 +71,7 @@ Claude 的 webview 用它自己的 `--app-primary-background` 自定义属性绘
 
 空白对话指宿主自己的占位标题 `Claude Code`、且还没有发出任何消息的标签页；会话有了 transcript 之后标题会被替换。恰好命名为 “Claude Code” 的会话不会被当作空白对话。
 
-**实现方式。** 标签页由官方宿主自己创建，公开 API 无法否决，所以判断放在宿主内部：向官方扩展的 `extension.js` 注入一小段带标记的代码。当宿主的 panel factory 被要求新建对话（没有 session id、也没有首条 prompt）且已经有一个空白对话面板时，直接把它 reveal 出来，而不是再创建第二个。三类调用保持自己的路径：**Open in New Window**——那条命令承诺的是一个新窗口，而不是 reveal；以及已经携带首条 prompt 的调用——官方的 fork/rewind 流程和 Claude Chat Kit 的模板标签页交接，它们要的就是一个新面板，reveal 会吞掉 prompt。
+**实现方式。** 标签页由官方宿主自己创建，公开 API 无法否决，所以判断放在宿主内部：向官方扩展的 `extension.js` 注入一小段带标记的代码。当宿主的 panel factory 被要求新建对话（没有 session id、也没有首条 prompt）且已经有一个空白对话面板时，直接把它 reveal 出来，而不是再创建第二个。窗口重载刚结束时，恢复出来的标签页还不是“活”面板（VS Code 要等 webview 首次显示才反序列化），所以片段还有第二级：直接在标签页上找仍带着占位标题的那个，用编辑器自己的命令把它带到前台——这会按需触发反序列化。两种路径都不会创建第二个标签页。三类调用保持自己的路径：**Open in New Window**——那条命令承诺的是一个新窗口，而不是 reveal；以及已经携带首条 prompt 的调用——官方的 fork/rewind 流程和 Claude Chat Kit 的模板标签页交接，它们要的就是一个新面板，reveal 会吞掉 prompt。
 
 这段代码是复用功能的唯一机制，也是本扩展唯一写入 `extension.js` 的部分。它只做插入，并由标记界定：移除时只剪掉自己这一块，所以同一文件里 **Claude Chat Kit** 的宿主补丁不受影响；写入前会重新解析整个文件——锚点位置变化的构建会被跳过而不是猜着改，New session 保持官方原样。和面板补丁一样，它需要重载窗口。
 
