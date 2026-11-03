@@ -5,6 +5,17 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-11-03
+
+### Changed
+
+- The duplicate empty conversation tab is closed as soon as VS Code reports it
+  as the shown tab — the activation is its own tab event, normally the very
+  next one — instead of after a fixed 250 ms wait and a poll. A New session
+  click now opens and closes the tab within a frame or two instead of leaving
+  it visible for a moment. The transcript scan that confirms the tab is empty
+  only runs when another placeholder-named tab is actually open.
+
 ## [0.7.1] - 2026-11-03
 
 ### Fixed

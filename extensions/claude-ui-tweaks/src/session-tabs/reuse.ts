@@ -3,9 +3,13 @@
  *
  * The session manager's New session button asks the official host for a new
  * panel, and the host always creates one — there is no host-side way to bring
- * an already-open empty conversation forward. So this works on the result: when
- * a brand-new conversation tab opens while another empty one is already open,
- * the new tab is closed and the existing one is brought to the front.
+ * an already-open empty conversation forward, and no public API that vetoes a
+ * tab before it exists. So this works on the result: when a brand-new
+ * conversation tab opens while another empty one is already open, the new tab
+ * is closed and the existing one is brought to the front. The close happens as
+ * soon as VS Code reports the tab as the shown one (its activation is a
+ * separate event, usually the very next one), so the tab is visible for about
+ * a frame rather than for as long as the user reads it.
  *
  * The trigger is the tab, not the button, because the button lives inside the
  * official panel and the public tab API is the only thing on this side that
@@ -21,7 +25,7 @@
  */
 import * as vscode from "vscode";
 import type { Log } from "../log";
-import { isBlankSessionLabel, pickReusableBlank } from "./blank";
+import { BLANK_TITLE, isBlankSessionLabel, pickReusableBlank } from "./blank";
 import type { SessionFile } from "./projects";
 import { openSessionTabs } from "./status";
 import { isSessionTab } from "./watch";
@@ -35,20 +39,13 @@ export interface BlankReuseOptions {
 }
 
 /**
- * The host wires its new panel up in the same turn the tab appears — tabs are
- * created before the panel's own handlers are attached — so act just after it,
- * never inside `createWebviewPanel`.
- */
-const SETTLE_MS = 250;
-/**
- * How long the new tab is watched for "this is the tab the host just showed".
+ * How long a new tab is watched for "this is the tab the host just showed".
  * `opened` and the activation that makes a tab active are separate tab events
- * whose order is not guaranteed, so the active flag is read after the settle
- * delay and polled for a moment rather than trusted at open time. A blank tab
- * that never becomes active was opened in the background and is left alone.
+ * whose order is not guaranteed, so the reuse waits for the activation rather
+ * than trusting the open event. A blank tab that never becomes active was
+ * opened in the background and is left alone.
  */
-const ACTIVATE_WATCH_MS = 3_000;
-const ACTIVATE_POLL_MS = 100;
+const PENDING_TTL_MS = 3_000;
 
 /**
  * The built-in commands that make the Nth editor group the active one. The tab
@@ -108,20 +105,23 @@ export function watchBlankReuse({
 
   const reuse = async (opened: vscode.Tab): Promise<void> => {
     if (disposed || !enabled()) return;
-    const files = sessionFiles();
     const tabs = openSessionTabs(isSessionTab);
-    // The tab can close, or gain a transcript (a message was sent), while the
-    // settle delay runs; re-decide on the state that exists now.
+    // The tab can close, or gain a transcript (a message was sent), between
+    // the open and this decision; re-decide on the state that exists now.
     if (!tabs.includes(opened)) return;
-    if (!isBlankSessionLabel(opened.label, files)) return;
-    // Only a tab the host actually showed is a New session click. The open
-    // event arrives BEFORE VS Code reports the tab as active — activation is
-    // its own follow-up event — so this can only be asked after the settle
-    // delay, never inside the listener.
-    if (!opened.isActive) {
-      log("left the new empty conversation tab open: it is not the active tab");
+    // Label-only first: the disk join below is the only expensive part, and
+    // without another placeholder-named tab there is nothing to reuse anyway.
+    if (
+      opened.label !== BLANK_TITLE ||
+      !tabs.some((tab) => tab !== opened && tab.label === BLANK_TITLE)
+    ) {
       return;
     }
+    const files = sessionFiles();
+    if (!isBlankSessionLabel(opened.label, files)) return;
+    // Only a tab the host actually showed is a New session click; one that
+    // never became active is expired by its own timer instead.
+    if (!opened.isActive) return;
     // Closing the only tab of a group closes the group and rearranges the
     // window — never answer a question the user did not ask.
     if (
@@ -158,82 +158,73 @@ export function watchBlankReuse({
     }
   };
 
-  /**
-   * Wait for the host to finish with the tab, then decide. Polling rather than
-   * listening for the activation event: `opened` and the activation arrive as
-   * separate events, their order is not guaranteed, and a tab object stays
-   * comparable (`isActive` is a live getter), so asking "is it the shown tab
-   * yet?" every 100 ms is simpler and cannot miss an event that already fired.
-   */
-  const schedule = (tab: vscode.Tab): void => {
-    const deadline = Date.now() + ACTIVATE_WATCH_MS;
-
-    const tick = (): void => {
-      if (disposed) return;
-      if (tab.isActive) {
-        queue = queue
-          .then(() => reuse(tab))
-          .catch((e) => {
-            log(`empty conversation reuse failed: ${(e as Error).message}`);
-          });
-        return;
-      }
-      if (Date.now() >= deadline) {
-        log(
-          "left the new session tab open: it never became the tab the host showed",
-        );
-        return;
-      }
-      const timer = setTimeout(() => {
-        timers.delete(timer);
-        tick();
-      }, ACTIVATE_POLL_MS);
-      timers.add(timer);
-    };
-
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      tick();
-    }, SETTLE_MS);
-    timers.add(timer);
-  };
-
   // Session tabs this watcher has already seen. Seeded with what is open at
   // registration, so a tab that merely becomes active (every `changed` event
   // on an old tab) is not mistaken for a new one.
   const seen = new Set<vscode.Tab>(openSessionTabs(isSessionTab));
+  // New tabs waiting for VS Code to report them as the shown tab.
+  const pending = new Set<vscode.Tab>();
 
-  /** The tabs in this event that were not here before it. */
-  const fresh = (e: vscode.TabChangeEvent): vscode.Tab[] => {
-    const tabs: vscode.Tab[] = [];
-    for (const tab of [...e.opened, ...e.changed]) {
-      if (!isSessionTab(tab) || seen.has(tab)) continue;
-      seen.add(tab);
-      tabs.push(tab);
-    }
-    return tabs;
+  /** Drop a tab that never became the shown one, saying why in the log. */
+  const expire = (tab: vscode.Tab): void => {
+    if (!pending.delete(tab)) return;
+    if (!isBlankSessionLabel(tab.label, sessionFiles())) return;
+    log(
+      `left the new session tab open: it never became the shown tab ` +
+        `("${tab.label}")`,
+    );
+  };
+
+  /** Reuse `tab` as soon as it is known to be the tab the host showed. */
+  const settle = (tab: vscode.Tab): void => {
+    if (!pending.delete(tab)) return;
+    queue = queue
+      .then(() => reuse(tab))
+      .catch((e) => {
+        log(`empty conversation reuse failed: ${(e as Error).message}`);
+      });
   };
 
   const listener = vscode.window.tabGroups.onDidChangeTabs((e) => {
     if (disposed || !enabled()) return;
-    for (const tab of e.closed) seen.delete(tab);
-    const opened = fresh(e);
-    // One action, one tab. A batch is a restore or a programmatic sweep of
-    // several sessions, not a New session click, and closing a member of it
-    // would be guessing at what the user asked for.
-    if (opened.length !== 1) return;
-    const tab = opened[0];
-    // One line per new session tab: with a hidden or narrow tab bar this is the
-    // only way to see that New session was heard at all, and it names the
-    // reason when the tab is not reused.
-    log(
-      `session tab opened: "${tab.label}" (active ${tab.isActive}, ` +
-        `${tab.group.tabs.length} in its group)`,
-    );
-    // The blank check runs once the tab is the shown one (reuse): a label is
-    // only final after the host has named the panel, and a session that gains
-    // its transcript in the meantime is not blank any more.
-    schedule(tab);
+    for (const tab of e.closed) {
+      seen.delete(tab);
+      pending.delete(tab);
+    }
+
+    // A batch is a restore or a programmatic sweep of several sessions, not a
+    // New session click, and closing a member of it would be guessing at what
+    // the user asked for: track them, but act on none.
+    const fresh: vscode.Tab[] = [];
+    for (const tab of [...e.opened, ...e.changed]) {
+      if (!isSessionTab(tab) || seen.has(tab)) continue;
+      seen.add(tab);
+      fresh.push(tab);
+      // The tab can be active already, or become active in the very next
+      // event; either way it is reused as soon as it is the shown tab.
+      pending.add(tab);
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        expire(tab);
+      }, PENDING_TTL_MS);
+      timers.add(timer);
+      log(
+        `session tab opened: "${tab.label}" (active ${tab.isActive}, ` +
+          `${tab.group.tabs.length} in its group)`,
+      );
+    }
+
+    if (fresh.length > 1) {
+      log(`ignored ${fresh.length} session tabs opened at once`);
+      for (const tab of fresh) pending.delete(tab);
+      return;
+    }
+
+    // The activation that makes a new tab the shown one is its own event, so
+    // reuse happens on the event that carries it, not on a timer.
+    for (const tab of [...e.opened, ...e.changed]) {
+      if (pending.has(tab) && tab.isActive) settle(tab);
+    }
   });
 
   return new vscode.Disposable(() => {

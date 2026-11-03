@@ -71,6 +71,8 @@ Turn it off with `claudeUiTweaks.separatePanelBackgrounds`. A reload is required
 
 The trigger is the tab rather than the button, because the button lives inside the official panel and the public tab API is the only thing on this side that sees it. Any action that creates an empty conversation tab is therefore covered — **New session**, **Open in New Tab** from the editor toolbar — and the result is the same either way.
 
+The host creates the tab itself and no public API can veto it, so the tab cannot be prevented from existing. It is closed as soon as VS Code reports it as the shown tab — the activation is a separate event, normally the very next one — so it is on screen for about a frame rather than a noticeable moment. A true "never opens" would need a patch of the official host bundle, which this part of the extension deliberately does not do.
+
 An empty conversation is recognised by the host's own placeholder title, `Claude Code`, on a tab with no transcript in this workspace. A session that happens to be titled "Claude Code", and a conversation of another project, therefore never count as the empty one. The new tab is left alone when it opens in the background, when several tabs appear at once (a restore, not a click), and when it is the only tab in its editor group — closing that would close the group and rearrange the window.
 
 This part patches nothing, like the cap: it watches the public tab API and applies without a reload. It also degrades quietly — if the host stops titling new conversations `Claude Code`, the new tab simply stays open.
