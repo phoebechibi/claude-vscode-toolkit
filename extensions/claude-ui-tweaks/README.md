@@ -8,7 +8,7 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 
 ## What it does
 
-Most of this is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)). The [New session reuse](#new-session-reuses-an-empty-conversation) and the [open-session-tab cap](#open-session-tab-cap) work on the editor tabs themselves; the cap uses the public tab API alone, and reuse uses it as a fallback behind a small host patch.
+Most of this is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)). The one exception is the [open-session-tab cap](#open-session-tab-cap), which works on the editor tabs themselves through the public tab API and patches nothing; the [New session reuse](#new-session-reuses-an-empty-conversation) reaches one level deeper, into the official host bundle.
 
 ### Full-width Search button
 
@@ -71,11 +71,9 @@ Turn it off with `claudeUiTweaks.separatePanelBackgrounds`. A reload is required
 
 An empty conversation is the host's own placeholder title, `Claude Code`, on a tab with no message yet; the title is replaced from the transcript once the session has one. A session that happens to be titled "Claude Code" is not treated as empty.
 
-**How it is enforced.** The official host creates the tab itself and no public API can veto it, so the decision is made inside the host: a small marked snippet is spliced into the official extension's `extension.js`. When its panel factory is asked for a new conversation (no session id, no first prompt) and an empty conversation panel is already open, that panel is revealed instead of a second one being created. Two callers keep their own path: **Open in New Window**, because that command promises a new window rather than a reveal; and any call that already carries the conversation's first prompt — the official fork and rewind flows, and Claude Chat Kit's template-tab handoff — which wants a new panel, where a reveal would swallow the prompt.
+**How it is enforced.** The official host creates the tab itself and no public API can veto it, so the decision is made inside the host: a small marked snippet is spliced into the official extension's `extension.js`. When its panel factory is asked for a new conversation (no session id, no first prompt) and an empty conversation panel is already open, that panel is revealed instead of a second one being created. Three callers keep their own path: **Open in New Window**, because that command promises a new window rather than a reveal; and any call that already carries the conversation's first prompt — the official fork and rewind flows, and Claude Chat Kit's template-tab handoff — which wants a new panel, where a reveal would swallow the prompt.
 
-The snippet is the only part of this extension that writes `extension.js`. It is insert-only and marker-delimited: removal cuts exactly our own block, so **Claude Chat Kit**'s host patch in the same file is untouched, and the patched file is re-parsed before it is written — a build that moves the anchor is skipped, not guessed at. It needs a window reload, like the panel patch.
-
-**Fallback.** On a build the host snippet cannot patch, the same behaviour is provided by the public tab API: the duplicate tab is created by the host and closed shortly after, with the existing tab brought forward. The close waits a beat and re-checks, because a conversation opened with a first prompt looks empty until its transcript is written — the wait is what spares it. That half patches nothing and applies without a reload. Any action that creates an empty conversation tab is covered there — **New session**, **Open in New Tab** — and a tab that opens in the background, a batch of tabs appearing at once, and a tab alone in its editor group are left alone.
+The snippet is the only mechanism, and the only part of this extension that writes `extension.js`. It is insert-only and marker-delimited: removal cuts exactly our own block, so **Claude Chat Kit**'s host patch in the same file is untouched, and the patched file is re-parsed before it is written — a build that moves the anchor is skipped, not guessed at, and New session then behaves exactly as shipped. It needs a window reload, like the panel patch.
 
 ### Open-session-tab cap
 
@@ -160,7 +158,7 @@ All settings live under `claudeUiTweaks`. Changing any of them re-applies or rem
 | `claudeUiTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
 | `claudeUiTweaks.separatePanelBackgrounds` | `true` | Paint the session-list panel with the theme's `panel.background` instead of `sideBar.background`, so a colour theme can give the conversation sidebar and the session list different surfaces. Everything that paints with the webview's own background property follows together — the list, dialogs and overlays, the pinned Account & usage bar — and no VS Code theme variable is modified. A reload is required after changing this. |
 | `claudeUiTweaks.maxOpenSessionTabs` | `3` | Close the least recently active session tabs when more than this many are open. A window's session tabs are that window's project's sessions, so each window manages only itself; other windows are never affected. Active, pinned, preview and dirty tabs and tabs alone in their group are never closed; other editors do not count; `0` turns the cap off. Applies without a reload. |
-| `claudeUiTweaks.reuseEmptySession` | `true` | New session brings an already-open empty conversation tab to the front instead of creating another. A marked snippet in the official host bundle makes the decision before the tab exists; on a build it cannot patch, the duplicate tab is closed a frame later through the public tab API. **Open in New Window** is untouched. A reload is required after changing this. |
+| `claudeUiTweaks.reuseEmptySession` | `true` | New session brings an already-open empty conversation tab to the front instead of creating another. A marked snippet in the official host bundle makes the decision before the tab exists; prompt-carrying opens (fork, rewind, Claude Chat Kit's template handoff) and **Open in New Window** are untouched. On a build it cannot patch, the tweak is skipped. A reload is required after changing this. |
 | `claudeUiTweaks.workbenchLayout` | `false` | Pin the primary side bar right and the secondary side bar left, then write a marked flat-border block into VS Code's workbench stylesheet and update `product.json`'s checksum. Changes the window layout, needs a writable installation, and only takes full effect after quitting and reopening VS Code. Turning it off does not move the side bars back. |
 
 ## Install and requirements
@@ -187,7 +185,7 @@ Files read:
 - The extension's own `media/session-tweaks.js` (the payload it injects) from its installed folder.
 - The installed official extension's `webview/index.js` and `extension.js`, located through the VS Code Extension API (no folder scan).
 - VS Code configuration values for `claudeUiTweaks.*`.
-- Which editor tabs are Claude Code sessions — their webview view type and title, read through the public tab API to enforce the open-session-tab cap and to recognise an already-open empty conversation tab. Titles appear only in the output channel.
+- Which editor tabs are Claude Code sessions — their webview view type and title, read through the public tab API to enforce the open-session-tab cap. Titles appear only in the output channel.
 - Transcript files under `~/.claude/projects/<escaped-folder>/`, read-only, to attribute a session tab to its conversation and see whether it is still generating (only title entries are parsed; the files are never written to).
 
 Files written:
@@ -211,7 +209,7 @@ What it relies on:
 - The panel section labels `Account & usage` and `Session manager`, matched by visible text: they place the pinned Account & usage bar and hide the Session manager header. If the copy changes, the panel keeps its original layout.
 - The host's `[data-status-dot]` marker for real status lights.
 - The host's placeholder tab title `Claude Code` for a conversation that has no session yet, which is how New session recognises an empty tab worth reusing. If the copy changes, a new tab simply stays open.
-- The host's panel factory: the method `async createPanel(` (the name of a class method, which minification keeps) and its first parameter (the session id) read through `arguments`, plus the `panelComms` registry and each panel's `title`/`reveal()`. When that anchor is missing or appears more than once, the host snippet is skipped and the tab-API fallback keeps the behaviour — with the frame of flash.
+- The host's panel factory: the method `async createPanel(` (the name of a class method, which minification keeps) and its first two parameters (session id, first prompt) read through `arguments`, plus the `panelComms` registry and each panel's `title`/`reveal()`. When that anchor is missing or appears more than once, the snippet is skipped and New session behaves as shipped.
 - Group headers labelled `title="Expand …"` / `title="Collapse …"`, which are clicked programmatically to reveal collapsed sections in Timeline mode.
 - The host's relative time labels (`Now`, `5m`, `2h`, `3d`, `2mo`, `1y`) for date bucketing.
 - The host's own filter, active-only, search and new-group buttons, which the toolbar mirrors click rather than replace.

@@ -18,10 +18,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`arguments[1]` must be empty); the official fork and rewind flows keep the
   same protection. Host snippet generation v2; it is re-applied on the next
   activation, which prompts for a reload.
-- The tab-API fallback no longer closes a newly opened tab on its activation
-  event: a conversation opened with a first prompt looks empty until its
-  transcript is written, so the close now waits two seconds and re-checks.
-  Only builds the host snippet cannot patch pay the wait.
+
+### Removed
+
+- The tab-API fallback for builds the host snippet cannot patch. A
+  conversation opened with a first prompt looks exactly like a New session tab
+  until its transcript is written — same placeholder title, no transcript
+  claiming it — so the fallback closed such a tab seconds after it opened and
+  killed the conversation (observed with the template-tab handoff: the new tab
+  appeared, then was force-closed). No wait can separate those two opens, so
+  the host snippet is now the only mechanism: on a build it cannot patch, the
+  tweak is skipped and New session behaves as shipped.
+  `claudeUiTweaks.reuseEmptySession` gates the snippet; a reload applies it.
 
 ## [0.8.0] - 2026-11-03
 

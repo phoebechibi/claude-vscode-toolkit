@@ -18,10 +18,6 @@ ESBUILD="../node_modules/.bin/esbuild"
   --outfile=.artifacts/titles.js --log-level=error || exit 1
 "$ESBUILD" ../src/session-tabs/turn.ts --format=cjs --platform=node \
   --outfile=.artifacts/turn.js --log-level=error || exit 1
-# Blank-tab detection imports the title matcher, so it is bundled rather than
-# transpiled one file at a time.
-"$ESBUILD" ../src/session-tabs/blank.ts --bundle --format=cjs --platform=node \
-  --outfile=.artifacts/blank.js --log-level=error || exit 1
 # The host splice is pure string work over the official extension.js.
 "$ESBUILD" ../src/session-patch/host.ts --format=cjs --platform=node \
   --outfile=.artifacts/host.js --log-level=error || exit 1

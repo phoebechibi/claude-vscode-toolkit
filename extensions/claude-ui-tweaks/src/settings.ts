@@ -27,8 +27,9 @@ export function readMaxOpenSessionTabs(): number {
 }
 
 /**
- * Whether New session reuses an already-open empty conversation tab. Runtime
- * only, like the cap: read when the watcher starts and on every tab event.
+ * Whether New session reuses an already-open empty conversation tab. This is
+ * a host-bundle patch: read when the install runs, and a change needs a
+ * window reload to take effect.
  */
 export function readReuseEmptySession(): boolean {
   return vscode.workspace

@@ -8,7 +8,7 @@
 
 ## 功能
 
-这里的多数调整都作用于 VS Code 原生 UI 中的 Claude Code **会话管理面板**。每项调整都可以在设置中单独关闭（见[设置](#设置)）。[New session 复用空白对话](#new-session-复用空白对话)和[打开的会话标签页上限](#打开的会话标签页上限)直接作用于编辑器标签页：上限只使用公开的标签页 API，复用则在它之上加了一小段宿主补丁。
+这里的多数调整都作用于 VS Code 原生 UI 中的 Claude Code **会话管理面板**。每项调整都可以在设置中单独关闭（见[设置](#设置)）。唯一的例外是[打开的会话标签页上限](#打开的会话标签页上限)，它通过公开的标签页 API 直接作用于编辑器标签页，不做任何补丁；[New session 复用空白对话](#new-session-复用空白对话)则更深一层，写入官方宿主 bundle。
 
 ### 全宽搜索按钮
 
@@ -71,11 +71,9 @@ Claude 的 webview 用它自己的 `--app-primary-background` 自定义属性绘
 
 空白对话指宿主自己的占位标题 `Claude Code`、且还没有发出任何消息的标签页；会话有了 transcript 之后标题会被替换。恰好命名为 “Claude Code” 的会话不会被当作空白对话。
 
-**实现方式。** 标签页由官方宿主自己创建，公开 API 无法否决，所以判断放在宿主内部：向官方扩展的 `extension.js` 注入一小段带标记的代码。当宿主的 panel factory 被要求新建对话（没有 session id、也没有首条 prompt）且已经有一个空白对话面板时，直接把它 reveal 出来，而不是再创建第二个。两类调用保持自己的路径：**Open in New Window**——那条命令承诺的是一个新窗口，而不是 reveal；以及已经携带首条 prompt 的调用——官方的 fork/rewind 流程和 Claude Chat Kit 的模板标签页交接，它们要的就是一个新面板，reveal 会吞掉 prompt。
+**实现方式。** 标签页由官方宿主自己创建，公开 API 无法否决，所以判断放在宿主内部：向官方扩展的 `extension.js` 注入一小段带标记的代码。当宿主的 panel factory 被要求新建对话（没有 session id、也没有首条 prompt）且已经有一个空白对话面板时，直接把它 reveal 出来，而不是再创建第二个。三类调用保持自己的路径：**Open in New Window**——那条命令承诺的是一个新窗口，而不是 reveal；以及已经携带首条 prompt 的调用——官方的 fork/rewind 流程和 Claude Chat Kit 的模板标签页交接，它们要的就是一个新面板，reveal 会吞掉 prompt。
 
-这段代码是本扩展唯一写入 `extension.js` 的部分。它只做插入，并由标记界定：移除时只剪掉自己这一块，所以同一文件里 **Claude Chat Kit** 的宿主补丁不受影响；写入前会重新解析整个文件——锚点位置变化的构建会被跳过，而不是猜着改。和面板补丁一样，它需要重载窗口。
-
-**兜底。** 如果宿主补丁无法应用，同样的行为由公开标签页 API 提供：宿主创建重复标签页后稍等一拍再关闭，并把已有标签页带到前台。关闭前会重新检查，因为携带首条 prompt 的对话在 transcript 写盘前看起来也是空的——这个等待正是为了放过它们。这部分不做任何补丁，无需重载即可生效。任何创建空白对话标签页的操作都在此覆盖（**New session**、**Open in New Tab**），后台打开的、一次同时出现多个的、以及独占一个编辑器分组的标签页则保持不动。
+这段代码是复用功能的唯一机制，也是本扩展唯一写入 `extension.js` 的部分。它只做插入，并由标记界定：移除时只剪掉自己这一块，所以同一文件里 **Claude Chat Kit** 的宿主补丁不受影响；写入前会重新解析整个文件——锚点位置变化的构建会被跳过而不是猜着改，New session 保持官方原样。和面板补丁一样，它需要重载窗口。
 
 ### 打开的会话标签页上限
 
@@ -141,7 +139,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 | `claudeUiTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
 | `claudeUiTweaks.separatePanelBackgrounds` | `true` | 会话列表面板改用主题的 `panel.background` 而不是 `sideBar.background` 绘制自身，使配色主题可以给聊天侧边栏和会话列表不同的表面。所有使用 webview 自身背景属性绘制的表面一起跟随——列表、对话框与浮层、固定在底部的 Account & usage 栏——且不修改任何 VS Code 主题变量。更改后需要重载。 |
 | `claudeUiTweaks.maxOpenSessionTabs` | `3` | 打开的会话标签页超过该数量时，关闭其中最近最少活跃的那些。一个窗口的会话标签页就是该窗口项目的会话，因此每个窗口只管理自己，其他窗口不受影响；激活中、已固定、预览、有未保存更改以及独占一个分组的标签页永远不会被关闭；其他编辑器不计入；`0` 关闭该功能。立即生效，无需重载。 |
-| `claudeUiTweaks.reuseEmptySession` | `true` | New session 会把已打开的空白对话标签页带到前台，而不是再开一个。官方宿主补丁会在标签页出现之前做出判断；补丁无法应用的构建上，重复标签页会在一帧后由公开标签页 API 关闭。**Open in New Window** 不受影响。更改后需要重载。 |
+| `claudeUiTweaks.reuseEmptySession` | `true` | New session 会把已打开的空白对话标签页带到前台，而不是再开一个。官方宿主补丁会在标签页出现之前做出判断；携带 prompt 的打开（fork、rewind、Claude Chat Kit 的模板交接）和 **Open in New Window** 不受影响。补丁无法应用的构建上会跳过该功能。更改后需要重载。 |
 
 ## 安装与要求
 
@@ -167,7 +165,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - 扩展自身安装目录中的 `media/session-tweaks.js`（它注入的载荷）。
 - 已安装官方扩展的 `webview/index.js` 和 `extension.js`，通过 VS Code Extension API 定位（不再扫描目录）。
 - `claudeUiTweaks.*` 的 VS Code 配置值。
-- 哪些编辑器标签页是 Claude Code 会话——通过公开的标签页 API 读取它们的 webview view type 和标题，用于执行打开的会话标签页上限，以及识别已打开的空白对话标签页。标题只会出现在输出通道中。
+- 哪些编辑器标签页是 Claude Code 会话——通过公开的标签页 API 读取它们的 webview view type 和标题，用于执行打开的会话标签页上限。标题只会出现在输出通道中。
 - `~/.claude/projects/<转义文件夹>/` 下的 transcript 文件，只读，用于把会话标签页归属到其会话并判断是否仍在生成（只解析标题条目；绝不写入）。
 
 写入的文件：
@@ -191,7 +189,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - 面板区块标签 `Account & usage` 和 `Session manager`，按可见文本匹配：它们决定固定在底部的 Account & usage 栏的位置，并用于隐藏 Session manager 标题。文案变化时，面板保持原始布局。
 - 宿主用于真实状态灯的 `[data-status-dot]` 标记。
 - 宿主为尚无会话的对话使用的占位标签页标题 `Claude Code`，New session 靠它识别值得复用的空白标签页。文案变化时，新标签页保持打开。
-- 宿主的 panel factory：`async createPanel(` 这个方法（类方法名，压缩不会改名）、它的第一个参数（session id，通过 `arguments` 读取），以及 `panelComms` 注册表和每个面板的 `title`/`reveal()`。当锚点缺失或出现多次时，宿主补丁会被跳过，行为退回标签页 API 兜底——代价是一帧的闪现。
+- 宿主的 panel factory：`async createPanel(` 这个方法（类方法名，压缩不会改名）、它的前两个参数（session id、首条 prompt，通过 `arguments` 读取），以及 `panelComms` 注册表和每个面板的 `title`/`reveal()`。当锚点缺失或出现多次时，宿主补丁会被跳过，New session 保持官方原样。
 - 标记为 `title="Expand …"` / `title="Collapse …"` 的分组标题，在 Timeline 模式下会以程序方式点击它们来展开折叠的区块。
 - 宿主使用的相对时间标签（`Now`、`5m`、`2h`、`3d`、`2mo`、`1y`），用于日期分桶。
 - 宿主自带的筛选、仅活跃、搜索和新建分组按钮；工具栏只是镜像点击，而不是替换它们。
