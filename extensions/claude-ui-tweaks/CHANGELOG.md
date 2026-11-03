@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.8.1] - 2026-11-04
 
+### Added
+
+- The New session snippet leaves one diagnostic line per New-session-shaped
+  open in `os.tmpdir()/claude-ui-tweaks-host.log` — the argument shape it saw
+  and the panel titles it had to choose from. A snippet that silently does
+  nothing looks exactly like one that was never applied; the log names which
+  of the two happened.
+
 ### Fixed
 
 - The host snippet intercepted panel opens that already carry the

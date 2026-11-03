@@ -193,6 +193,7 @@ Files written:
 - The same `webview/index.js` file. The extension appends `window.__ccStweaksOpts={…};` plus one IIFE delimited by `/*cc-session-tweaks-start*/` and `/*cc-session-tweaks-end*/` at the very end of the file. When the feature is disabled or a setting changes, it removes only that trailing segment.
 - The official extension's `extension.js`, for New session reuse only: one statement list delimited by `/*cc-stw-host-start*/` and `/*cc-stw-host-end*/`, inserted at the top of the host's panel factory. Removal cuts exactly that block; every other patcher's text in the file is neither read nor rewritten beyond the insertion point.
 - Your user (`global`) settings: `workbench.sideBar.location` and the build's secondary-side-bar position key when `claudeUiTweaks.workbenchLayout` is on, and `claudeUiTweaks.enabled: false` when you run **UI Tweaks: Disable and Restore Everything**.
+- A diagnostics temp file: the New session snippet appends one line per New-session-shaped open to `os.tmpdir()/claude-ui-tweaks-host.log` — the argument shape and the panel titles it saw — so a silent miss names itself. Nothing else is written outside the paths above.
 
 It never creates or reads a `.ccbak` backup file, and never writes to your workspace, your Claude Code transcripts, or any other location. Diagnostics go to the **Claude UI Tweaks** output channel in VS Code, not to a log file on disk.
 

@@ -28,7 +28,7 @@
 export const HOST_OPEN = "/*cc-stw-host-start*/";
 export const HOST_CLOSE = "/*cc-stw-host-end*/";
 /** Bumped whenever the snippet changes, so a stale block is rewritten. */
-export const HOST_GEN = "/*cc-stw-host-v2*/";
+export const HOST_GEN = "/*cc-stw-host-v3*/";
 
 /**
  * The host's panel factory. `async createPanel(` appears exactly once in every
@@ -38,6 +38,9 @@ export const HOST_ANCHOR = "async createPanel(";
 
 /** The host's placeholder title for a conversation that has no session yet. */
 const PLACEHOLDER = "Claude Code";
+
+/** Where the snippet leaves one diagnostic line per New-session-shaped open. */
+export const HOST_LOG = require("os").tmpdir() + "/claude-ui-tweaks-host.log";
 
 /**
  * The inserted statement list.
@@ -53,18 +56,33 @@ const PLACEHOLDER = "Claude Code";
  *     `primaryEditor.open(void 0, prompt)` — wants a new panel, not a
  *     reveal. Intercepting it swallowed the prompt, which is why a template
  *     tab could no longer start a conversation (`arguments[1] === void 0`).
+ *
+ * The snippet cannot reach this extension's output channel, so every open
+ * without a session id that did not end in a reveal leaves one line in
+ * `os.tmpdir()/claude-ui-tweaks-host.log` — the arguments it saw and the
+ * panel titles it had to choose from. The official host works exactly as
+ * shipped when the reveal does not happen; the file only ever grows by a
+ * line per click.
  */
 export function hostSnippet(): string {
+  const logLine =
+    'require("fs").appendFileSync(require("os").tmpdir()+"/claude-ui-tweaks-host.log",new Date().toISOString()+" "+__ccStwM+"\\n");';
   return (
     HOST_OPEN +
     HOST_GEN +
-    "try{if(arguments[0]===void 0&&arguments[1]===void 0&&arguments.length>2)" +
-    "for(var __ccStw=this.panelComms.keys();;)" +
-    "{var __ccStwN=__ccStw.next();if(__ccStwN.done)break;" +
+    "try{if(arguments[0]===void 0){" +
+    'var __ccStwM="open args="+arguments.length+" arg1="+typeof arguments[1]+" panels=";' +
+    'var __ccStwT="";' +
+    "for(var __ccStwK=this.panelComms.keys();;)" +
+    "{var __ccStwN=__ccStwK.next();if(__ccStwN.done)break;" +
     "var __ccStwP=__ccStwN.value;" +
-    'if(__ccStwP&&__ccStwP.title==="' +
-    PLACEHOLDER +
-    '"){__ccStwP.reveal();return{startedInNewColumn:!1};}}}catch(__ccStwE){}' +
+    "if(arguments[1]===void 0&&arguments.length>2&&__ccStwP&&__ccStwP.title===" +
+    `"${PLACEHOLDER}")` +
+    "{__ccStwP.reveal();return{startedInNewColumn:!1};}" +
+    '__ccStwT+=(__ccStwT?",":"")+(__ccStwP&&__ccStwP.title);}' +
+    logLine +
+    "}}catch(__ccStwE){" +
+    'try{require("fs").appendFileSync(require("os").tmpdir()+"/claude-ui-tweaks-host.log",new Date().toISOString()+" error "+__ccStwE+"\\n");}catch(e){}}' +
     HOST_CLOSE
   );
 }
