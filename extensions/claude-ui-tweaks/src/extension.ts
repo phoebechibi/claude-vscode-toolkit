@@ -15,8 +15,10 @@
  *     floating side-bar islands read as flat panels. The only part of the
  *     extension that leaves the Claude Code sandbox.
  *   - `session-tabs/` caps how many session tabs may stay open, closing the
- *     least recently active ones past `maxOpenSessionTabs`. Public tab API
- *     only — no patch, applies without a reload.
+ *     least recently active ones past `maxOpenSessionTabs`, and makes New
+ *     session reuse an empty conversation tab that is already open instead of
+ *     adding another. Public tab API only — no patch, applies without a
+ *     reload.
  *
  * Shared plumbing lives beside them: `settings.ts` (the `claudeUiTweaks.*`
  * keys), `notify.ts` (the reload/restart prompts) and `log.ts` (the output
@@ -30,6 +32,7 @@ import * as sessionPatch from "./session-patch/install";
 import { pickSessionTabs } from "./session-tabs/inspect";
 import { sessionFiles } from "./session-tabs/projects";
 import type { SessionFile } from "./session-tabs/projects";
+import { watchBlankReuse } from "./session-tabs/reuse";
 import { describeSessionTabTypes, watchSessionTabs } from "./session-tabs/watch";
 import {
   CFG,
@@ -40,7 +43,9 @@ import {
   MODE_SWITCHER,
   readEnabled,
   readMaxOpenSessionTabs,
+  readReuseEmptySession,
   readWorkbenchEnabled,
+  REUSE_EMPTY_SESSION,
   SEARCH_BUTTON,
   SEPARATE_PANEL_BACKGROUNDS,
   WORKBENCH,
@@ -57,8 +62,9 @@ function log(m: string): void {
 /** Set while restore runs, so the setting-change handler does not re-patch. */
 let restoring = false;
 
-/** The tab watcher, replaced whenever the master switch or the cap changes. */
+/** The tab watchers, replaced whenever the master switch or their settings change. */
 let tabWatch: vscode.Disposable | undefined;
+let reuseWatch: vscode.Disposable | undefined;
 
 /**
  * A live turn appends to its transcript, so the per-session title join
@@ -84,6 +90,17 @@ function syncTabWatch(): void {
       log,
     });
     log(`watching session tabs (cap ${cap})`);
+  }
+
+  reuseWatch?.dispose();
+  reuseWatch = undefined;
+  if (readEnabled() && readReuseEmptySession()) {
+    reuseWatch = watchBlankReuse({
+      enabled: readReuseEmptySession,
+      sessionFiles: readSessionFiles,
+      log,
+    });
+    log("new sessions reuse an open empty conversation tab");
   }
 }
 
@@ -111,6 +128,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     new vscode.Disposable(() => {
       tabWatch?.dispose();
       tabWatch = undefined;
+      reuseWatch?.dispose();
+      reuseWatch = undefined;
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (
@@ -139,7 +158,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
       if (
         e.affectsConfiguration(`${CFG}.${ENABLED}`) ||
-        e.affectsConfiguration(`${CFG}.${MAX_OPEN_SESSION_TABS}`)
+        e.affectsConfiguration(`${CFG}.${MAX_OPEN_SESSION_TABS}`) ||
+        e.affectsConfiguration(`${CFG}.${REUSE_EMPTY_SESSION}`)
       ) {
         // Re-created rather than poked: the watcher holds the recency order,
         // and a changed cap should re-derive it from what it can observe, not

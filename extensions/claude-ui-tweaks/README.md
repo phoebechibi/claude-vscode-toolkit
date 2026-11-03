@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, a pinned Account & usage bar, placeholder dots that keep session rows aligned, separate backgrounds for the two Claude side panels, and a cap on how many session tabs stay open.
+A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, a pinned Account & usage bar, placeholder dots that keep session rows aligned, separate backgrounds for the two Claude side panels, a cap on how many session tabs stay open, and New session reusing an empty conversation tab instead of opening another.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
@@ -64,6 +64,16 @@ The Claude webview paints its whole surface with its own `--app-primary-backgrou
 The page is identified by the host's own `IS_SESSION_LIST_ONLY` flag, not by DOM features — the conversation page's DOM can contain session-list nodes, so a structural selector would match both sides. If the session-list panel is moved somewhere other than the secondary side bar (the views can be dragged), it keeps following `panel.background`, so its surface may then differ from the side bar that hosts it.
 
 Turn it off with `claudeUiTweaks.separatePanelBackgrounds`. A reload is required after changing this.
+
+### New session reuses an empty conversation
+
+**New session** always opened another tab, so a few clicks could leave a stack of identical empty conversations. With `claudeUiTweaks.reuseEmptySession` (on by default), a new empty conversation tab is closed again when one is already open, and the existing tab is brought to the front — the click behaves like "go to the empty conversation I already have".
+
+The trigger is the tab rather than the button, because the button lives inside the official panel and the public tab API is the only thing on this side that sees it. Any action that creates an empty conversation tab is therefore covered — **New session**, **Open in New Tab** from the editor toolbar — and the result is the same either way.
+
+An empty conversation is recognised by the host's own placeholder title, `Claude Code`, on a tab with no transcript in this workspace. A session that happens to be titled "Claude Code", and a conversation of another project, therefore never count as the empty one. The new tab is left alone when it opens in the background, when several tabs appear at once (a restore, not a click), and when it is the only tab in its editor group — closing that would close the group and rearrange the window.
+
+This part patches nothing, like the cap: it watches the public tab API and applies without a reload. It also degrades quietly — if the host stops titling new conversations `Claude Code`, the new tab simply stays open.
 
 ### Open-session-tab cap
 
@@ -148,6 +158,7 @@ All settings live under `claudeUiTweaks`. Changing any of them re-applies or rem
 | `claudeUiTweaks.inactiveIndicator` | `true` | Draw a small hollow placeholder dot in session rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. A reload is required after changing this. |
 | `claudeUiTweaks.separatePanelBackgrounds` | `true` | Paint the session-list panel with the theme's `panel.background` instead of `sideBar.background`, so a colour theme can give the conversation sidebar and the session list different surfaces. Everything that paints with the webview's own background property follows together — the list, dialogs and overlays, the pinned Account & usage bar — and no VS Code theme variable is modified. A reload is required after changing this. |
 | `claudeUiTweaks.maxOpenSessionTabs` | `3` | Close the least recently active session tabs when more than this many are open. A window's session tabs are that window's project's sessions, so each window manages only itself; other windows are never affected. Active, pinned, preview and dirty tabs and tabs alone in their group are never closed; other editors do not count; `0` turns the cap off. Applies without a reload. |
+| `claudeUiTweaks.reuseEmptySession` | `true` | New session closes the new empty conversation tab and brings an already-open one forward instead. The empty tab is the host's placeholder `Claude Code` with no transcript; background tabs, batched restores, and a tab alone in its group are left alone. Applies without a reload. |
 | `claudeUiTweaks.workbenchLayout` | `false` | Pin the primary side bar right and the secondary side bar left, then write a marked flat-border block into VS Code's workbench stylesheet and update `product.json`'s checksum. Changes the window layout, needs a writable installation, and only takes full effect after quitting and reopening VS Code. Turning it off does not move the side bars back. |
 
 ## Install and requirements
@@ -174,7 +185,7 @@ Files read:
 - The extension's own `media/session-tweaks.js` (the payload it injects) from its installed folder.
 - The installed official extension's `webview/index.js`, located through the VS Code Extension API (no folder scan).
 - VS Code configuration values for `claudeUiTweaks.*`.
-- Which editor tabs are Claude Code sessions — their webview view type and title, read through the public tab API to enforce the open-session-tab cap. Titles appear only in the output channel.
+- Which editor tabs are Claude Code sessions — their webview view type and title, read through the public tab API to enforce the open-session-tab cap and to recognise an already-open empty conversation tab. Titles appear only in the output channel.
 - Transcript files under `~/.claude/projects/<escaped-folder>/`, read-only, to attribute a session tab to its conversation and see whether it is still generating (only title entries are parsed; the files are never written to).
 
 Files written:
@@ -196,6 +207,7 @@ What it relies on:
 - The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`, `sectionHeader_`, `sectionLabel_`, `sectionToggle_`, `sectionChevron_`, `accountUsageBody_`.
 - The panel section labels `Account & usage` and `Session manager`, matched by visible text: they place the pinned Account & usage bar and hide the Session manager header. If the copy changes, the panel keeps its original layout.
 - The host's `[data-status-dot]` marker for real status lights.
+- The host's placeholder tab title `Claude Code` for a conversation that has no session yet, which is how New session recognises an empty tab worth reusing. If the copy changes, a new tab simply stays open.
 - Group headers labelled `title="Expand …"` / `title="Collapse …"`, which are clicked programmatically to reveal collapsed sections in Timeline mode.
 - The host's relative time labels (`Now`, `5m`, `2h`, `3d`, `2mo`, `1y`) for date bucketing.
 - The host's own filter, active-only, search and new-group buttons, which the toolbar mirrors click rather than replace.

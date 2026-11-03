@@ -5,6 +5,25 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-11-03
+
+### Added
+
+- New session reuses an empty conversation tab. **New session** always opened
+  another tab — the official host has no "bring the empty one forward" path —
+  so a few clicks left a stack of identical empty conversations. With
+  `claudeUiTweaks.reuseEmptySession` (default `true`), an empty conversation
+  tab that has just opened is closed again when one is already open, and the
+  existing tab is activated instead. The trigger is the tab, not the button,
+  because the button lives inside the official panel: any action that creates
+  an empty conversation tab (**New session**, **Open in New Tab**) is covered.
+  An empty tab is recognised by the host's placeholder title `Claude Code` on
+  a tab with no transcript in this workspace, so a session actually titled
+  "Claude Code" or one of another project is never reused. The new tab is left
+  alone when it opens in the background, when several tabs appear at once, and
+  when it is the only tab of its editor group. Runtime only, like the cap: no
+  patch, applies without a reload.
+
 ## [0.6.0] - 2026-10-31
 
 ### Added

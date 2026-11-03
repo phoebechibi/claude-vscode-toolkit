@@ -2,7 +2,7 @@
 
 **[English](README.md)** | 简体中文
 
-这是一个 VS Code 扩展，用于调整 Claude Code 的会话管理面板：全宽搜索按钮、带日期分组的 Group/Timeline 切换、固定在底部的 Account & usage 栏、让会话行保持对齐的占位圆点、让两个 Claude 侧栏面板可以各自配色的底色拆分，以及对打开的会话标签页数量的上限控制。
+这是一个 VS Code 扩展，用于调整 Claude Code 的会话管理面板：全宽搜索按钮、带日期分组的 Group/Timeline 切换、固定在底部的 Account & usage 栏、让会话行保持对齐的占位圆点、让两个 Claude 侧栏面板可以各自配色的底色拆分、对打开的会话标签页数量的上限控制，以及让 New session 复用已打开的空白对话标签页而不是再开一个。
 
 这是一个非官方扩展。它与 Anthropic 或 Microsoft 没有隶属关系，也未获得其认可或赞助。
 
@@ -64,6 +64,16 @@ Claude 的 webview 用它自己的 `--app-primary-background` 自定义属性绘
 页面身份由宿主自己的 `IS_SESSION_LIST_ONLY` 标志识别，而不是 DOM 特征——聊天页面的 DOM 里同样可能出现会话列表节点，结构选择器会同时匹配两边。如果会话列表面板被拖到 secondary side bar 之外的位置（视图可以拖拽），它仍跟随 `panel.background`，此时它的表面可能与承载它的侧边栏不同。
 
 通过 `claudeUiTweaks.separatePanelBackgrounds` 关闭该功能。更改后需要重载。
+
+### New session 复用空白对话
+
+**New session** 过去每次点击都会新开一个标签页，点几次就会堆出一排一模一样的空白对话。开启 `claudeUiTweaks.reuseEmptySession`（默认开启）后，如果已经有一个空白对话标签页，新开的那个会被关掉，并把已有的那个带到前台——点击的效果就是“回到我已经有的那个空白对话”。
+
+触发点是标签页而不是按钮：按钮活在官方面板内部，这一侧能看到的只有公开的标签页 API。因此任何会创建空白对话标签页的操作都适用——**New session**、编辑器工具栏的 **Open in New Tab**——两者结果一致。
+
+空白对话按宿主自己的占位标题 `Claude Code` 识别，且该标签页在本工作区没有任何 transcript。恰好被命名为 “Claude Code” 的会话、以及其他项目的对话，都不会被当作空白对话。以下情况不动新标签页：在后台打开的、一次同时出现多个标签页的（属于恢复而不是点击）、以及独占一个编辑器分组的——关掉它会连同分组一起关闭并打乱窗口布局。
+
+与上限一样，这一部分不做任何补丁：它通过公开的标签页 API 实现，无需重载即可生效。它也会安静降级——如果宿主不再用 `Claude Code` 命名新对话，新标签页就保持打开。
 
 ### 打开的会话标签页上限
 
@@ -129,6 +139,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 | `claudeUiTweaks.inactiveIndicator` | `true` | 在没有状态灯的会话行中绘制一个小的空心占位圆点，使每个会话标题都从同一左边缘开始。真实状态灯永远不会被改动。更改后需要重载。 |
 | `claudeUiTweaks.separatePanelBackgrounds` | `true` | 会话列表面板改用主题的 `panel.background` 而不是 `sideBar.background` 绘制自身，使配色主题可以给聊天侧边栏和会话列表不同的表面。所有使用 webview 自身背景属性绘制的表面一起跟随——列表、对话框与浮层、固定在底部的 Account & usage 栏——且不修改任何 VS Code 主题变量。更改后需要重载。 |
 | `claudeUiTweaks.maxOpenSessionTabs` | `3` | 打开的会话标签页超过该数量时，关闭其中最近最少活跃的那些。一个窗口的会话标签页就是该窗口项目的会话，因此每个窗口只管理自己，其他窗口不受影响；激活中、已固定、预览、有未保存更改以及独占一个分组的标签页永远不会被关闭；其他编辑器不计入；`0` 关闭该功能。立即生效，无需重载。 |
+| `claudeUiTweaks.reuseEmptySession` | `true` | New session 会关闭新开的空白对话标签页，改为把已打开的那个带到前台。空白标签页指宿主占位标题 `Claude Code` 且没有 transcript 的标签页；后台打开的、批量恢复的、以及独占一个分组的标签页保持不动。立即生效，无需重载。 |
 
 ## 安装与要求
 
@@ -154,7 +165,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - 扩展自身安装目录中的 `media/session-tweaks.js`（它注入的载荷）。
 - 已安装官方扩展的 `webview/index.js`，通过 VS Code Extension API 定位（不再扫描目录）。
 - `claudeUiTweaks.*` 的 VS Code 配置值。
-- 哪些编辑器标签页是 Claude Code 会话——通过公开的标签页 API 读取它们的 webview view type 和标题，用于执行打开的会话标签页上限。标题只会出现在输出通道中。
+- 哪些编辑器标签页是 Claude Code 会话——通过公开的标签页 API 读取它们的 webview view type 和标题，用于执行打开的会话标签页上限，以及识别已打开的空白对话标签页。标题只会出现在输出通道中。
 - `~/.claude/projects/<转义文件夹>/` 下的 transcript 文件，只读，用于把会话标签页归属到其会话并判断是否仍在生成（只解析标题条目；绝不写入）。
 
 写入的文件：
@@ -176,6 +187,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`、`sectionHeader_`、`sectionLabel_`、`sectionToggle_`、`sectionChevron_`、`accountUsageBody_`。
 - 面板区块标签 `Account & usage` 和 `Session manager`，按可见文本匹配：它们决定固定在底部的 Account & usage 栏的位置，并用于隐藏 Session manager 标题。文案变化时，面板保持原始布局。
 - 宿主用于真实状态灯的 `[data-status-dot]` 标记。
+- 宿主为尚无会话的对话使用的占位标签页标题 `Claude Code`，New session 靠它识别值得复用的空白标签页。文案变化时，新标签页保持打开。
 - 标记为 `title="Expand …"` / `title="Collapse …"` 的分组标题，在 Timeline 模式下会以程序方式点击它们来展开折叠的区块。
 - 宿主使用的相对时间标签（`Now`、`5m`、`2h`、`3d`、`2mo`、`1y`），用于日期分桶。
 - 宿主自带的筛选、仅活跃、搜索和新建分组按钮；工具栏只是镜像点击，而不是替换它们。

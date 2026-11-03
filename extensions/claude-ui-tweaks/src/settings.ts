@@ -18,11 +18,22 @@ export const SEPARATE_PANEL_BACKGROUNDS = "separatePanelBackgrounds";
 export const WORKBENCH = "workbenchLayout";
 export const LEGACY_WORKBENCH = "workbenchBorders";
 export const MAX_OPEN_SESSION_TABS = "maxOpenSessionTabs";
+export const REUSE_EMPTY_SESSION = "reuseEmptySession";
 
 /** The open-session-tab cap; 0 disables it. */
 export function readMaxOpenSessionTabs(): number {
   const raw = vscode.workspace.getConfiguration(CFG).get<number>(MAX_OPEN_SESSION_TABS, 3);
   return typeof raw === "number" && Number.isFinite(raw) ? Math.floor(raw) : 3;
+}
+
+/**
+ * Whether New session reuses an already-open empty conversation tab. Runtime
+ * only, like the cap: read when the watcher starts and on every tab event.
+ */
+export function readReuseEmptySession(): boolean {
+  return vscode.workspace
+    .getConfiguration(CFG)
+    .get<boolean>(REUSE_EMPTY_SESSION, true);
 }
 
 /** The options the injected IIFE reads from `window.__ccStweaksOpts`. */
