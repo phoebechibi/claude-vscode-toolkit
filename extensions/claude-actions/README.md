@@ -10,7 +10,7 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 
 | Action | Where you find it | Result |
 | --- | --- | --- |
-| **Generate Commit Message** | Sparkle button in the Source Control message box, the Source Control `…` → **Claude** menu, or the Command Palette | Opens Source Control and types the message into the box as it is written; it does not commit |
+| **Generate Commit Message** | Sparkle button in the Source Control message box, the Source Control `…` → **Claude** menu, or the Command Palette | Opens Source Control, shows a waiting hint in an empty box, then types the message in as it is written; it does not commit |
 | **Review Changes** | Source Control `…` → **Claude** | Markdown review beside the editor |
 | **Explain Selection** | Right-click with text selected | Markdown explanation beside the editor |
 | **Explain File** | Right-click with nothing selected | Markdown explanation beside the editor |

@@ -17,11 +17,11 @@ import {
 
 /** One character per reveal tick; a burst is spread over about this many. */
 const REVEAL_TICK_MS = 26;
-const REVEAL_TICKS_PER_MESSAGE = 45;
+const REVEAL_TICKS_PER_MESSAGE = 60;
 /** The command never stays open just for the animation. */
-const REVEAL_MAX_WAIT_MS = 2500;
-/** The placeholder cycles its ellipsis this fast while the first token is pending. */
-const PLACEHOLDER_TICK_MS = 400;
+const REVEAL_MAX_WAIT_MS = 4000;
+/** The status bar entry cycles its ellipsis this fast while a run is pending. */
+const STATUS_TICK_MS = 400;
 
 export async function runCommit(output: vscode.OutputChannel): Promise<void> {
   const root = await locateRepository();
@@ -32,7 +32,7 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
   const config = settings();
   const started = Date.now();
 
-  await withProgress("Claude is writing a commit message…", async (token) => {
+  await withProgress("Claude is writing a commit message…", async (token, progress) => {
     const changes = await collectChanges(root, config.scope, config.maxDiffCharacters);
     if (!changes.hasChanges) {
       throw new Notice(
@@ -84,7 +84,6 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
     // so writing each delta verbatim would look like a single paste; the
     // reveal is paced instead, and the box fills while the request is running.
     const original = inputBox.value;
-    const originalPlaceholder = inputBox.placeholder;
     const compose = (text: string): string =>
       config.keepExisting && original.trim() ? `${text}\n\n${original.trim()}` : text;
 
@@ -134,9 +133,6 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
       }
       caughtUp?.();
       caughtUp = undefined;
-      if (originalPlaceholder !== undefined) {
-        inputBox.placeholder = originalPlaceholder;
-      }
     };
     const waitForReveal = () =>
       new Promise<void>((resolve) => {
@@ -155,22 +151,41 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
         }, REVEAL_MAX_WAIT_MS).unref();
       });
 
-    if (inputBox.placeholder !== undefined) {
-      // The first token can take several seconds to arrive. A cycling ellipsis
-      // and the elapsed seconds show the wait is progressing instead of looking
-      // stuck: until the text starts, this is the only progress feedback.
-      const dots = ["", ".", "..", "..."];
-      let frame = 0;
-      const describeWait = () => {
-        const seconds = Math.round((Date.now() - waitStarted) / 1000);
-        frame = (frame + 1) % dots.length;
-        inputBox.placeholder = `Claude is writing a commit message${dots[frame]} ${seconds}s`;
-      };
-      describeWait();
-      waitTicker = setInterval(describeWait, PLACEHOLDER_TICK_MS);
-      waitTicker.unref?.();
-    }
+    // The git API wraps the message box with an object that exposes only
+    // `value`, so the placeholder itself cannot be written to. The box is
+    // instead given a hint line that cycles its ellipsis, the same way Copilot
+    // shows that it is working; the status bar entry carries the seconds.
+    // A box the user already typed in is never touched, and the hint is
+    // dropped as soon as the user edits over it or the first token arrives.
+    const dots = ["", ".", "..", "..."];
+    let frame = 0;
+    // Text already in the box belongs to the user; never type over it.
+    let hintStopped = original.trim().length > 0;
+    let hintShown = false;
+    let hintText = "";
+    const describeWait = () => {
+      const seconds = Math.round((Date.now() - waitStarted) / 1000);
+      frame = (frame + 1) % dots.length;
+      progress.report({ message: `${seconds}s${dots[frame]}` });
+      if (hintStopped) {
+        return;
+      }
+      // The box changed under us: the user is typing, so leave it alone.
+      if (inputBox.value !== (hintShown ? hintText : original)) {
+        hintStopped = true;
+        hintShown = false;
+        return;
+      }
+      hintText = `Claude is writing a commit message${dots[frame]}`;
+      hintShown = true;
+      inputBox.value = hintText;
+    };
+    describeWait();
+    waitTicker = setInterval(describeWait, STATUS_TICK_MS);
+    waitTicker.unref?.();
 
+    let deltas = 0;
+    let firstDeltaAt = 0;
     let raw: string;
     try {
       raw = await runClaude({
@@ -182,6 +197,12 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
         timeoutMs: config.timeoutSeconds * 1000,
         cancellation: token,
         onTextDelta: (textSoFar) => {
+          if (!firstDeltaAt) {
+            firstDeltaAt = Date.now() - started;
+          }
+          deltas += 1;
+          // The real message replaces the hint from the first token on.
+          hintStopped = true;
           target = textSoFar;
           scheduleReveal();
         },
@@ -209,6 +230,9 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
     stopReveal();
     inputBox.value = compose(message);
 
-    output.appendLine(`commit: generated in ${Date.now() - started} ms, ${message.length} characters`);
+    output.appendLine(
+      `commit: ${deltas} deltas, first at ${firstDeltaAt} ms; ` +
+        `generated in ${Date.now() - started} ms, ${message.length} characters`,
+    );
   }, vscode.ProgressLocation.Window);
 }

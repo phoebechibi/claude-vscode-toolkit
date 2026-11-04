@@ -85,11 +85,14 @@ export function displayPath(uri: vscode.Uri): string {
   return vscode.workspace.asRelativePath(uri, false);
 }
 
-/** The subset of the built-in git extension's API that this extension uses. */
+/**
+ * The subset of the built-in git extension's API that this extension uses.
+ * Its wrapper around the message box exposes `value` only: the placeholder,
+ * enablement and validation of the underlying SCM input box are not reachable
+ * from another extension.
+ */
 export interface GitInputBox {
   value: string;
-  /** Present on the git extension's input box; used for transient hints. */
-  placeholder?: string;
 }
 
 interface GitRepository {

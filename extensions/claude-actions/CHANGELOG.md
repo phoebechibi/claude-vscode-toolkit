@@ -7,14 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-11-05
+
+### Fixed
+
+- The wait before the first token now shows in the message box itself: while
+  the request is pending and the box is empty, a hint line cycles its
+  ellipsis, and the first streamed token replaces it. The status bar
+  progress entry counts the elapsed seconds. The 0.4.3 attempt to animate
+  the box placeholder could never work — the git extension's API wraps the
+  box with an object that exposes only `value` — so it has been removed
+  instead of writing into a dead property. A box that already holds text, or
+  that the user starts typing in, is left alone.
+- The Output channel records how many streamed deltas arrived and when the
+  first one did, which tells a slow request apart from one that never
+  streamed.
+
 ## [0.4.3] - 2026-11-04
 
 ### Added
 
-- The message box placeholder now cycles its ellipsis and counts elapsed
-  seconds while the first token is pending, and Source Control is opened
-  before the request starts, so the typed-out message is visible even when
-  the command came from the Command Palette.
+- Source Control is opened before the request starts, so the typed-out
+  message is visible even when the command came from the Command Palette.
 
 ### Changed
 
