@@ -11,6 +11,8 @@ extensions/claude-context-panel      TypeScript, esbuild
 extensions/claude-chat-kit        TypeScript, esbuild, bundles a Claude Code plugin
 extensions/claude-ui-tweaks     TypeScript, esbuild, patches a webview bundle
 extensions/claude-actions       TypeScript, esbuild, spawns the Claude Code CLI
+extensions/claude-notify        TypeScript, esbuild, bundles a Claude Code plugin
+                                and a macOS notifier app
 ```
 
 ## Build and run

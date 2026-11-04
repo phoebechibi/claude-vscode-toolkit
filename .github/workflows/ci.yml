@@ -31,6 +31,7 @@ jobs:
           - claude-chat-kit
           - claude-ui-tweaks
           - claude-actions
+          - claude-notify
     defaults:
       run:
         working-directory: extensions/${{ matrix.extension }}

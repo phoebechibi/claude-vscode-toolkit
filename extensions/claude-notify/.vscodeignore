@@ -1,0 +1,15 @@
+# Ship only what the running extension needs. Sources, build inputs, docs and
+# development artifacts stay in the repository. The bundled Claude Code plugin
+# (assets/plugin/**) and its macOS notifier app must remain in the VSIX.
+src/**
+test/**
+tsconfig.json
+README.zh-CN.md
+esbuild.js
+node_modules/**
+**/*.map
+*.vsix
+**/.DS_Store
+package-lock.json
+.git/**
+.github/**

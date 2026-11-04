@@ -1,0 +1,99 @@
+{
+  "name": "claude-notify",
+  "displayName": "Claude Notify",
+  "description": "macOS desktop notifications for Claude Code sessions in VS Code: task finished, permission needed, Claude asking a question. Clicking a notification focuses the window that already has the project open, even when the session runs in a subproject.",
+  "version": "0.1.0",
+  "publisher": "phoebechibi",
+  "license": "MIT",
+  "author": {
+    "name": "Phoebe Chibi"
+  },
+  "icon": "assets/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit.git",
+    "directory": "extensions/claude-notify"
+  },
+  "bugs": {
+    "url": "https://github.com/phoebechibi/claude-vscode-toolkit/issues"
+  },
+  "homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-notify#readme",
+  "keywords": [
+    "claude",
+    "claude code",
+    "notifications",
+    "macos",
+    "anthropic",
+    "ai coding"
+  ],
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "os": [
+    "darwin"
+  ],
+  "extensionKind": [
+    "ui"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "configuration": {
+      "title": "Claude Notify",
+      "properties": {
+        "claudeNotify.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show macOS notifications for Claude Code sessions in VS Code and keep the local claude-notify plugin enabled. Turning this off disables the plugin but leaves its files and the notifier app in place. No reload is required; Claude Code reads the plugin state when it starts a session."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "claudeNotify.setup",
+        "title": "Claude Notify: Set Up macOS Notifications"
+      },
+      {
+        "command": "claudeNotify.test",
+        "title": "Claude Notify: Test Notification"
+      },
+      {
+        "command": "claudeNotify.status",
+        "title": "Claude Notify: Show Status"
+      },
+      {
+        "command": "claudeNotify.toggle",
+        "title": "Claude Notify: Toggle Enabled"
+      },
+      {
+        "command": "claudeNotify.uninstall",
+        "title": "Claude Notify: Uninstall Plugin and Notifier"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "node esbuild.js --production",
+    "compile": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-notify",
+    "typecheck": "tsc --noEmit",
+    "test": "node test/notify.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.94.0",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.7.0"
+  }
+}

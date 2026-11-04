@@ -8,3 +8,14 @@ This repository is distributed under the MIT License (see [LICENSE](LICENSE)). I
 the BSD-3-Clause License, and embeds Lucide icon path data, which is licensed
 under the ISC License. The full license texts ship with that extension at
 `extensions/claude-chat-kit/media/third-party-licenses.txt`.
+
+## claude-notify
+
+`extensions/claude-notify` bundles a renamed, ad-hoc re-signed build of
+[terminal-notifier](https://github.com/julienXX/terminal-notifier) 3.1.0,
+licensed under the MIT License, Copyright (C) 2012-2016 Eloy Durán and Julien
+Blanchard. The bundled build is arm64 and declares macOS 27 as its minimum
+system version. The original icon has been replaced with one taken from the
+Claude Code Haha app; no Anthropic trademark license is granted here. The full
+terminal-notifier license text ships with that extension at
+`extensions/claude-notify/assets/plugin/third-party-licenses.txt`.

@@ -18,6 +18,7 @@ Understanding the intended surface makes an unexpected one easier to spot.
 | claude-chat-kit | the official `anthropic.claude-code` webview and host (`extension.js`) bundles, the session transcript JSONL, git status and `git show HEAD:` of the workspace, Claude plugin records and settings | those bundles (append-only, between markers, with `.ccbak` backups), a Claude Code plugin under `~/.agents/claude-plugins/…` and `~/.claude/plugins/…`, `~/.claude/settings.json` plugin entries, hook state under `~/.claude/hooks/.changed-files-state/`, a cleanup helper, `<session>.jsonl.rewound-*` backups when you use Edit & rewind, and VS Code's `multiDiffEditor.experimental.fileList` while the review file list is enabled |
 | claude-ui-tweaks | the official webview bundle, `<appRoot>/product.json`, the workbench stylesheet, session transcript titles, the public tab API | that bundle (append-only, between markers); when `workbenchLayout` is on, the workbench stylesheet, `product.json`'s checksum and two user layout settings |
 | claude-actions | the selected editor text or file, git diffs, diagnostics, terminal command and output, and the Claude Code CLI | the Source Control message box, a Markdown document, or the editor as an undoable edit; no state of its own. The diff, selection or diagnostic it reads is sent to Anthropic through your own Claude Code CLI and authentication |
+| claude-notify | the tail of the session transcript JSONL, VS Code's `User/globalStorage/storage.json` window state, and Claude plugin records and settings | a Claude Code plugin under `~/.agents/claude-plugins/…` and `~/.claude/plugins/…`, `~/.claude/settings.json` plugin entries, and `/Applications/Claude Notifier.app` when you run its setup command |
 
 ## Network
 
@@ -32,6 +33,6 @@ both documented in the extension that owns them:
   on. It sends no session data and can be disabled to keep the extension
   entirely offline.
 
-The other two extensions make no network request.
+The other three extensions make no network request.
 
 An extension writing outside the paths above is a bug. Report it.

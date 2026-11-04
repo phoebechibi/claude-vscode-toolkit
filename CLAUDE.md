@@ -14,8 +14,8 @@ Start with these three sections of AGENTS.md:
   entry, commit.
 - **Commit convention** — Conventional Commits,
   `<type>(<scope>): <imperative ≤72>`, scope = `chat-kit` / `context-panel` /
-  `ui-tweaks` / `actions` / `repo`. Version and patch-generation bumps go in the
-  body of the feature commit.
+  `ui-tweaks` / `actions` / `notify` / `repo`. Version and patch-generation
+  bumps go in the body of the feature commit.
 
 If anything below or elsewhere conflicts with AGENTS.md, AGENTS.md wins.
 User-facing prose docs are [README.md](README.md) and

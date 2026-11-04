@@ -17,6 +17,7 @@ body:
         - Claude Chat Kit (claude-chat-kit)
         - Claude UI Tweaks (claude-ui-tweaks)
         - Claude Actions (claude-actions)
+        - Claude Notify (claude-notify)
     validations:
       required: true
 

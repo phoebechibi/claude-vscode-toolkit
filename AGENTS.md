@@ -10,7 +10,7 @@ what to run, what counts as done, and how to write a commit message.
 
 ## What this repo is
 
-A monorepo of four independent, **unofficial** VS Code extensions that extend
+A monorepo of five independent, **unofficial** VS Code extensions that extend
 the Claude Code experience inside VS Code. Publisher id: `phoebechibi`.
 
 | Dir (commit scope) | Package id | Role | Fragile? |
@@ -19,6 +19,7 @@ the Claude Code experience inside VS Code. Publisher id: `phoebechibi`.
 | `extensions/claude-chat-kit` → `chat-kit` | `phoebechibi.claude-chat-kit` | Chat cards, restored history, turn rail, find, rewind, tool rows, highlighting, typography | **patches** the installed `anthropic.claude-code` bundle |
 | `extensions/claude-ui-tweaks` → `ui-tweaks` | `phoebechibi.claude-ui-tweaks` | Session-manager UI tweaks | patches the webview bundle, the host `extension.js`, **and** VS Code's own workbench CSS |
 | `extensions/claude-actions` → `actions` | `phoebechibi.claude-actions` | Commit messages, explanations, fixes, reviews, conflicts, terminal | spawns the Claude Code CLI |
+| `extensions/claude-notify` → `notify` | `phoebechibi.claude-notify` | macOS notifications for finished tasks, permission prompts and questions; click focuses the existing project window | **owns** a Claude Code plugin and writes its marketplace/install records; reads VS Code `windowsState` |
 
 Cross-cutting files (root `README*`, `CONTRIBUTING.md`, `.github/`, `scripts/`)
 take the scope `repo`.
@@ -28,7 +29,7 @@ take the scope `repo`.
 1. **One extension at a time.** There is no workspace tooling and no root
    `package.json`. Always `cd extensions/<name>` first; every npm command below
    is run from inside that directory. Never add root-level build tooling that
-   tries to drive all four.
+   tries to drive all five.
 2. **Bilingual docs.** Any change to a `README.md` must be mirrored in the
    sibling `README.zh-CN.md` in the same commit. Same for user-visible setting
    descriptions and command titles.
@@ -85,7 +86,7 @@ CI (`.github/workflows/ci.yml`) does, per extension: `npm ci` → `typecheck`
 before you push is:
 
 ```bash
-for e in claude-context-panel claude-chat-kit claude-ui-tweaks claude-actions; do
+for e in claude-context-panel claude-chat-kit claude-ui-tweaks claude-actions claude-notify; do
   (cd "extensions/$e" && npm ci && npm run typecheck --if-present \
     && npm test --if-present && npm run package \
     && node ../../scripts/verify-vsix.mjs) || echo "FAILED $e"
@@ -119,6 +120,7 @@ than assuming:
 | --- | --- |
 | `chat-kit` | `Chat Kit: Check Compatibility`, `Chat Kit: Doctor (Anchors, Generation, Backup)` |
 | `ui-tweaks` | `UI Tweaks: Check Compatibility`, `UI Tweaks: Check and Repair Workbench Styles` |
+| `notify` | `Claude Notify: Show Status`, `Claude Notify: Test Notification` |
 | both | `... Disable and Restore Everything` — confirms removal of the marker block and that the official panel still works |
 
 Visual check without VS Code (chat-kit): `bash test/preview/shoot.sh` renders
@@ -169,8 +171,8 @@ New commits must be parseable.
 `revert`.
 
 **Scopes** are the short names from the table at the top: `chat-kit`,
-`context-panel`, `ui-tweaks`, `actions`, `repo`. Omit the scope only for a
-commit that genuinely touches no extension specifically.
+`context-panel`, `ui-tweaks`, `actions`, `notify`, `repo`. Omit the scope only
+for a commit that genuinely touches no extension specifically.
 
 **Rules that matter here:**
 

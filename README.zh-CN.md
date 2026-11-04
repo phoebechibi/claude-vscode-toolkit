@@ -2,7 +2,7 @@
 
 **[English](README.md)** | 简体中文
 
-一个 monorepo，包含四个相互独立的非官方 VS Code 扩展，用于在 VS Code 中增强 Claude Code 的使用体验。每个扩展都是自包含的：拥有自己的 `package.json`、构建脚本和更新日志，可以单独构建、安装和卸载。
+一个 monorepo，包含五个相互独立的非官方 VS Code 扩展，用于在 VS Code 中增强 Claude Code 的使用体验。每个扩展都是自包含的：拥有自己的 `package.json`、构建脚本和更新日志，可以单独构建、安装和卸载。
 
 **本项目与 Anthropic 或 Microsoft 无关联，亦未获得其认可或赞助。**
 
@@ -14,6 +14,7 @@
 | [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | 聊天窗工具集：每次运行一张变更文件卡片（逐文件 diff 与行数）、跨压缩恢复历史、轮次时间轴、会话内查找、就地编辑并回退、单行工具调用，以及语法高亮与窄面板排版。 | 预发布。 |
 | [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、Group/Timeline 按日期分组、会话行对齐、固定 Account & usage 栏、打开会话标签数上限、New session 复用已打开的空白对话，以及可选的扁平化 workbench 边框。 | 预发布。 |
 | [`extensions/claude-actions`](extensions/claude-actions) | 就地使用 Claude：Source Control 消息框生成提交信息、解释代码与改动、根据诊断快速修复、提交前审阅、解决合并冲突，以及解释与修复终端命令。 | 预发布。 |
+| [`extensions/claude-notify`](extensions/claude-notify) | **Claude Notify**：任务完成、等待授权或 Claude 提问时发送 macOS 系统通知；点击通知聚焦已打开该项目的窗口。 | 预发布。 |
 
 ## 工作原理
 
@@ -23,12 +24,13 @@
 - 其中一个（`claude-context-panel`）读取 Claude Code 的本地 transcript 文件，以计算其上下文、耗时、成本和每日 token 用量数据。
 - `claude-ui-tweaks` 还可以向 VS Code 自身的 workbench 样式表追加一段带标记的样式（扁平化浮岛边框、隐藏接缝），并同步更新 `product.json` 中对应的校验和，使修改后的 workbench 仍能正常加载。这部分会写入 VS Code 安装目录，**默认关闭**，可单独关闭。
 - `claude-actions` 对当前选区、某条诊断或仓库 diff 运行 Claude Code CLI，并通过稳定 API 写回结果（内置 git 扩展的消息框、快速修复、Markdown 文档）。消息框内的按钮使用 VS Code 的预览版 `scm/inputBox` 菜单，需要在用户的 `argv.json` 中登记扩展 id，扩展会提示一次并代为添加。
+- `claude-notify` 会发布自己的 Claude Code 插件，并在 macOS 上把一个小型通知应用安装到 `/Applications`。桌面通知由插件的 hooks 发出，扩展只负责管理插件和应用。点击通知时会读取 VS Code 的 `windowsState`，聚焦已经包含会话工作目录的窗口。
 
 由于这些方案依赖于其他项目所发布文件的确切内容和布局，这些扩展对版本较为敏感：一次 Claude Code 或 VS Code 更新就可能改变它们所针对的文件，导致扩展失效或功能降级，直至扩展随之更新。
 
 ## 隐私
 
-四个扩展都不包含遥测。其中三个完全在本地运行，不上传任何内容；`claude-context-panel` 会发起一个可选的 HTTPS 请求来获取公开的模型价格表，不发送任何会话数据，也可以关闭。`claude-actions` 是本地运行的例外：它读取的代码和 diff 会通过用户自己的 Claude Code CLI 及其登录凭据发送给 Anthropic，除此之外不发送到任何地方。详见该扩展的 README。
+五个扩展都不包含遥测。其中四个完全在本地运行，不上传任何内容；`claude-context-panel` 会发起一个可选的 HTTPS 请求来获取公开的模型价格表，不发送任何会话数据，也可以关闭。`claude-notify` 只读取会话 transcript 的尾部来把最后一句回复放进通知，并读取 VS Code 的窗口状态来选择点击目标。`claude-actions` 是本地运行的例外：它读取的代码和 diff 会通过用户自己的 Claude Code CLI 及其登录凭据发送给 Anthropic，除此之外不发送到任何地方。详见该扩展的 README。
 
 ## 开发
 
