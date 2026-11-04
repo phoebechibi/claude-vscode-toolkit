@@ -123,20 +123,3 @@
   border-color:color-mix(in srgb,var(--vscode-editor-background,#FEFCFA) 95%,#000)!important;
   border-color:color-mix(in oklab,var(--vscode-editor-background,#FEFCFA) 96.5%,#000)!important
 }
-/* Claude Actions types the commit message into the Source Control box while
-   the request runs. VS Code swaps that box action for its stop-circle cancel
-   button for the duration, which is the only DOM state the box exposes to a
-   stylesheet, so the border follows it. Motion-reduced setups keep a steady
-   border instead of the pulse. */
-.scm-view .scm-editor:has(.codicon-stop-circle) .scm-editor-container{
-  outline:1px solid var(--vscode-focusBorder,#0078d4);
-  outline-offset:-1px;
-  border-radius:4px
-}
-.monaco-workbench.monaco-enable-motion .scm-view .scm-editor:has(.codicon-stop-circle) .scm-editor-container{
-  animation:cc-scm-input-breathe 2.2s ease-in-out infinite
-}
-@keyframes cc-scm-input-breathe{
-  0%,100%{outline-color:color-mix(in srgb,var(--vscode-focusBorder,#0078d4) 18%,transparent)}
-  50%{outline-color:var(--vscode-focusBorder,#0078d4)}
-}

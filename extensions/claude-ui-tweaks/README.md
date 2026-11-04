@@ -118,12 +118,6 @@ theme kind - 7% on dark, 22% on light - because sRGB is gamma-encoded: the same
 percentage moves a near-black background by a couple of levels and a near-white
 one by tens. Layout is untouched: only the border colour of the editor changes.
 
-The same block gives the Source Control message box a breathing focus border
-while a message-box action is running, such as Claude Actions' **Generate
-Commit Message**: VS Code replaces that action with its stop-circle cancel
-button for the duration, and the border pulses while that button is there. With
-reduced motion the border is steady instead of pulsing.
-
 **This needs a restart.** The stylesheet is read when VS Code starts, so a
 window reload is not always enough: quit and reopen VS Code to see the change.
 
