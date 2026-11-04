@@ -471,7 +471,7 @@ const HOST_SWITCH_SHAPE_LOOSE = /switch\(([A-Za-z_$][\w$]*)\.request\.type\)\{/;
 const HOST_CASE_INSERT = 'case"open_file_diffs":';
 const HOST_MARKER_CASE_END = "/*cc-cf-host-case-end*/";
 /** Bumped when the case bodies change, so an old install is re-patched once. */
-const HOST_CASE_VERSION = "/*cc-cf-host-case-v11*/";
+const HOST_CASE_VERSION = "/*cc-cf-host-case-v12*/";
 // Returns how many diffs were actually opened: `openFileDiffs` silently does
 // nothing when every entry is unchanged, and the card turns that into
 // "open the file instead" rather than a click that appears to do nothing.
@@ -610,7 +610,26 @@ const HOST_CASE_SNIPPET =
   // create the narrow panel variant instead.
   'try{await v8.commands.executeCommand("claude-vscode.primaryEditor.open",void 0,$.request.text);}' +
   'catch(e){m8.__ccTplAt=0;ccLogX("template error: "+String((e&&e.message)||e));return {type:"cc_delegate_response",delegated:false,error:String((e&&e.message)||e)};}' +
-  'ccLogX("template: handed off to a new tab");return {type:"cc_delegate_response",delegated:true};}' +
+  'ccLogX("template: handed off to a new tab");' +
+  // Linkage with Claude Cockpit: once the new tab exists, bring its Context
+  // view forward when that extension is installed and loaded. The built-in
+  // `<viewId>.focus` command accepts `{preserveFocus:true}`: it reveals the
+  // view container (wherever the user has moved the view) and expands the
+  // view, without pulling the keyboard away from the new tab and its running
+  // prompt. A missing or older Cockpit, a disabled extension or a renamed
+  // view is a no-op — never a failed handoff.
+  'if(ccV().workspace.getConfiguration("claudeChatKit").get("revealContextPanel")!==false){' +
+  'try{' +
+  'const ce9=ccV().extensions.getExtension("phoebechibi.claude-context-panel"),' +
+  'vs9=ce9&&ce9.packageJSON&&ce9.packageJSON.contributes&&ce9.packageJSON.contributes.views,' +
+  'hv9=function(a){for(const k in a){const l=a[k];if(Array.isArray(l)&&l.some(function(x){return x&&x.id==="claudeContextPanelView";}))return true;}return false;};' +
+  'if(ce9&&ce9.isActive&&vs9&&hv9(vs9)){' +
+  'await ccV().commands.executeCommand("claudeContextPanelView.focus",{preserveFocus:true});' +
+  'ccLogX("reveal context: revealed");' +
+  '}else ccLogX("reveal context: "+(ce9?(ce9.isActive?"view missing":"not active"):"no cockpit"));' +
+  '}catch(e){ccLogX("reveal context: "+String((e&&e.message)||e));}' +
+  '}' +
+  'return {type:"cc_delegate_response",delegated:true};}' +
   'case"cc_delegate_probe":{ccLogX("template ask blocked: "+JSON.stringify($.request));return {type:"cc_delegate_probe_response",ok:true};}' +
   // One line per loaded chat page, naming the generation it actually runs —
   // the ground truth about whether the window is on the patched bundle.
@@ -2249,6 +2268,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
             "fileDecorations",
             "reviewFileList",
             "templateTab",
+            "revealContextPanel",
           ]
             .map((k) => `${k}=${settings.get<boolean>(k, true) ? "on" : "off"}`)
             .join(", "),

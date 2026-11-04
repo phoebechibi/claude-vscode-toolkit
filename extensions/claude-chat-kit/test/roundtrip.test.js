@@ -287,7 +287,9 @@ check('a dead protocol case is not needed', !switchHost.includes('open_file_diff
 const swHead = switchHost.slice(0, sw.at) + X.HOST_MARKER_CASE + X.HOST_CASE_VERSION +
   X.hostCaseSnippet(sw.local) + X.HOST_MARKER_CASE_END + switchHost.slice(sw.at);
 check('the case block sits at the head of the dispatcher switch',
-  swHead.includes('switch($q.request.type){/*cc-cf-host-case*//*cc-cf-host-case-v11*/case"cc_review"'),
+  swHead.includes(
+    'switch($q.request.type){/*cc-cf-host-case*/' + X.HOST_CASE_VERSION + 'case"cc_review"',
+  ),
   swHead.slice(sw.at - 20, sw.at + 60));
 check('stripping the block restores the official text byte for byte',
   X.unpatchHost(swHead) === switchHost, JSON.stringify(X.unpatchHost(swHead).slice(0, 80)));

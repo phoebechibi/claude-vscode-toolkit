@@ -1,3 +1,17 @@
+## [0.12.0] - 2026-11-05
+
+### Added
+
+- **The template tab now brings Claude Cockpit forward.** When a prompt is
+  handed off to a new conversation tab and the Cockpit extension is installed
+  and loaded, its Context view is revealed and expanded where the user has
+  placed it. The built-in `claudeContextPanelView.focus` command is invoked
+  with `{preserveFocus:true}`, so the new tab keeps keyboard focus while its
+  prompt runs; the panel's own tab-following then shows the new session. A
+  missing extension, a disabled one, an older build without that view, or a
+  refused command is a no-op and never fails the handoff. Off with
+  `claudeChatKit.revealContextPanel` (default on, takes effect immediately).
+
 ## [0.11.85] - 2026-11-01
 
 ### Removed

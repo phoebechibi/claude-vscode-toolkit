@@ -79,6 +79,8 @@
 
 只有当该标签页是本窗口中唯一一个仍为空的 Claude 会话标签页时才会触发。带附件、带选中文本，或窗口里还有其他空白 Claude 标签页时，提示词都在原地运行。可用 `claudeChatKit.templateTab` 关闭，立即生效。
 
+如果已安装并加载了 **Claude Cockpit**，新标签页还会把它的 Context 视图切到前台：在你放置的位置展开显示，但不会把键盘焦点从新标签页抢走。没有安装 Cockpit，或版本较旧、没有该视图时，不做任何事。可用 `claudeChatKit.revealContextPanel` 关闭，立即生效。
+
 ### 复制会话 ID
 
 Claude 标签页的右键 / `···` 菜单里有 **Chat Kit: Copy Session ID**，复制当前焦点会话的 id。
@@ -128,6 +130,7 @@ code --install-extension claude-chat-kit-<版本>.vsix
 | `historyRows` | `1200` | 视图开始删除行之前转录可保留的行数上限。`600` 保持官方原值。 | 重载窗口 |
 | `rewindEdit` | `true` | 在已发送消息的操作菜单里加入 **Edit & rewind this turn**。 | 重载窗口 |
 | `templateTab` | `true` | 让锁定组里固定且空白的 Claude 标签页启动新会话，而不是原地运行提示词。 | 立即 |
+| `revealContextPanel` | `true` | 新会话标签页打开时，如果已安装并加载 Claude Cockpit，就把它的 Context 视图切到前台，但不抢键盘焦点。 | 立即 |
 | `reviewDiagnostics` | `true` | 把审阅的每个 hunk 作为 Information 诊断发布到 Problems 面板。 | 每次审阅 |
 | `reviewFileList` | `true` | 开启 VS Code 的 multi-diff 文件列表，让 Review 带可点击的导航。仅在你没有自行配置该 VS Code 设置时写入。 | 立即 |
 | `fileDecorations` | `true` | 在本轮编辑过的文件上显示资源管理器 `C` 标记。 | 立即 |

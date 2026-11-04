@@ -190,6 +190,12 @@ Prompts with attachments or a selected editor text, and any window with other
 blank Claude tabs, run in place. Off with `claudeChatKit.templateTab`; takes
 effect immediately.
 
+When **Claude Cockpit** is installed and loaded, the new tab also brings its
+Context view to the front: revealed and expanded where you have placed it,
+without taking keyboard focus from the new tab. A window without Cockpit, or
+with an older build that has no such view, is left alone. Off with
+`claudeChatKit.revealContextPanel`; takes effect immediately.
+
 ### Copy Session ID
 
 **Chat Kit: Copy Session ID** in the Claude tab's right-click / `···` menu
@@ -277,6 +283,7 @@ All settings live under `claudeChatKit`.
 | `historyRows` | `1200` | Row ceiling the transcript may hold before the view starts deleting rows. `600` keeps the official limit. | Reload |
 | `rewindEdit` | `true` | Add **Edit & rewind this turn** to a sent message's actions menu. | Reload |
 | `templateTab` | `true` | Let a pinned, empty Claude tab in a locked group launch a fresh conversation instead of running the prompt in place. | Immediately |
+| `revealContextPanel` | `true` | When that new conversation tab opens, reveal Claude Cockpit's Context view if the extension is installed and loaded, without taking keyboard focus. | Immediately |
 | `reviewDiagnostics` | `true` | Publish each reviewed hunk as an Information diagnostic in the Problems panel. | Per review |
 | `reviewFileList` | `true` | Enable VS Code's multi-diff file list so Review gets a clickable navigator. Only set when you have not configured that VS Code setting yourself. | Immediately |
 | `fileDecorations` | `true` | Mark files edited in the current turn with a `C` badge in the Explorer. | Immediately |

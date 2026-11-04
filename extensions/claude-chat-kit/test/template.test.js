@@ -63,7 +63,18 @@ function makeVscode(over) {
       tabGroups: over.tabGroups,
     },
     workspace: {
-      getConfiguration: () => ({ get: (k, d) => (k === 'templateTab' ? over.enabled ?? d : d) }),
+      getConfiguration: () => ({
+        get: (k, d) =>
+          k === 'templateTab'
+            ? over.enabled ?? d
+            : k === 'revealContextPanel'
+              ? over.revealContextPanel ?? d
+              : d,
+      }),
+    },
+    extensions: {
+      getExtension: (id) =>
+        id === 'phoebechibi.claude-context-panel' ? over.cockpit : undefined,
     },
     commands: {
       opened: [],
@@ -147,6 +158,72 @@ async function runDelegate(vscodeStub, request) {
   check('a second handoff inside the cooldown refuses', r.delegated === false && r.why === 'cooldown', JSON.stringify(r));
   check('the cooldown did not fire the command twice', vs.commands.opened.length === 2,
     vs.commands.opened.length + '');
+
+  // -- the Cockpit linkage ---------------------------------------------------
+  // Same shape as the extension manifest: the view lives under a container
+  // key, so the check must look inside the arrays, not at the keys.
+  const cockpit = (opts = {}) => ({
+    isActive: opts.active !== false,
+    packageJSON: {
+      contributes: {
+        views: opts.views || {
+          claudeContextPanel: [{ type: 'webview', id: 'claudeContextPanelView' }],
+        },
+      },
+    },
+  });
+
+  vs = makeVscode({ ...tmplGroups([]), cockpit: cockpit() });
+  vs.__mgr = makeManager(1, 0);
+  r = await runDelegate(vs, { text: 'hi' });
+  check('the new tab reveals Cockpit without taking focus',
+    r.delegated === true && vs.commands.opened.length === 2 &&
+      vs.commands.opened[1][0] === 'claudeContextPanelView.focus' &&
+      vs.commands.opened[1][1] && vs.commands.opened[1][1].preserveFocus === true,
+    JSON.stringify(vs.commands.opened));
+
+  vs = makeVscode({ ...tmplGroups([]), cockpit: cockpit(), revealContextPanel: false });
+  vs.__mgr = makeManager(1, 0);
+  r = await runDelegate(vs, { text: 'hi' });
+  check('revealContextPanel off leaves the panel alone',
+    r.delegated === true && vs.commands.opened.length === 1, JSON.stringify(vs.commands.opened));
+
+  vs = makeVscode({ ...tmplGroups([]), cockpit: cockpit({ active: false }) });
+  vs.__mgr = makeManager(1, 0);
+  r = await runDelegate(vs, { text: 'hi' });
+  check('a Cockpit that is not loaded is left alone',
+    r.delegated === true && vs.commands.opened.length === 1 &&
+      r.__logs.some((m) => m.includes('reveal context: not active')),
+    JSON.stringify({ opened: vs.commands.opened, logs: r.__logs }));
+
+  vs = makeVscode({ ...tmplGroups([]), cockpit: cockpit({ views: { other: [{ id: 'nope' }] } }) });
+  vs.__mgr = makeManager(1, 0);
+  r = await runDelegate(vs, { text: 'hi' });
+  check('a Cockpit without the Context view is left alone',
+    r.delegated === true && vs.commands.opened.length === 1 &&
+      r.__logs.some((m) => m.includes('reveal context: view missing')),
+    JSON.stringify({ opened: vs.commands.opened, logs: r.__logs }));
+
+  vs = makeVscode(tmplGroups([]));
+  vs.__mgr = makeManager(1, 0);
+  r = await runDelegate(vs, { text: 'hi' });
+  check('no Cockpit at all is a no-op',
+    r.delegated === true && vs.commands.opened.length === 1 &&
+      r.__logs.some((m) => m.includes('reveal context: no cockpit')),
+    JSON.stringify({ opened: vs.commands.opened, logs: r.__logs }));
+
+  vs = makeVscode({ ...tmplGroups([]), cockpit: cockpit() });
+  vs.__mgr = makeManager(1, 0);
+  const passThrough = vs.commands.executeCommand.bind(vs.commands);
+  vs.commands.executeCommand = async (cmd, ...args) => {
+    if (cmd === 'claudeContextPanelView.focus') throw new Error('focus refused');
+    return passThrough(cmd, ...args);
+  };
+  r = await runDelegate(vs, { text: 'hi' });
+  check('a refused reveal never fails the handoff',
+    r.delegated === true && vs.commands.opened.length === 1 &&
+      r.__logs.some((m) => m.includes('reveal context: focus refused')),
+    JSON.stringify({ opened: vs.commands.opened, logs: r.__logs }));
 
   // -- command failure is not a delegation ----------------------------------
   vs = makeVscode(tmplGroups([grp(true, [claudeTab(true)])]));
