@@ -2,7 +2,7 @@
   "name": "claude-actions",
   "displayName": "Claude Actions",
   "description": "Claude where you already work: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, reviews and merge-conflict resolution, and terminal command explanations.",
-  "version": "0.4.5",
+  "version": "0.4.4",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {

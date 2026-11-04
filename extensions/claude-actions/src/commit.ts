@@ -152,14 +152,12 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
       });
 
     // The git API wraps the message box with an object that exposes only
-    // `value`, so the placeholder itself cannot be written to, and no
-    // extension can style the box's border. The box is instead given a hint
-    // line preceded by a glyph that fades like a breathing light: the editor
-    // font renders the block shades, so the effect needs no CSS. The status
-    // bar entry carries the seconds. A box the user already typed in is never
-    // touched, and the hint is dropped as soon as the user edits over it or
-    // the first token arrives.
-    const pulse = ["█", "▓", "▒", "░", "▒", "▓"];
+    // `value`, so the placeholder itself cannot be written to. The box is
+    // instead given a hint line that cycles its ellipsis, the same way Copilot
+    // shows that it is working; the status bar entry carries the seconds.
+    // A box the user already typed in is never touched, and the hint is
+    // dropped as soon as the user edits over it or the first token arrives.
+    const dots = ["", ".", "..", "..."];
     let frame = 0;
     // Text already in the box belongs to the user; never type over it.
     let hintStopped = original.trim().length > 0;
@@ -167,8 +165,8 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
     let hintText = "";
     const describeWait = () => {
       const seconds = Math.round((Date.now() - waitStarted) / 1000);
-      frame = (frame + 1) % pulse.length;
-      progress.report({ message: `${seconds}s` });
+      frame = (frame + 1) % dots.length;
+      progress.report({ message: `${seconds}s${dots[frame]}` });
       if (hintStopped) {
         return;
       }
@@ -178,7 +176,7 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
         hintShown = false;
         return;
       }
-      hintText = `${pulse[frame]} Claude is writing a commit message`;
+      hintText = `Claude is writing a commit message${dots[frame]}`;
       hintShown = true;
       inputBox.value = hintText;
     };
