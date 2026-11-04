@@ -11,6 +11,81 @@ const UNTRACKED_LINE_LIMIT = 400;
 /** ...and only this many of them, newest listing first. */
 const UNTRACKED_FILE_LIMIT_COUNT = 25;
 
+/** Lockfiles: generated bookkeeping whose contents say nothing about intent. */
+const GENERATED_BASENAMES = new Set([
+  "bun.lockb",
+  "cargo.lock",
+  "composer.lock",
+  "flake.lock",
+  "gemfile.lock",
+  "go.sum",
+  "mix.lock",
+  "npm-shrinkwrap.json",
+  "package-lock.json",
+  "pdm.lock",
+  "pipfile.lock",
+  "pnpm-lock.yaml",
+  "podfile.lock",
+  "poetry.lock",
+  "pubspec.lock",
+  "uv.lock",
+  "yarn.lock",
+]);
+
+/** Minified bundles and source maps, matched by suffix. */
+const GENERATED_SUFFIXES = [".min.js", ".min.css", ".map"];
+
+/**
+ * True for files whose diff is noise in a commit message. A change with many
+ * files is often dominated by these: a single lockfile can fill the whole
+ * character budget, and the CLI then spends its time on text nobody reads.
+ * They are still named in the prompt, only their contents are left out.
+ */
+export function isGeneratedPath(relative: string): boolean {
+  const base = path.posix.basename(relative.replace(/\\/g, "/")).toLowerCase();
+  return (
+    GENERATED_BASENAMES.has(base) ||
+    GENERATED_SUFFIXES.some((suffix) => base.endsWith(suffix))
+  );
+}
+
+interface CompactedDiff {
+  text: string;
+  /** Paths whose contents were replaced by a one-line note. */
+  omitted: string[];
+}
+
+/** Replaces the body of each generated file's diff with a note, keeping its name. */
+function compactGeneratedDiff(diff: string): CompactedDiff {
+  if (!diff.trim()) {
+    return { text: diff, omitted: [] };
+  }
+  const omitted: string[] = [];
+  const text = diff
+    .split(/(?=^diff --git )/m)
+    .map((block) => {
+      const header = /^diff --git a\/(.+?) b\/([^\r\n]+)$/m.exec(block);
+      const relative = header?.[2];
+      if (!relative || !isGeneratedPath(relative)) {
+        return block;
+      }
+      omitted.push(relative);
+      return `diff --git a/${relative} b/${relative}\n[... generated file; contents omitted ...]\n`;
+    })
+    .join("");
+  return { text, omitted };
+}
+
+function formatOmitted(paths: string[]): string {
+  const unique = [...new Set(paths)];
+  const shown = unique.slice(0, 12);
+  const lines = shown.map((relative) => `- ${relative}`);
+  if (unique.length > shown.length) {
+    lines.push(`- ...and ${unique.length - shown.length} more`);
+  }
+  return lines.join("\n");
+}
+
 export type ChangeScope = "auto" | "staged" | "all";
 
 export interface GitChanges {
@@ -26,6 +101,8 @@ export interface GitChanges {
   diff: string;
   /** How many untracked files were folded into the diff. */
   untrackedCount: number;
+  /** How many lockfile or generated files were listed without their contents. */
+  omittedCount: number;
   truncated: boolean;
   /** False when there is nothing to describe. */
   hasChanges: boolean;
@@ -148,24 +225,37 @@ export async function collectChanges(
     gitOrEmpty(["log", "-n", "5", "--format=%s"], root),
   ]);
 
-  const untrackedPaths = untrackedList.split("\0").filter(Boolean).slice(0, UNTRACKED_FILE_LIMIT_COUNT);
+  // Generated files are dropped before the count is applied, so a handful of
+  // lockfiles cannot crowd the files a message should be written from out of
+  // the untracked budget.
+  const untrackedPaths = untrackedList.split("\0").filter(Boolean);
+  const untrackedGenerated = untrackedPaths.filter(isGeneratedPath);
   const untrackedDiffs = untrackedPaths
+    .filter((relative) => !isGeneratedPath(relative))
+    .slice(0, UNTRACKED_FILE_LIMIT_COUNT)
     .map((relative) => untrackedAsDiff(root, relative))
     .filter((entry): entry is string => Boolean(entry));
 
+  const staged = compactGeneratedDiff(stagedDiff);
+  const unstaged = compactGeneratedDiff(unstagedDiff);
+
   const sections: string[] = [];
+  const omitted: string[] = [];
   const addStaged = () => {
-    if (stagedDiff.trim()) {
-      sections.push(`### Staged changes\n${stagedDiff.trim()}`);
+    if (staged.text.trim()) {
+      sections.push(`### Staged changes\n${staged.text.trim()}`);
+      omitted.push(...staged.omitted);
     }
   };
   const addWorkingTree = () => {
-    if (unstagedDiff.trim()) {
-      sections.push(`### Unstaged changes\n${unstagedDiff.trim()}`);
+    if (unstaged.text.trim()) {
+      sections.push(`### Unstaged changes\n${unstaged.text.trim()}`);
+      omitted.push(...unstaged.omitted);
     }
     if (untrackedDiffs.length > 0) {
       sections.push(`### New files (untracked)\n${untrackedDiffs.join("\n\n")}`);
     }
+    omitted.push(...untrackedGenerated);
   };
 
   if (scope === "staged") {
@@ -182,6 +272,13 @@ export async function collectChanges(
 
   const joined = sections.join("\n\n").trim();
   const limited = truncate(joined, maxDiffCharacters);
+  // Appended after truncation: the names matter more than the tail of a large
+  // diff, so they must survive it.
+  const omittedSection =
+    omitted.length > 0
+      ? `### Omitted from the diff (lockfiles and generated files)\n${formatOmitted(omitted)}`
+      : "";
+  const diff = [limited.text, omittedSection].filter(Boolean).join("\n\n");
 
   return {
     root,
@@ -191,9 +288,10 @@ export async function collectChanges(
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean),
-    diff: limited.text,
+    diff,
     untrackedCount: untrackedDiffs.length,
+    omittedCount: [...new Set(omitted)].length,
     truncated: limited.truncated,
-    hasChanges: joined.length > 0,
+    hasChanges: joined.length > 0 || omitted.length > 0,
   };
 }

@@ -65,6 +65,24 @@ const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8'
     const all = await collectChanges(repo, 'all', 100000);
     check('all scope includes staged changes', all.diff.includes('Staged changes'));
     check('all scope includes unstaged changes', all.diff.includes('Unstaged changes'));
+
+    // Lockfiles and minified files keep their names but not their contents.
+    fs.writeFileSync(path.join(repo, 'package-lock.json'), '{"v":1}\n');
+    fs.writeFileSync(path.join(repo, 'bundle.min.js'), 'var a=1;'.repeat(50) + '\n');
+    const generated = await collectChanges(repo, 'all', 100000);
+    check('untracked lockfile contents are omitted', !generated.diff.includes('"v":1'));
+    check('untracked lockfile is named', generated.diff.includes('- package-lock.json'));
+    check('untracked minified file is named', generated.diff.includes('bundle.min.js'));
+    check('omitted files are counted', generated.omittedCount >= 2, String(generated.omittedCount));
+
+    // The tracked case goes through the diff body, not the untracked list.
+    git('add', 'package-lock.json');
+    git('commit', '-qm', 'chore: add lockfile');
+    fs.writeFileSync(path.join(repo, 'package-lock.json'), '{"v":2}\n');
+    const tracked = await collectChanges(repo, 'all', 100000);
+    check('tracked lockfile contents are omitted', !tracked.diff.includes('"v":2'));
+    check('tracked lockfile keeps a stub', tracked.diff.includes('generated file; contents omitted'));
+    check('tracked lockfile is named below the diff', tracked.diff.includes('- package-lock.json'));
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

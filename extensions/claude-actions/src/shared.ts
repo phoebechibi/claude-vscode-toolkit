@@ -34,7 +34,7 @@ export function settings(): Settings {
     maxDiffCharacters: config.get<number>("maxDiffCharacters", 100000),
     maxContextCharacters: config.get<number>("maxContextCharacters", 60000),
     fixContextLines: config.get<number>("fixContextLines", 30),
-    timeoutSeconds: config.get<number>("timeoutSeconds", 90),
+    timeoutSeconds: config.get<number>("timeoutSeconds", 180),
     keepExisting: config.get<boolean>("keepExisting", false),
   };
 }
@@ -130,12 +130,18 @@ export async function findInputBox(root: string): Promise<GitInputBox | undefine
 
 export type ProgressReporter = vscode.Progress<{ message?: string }>;
 
+/**
+ * Defaults to the notification banner. Commands that already show their
+ * progress somewhere in the workbench (the commit message box) pass
+ * `ProgressLocation.Window` so the banner does not cover the screen.
+ */
 export function withProgress<T>(
   title: string,
   task: (token: vscode.CancellationToken, progress: ProgressReporter) => Promise<T>,
+  location: vscode.ProgressLocation = vscode.ProgressLocation.Notification,
 ): Thenable<T> {
   return vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+    { location, title, cancellable: true },
     (progress, token) => task(token, progress),
   );
 }

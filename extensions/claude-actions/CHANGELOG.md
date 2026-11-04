@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-11-04
+
+### Added
+
+- The message box placeholder now cycles its ellipsis and counts elapsed
+  seconds while the first token is pending, and Source Control is opened
+  before the request starts, so the typed-out message is visible even when
+  the command came from the Command Palette.
+
+### Changed
+
+- **Generate Commit Message** no longer shows a notification banner. Progress
+  lives in the status bar and in the message box itself, and the reveal is
+  paced as one character per tick while the stream is close behind, so the
+  message reads as typing rather than as a paste.
+- `claudeActions.timeoutSeconds` now measures how long the CLI may stay
+  silent, not the total run time: an answer that keeps streaming is allowed
+  to finish. The default is now 180 seconds.
+- Lockfiles, minified bundles and source maps are listed by path in the
+  prompt instead of being sent in full. A change with many files used to fill
+  the whole character budget with them, which both hid the diff a message
+  should describe and pushed the request into the timeout.
+
 ## [0.4.2] - 2026-10-31
 
 ### Added

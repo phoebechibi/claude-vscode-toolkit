@@ -10,7 +10,7 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 
 | Action | Where you find it | Result |
 | --- | --- | --- |
-| **Generate Commit Message** | Sparkle button in the Source Control message box, the Source Control `…` → **Claude** menu, or the Command Palette | Streams the message into the box as it is written; it does not commit |
+| **Generate Commit Message** | Sparkle button in the Source Control message box, the Source Control `…` → **Claude** menu, or the Command Palette | Opens Source Control and types the message into the box as it is written; it does not commit |
 | **Review Changes** | Source Control `…` → **Claude** | Markdown review beside the editor |
 | **Explain Selection** | Right-click with text selected | Markdown explanation beside the editor |
 | **Explain File** | Right-click with nothing selected | Markdown explanation beside the editor |
@@ -20,7 +20,7 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 | **Explain Last Command** | Right-click in a terminal with shell integration | Markdown explanation of the command and its output |
 | **Fix Last Failed Command** | Right-click in a terminal with shell integration | The likely cause plus a corrected command; nothing is executed |
 
-The diff used by the commit message and the review is staged changes when there are any, otherwise the working tree plus untracked files; `claudeActions.scope` changes that. Explanations and fixes send the selected code, or the block around the diagnostic (±`fixContextLines`), only. Conflict resolution sends the full conflicted file and asks for the full resolved file back; nothing is staged for you.
+The diff used by the commit message and the review is staged changes when there are any, otherwise the working tree plus untracked files; `claudeActions.scope` changes that. Lockfiles, minified bundles and source maps are named in the prompt but their contents are left out, so a change with many files does not crowd out the diff a message should be written from. Explanations and fixes send the selected code, or the block around the diagnostic (±`fixContextLines`), only. Conflict resolution sends the full conflicted file and asks for the full resolved file back; nothing is staged for you.
 
 Terminal actions read the last command through **shell integration**, which VS Code enables by default. The extension keeps only the most recent command per terminal, strips ANSI sequences, and keeps the end of a long output (20,000 characters). It never writes to the terminal or runs a suggested command; the answer is a Markdown tab.
 
@@ -58,7 +58,7 @@ Proposed APIs are unstable by definition. If a future VS Code release changes th
 | `claudeActions.maxDiffCharacters` | `100000` | Upper bound on the diff sent for a commit message or review. |
 | `claudeActions.maxContextCharacters` | `60000` | Upper bound on the code sent for an explanation or a fix. |
 | `claudeActions.fixContextLines` | `30` | Lines above and below a diagnostic that a fix may rewrite. |
-| `claudeActions.timeoutSeconds` | `90` | How long the CLI may take before the request is cancelled. |
+| `claudeActions.timeoutSeconds` | `180` | How long the CLI may go without producing anything before the request is cancelled. An answer that keeps arriving is allowed to finish. |
 | `claudeActions.keepExisting` | `false` | Keep text already in the message box below the generated message instead of replacing it. |
 
 ## Privacy

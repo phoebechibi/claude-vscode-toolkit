@@ -2,7 +2,7 @@
   "name": "claude-actions",
   "displayName": "Claude Actions",
   "description": "Claude where you already work: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, reviews and merge-conflict resolution, and terminal command explanations.",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -238,10 +238,10 @@
         },
         "claudeActions.timeoutSeconds": {
           "type": "number",
-          "default": 90,
+          "default": 180,
           "minimum": 10,
           "maximum": 600,
-          "description": "How long the Claude Code CLI may take before a request is cancelled."
+          "description": "How long the Claude Code CLI may go without producing anything before a request is cancelled. An answer that keeps arriving is allowed to finish."
         },
         "claudeActions.keepExisting": {
           "type": "boolean",

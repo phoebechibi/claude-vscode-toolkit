@@ -26,6 +26,9 @@ export interface GenerateRequest {
 
 const MAX_OUTPUT = 2 * 1024 * 1024;
 
+/** A run that keeps streaming is allowed this many times the configured wait. */
+const HARD_TIMEOUT_FACTOR = 10;
+
 /** Homebrew, the native installer, and npm global locations, in that order. */
 function candidatePaths(): string[] {
   const home = os.homedir();
@@ -231,7 +234,7 @@ function runCli(request: GenerateRequest, safeMode: boolean): Promise<RunResult>
         return;
       }
       settled = true;
-      clearTimeout(timer);
+      clearInterval(watchdog);
       subscription?.dispose();
       fn();
     };
@@ -242,11 +245,43 @@ function runCli(request: GenerateRequest, safeMode: boolean): Promise<RunResult>
       stubborn.unref();
     };
 
-    const timer = setTimeout(() => {
-      cancelled = true;
-      kill();
-      finish(() => reject(new Error(`Claude did not answer within ${Math.round(request.timeoutMs / 1000)}s.`)));
-    }, request.timeoutMs);
+    // The timeout measures silence, not total time. A large diff can take a
+    // while to answer, and cutting a stream that is still arriving is the
+    // common way a big change used to fail at exactly the configured wait. The
+    // hard deadline keeps a process that somehow never stops from running
+    // forever.
+    let lastActivity = Date.now();
+    const hardDeadline = lastActivity + request.timeoutMs * HARD_TIMEOUT_FACTOR;
+    const watchdog = setInterval(() => {
+      if (settled) {
+        return;
+      }
+      const now = Date.now();
+      if (now - lastActivity >= request.timeoutMs) {
+        cancelled = true;
+        kill();
+        const seconds = Math.round(request.timeoutMs / 1000);
+        finish(() =>
+          reject(
+            new Error(
+              text
+                ? `Claude stopped writing after ${seconds}s without any output. If the change is large, raise claudeActions.timeoutSeconds.`
+                : `Claude did not answer within ${seconds}s. If the change is large, raise claudeActions.timeoutSeconds.`,
+            ),
+          ),
+        );
+        return;
+      }
+      if (now >= hardDeadline) {
+        cancelled = true;
+        kill();
+        const minutes = Math.round((request.timeoutMs * HARD_TIMEOUT_FACTOR) / 60000);
+        finish(() =>
+          reject(new Error(`Claude did not finish within ${minutes} min and was cancelled.`)),
+        );
+      }
+    }, 1000);
+    watchdog.unref?.();
 
     const subscription = request.cancellation?.onCancellationRequested(() => {
       cancelled = true;
@@ -285,6 +320,7 @@ function runCli(request: GenerateRequest, safeMode: boolean): Promise<RunResult>
           inner.delta.text.length > 0
         ) {
           text += inner.delta.text;
+          lastActivity = Date.now();
           request.onTextDelta?.(text);
         }
       } else if (event.type === "result" && typeof event.result === "string") {

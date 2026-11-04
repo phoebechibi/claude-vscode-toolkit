@@ -10,7 +10,7 @@
 
 | 动作 | 入口 | 结果 |
 | --- | --- | --- |
-| **Generate Commit Message** | Source Control 消息框内的闪光按钮、Source Control 的 `…` → **Claude**、命令面板 | 边生成边写入消息框，不会提交 |
+| **Generate Commit Message** | Source Control 消息框内的闪光按钮、Source Control 的 `…` → **Claude**、命令面板 | 打开 Source Control，边生成边逐字写入消息框，不会提交 |
 | **Review Changes** | Source Control 的 `…` → **Claude** | 在编辑器旁打开 Markdown 审阅报告 |
 | **Explain Selection** | 选中文本后右键 | 在编辑器旁打开 Markdown 解释 |
 | **Explain File** | 未选中时右键 | 在编辑器旁打开 Markdown 解释 |
@@ -20,7 +20,7 @@
 | **Explain Last Command** | 在已启用 shell integration 的终端里右键 | 用 Markdown 解释上一条命令及其输出 |
 | **Fix Last Failed Command** | 在已启用 shell integration 的终端里右键 | 给出可能的原因和修正命令；不会执行任何命令 |
 
-提交信息和审阅使用的 diff：有暂存改动时用暂存区，否则用工作区加未跟踪文件；由 `claudeActions.scope` 控制。解释和修复只发送选中的代码，或诊断前后 `fixContextLines` 行。冲突解决发送整个冲突文件并要求返回完整结果；扩展不会替你执行暂存。
+提交信息和审阅使用的 diff：有暂存改动时用暂存区，否则用工作区加未跟踪文件；由 `claudeActions.scope` 控制。锁文件、压缩后的 bundle 和 source map 只会出现在文件名列表里，内容不发送，这样文件很多时真正需要描述的 diff 不会被挤掉。解释和修复只发送选中的代码，或诊断前后 `fixContextLines` 行。冲突解决发送整个冲突文件并要求返回完整结果；扩展不会替你执行暂存。
 
 终端动作通过 **shell integration** 读取上一条命令（VS Code 默认启用）。每个终端只保留最近一条命令，会去掉 ANSI 转义序列，长输出只保留末尾 20,000 字符。扩展不会向终端写入任何内容，也不会执行建议的命令；结果只出现在 Markdown 标签页里。
 
@@ -58,7 +58,7 @@
 | `claudeActions.maxDiffCharacters` | `100000` | 提交信息/审阅发送的 diff 上限。 |
 | `claudeActions.maxContextCharacters` | `60000` | 解释/修复发送的代码上限。 |
 | `claudeActions.fixContextLines` | `30` | 修复时允许重写的诊断上下行数。 |
-| `claudeActions.timeoutSeconds` | `90` | CLI 超时时间，超时后取消请求。 |
+| `claudeActions.timeoutSeconds` | `180` | CLI 多久没有任何输出就取消请求；只要还在持续返回内容就会允许继续完成。 |
 | `claudeActions.keepExisting` | `false` | 消息框已有内容时保留在生成结果下方，而不是覆盖。 |
 
 ## 隐私

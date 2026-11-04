@@ -15,6 +15,14 @@ import {
   withProgress,
 } from "./shared";
 
+/** One character per reveal tick; a burst is spread over about this many. */
+const REVEAL_TICK_MS = 26;
+const REVEAL_TICKS_PER_MESSAGE = 45;
+/** The command never stays open just for the animation. */
+const REVEAL_MAX_WAIT_MS = 2500;
+/** The placeholder cycles its ellipsis this fast while the first token is pending. */
+const PLACEHOLDER_TICK_MS = 400;
+
 export async function runCommit(output: vscode.OutputChannel): Promise<void> {
   const root = await locateRepository();
   if (!root) {
@@ -53,12 +61,22 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
 
     output.appendLine(
       `commit: root=${root} branch=${changes.branch} staged=${changes.staged} ` +
-        `untracked=${changes.untrackedCount} chars=${changes.diff.length} cli=${cli}`,
+        `untracked=${changes.untrackedCount} omitted=${changes.omittedCount} ` +
+        `chars=${changes.diff.length} cli=${cli}`,
     );
 
     const inputBox = await findInputBox(root);
     if (!inputBox) {
       throw new Error("could not find the Source Control message box for this repository.");
+    }
+
+    // The box is the progress indicator now that the notification banner is
+    // gone; reveal it before the first character so the animation is never
+    // wasted on a hidden view, whichever entry point ran the command.
+    try {
+      await vscode.commands.executeCommand("workbench.view.scm");
+    } catch {
+      // A missing view is not a reason to lose the message.
     }
 
     // The message is drawn into the box character by character, the way
@@ -83,15 +101,18 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
     };
     const reveal = () => {
       revealTimer = undefined;
-      if (shown < target.length) {
-        // Catch up over roughly twenty ticks however much arrived at once:
-        // visible at any length, and never longer than the deadline below.
-        const chunk = Math.max(1, Math.ceil((target.length - shown) / 20));
+      const backlog = target.length - shown;
+      if (backlog > 0) {
+        // While the stream is only a few characters ahead this is one
+        // character per tick, which reads as typing. A message that arrives in
+        // a single delta (a short one can) is spread over about a second
+        // instead of pasted, however long it is.
+        const chunk = Math.max(1, Math.ceil(backlog / REVEAL_TICKS_PER_MESSAGE));
         shown = Math.min(target.length, shown + chunk);
         paint();
       }
       if (shown < target.length) {
-        revealTimer = setTimeout(reveal, 30);
+        revealTimer = setTimeout(reveal, REVEAL_TICK_MS);
       } else if (resultArrived) {
         caughtUp?.();
         caughtUp = undefined;
@@ -99,7 +120,7 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
     };
     const scheduleReveal = () => {
       if (!revealTimer) {
-        revealTimer = setTimeout(reveal, 30);
+        revealTimer = setTimeout(reveal, REVEAL_TICK_MS);
       }
     };
     const stopReveal = () => {
@@ -131,18 +152,22 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
             caughtUp = undefined;
             resolve();
           }
-        }, 1500).unref();
+        }, REVEAL_MAX_WAIT_MS).unref();
       });
 
     if (inputBox.placeholder !== undefined) {
-      // The first token can take several seconds to arrive; a ticking counter
-      // shows the wait is progressing instead of looking stuck.
+      // The first token can take several seconds to arrive. A cycling ellipsis
+      // and the elapsed seconds show the wait is progressing instead of looking
+      // stuck: until the text starts, this is the only progress feedback.
+      const dots = ["", ".", "..", "..."];
+      let frame = 0;
       const describeWait = () => {
         const seconds = Math.round((Date.now() - waitStarted) / 1000);
-        inputBox.placeholder = `Claude is writing a commit message… ${seconds}s`;
+        frame = (frame + 1) % dots.length;
+        inputBox.placeholder = `Claude is writing a commit message${dots[frame]} ${seconds}s`;
       };
       describeWait();
-      waitTicker = setInterval(describeWait, 1000);
+      waitTicker = setInterval(describeWait, PLACEHOLDER_TICK_MS);
       waitTicker.unref?.();
     }
 
@@ -183,8 +208,7 @@ export async function runCommit(output: vscode.OutputChannel): Promise<void> {
     await waitForReveal();
     stopReveal();
     inputBox.value = compose(message);
-    await vscode.commands.executeCommand("workbench.view.scm");
 
     output.appendLine(`commit: generated in ${Date.now() - started} ms, ${message.length} characters`);
-  });
+  }, vscode.ProgressLocation.Window);
 }
