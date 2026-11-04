@@ -106,6 +106,11 @@ export function apply(extensionPath: string, enabled: boolean, log: Log): void {
     const result = workbench.ensureWorkbench(extensionPath, log);
     if (result === "applied") {
       offerRestart("workbench styles applied.");
+    } else if (result === "updated") {
+      // The block was refreshed in place after an extension update; the
+      // stylesheet is only read at startup, so the new rules need a restart
+      // just as a first install does.
+      offerRestart("workbench styles updated.");
     } else if (result === "repaired") {
       offerRestart("workbench styles re-synced with this VS Code build.");
     } else if (result === "error") {
