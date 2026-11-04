@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-11-05
+
+### Changed
+
+- The waiting hint now breathes: a block glyph in front of the text fades
+  from full to light and back, the closest a plain text line can get to a
+  breathing light. VS Code offers no styling hook for the Source Control
+  input box, so a real glowing border is not something this extension can
+  draw.
+
 ## [0.4.4] - 2026-11-05
 
 ### Fixed
