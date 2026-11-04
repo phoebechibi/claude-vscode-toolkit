@@ -55,6 +55,7 @@ import {
   type McpScope,
   type McpTransport,
 } from "./mcp-config";
+import { mcpToolServerKey, readMcpToolInventory } from "./mcp-tools";
 import {
   deleteHook,
   listHooks,
@@ -872,11 +873,21 @@ class ConfigEditor {
       // belong to an installed plugin rather than to a settings file.
       // `mcpErrors` is separate from the list so one unreadable file does not
       // blank the whole tab.
-      payload.mcp = mcpListing.servers.map((m) =>
-        m.scope === "user" && m.name === CUA_SERVER_NAME
-          ? { ...m, managed: CUA_MANAGED_BY }
-          : m,
+      // A server's tool list is not in its config; the most recent transcript
+      // records what Claude Code loaded from it, so each row can show it the
+      // way the CLI's own /mcp panel does.
+      const toolInventory = readMcpToolInventory(
+        cwd,
+        mcpListing.servers.map((m) => mcpToolServerKey(m.cliName)),
       );
+      payload.mcp = mcpListing.servers.map((m) => {
+        const tools = toolInventory.get(mcpToolServerKey(m.cliName));
+        const entry: McpEntry =
+          tools && tools.length ? { ...m, toolNames: tools } : m;
+        return entry.scope === "user" && entry.name === CUA_SERVER_NAME
+          ? { ...entry, managed: CUA_MANAGED_BY }
+          : entry;
+      });
       payload.mcpErrors = mcpListing.errors;
       counts.agents = this.countAgents(cwd, scope);
       counts.skills = this.countSkills(cwd, scope);

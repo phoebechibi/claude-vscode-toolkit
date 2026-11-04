@@ -265,7 +265,7 @@ body {
 
 /* The generic button rule is scoped to real buttons only: the tab switcher
    and the colour dots are also <button>s and must keep their own chrome. */
-button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close):not(.search-toggle):not(.search-clear) {
+button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close):not(.search-toggle):not(.search-clear):not(.tool-chip) {
   font: inherit;
   font-size: var(--toolbar-size);
   color: var(--btn-fg);
@@ -278,7 +278,7 @@ button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.no
   line-height: 1.4;
 }
 
-button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close):not(.search-toggle):not(.search-clear):hover {
+button:not(.tab):not(.color-dot):not(.toggle):not(.icon-btn):not(.ghost):not(.notes-toggle):not(.link-btn):not(.mini-btn):not(.sub-tab):not(.group-btn):not(.modal-close):not(.search-toggle):not(.search-clear):not(.tool-chip):hover {
   background: var(--vscode-button-hoverBackground, var(--btn-bg));
 }
 
@@ -1162,6 +1162,69 @@ input.disabled-input {
 .chip.err {
   color: var(--vscode-errorForeground, #f14c4c);
   border-color: var(--vscode-errorForeground, #f14c4c);
+}
+
+/* The "N tools" chip is itself the control that opens the list. It keeps the
+   chip's dimensions so it lines up with the env and header pills, and adds the
+   circled mark inside as the "more here" cue rather than a second chip. */
+.chip.tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+
+.chip.tool-chip svg {
+  width: 11px;
+  height: 11px;
+  flex: 0 0 auto;
+  opacity: 0.85;
+}
+
+.chip.tool-chip:hover,
+.chip.tool-chip:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* The floating tool list. Fixed so the list's own scroll container cannot
+   clip it; JS positions it under the button and flips it above near the
+   bottom edge. One monospace name per row, no explanatory prose. */
+.tools-pop {
+  position: fixed;
+  z-index: 30;
+  min-width: 120px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px 0;
+  background: var(
+    --vscode-menu-background,
+    var(--vscode-editorWidget-background, #252526)
+  );
+  color: var(--vscode-menu-foreground, var(--fg));
+  border: 1px solid var(--vscode-menu-border, var(--border));
+  border-radius: var(--r-box);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+}
+
+.tools-pop-item {
+  padding: 3px 10px;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The MCP form's first row: name, scope and transport. Scope labels are long

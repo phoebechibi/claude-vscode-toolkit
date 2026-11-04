@@ -4,6 +4,32 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.0] - 2026-11-04
+
+### Added
+
+- **MCP cards show how many tools each server exposes.** The chip sits beside
+  the env and header counts (1 tool, 6 tools); the chip itself is a button,
+  and the circled mark inside it opens the names in a small floating list, one
+  tool per line, the way `/mcp` does. (A native tooltip on the chip did not reliably surface inside the
+  scrolling list.) MCP tools are discovered over the protocol rather than
+  declared in the server's config, so the list comes from the tool definitions
+  Claude Code recorded in the most recent transcript for the project — the
+  initial prompt snapshot plus the `deferred_tools_record` and
+  `deferred_tools_delta` attachments used by tool search. A server no recent
+  session connected shows no chip instead of a made-up zero.
+
+### Fixed
+
+- **Opening the MCP tab on the Local tier left every user-scope server
+  inert.** Project and Local list the whole cascade, but a row whose tier
+  differed from the selector was rendered read-only — no pointer, no hover,
+  no click — so the first screenful of a typical config could not be opened.
+  Those rows now open the editor like any other; its Scope field stays fixed to
+  the tier that owns the file and the delete confirmation names that file, so
+  a write still lands in the right store. The redundant "edit in X tier" chip
+  is gone; the scope chip's tooltip explains where a cross-tier edit writes.
+
 ## [0.31.0] - 2026-11-01
 
 ### Added

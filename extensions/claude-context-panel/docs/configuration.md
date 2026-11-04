@@ -215,6 +215,13 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
   every view because they belong to a plugin rather than to a store. The
   new-server form also has its own Scope field, so a server can be written to
   the file you mean regardless of the current view.
+- **A row from another tier stays editable.** Project and Local list the whole
+  cascade (user + `.mcp.json` + private + plugins) because that is what loads
+  here. Clicking a row always opens the form; its Scope field is fixed to the
+  tier that owns the file, and the delete confirmation names that file, so a
+  save or delete writes to the owning store rather than the selected view.
+  Rows were previously inert when their tier differed from the selector, which
+  left an MCP tab opened on Local showing no clickable or hoverable server.
 - **Enable / disable is per project**, which is what Claude Code itself does:
   - User, local and plugin servers are toggled by writing
     `disabledMcpServers` into this project's record in `~/.claude.json` — the
@@ -245,6 +252,16 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
 - **Secrets stay out of the list.** The rows show only how many environment
   variables and headers a server has, and their names in the tooltip. Values
   are loaded only into the edit form, which has to show them.
+- **Each row counts the server's tools.** MCP tools are discovered over the
+  protocol, not declared in the config file, so the chip reads the tool
+  definitions Claude Code recorded in the most recent transcript for the
+  project (`prompt_snapshot.tools`, `deferred_tools_record` and
+  `deferred_tools_delta` attachments). The chip is a button: its circled mark
+  opens the names in a floating list — one tool per line, no prose — matching
+  the CLI's own `/mcp` view. The popover closes on an outside click, Escape,
+  scroll or resize. No chip appears when no recent session connected the
+  server. Nothing is cached to disk by the panel; transcript reads follow the
+  same model as the rest of the cockpit.
 - Deleting a server removes its key from the owning file; deleting a
   `.mcp.json` server also drops its name from the approval lists.
 - Writes re-read the target JSON immediately before an atomic rename, so keys

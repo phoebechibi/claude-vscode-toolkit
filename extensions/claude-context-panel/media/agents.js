@@ -279,6 +279,10 @@
     // Information mark for the collapsible footer notes.
     info:
       '<circle cx="10" cy="10" r="7"/><path d="M10 9v4.5"/><path d="M10 6.6v.4"/>',
+    // Circled exclamation: a short, explicit "click for the detail" affordance
+    // for a value whose native tooltip did not surface in the webview.
+    alert:
+      '<circle cx="10" cy="10" r="7"/><path d="M10 6.4v4.2"/><path d="M10 13.4v.3"/>',
     // Plus, for creating a new agent.
     add: '<path d="M10 4v12"/><path d="M4 10h12"/>',
     // Reload: an open circular loop of two chasing arrows.
@@ -1527,14 +1531,16 @@
 
   function renderMcpCard(m) {
     // Plugin servers are read-only: their file lives in the plugin cache,
-    // which the next update replaces. A server from another tier is shown in
-    // Project/Local views because it loads here, but its definition is edited
-    // (and deleted) in the tier that owns it — otherwise a delete in the
-    // project view would silently remove a global server. Both kinds keep the
-    // per-project toggle, which writes this project's record.
+    // which the next update replaces. A server from another tier is listed in
+    // Project/Local views because it loads here, but it stays editable: the
+    // form's Scope field is fixed to the tier that owns the file, and the
+    // delete confirmation names that file, so a write can never land in the
+    // view's store by accident. Making those rows inert was the reason an MCP
+    // tab opened on Local showed a list with no hover and no way in. Both
+    // kinds keep the per-project toggle, which writes this project's record.
     var managed = m.managed === "computer-use";
     var foreign = m.scope !== "plugin" && m.scope !== state.scope;
-    var readonly = managed || m.scope === "plugin" || foreign;
+    var readonly = managed || m.scope === "plugin";
     var card = el(
       "div",
       "card" + (readonly ? " readonly" : " clickable") + (m.enabled ? "" : " off"),
@@ -1587,19 +1593,16 @@
         "chip" + (m.scope === "project" ? " builtin" : ""),
         mcpScopeLabel(m.scope),
       );
-      sc.title = mcpScopeTitle(m.scope);
+      sc.title =
+        mcpScopeTitle(m.scope) +
+        (foreign
+          ? " You are viewing it from the " +
+            mcpScopeLabel(state.scope) +
+            " tier; editing or deleting it here writes to the " +
+            mcpScopeLabel(m.scope) +
+            " tier's file, shown in the editor's Scope field and named by the delete confirmation."
+          : "");
       titleRow.appendChild(sc);
-    }
-
-    if (foreign && !managed) {
-      var fc = el("span", "chip", "edit in " + mcpScopeLabel(m.scope) + " tier");
-      fc.title =
-        "This server loads in this project but is defined in the " +
-        mcpScopeLabel(m.scope) +
-        " tier. Switch the scope selector to " +
-        mcpScopeLabel(m.scope) +
-        " to edit or delete it; the toggle here still enables/disables it for this project.";
-      titleRow.appendChild(fc);
     }
 
     if (Array.isArray(m.disabledInProjects) && m.disabledInProjects.length) {
@@ -1665,6 +1668,40 @@
       var hc = el("span", "chip", m.headerKeys.length + " header" + (m.headerKeys.length === 1 ? "" : "s"));
       hc.title = "HTTP headers (values are not shown): " + m.headerKeys.join(", ");
       titleRow.appendChild(hc);
+    }
+    // MCP tools are discovered over the protocol, so this list comes from the
+    // tool definitions the most recent transcript recorded for the server, not
+    // from the config file. No chip when no recent session ever loaded it.
+    if (m.toolNames && m.toolNames.length) {
+      var toolCount = m.toolNames.length;
+      // The chip IS the control: a native tooltip on a chip did not reliably
+      // surface inside the scrolling list, so the whole pill is a button and
+      // the circled mark sits inside it as the "there is more here" cue. A
+      // separate icon beside the chip read as a second, unrelated chip.
+      var toolChip = el(
+        "button",
+        "chip tool-chip",
+      );
+      toolChip.type = "button";
+      toolChip.setAttribute(
+        "aria-label",
+        "Show the " + toolCount + " tool names",
+      );
+      toolChip.setAttribute("aria-haspopup", "dialog");
+      toolChip.appendChild(
+        el("span", null, toolCount + " tool" + (toolCount === 1 ? "" : "s")),
+      );
+      toolChip.appendChild(iconWrap("alert"));
+      toolChip.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        toggleToolsPopover(m, toolChip);
+      });
+      toolChip.addEventListener("keydown", function (ev) {
+        // The card's own Enter/Space handler opens the editor; this chip is a
+        // separate action and must not trigger it.
+        ev.stopPropagation();
+      });
+      titleRow.appendChild(toolChip);
     }
     body.appendChild(titleRow);
 
@@ -1778,6 +1815,61 @@
 
     card.appendChild(controls);
     return card;
+  }
+
+  // ---------- mcp tool list popover ----------
+  //
+  // The card's "N tools" chip is too small (and inside a scrollable list) for
+  // a native tooltip to be dependable, so the names open in a floating panel
+  // anchored to the exclamation button. It is built once per click rather than
+  // through render(): a full re-render would drop keyboard focus and rebuild
+  // the list under the pointer.
+
+  var toolsPop = null;
+  var toolsPopFor = null;
+
+  function closeToolsPopover() {
+    if (toolsPop && toolsPop.parentNode) {
+      toolsPop.parentNode.removeChild(toolsPop);
+    }
+    toolsPop = null;
+    toolsPopFor = null;
+  }
+
+  function toggleToolsPopover(m, anchor) {
+    var alreadyOpen = toolsPopFor === m.cliName;
+    closeToolsPopover();
+    if (alreadyOpen) {
+      return;
+    }
+    toolsPopFor = m.cliName;
+    var pop = el("div", "tools-pop");
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", m.name + " tools");
+    m.toolNames.forEach(function (name) {
+      pop.appendChild(el("div", "tools-pop-item", name));
+    });
+    app.appendChild(pop);
+    toolsPop = pop;
+    // Place under the button, right-aligned when it would overflow, and above
+    // it when the list is near the bottom of the window.
+    var r = anchor.getBoundingClientRect();
+    var rect = pop.getBoundingClientRect();
+    var left = Math.max(
+      8,
+      Math.min(r.left, window.innerWidth - rect.width - 8),
+    );
+    var top = r.bottom + 6;
+    if (top + rect.height > window.innerHeight - 8) {
+      top = Math.max(8, r.top - rect.height - 6);
+    }
+    pop.style.left = left + "px";
+    pop.style.top = top + "px";
+    // Clicks inside the list must not reach the card (open editor) or the
+    // document listener (close the popover).
+    pop.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+    });
   }
 
   /** Parse the JSON-object textareas, tolerating numbers/booleans. */
@@ -3655,6 +3747,9 @@
       document.activeElement && document.activeElement.className === "search";
     var selStart = searchWasFocused ? document.activeElement.selectionStart : null;
 
+    // A rebuilt DOM invalidates the anchored popover; its old node is about
+    // to be detached, so drop the references as well.
+    closeToolsPopover();
     app.textContent = "";
     app.appendChild(renderHeader());
     observeHeaderWidth();
@@ -4422,6 +4517,50 @@
     if (field) {
       field.focus();
       field.select();
+    }
+  });
+
+  // Close the MCP tool list on anything that would leave it pointing at a
+  // moved anchor: a click elsewhere, Escape, a scroll (the list scrolls under
+  // it) or a resize.
+  document.addEventListener("click", function (ev) {
+    if (!toolsPop) {
+      return;
+    }
+    var target = ev.target;
+    if (
+      target &&
+      target.closest &&
+      (target.closest(".tools-pop") || target.closest(".tool-chip"))
+    ) {
+      return;
+    }
+    closeToolsPopover();
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && toolsPop) {
+      ev.preventDefault();
+      closeToolsPopover();
+    }
+  });
+  document.addEventListener(
+    "scroll",
+    function (ev) {
+      if (!toolsPop) {
+        return;
+      }
+      // A long tool list scrolls inside the popover; that must not close it.
+      var target = ev.target;
+      if (target && target.closest && target.closest(".tools-pop")) {
+        return;
+      }
+      closeToolsPopover();
+    },
+    true,
+  );
+  window.addEventListener("resize", function () {
+    if (toolsPop) {
+      closeToolsPopover();
     }
   });
 

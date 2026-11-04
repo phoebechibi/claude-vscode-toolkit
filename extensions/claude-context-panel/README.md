@@ -112,7 +112,14 @@ to the user tier, so a fetched plugin works in every project. Project- and
 local-scoped installs are only visible in the project they belong to. Subagent
 enable/disable renames the file (`foo.md` ⇄ `foo.md.disabled`); skills use
 `skillOverrides`; MCP servers cover stdio, http, sse and ws and honour the
-`.mcp.json` approval lists. The MCP enable toggle is per project — it writes
+`.mcp.json` approval lists. A card counts the env vars, headers and **tools**
+a server has; the tool chip is clickable and its circled mark opens the tool
+names in a small list, one per line. The list comes from the definitions
+Claude Code recorded in the most recent transcript, because MCP tools are
+discovered over the protocol and are not stored in the server's config file. Rows that belong to another tier stay editable in the Project and
+Local views: the form's Scope field is fixed to the tier that owns the file,
+so saving or deleting writes there rather than into the view's store. The MCP
+enable toggle is per project — it writes
 this project's `disabledMcpServers` in `~/.claude.json`, the same key
 `/mcp disable` writes, because user-scope servers have no global off switch;
 a card shows *off in N projects* when other projects keep the server

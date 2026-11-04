@@ -117,6 +117,13 @@ export interface McpEntry {
   filePath?: string;
   /** Raw config for the edit form. Absent for plugin servers. */
   config?: McpServerConfig;
+  /**
+   * Tool names the server exposed in the most recent transcript, without the
+   * `mcp__<server>__` prefix. Read from the transcript rather than the config:
+   * MCP tools are discovered over the protocol and are not stored in a server
+   * entry. Absent when no recent session ever connected the server.
+   */
+  toolNames?: string[];
 }
 
 export interface McpListing {
