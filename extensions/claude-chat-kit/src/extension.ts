@@ -112,8 +112,10 @@ const ANCHOR_THINK_MS =
 const THINK_MS_INSERT = (src: string) =>
   MARKER_THINK_MS + "thinkingDurationMs:" + src + ".thinkingDurationMs,";
 /** Bumped on every change to the patched payload — bridges and the appended
- *  Chat Polish bundle alike — so the refreshed URL defeats the webview cache
- *  and an older patch is re-applied once. */
+ *  Chat Polish bundle alike — so an older patch is re-applied once and the
+ *  doctor can tell which generation a window is running. The webview's cache
+ *  tag does NOT come from here: it follows the package version below, so a
+ *  release cannot forget to refresh it. */
 const PATCH_GEN = "/*cc-changed-files-card-gen63*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
@@ -209,12 +211,23 @@ const HOST_MGR_CAPTURE =
 // webview service worker caches resources by URL — so an in-place patched
 // bundle (same extension path, same URL) can keep serving the copy cached
 // under that URL from before the patch, no matter how current the disk is.
-// Tag the URI with this build's generation: a new gen is a new URL and a
-// fresh fetch. The host code itself is loaded fresh on every window start,
-// so the tag always reflects what this activation wrote.
+// Tag the URI with the package version, not a separately maintained patch
+// generation: every release already bumps the version, so a new URL and a
+// fresh fetch follow by construction. A second constant that had to be
+// remembered on every bundle change is exactly what once left two releases
+// running the code cached before them. PATCH_GEN stays as the payload's
+// generation marker for re-patch detection, not as the cache key.
+const CACHE_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
+    return typeof pkg.version === "string" && pkg.version ? pkg.version : "0";
+  } catch {
+    return "0";
+  }
+})();
 const HOST_CCG_ANCHOR = '"webview","index.js"),';
-const HOST_CCG_QUERY = '"ccg=' + PATCH_GEN_NAME + '"';
-const HOST_CCG_RE = /\.with\(\{query:"ccg=gen\d+"\}\)/g;
+const HOST_CCG_QUERY = '"ccg=' + CACHE_VERSION + '"';
+const HOST_CCG_RE = /\.with\(\{query:"ccg=[^"]+"\}\)/g;
 /** claude-ui-tweaks splices its segment from end-of-file, so ours must sit before it. */
 const FOREIGN_TAIL = "/*cc-session-tweaks-start*/";
 
@@ -2009,7 +2022,7 @@ function patchHost(force = false): { patched: string[]; skipped: string[] } {
       missing.push(MARKER_THINK_MS);
       log(`host anchor ${MARKER_THINK_MS} 0× in ${name}`);
     }
-    // The webview script URI gets this build's generation as a query, so the
+    // The webview script URI gets this build's version as a query, so the
     // service worker cannot keep serving a pre-patch copy under a stable URL.
     let ccgHit = false;
     const ccgAt = out.indexOf(HOST_CCG_ANCHOR);

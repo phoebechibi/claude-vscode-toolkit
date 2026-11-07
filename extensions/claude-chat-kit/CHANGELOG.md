@@ -1,3 +1,18 @@
+## [0.12.4] - 2026-11-07
+
+### Fixed
+
+- **A release can no longer ship behind a stale webview cache.** The cache tag
+  on the webview's script URI is now the extension's own version, read from
+  `package.json` when the extension loads, instead of the patch generation
+  kept by hand. Every release already changes the version, so the URL changes
+  — and the service worker fetches the newly patched bundle — by
+  construction. The forgotten bump that left 0.12.1 and 0.12.2 running the
+  code cached before them cannot happen again. The generation marker stays
+  for re-patch detection and the doctor's "which generation is this window
+  running" report, and the old `gen63` tag is replaced in place on the next
+  activation.
+
 ## [0.12.3] - 2026-11-07
 
 ### Fixed
