@@ -13,7 +13,7 @@
  *
  * host -> webview : { type: "state", view, scope, scopes, installed,
  *                     marketplace, marketplaces, errors, installing,
- *                     addingMarketplace, addSource }
+ *                     removing, addingMarketplace, addSource }
  *                   { type: "pluginDetails", spec, details, error? }
  *                   { type: "marketplaceDir", path }
  *                   { type: "operationDone" | "operationError", kind,
@@ -22,9 +22,13 @@
  *                   { type: "pluginConfigError", spec, message }
  *                   { type: "error", message }
  * webview -> host : { type: "ready" | "reload" | "setView" | "setScope" |
- *                     "setPluginEnabled" | "installPlugin" | "openPlugin" |
+ *                     "setPluginEnabled" | "installPlugin" |
+ *                     "uninstallPlugin" | "openPlugin" |
  *                     "savePluginConfig" |
  *                     "chooseMarketplaceDir" | "addMarketplace" }
+ *
+ * `removing` holds `${scope}:${spec}` keys: the same spec can be installed at
+ * two tiers, and uninstalling one must not lock the other's button.
  */
 (function () {
   "use strict";
@@ -63,6 +67,7 @@
     // CLI runs the host is waiting on; while these are set the matching
     // controls stay locked so the same command cannot be launched twice.
     installing: [],
+    removing: [],
     addingMarketplace: false,
     removingMarketplace: "",
     addSource: "",
@@ -96,6 +101,7 @@
       state.marketplaces = msg.marketplaces || [];
       state.errors = msg.errors || [];
       state.installing = Array.isArray(msg.installing) ? msg.installing : [];
+      state.removing = Array.isArray(msg.removing) ? msg.removing : [];
       state.addingMarketplace = !!msg.addingMarketplace;
       state.removingMarketplace = msg.removingMarketplace || "";
       state.addSource = msg.addSource || "";
@@ -575,6 +581,54 @@
     return toggle;
   }
 
+  /** The key the host uses for an in-flight uninstall at one tier. */
+  function uninstallKey(p) {
+    return p.installScope + ":" + p.spec;
+  }
+
+  /**
+   * Uninstall control for an installed plugin.
+   *
+   * The confirmation lives in the host: a webview cannot show window.confirm
+   * (VS Code's iframe sandbox omits allow-modals, so it returns false without
+   * asking), which is why the button does not try to ask here. The host locks
+   * the control by pushing `removing` and clears it again when the dialog is
+   * cancelled, so no local guess can leave the button stuck.
+   */
+  function pluginUninstall(p, labeled) {
+    var key = uninstallKey(p);
+    var pending = state.removing.indexOf(key) >= 0;
+    var title = pending
+      ? "Uninstalling " + p.spec + "…"
+      : "Uninstall " + p.spec + " from " + p.installScope + " scope";
+    var act = function () {
+      if (pending) {
+        return;
+      }
+      post({ type: "uninstallPlugin", spec: p.spec, scope: p.installScope });
+    };
+    if (labeled) {
+      var b = groupButton(
+        "close",
+        pending ? "Uninstalling…" : "Uninstall",
+        act,
+        title,
+      );
+      b.disabled = pending;
+      if (pending) {
+        b.setAttribute("aria-busy", "true");
+        b.insertBefore(el("span", "spinner tiny"), b.firstChild);
+      }
+      return b;
+    }
+    var icon = el("button", "icon-btn", "✕");
+    icon.type = "button";
+    icon.disabled = pending;
+    icon.title = title;
+    icon.addEventListener("click", act);
+    return icon;
+  }
+
   function renderInstalledPlugin(p) {
     var card = el("div", "card" + (p.enabled ? "" : " off"));
     makeCardOpenable(card, p);
@@ -627,6 +681,7 @@
 
     var controls = el("div", "controls");
     controls.appendChild(pluginToggle(p));
+    controls.appendChild(pluginUninstall(p, false));
     card.appendChild(controls);
     return card;
   }
@@ -841,6 +896,7 @@
     if (installed) {
       var controls = el("div", "controls detail-controls");
       controls.appendChild(pluginToggle(p));
+      controls.appendChild(pluginUninstall(p, true));
       body.appendChild(controls);
     } else if (p && !p.installed) {
       var installControls = el("div", "controls detail-controls");
@@ -1456,7 +1512,15 @@
    */
   function renderPendingBanner() {
     var label;
-    if (state.installing.length && state.addingMarketplace) {
+    if (state.removing.length) {
+      var specs = state.removing.map(function (key) {
+        return key.slice(key.indexOf(":") + 1);
+      });
+      label =
+        "Uninstalling " +
+        (specs.length === 1 ? specs[0] : specs.length + " plugins") +
+        "…";
+    } else if (state.installing.length && state.addingMarketplace) {
       label =
         "Installing " +
         state.installing.join(", ") +
@@ -1532,7 +1596,11 @@
         ),
       );
     }
-    if (state.installing.length || state.addingMarketplace) {
+    if (
+      state.installing.length ||
+      state.addingMarketplace ||
+      state.removing.length
+    ) {
       list.appendChild(renderPendingBanner());
     }
 

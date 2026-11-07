@@ -1798,19 +1798,12 @@
             },
           },
           {
-            // The ellipsis says a dialog follows; the host asks once more
-            // before anything is touched on disk.
+            // The ellipsis says a dialog follows. The host shows the modal:
+            // a webview cannot show window.confirm (VS Code's iframe sandbox
+            // omits allow-modals, so it returns false without asking).
             label: "Delete…",
             run: function () {
-              if (
-                confirm(
-                  "Delete memory file '" +
-                    m.relative +
-                    "'?\n\nIt moves to the trash, so it can be restored from there.",
-                )
-              ) {
-                api.postMessage({ type: "deleteMemory", path: m.path });
-              }
+              api.postMessage({ type: "deleteMemory", path: m.path });
             },
           },
         ], e);

@@ -928,10 +928,11 @@
     if (!a.builtin) {
       var del = el("button", "icon-btn", "✕");
       del.title = "Delete " + a.name;
+      // The host asks for confirmation in a modal dialog: a webview cannot
+      // show window.confirm (VS Code's iframe sandbox omits allow-modals, so
+      // it returns false without ever asking), which made this button dead.
       del.addEventListener("click", function () {
-        if (confirm("Delete subagent '" + a.name + "'?\n\nThis removes " + a.filePath)) {
-          post({ type: "deleteAgent", name: a.name });
-        }
+        post({ type: "deleteAgent", name: a.name });
       });
       controls.appendChild(del);
     }
@@ -1437,10 +1438,9 @@
     if (s.installScope === state.scope) {
       var del = el("button", "icon-btn", "✕");
       del.title = "Delete " + s.name + " from disk";
+      // See deleteAgent: the host owns the confirmation dialog.
       del.addEventListener("click", function () {
-        if (confirm("Delete skill '" + s.name + "'?\n\nThis removes its directory on disk.")) {
-          post({ type: "deleteSkill", name: s.name });
-        }
+        post({ type: "deleteSkill", name: s.name });
       });
       controls.appendChild(del);
     }
@@ -1804,11 +1804,9 @@
     if (!readonly) {
       var del = el("button", "icon-btn", "✕");
       del.title = "Delete " + m.name;
+      // See deleteAgent: the host owns the confirmation dialog.
       del.addEventListener("click", function () {
-        var where = m.filePath ? "\n\nThis removes it from " + m.filePath : "";
-        if (confirm("Delete MCP server '" + m.name + "'?" + where)) {
-          post({ type: "deleteMcp", name: m.name, mcpScope: m.scope });
-        }
+        post({ type: "deleteMcp", name: m.name, mcpScope: m.scope });
       });
       controls.appendChild(del);
     }
@@ -2590,27 +2588,19 @@
       var del = el("button", "icon-btn", "✕");
       del.title = "Delete this " + h.event + " hook";
       del.addEventListener("click", function () {
-        var where = h.filePath ? "\n\nThis removes it from " + h.filePath : "";
-        var shared =
-          h.siblings > 1
-            ? "\n\n" +
-              (h.siblings - 1) +
-              " other handler(s) in the same matcher group are kept."
-            : "";
-        if (
-          confirm(
-            "Delete this " + h.event + " hook?" + shared + where,
-          )
-        ) {
-          post({
-            type: "deleteHook",
-            hookScope: h.scope,
-            id: h.id,
-            event: h.event,
-            matcher: h.matcher,
-            fingerprint: h.fingerprint,
-          });
-        }
+        // See deleteAgent: the host owns the confirmation dialog. The file
+        // path and sibling count travel with the request so its detail text
+        // can name exactly what is being removed and what stays behind.
+        post({
+          type: "deleteHook",
+          hookScope: h.scope,
+          id: h.id,
+          event: h.event,
+          matcher: h.matcher,
+          fingerprint: h.fingerprint,
+          filePath: h.filePath,
+          siblings: h.siblings,
+        });
       });
       controls.appendChild(del);
     }
@@ -3444,17 +3434,12 @@
       var del = el("button", "icon-btn", "✕");
       del.title = "Delete " + c.invocation;
       del.addEventListener("click", function () {
-        if (
-          confirm(
-            "Delete command " + c.invocation + "?" + "\n\nThis removes " + c.filePath,
-          )
-        ) {
-          post({
-            type: "deleteCommand",
-            commandScope: c.scope,
-            name: c.name,
-          });
-        }
+        // See deleteAgent: the host owns the confirmation dialog.
+        post({
+          type: "deleteCommand",
+          commandScope: c.scope,
+          name: c.name,
+        });
       });
       controls.appendChild(del);
     }

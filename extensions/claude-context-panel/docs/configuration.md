@@ -472,8 +472,17 @@ every install or marketplace add runs with `--scope user`.
   performs the download, trust checks and cache writes itself. The terminal
   does not take focus; open the named **Install** terminal if the CLI asks for
   confirmation. The button shows a locked "Installing…" until the command
-  exits, then the list re-reads from disk; the same applies to **Add
-  marketplace** and **Remove**.
+  exits, then the list re-reads from disk; the same applies to **Uninstall**,
+  **Add marketplace** and **Remove**.
+- **Uninstall** on an installed plugin's card and detail page asks once in a
+  modal that names the install path and tier, then runs
+  `claude plugin uninstall <name>@<marketplace> --scope <tier>` in a background
+  terminal — the tier is the one the plugin was installed at (`user`,
+  `project` or `local`), not the toolbar's current view. The CLI removes the
+  plugin's files, its registry entry and its persistent data directory (use
+  `--keep-data` from the CLI to preserve that directory). The control stays
+  locked as "Uninstalling…" until the command exits and the list re-reads the
+  registry; cancelling the modal releases it without touching disk.
 - **Configuration** — an installed plugin that declares `userConfig` in its
   manifest gets a card at the bottom of its detail page. Each field shows
   **User** when a value is stored (or **Default** for the manifest's own

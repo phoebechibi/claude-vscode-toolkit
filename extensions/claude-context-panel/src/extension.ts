@@ -90,6 +90,7 @@ import {
   setPluginEnabled,
   type PluginCommandInfo,
   type PluginHookInfo,
+  type PluginInstallScope,
   type PluginSettingsScope,
 } from "./plugin-config";
 import {
@@ -698,6 +699,23 @@ class ConfigEditor {
     );
   }
 
+  /**
+   * Ask before a destructive edit.
+   *
+   * The confirmation has to live in the host: a webview cannot show
+   * `window.confirm` — VS Code's iframe sandbox omits allow-modals, so the
+   * call returns false without ever asking, which made every delete button in
+   * this editor look dead.
+   */
+  private async confirmDelete(title: string, detail: string): Promise<boolean> {
+    const picked = await vscode.window.showWarningMessage(
+      title,
+      { modal: true, detail },
+      "Delete",
+    );
+    return picked === "Delete";
+  }
+
   private renderShell(): string {
     const nonce = nonceOf();
     const webview = this.panel.webview;
@@ -1099,6 +1117,14 @@ class ConfigEditor {
             fail(`No deletable subagent named ${name} in ${this.scope} scope`);
             return;
           }
+          if (
+            !(await this.confirmDelete(
+              `Delete subagent "${name}"?`,
+              `Removes ${agent.filePath} from disk. This cannot be undone.`,
+            ))
+          ) {
+            return;
+          }
           deleteAgent(agent);
           this.log(`deleted subagent ${name} (${this.scope})`);
           this.pushState();
@@ -1187,6 +1213,14 @@ class ConfigEditor {
             fail(
               `${name} is installed at ${entry.installScope} scope; switch scope to delete its files. To hide it here instead, turn the toggle off.`,
             );
+            return;
+          }
+          if (
+            !(await this.confirmDelete(
+              `Delete skill "${name}"?`,
+              `Removes ${entry.root} from disk. This cannot be undone.`,
+            ))
+          ) {
             return;
           }
           deleteSkill(entry);
@@ -1345,6 +1379,17 @@ class ConfigEditor {
             fail(`No MCP server named ${name} (${scope})`);
             return;
           }
+          const where = entry.filePath
+            ? `Removes it from ${entry.filePath}.`
+            : `Removes it from the ${scope} tier's MCP store.`;
+          if (
+            !(await this.confirmDelete(
+              `Delete MCP server "${name}"?`,
+              `${where} This cannot be undone.`,
+            ))
+          ) {
+            return;
+          }
           deleteMcpServer(cwd, name, scope);
           this.log(`deleted MCP server ${name} (${scope})`);
           this.pushState();
@@ -1498,6 +1543,30 @@ class ConfigEditor {
             fail("That hook could not be identified; reload and try again.");
             return;
           }
+          const target = listHooks(cwd, scope).hooks.find(
+            (h) =>
+              h.id === original.id &&
+              h.event === original.event &&
+              h.fingerprint === original.fingerprint,
+          );
+          const filePath = target?.filePath ?? String(msg.filePath || "");
+          const siblings = target?.siblings ?? (Number(msg.siblings) || 0);
+          const shared =
+            siblings > 1
+              ? ` ${siblings - 1} other handler(s) in the same matcher group are kept.`
+              : "";
+          if (
+            !(await this.confirmDelete(
+              `Delete this ${original.event} hook?`,
+              (filePath
+                ? `Removes it from ${filePath}.`
+                : "Removes this handler from its settings file.") +
+                shared +
+                " This cannot be undone.",
+            ))
+          ) {
+            return;
+          }
           deleteHook(cwd, scope, original);
           this.log(`deleted ${original.event} hook (${scope})`);
           this.pushState();
@@ -1580,6 +1649,14 @@ class ConfigEditor {
           );
           if (!entry) {
             fail(`No command named ${name} in ${scopeRaw} scope.`);
+            return;
+          }
+          if (
+            !(await this.confirmDelete(
+              `Delete command ${entry.invocation}?`,
+              `Removes ${entry.filePath}. This cannot be undone.`,
+            ))
+          ) {
             return;
           }
           deleteCommand(cwd, entry);
@@ -1736,6 +1813,8 @@ class PluginEditor {
    * "Install".
    */
   private readonly installing = new Set<string>();
+  /** Uninstalls in flight, keyed `${scope}:${spec}` like the controls. */
+  private readonly uninstalling = new Set<string>();
   /** Requests waiting on the trust dialog; these lock the button too. */
   private readonly approving = new Set<string>();
   private addingMarketplace: string | null = null;
@@ -1888,6 +1967,7 @@ class PluginEditor {
       marketplaces: listing.marketplaces,
       errors: listing.errors,
       installing: [...this.approving, ...this.installing],
+      removing: [...this.uninstalling],
       addingMarketplace: this.addingMarketplace !== null,
       removingMarketplace: this.removingMarketplace ?? "",
       addSource: this.addingMarketplace ?? "",
@@ -1901,6 +1981,22 @@ class PluginEditor {
   private isPluginInstalled(spec: string): boolean {
     return listInstalledPlugins(this.workspaceCwd(), this.viewScope()).some(
       (p) => p.spec === spec,
+    );
+  }
+
+  /**
+   * Whether the plugin still has an install record at a specific tier.
+   *
+   * The view scope lists inherited installs too, so asking `isPluginInstalled`
+   * would keep reporting true after removing a project install when a user
+   * install of the same spec exists.
+   */
+  private isPluginInstalledAt(
+    spec: string,
+    scope: PluginInstallScope,
+  ): boolean {
+    return listInstalledPlugins(this.workspaceCwd(), scope).some(
+      (p) => p.spec === spec && p.installScope === scope,
     );
   }
 
@@ -1994,6 +2090,34 @@ class PluginEditor {
         : ok
           ? `Installing ${spec} finished. Use Refresh if it does not appear.`
           : `Installing ${spec} did not finish. Open the "Install ${spec}" terminal to see the error.`,
+    });
+    this.pushState();
+    this.refreshSoon();
+  }
+
+  private finishUninstall(
+    spec: string,
+    scope: PluginInstallScope,
+    ok: boolean,
+  ): void {
+    const key = `${scope}:${spec}`;
+    if (!this.uninstalling.delete(key) || this.disposed) {
+      return;
+    }
+    const gone = !this.isPluginInstalledAt(spec, scope);
+    this.log(
+      `${ok ? "finished" : "did not confirm"} uninstalling ${spec} (${scope})` +
+        (gone ? " (removed)" : ""),
+    );
+    void this.panel.webview.postMessage({
+      type: ok || gone ? "operationDone" : "operationError",
+      kind: "uninstall",
+      spec,
+      message: gone
+        ? `Uninstalled ${spec}.`
+        : ok
+          ? `Uninstalling ${spec} finished. Use Refresh if it still appears.`
+          : `Uninstalling ${spec} did not finish. Open the "Uninstall ${spec}" terminal to see the error.`,
     });
     this.pushState();
     this.refreshSoon();
@@ -2293,6 +2417,87 @@ class PluginEditor {
           break;
         }
 
+        case "uninstallPlugin": {
+          const spec = String(msg.spec || "");
+          // Same shell-safety rule as installPlugin: the spec is interpolated
+          // into a command line, so only the characters plugin ids use.
+          if (!/^[A-Za-z0-9._@/-]+$/.test(spec)) {
+            fail("Invalid plugin id.");
+            return;
+          }
+          const scopeRaw = String(msg.scope || "");
+          if (
+            scopeRaw !== "user" &&
+            scopeRaw !== "project" &&
+            scopeRaw !== "local"
+          ) {
+            fail("Unknown plugin scope.");
+            return;
+          }
+          const scope = scopeRaw as PluginInstallScope;
+          if (scope !== "user" && !vscode.workspace.workspaceFolders?.length) {
+            fail("Open a folder to uninstall a project or local plugin.");
+            return;
+          }
+          const installed = listInstalledPlugins(cwd, scope).find(
+            (p) => p.spec === spec && p.installScope === scope,
+          );
+          if (!installed) {
+            fail(`No plugin named ${spec} installed at ${scope} scope.`);
+            return;
+          }
+          const key = `${scope}:${spec}`;
+          if (this.uninstalling.has(key)) {
+            fail(`${spec} is already uninstalling.`);
+            return;
+          }
+          // Lock from the click, like installPlugin: the dialog is async and
+          // a second click would otherwise queue a second uninstall.
+          this.uninstalling.add(key);
+          this.pushState();
+          let approval: string | undefined;
+          try {
+            approval = await vscode.window.showWarningMessage(
+              `Uninstall ${spec}?`,
+              {
+                modal: true,
+                detail:
+                  `Runs "claude plugin uninstall ${spec} --scope ${scope}" in a background terminal. ` +
+                  `This removes ${installed.installPath} and its registry entry, and the CLI also removes the plugin's persistent data directory unless it is run with --keep-data. ` +
+                  `If the CLI asks for confirmation, open the "Uninstall ${spec}" terminal from the terminal list.`,
+              },
+              "Uninstall",
+            );
+          } finally {
+            if (approval !== "Uninstall") {
+              this.uninstalling.delete(key);
+            }
+          }
+          if (approval !== "Uninstall") {
+            this.pushState();
+            return;
+          }
+          const terminal = vscode.window.createTerminal({
+            name: `Uninstall ${spec}`,
+          });
+          // No show(): the uninstall runs in the background so it does not
+          // pull the terminal panel over the editor, same as install.
+          this.log(
+            `uninstalling plugin ${spec} (${scope}) in a background terminal`,
+          );
+          this.watchTerminal(
+            terminal,
+            (line) => line.includes("plugin uninstall") && line.includes(spec),
+            () => !this.isPluginInstalledAt(spec, scope),
+            (ok) => this.finishUninstall(spec, scope, ok),
+          );
+          terminal.sendText(
+            `claude plugin uninstall '${spec}' --scope ${scope}`,
+            true,
+          );
+          break;
+        }
+
         case "chooseMarketplaceDir": {
           const picked = await vscode.window.showOpenDialog({
             canSelectFiles: true,
@@ -2411,6 +2616,14 @@ class PluginEditor {
           break;
       }
     } catch (e) {
+      // A throw before the terminal takes over must not leave the control
+      // locked: the webview paints `removing` from the state pushed above.
+      if (msg?.type === "uninstallPlugin") {
+        this.uninstalling.delete(
+          `${String(msg.scope || "")}:${String(msg.spec || "")}`,
+        );
+        this.pushState();
+      }
       fail(String(e));
     }
   }
@@ -3543,14 +3756,14 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
   /**
    * Delete a memory file, from the rows' context menu.
    *
-   * Two confirmations by design: the webview's confirm() dialog is the first,
-   * this modal is the second, so a stray double-click on the menu cannot take
-   * a file you wrote. The target must also be a path the last snapshot listed
-   * — the webview never gets to name an arbitrary file (the same contract
-   * killTask uses to resolve tasks). The delete itself moves the file to the
-   * OS trash, so an accidental yes is recoverable; a trash that is
-   * unavailable (some Linux setups) is reported, never silently hardened
-   * into an unlink.
+   * The modal is the only confirmation: a webview cannot show
+   * `window.confirm` (VS Code's iframe sandbox omits allow-modals), so asking
+   * there would look like a dead menu item. The target must also be a path the
+   * last snapshot listed — the webview never gets to name an arbitrary file
+   * (the same contract killTask uses to resolve tasks). The delete itself
+   * moves the file to the OS trash, so an accidental yes is recoverable; a
+   * trash that is unavailable (some Linux setups) is reported, never silently
+   * hardened into an unlink.
    */
   private async deleteMemoryFile(p: string): Promise<void> {
     if (!p) {
@@ -3561,7 +3774,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       logToChannel(`refusing to delete ${p}: not a memory file in the last snapshot`);
       return;
     }
-    const confirm = await vscode.window.showWarningMessage(
+    const picked = await vscode.window.showWarningMessage(
       `Delete memory file "${entry.relative}"?`,
       {
         modal: true,
@@ -3569,7 +3782,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       },
       "Delete",
     );
-    if (confirm !== "Delete") {
+    if (picked !== "Delete") {
       return;
     }
     try {

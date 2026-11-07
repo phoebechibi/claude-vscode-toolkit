@@ -4,6 +4,30 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.33.0] - 2026-11-07
+
+### Added
+
+- **Installed plugins can be uninstalled from the plugin editor.** Their card
+  and the plugin's detail page gain an **Uninstall** control. It asks once in a
+  modal that names the install path and tier, then runs
+  `claude plugin uninstall <spec> --scope <user|project|local>` in a background
+  terminal, targeting the tier the plugin was actually installed at rather
+  than the current view. The control stays locked while the command runs, the
+  panel reports the outcome, and the list re-reads the registry; cancelling the
+  modal releases it without touching disk.
+
+### Fixed
+
+- **The delete buttons in the Customize editor did nothing.** Every ✕ — MCP
+  server, subagent, skill, hook, command — asked with `window.confirm`, which a
+  VS Code webview cannot show: the iframe sandbox omits `allow-modals`, so the
+  call returns false without drawing a dialog and the host never received the
+  request. The webview now posts the delete immediately and the host shows the
+  modal, naming the file that will be removed and, for a hook, how many sibling
+  handlers stay. The memory-file row's Delete had the same dead confirmation;
+  it now relies on its host modal alone.
+
 ## [0.32.0] - 2026-11-04
 
 ### Added
