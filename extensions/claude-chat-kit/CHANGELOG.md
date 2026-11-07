@@ -1,3 +1,21 @@
+## [0.12.2] - 2026-11-07
+
+### Fixed
+
+- **A large tool group opens at once, not after the transcript lays out.**
+  Expanding a fold that holds a long autonomous run mounts every message of
+  the run in one commit, and the browser then laid out all of them before the
+  first paint — hundreds of tool results, seconds of blocking. Rows now skip
+  style, layout and paint while they are away from the viewport
+  (`content-visibility:auto` with a remembered intrinsic height), so the rows
+  on screen are the only ones the click pays for; scrolling brings the rest in
+  one at a time. The rail mark's line measurement follows the same rule: a row
+  is measured when it nears the viewport, never at mount, because a rect read
+  would force exactly the layout the browser was allowed to skip. Marks keep
+  the CSS fallback offset until then. In a synthetic expand of 240 rows of
+  tool output, time from the mount to the first paint fell from ~390 ms to
+  ~18 ms, with only the visible rows measured.
+
 ## [0.12.1] - 2026-11-07
 
 ### Fixed

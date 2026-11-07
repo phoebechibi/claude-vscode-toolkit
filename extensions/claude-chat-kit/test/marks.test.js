@@ -234,10 +234,20 @@ function scenario(parts) {
   const timers = { intervals: [] };
   const frames = [];
   let onMutate = null;
+  let lineObserver = null;
   class MutationObserver {
     constructor(cb) { onMutate = cb; }
     observe() {}
     takeRecords() { return []; }
+  }
+  // The viewport observer: production measures a row only once it comes near
+  // the viewport. Every fixture row counts as visible, so the suite can still
+  // assert exact rect counts.
+  class IntersectionObserver {
+    constructor(cb) { this.cb = cb; this.targets = []; lineObserver = this; }
+    observe(el) { this.targets.push(el); }
+    unobserve(el) { this.targets = this.targets.filter((t) => t !== el); }
+    disconnect() { this.targets = []; }
   }
   const window = { addEventListener: () => {} };
   const sandbox = {
@@ -250,6 +260,7 @@ function scenario(parts) {
     // so three mutations in one task still produce one scan.
     requestAnimationFrame: (f) => { frames.push(f); return frames.length; },
     MutationObserver,
+    IntersectionObserver,
     Date, JSON, Math, Object, Array, String, Number, RegExp, Promise, parseInt,
     isNaN, isFinite, Set, WeakSet, Map, Proxy,
   };
@@ -259,11 +270,28 @@ function scenario(parts) {
     const due = frames.splice(0, frames.length);
     for (const f of due) f(0);
   };
-  return { body, box, head, document, timers, window, frames, runFrames, mutate: (records) => onMutate(records) };
+  const intersectAll = () => {
+    if (!lineObserver) return;
+    const rows = lineObserver.targets.splice(0, lineObserver.targets.length);
+    if (!rows.length) return;
+    lineObserver.cb(rows.map((target) => ({ isIntersecting: true, target })));
+  };
+  // One frame of scan work: what mutations schedule, then the viewport
+  // callback that queues the visible rows, then the flush frame.
+  const settle = () => {
+    runFrames();
+    intersectAll();
+    runFrames();
+  };
+  return {
+    body, box, head, document, timers, window, frames,
+    runFrames, settle, intersectAll,
+    mutate: (records) => onMutate(records),
+  };
 }
 
 const marks = (row) => row.children.filter((c) => c.tagName === 'SVG' && c.className.indexOf('cc-mark') >= 0);
-const settle = (ctx) => { ctx.timers.intervals[0](); ctx.runFrames(); };
+const settle = (ctx) => { ctx.timers.intervals[0](); ctx.settle(); };
 
 (() => {
   const fold = {
@@ -284,6 +312,12 @@ const settle = (ctx) => { ctx.timers.intervals[0](); ctx.runFrames(); };
   const think = thinkingRow();
   const header = foldRow(fold);
   const ctx = scenario([plain.row, think.row, header.row]);
+  // Boot tags the rows and hands them to the viewport observer; nothing is
+  // measured until the observer says a row is near.
+  check('boot does not force layout to place the marks',
+    rects === 0 && order.join('') === '', String(rects));
+  ctx.intersectAll();
+  ctx.runFrames();
 
   // ---- boot ---------------------------------------------------------------
   check('a tool row is tagged with what ran and gets one glyph',
@@ -329,6 +363,9 @@ const settle = (ctx) => { ctx.timers.intervals[0](); ctx.runFrames(); };
     removedNodes: [],
   }]);
   ctx.runFrames();
+  check('a mount below the viewport measures nothing yet', rects === 0, String(rects));
+  ctx.intersectAll();
+  ctx.runFrames();
   check('a mount measures two rects for each new row and no old one',
     rects === 6, String(rects));
   check('all rect reads finish before the first offset write',
@@ -348,6 +385,8 @@ const settle = (ctx) => { ctx.timers.intervals[0](); ctx.runFrames(); };
     removedNodes: [],
   }]);
   ctx.runFrames();
+  ctx.intersectAll();
+  ctx.runFrames();
   const plainMark = marks(plain.row)[0];
   check('a running row swaps to the spinner glyph',
     plainMark && /cc-mark-run/.test(plainMark.getAttribute('class') || ''),
@@ -363,6 +402,8 @@ const settle = (ctx) => { ctx.timers.intervals[0](); ctx.runFrames(); };
     addedNodes: [],
     removedNodes: [{ nodeType: 1 }],
   }]);
+  ctx.runFrames();
+  ctx.intersectAll();
   ctx.runFrames();
   check('a stripped mark is rebuilt and measured once',
     marks(plain.row).length === 1 && rects === 2,

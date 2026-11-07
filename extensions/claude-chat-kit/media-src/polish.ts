@@ -200,6 +200,16 @@ ${SCOPE} table::-webkit-scrollbar-thumb{background:var(--app-widget-border);bord
 // clear the background, so a theme that overrides the colours cannot bring the
 // dot back on top of the glyph.
 const MARK_CSS = `
+/* Rows far from the viewport keep their box but skip style, layout and paint.
+   A restored conversation and an expanded fold both mount hundreds of rows at
+   once; without this the first layout of every one of them blocked the click
+   that asked for it. The intrinsic size is only a placeholder for a row that
+   has never been rendered — once it has, the browser remembers its height. */
+[class*="timelineMessage_"],
+[class*="userMessageContainer_"]:not([class*="stickyHeader_"]){
+  content-visibility:auto;
+  contain-intrinsic-size:auto 72px;
+}
 [class*="timelineMessage_"]:before{
   content:"";
   width:0;height:0;
@@ -292,7 +302,14 @@ let remeasureDue = false;
 
 type LineJob = { row: HTMLElement; mark: SVGSVGElement | null };
 const lineJobs: LineJob[] = [];
-let lineQueued: WeakSet<HTMLElement> | null = null;
+// Rows handed to the viewport observer and not measured yet.
+let lineQueued = new WeakSet<HTMLElement>();
+let lineObserver: IntersectionObserver | null = null;
+let lineObserverOff = false;
+let lineFramePending = false;
+// How far outside the viewport a row is still measured ahead of scrolling.
+// Rows deeper than this keep the CSS fallback offset until they come near.
+const LINE_MARGIN = "160px 0px 160px 0px";
 
 // Marks-only mode (Chat Polish off) still runs the scheduler, the marks and
 // the fold sentences; it only skips typography, highlighting and root tagging.
@@ -719,11 +736,13 @@ function foldForRow(el: Element, headerIndex: number): FoldLike | null {
 // writes only when the text differs, so the two reach agreement instead of
 // fighting.
 
-// Centre line measurement, batched. The mark and the hover chevron need the
-// row's text-line offset, but reading two rects per row while interleaving
-// style writes forces a fresh layout for every row — on a mounted expand of
-// dozens of rows that was the seconds-long stall. Jobs are queued by the scan
-// and flushed in two passes: every rect read first, then every write.
+// Centre line measurement, lazily and in batches. The mark and the hover
+// chevron need the row's text-line offset, but reading a rect forces the row's
+// layout — exactly what `content-visibility:auto` lets the browser skip for
+// rows nobody can see. So a row is measured when it nears the viewport, never
+// at mount: the CSS fallback puts the glyph on the line meanwhile, and the
+// measured value only refines it. The visible batch still reads every rect
+// before the first write, so one layout serves the whole group.
 function lineText(row: HTMLElement): Element | null {
   return row.querySelector(
     "[class*='toolNameText_'],label,[class*='thinkingToggle_'],[class*='thinkingSummary_']",
@@ -739,10 +758,58 @@ function measureLine(row: HTMLElement): number | null {
   return Math.round((t.top - r.top + t.height / 2 - 6.5) * 2) / 2;
 }
 
+function scheduleLineFlush(): void {
+  if (lineFramePending) return;
+  lineFramePending = true;
+  requestAnimationFrame(() => {
+    lineFramePending = false;
+    flushLines();
+  });
+}
+
+function onLinesVisible(entries: IntersectionObserverEntry[]): void {
+  let queued = false;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (!entry.isIntersecting) continue;
+    const row = entry.target as HTMLElement;
+    if (lineObserver) lineObserver.unobserve(row);
+    if ((row as unknown as Element).isConnected === false) continue;
+    lineJobs.push({
+      row,
+      mark: row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null,
+    });
+    queued = true;
+  }
+  if (queued) scheduleLineFlush();
+}
+
+function ensureLineObserver(): IntersectionObserver | null {
+  if (lineObserver) return lineObserver;
+  if (lineObserverOff || typeof IntersectionObserver !== "function") return null;
+  try {
+    lineObserver = new IntersectionObserver(onLinesVisible, { rootMargin: LINE_MARGIN });
+  } catch {
+    lineObserverOff = true;
+    return null;
+  }
+  return lineObserver;
+}
+
 function queueLine(row: HTMLElement, mark: SVGSVGElement | null): void {
-  if (!lineQueued) lineQueued = new WeakSet();
   if (lineQueued.has(row)) return;
   lineQueued.add(row);
+  const io = ensureLineObserver();
+  if (io) {
+    try {
+      io.observe(row);
+      return;
+    } catch {
+      lineObserverOff = true;
+      lineObserver = null;
+    }
+  }
+  // No observer available: keep the old eager batch.
   lineJobs.push({ row, mark });
 }
 
@@ -753,10 +820,12 @@ function queueRowLine(row: HTMLElement): void {
 function flushLines(): void {
   if (!lineJobs.length) return;
   const jobs = lineJobs.splice(0, lineJobs.length);
-  lineQueued = null;
   const tops: Array<number | null> = new Array(jobs.length);
   // Reads first: one clean layout serves the whole batch.
-  for (let i = 0; i < jobs.length; i++) tops[i] = measureLine(jobs[i].row);
+  for (let i = 0; i < jobs.length; i++) {
+    lineQueued.delete(jobs[i].row);
+    tops[i] = measureLine(jobs[i].row);
+  }
   // Then writes, with no reads in between.
   for (let i = 0; i < jobs.length; i++) {
     const top = tops[i];
