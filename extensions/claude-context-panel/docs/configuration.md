@@ -408,7 +408,11 @@ has two tabs, **Plugins** and **Marketplace**, a search box and collapsed
 Notes footer. The Plugins tab carries the tier selector, which decides whose
 `enabledPlugins` the toggle edits. The **Marketplace is locked to the user
 tier**: its toolbar shows a fixed **User** chip instead of the selector, and
-every install or marketplace add runs with `--scope user`.
+every install or marketplace add runs with `--scope user`. The Customize
+launcher's **Plugins** card carries a corner count when installed plugins have
+a newer marketplace version; it counts the editor's default tier (Local with a
+folder open, User without) and refreshes when the launcher is revealed and
+after a plugin operation finishes.
 
 - **Plugins** — every plugin in `~/.claude/plugins/installed_plugins.json`
   visible in the selected tier, with its marketplace (`name@marketplace`),

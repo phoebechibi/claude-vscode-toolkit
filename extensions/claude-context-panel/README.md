@@ -19,7 +19,7 @@ Two activity-bar entries, both under **Claude Cockpit**:
 | View | What it is |
 |---|---|
 | **Context** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
-| **Customize** | A launcher for the configuration editor (Subagents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use page. They open in their own editor tabs, not in the sidebar, and nothing opens by itself |
+| **Customize** | A launcher for the configuration editor (Subagents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use page. They open in their own editor tabs, not in the sidebar, and nothing opens by itself. The Plugins card carries a count badge when installed plugins have a newer marketplace version |
 
 The Context view follows the active Claude Code tab, so switching tabs switches
 the data.

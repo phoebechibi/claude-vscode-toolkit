@@ -4,6 +4,19 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0] - 2026-11-07
+
+### Added
+
+- **The Customize launcher's Plugins card carries an update badge.** When one
+  or more installed plugins have a newer marketplace version, a count sits in
+  the card's top-right corner (with a tooltip and an "N updates available"
+  accessible label); it is hidden when there is nothing comparable. The count
+  uses the editor's own default tier (Local with a folder open, User without),
+  so it matches what the editor would list for this workspace. It refreshes
+  when the launcher is revealed and after an install, update, uninstall or
+  marketplace change finishes, without waiting for the view to be reopened.
+
 ## [0.34.0] - 2026-11-07
 
 ### Added

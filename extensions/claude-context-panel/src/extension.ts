@@ -2106,6 +2106,7 @@ class PluginEditor {
     });
     this.pushState();
     this.refreshSoon();
+    CustomizeLauncherProvider.refreshBadge();
   }
 
   private finishUninstall(
@@ -2134,6 +2135,7 @@ class PluginEditor {
     });
     this.pushState();
     this.refreshSoon();
+    CustomizeLauncherProvider.refreshBadge();
   }
 
   private finishUpdate(
@@ -2164,6 +2166,7 @@ class PluginEditor {
     });
     this.pushState();
     this.refreshSoon();
+    CustomizeLauncherProvider.refreshBadge();
   }
 
   private finishMarketplace(
@@ -2193,6 +2196,7 @@ class PluginEditor {
     });
     this.pushState();
     this.refreshSoon();
+    CustomizeLauncherProvider.refreshBadge();
   }
 
   private finishRemoveMarketplace(name: string, ok: boolean): void {
@@ -2218,6 +2222,7 @@ class PluginEditor {
     });
     this.pushState();
     this.refreshSoon();
+    CustomizeLauncherProvider.refreshBadge();
   }
 
   private async handle(msg: any): Promise<void> {
@@ -3012,11 +3017,75 @@ class ComputerUseEditor {
  * disconnected from the sidebar it was clicked in.
  */
 class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
+  private static current: CustomizeLauncherProvider | null = null;
+
+  private view: vscode.WebviewView | null = null;
+
   constructor(private readonly context: vscode.ExtensionContext) {}
 
+  /**
+   * Repaint the Plugins badge after a plugin operation changed the answer.
+   *
+   * The launcher and the plugin editor are separate panels; the editor calls
+   * this when an install, update or uninstall finishes so the count does not
+   * wait for the view to be hidden and shown again.
+   */
+  static refreshBadge(): void {
+    CustomizeLauncherProvider.current?.refresh();
+  }
+
+  private refresh(): void {
+    if (!this.view) {
+      return;
+    }
+    void this.view.webview.postMessage({
+      type: "updates",
+      count: this.updateCount(),
+    });
+  }
+
+  /**
+   * Installed plugins with a newer marketplace version.
+   *
+   * The editor's default scope is used (Local with a folder, User without),
+   * so the badge counts what the editor would list for this workspace.
+   */
+  private updateCount(): number {
+    const cwd =
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
+      process.env.HOME ??
+      "/";
+    const scope: PluginSettingsScope = vscode.workspace.workspaceFolders?.length
+      ? "local"
+      : "user";
+    try {
+      return listPlugins(cwd, scope).installed.filter((p) => p.updateTo).length;
+    } catch {
+      // A broken marketplace manifest must not take the launcher down.
+      return 0;
+    }
+  }
+
   resolveWebviewView(view: vscode.WebviewView): void {
+    this.view = view;
+    CustomizeLauncherProvider.current = this;
+    view.onDidDispose(() => {
+      if (CustomizeLauncherProvider.current === this) {
+        CustomizeLauncherProvider.current = null;
+      }
+      if (this.view === view) {
+        this.view = null;
+      }
+    });
     view.webview.options = { enableScripts: true };
-    view.webview.html = this.renderShell(view.webview);
+    view.webview.html = this.renderShell(view.webview, this.updateCount());
+    // A view is resolved once; recompute whenever it is revealed again, so an
+    // update detected by the editor (or by the CLI) shows up on return.
+    view.onDidChangeVisibility(() => {
+      if (view.visible) {
+        this.refresh();
+      }
+    });
     view.webview.onDidReceiveMessage((msg) => {
       if (msg?.type !== "open") {
         return;
@@ -3037,7 +3106,7 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
     });
   }
 
-  private renderShell(webview: vscode.Webview): string {
+  private renderShell(webview: vscode.Webview, updateCount: number): string {
     const nonce = nonceOf();
     const cssUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.context.extensionUri, "media", "customize.css"),
@@ -3078,6 +3147,7 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
         <span class="item-desc">Custom slash commands and their prompts</span>
       </button>
       <button class="item" data-mode="plugins">
+        <span class="item-badge" id="plugins-badge" data-count="${updateCount}"${updateCount > 0 ? "" : " hidden"}></span>
         <span class="item-title">Plugins</span>
         <span class="item-desc">Installed plugins and marketplace catalogues</span>
       </button>
@@ -3097,6 +3167,34 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
           api.postMessage({ type: "open", mode: this.getAttribute("data-mode") });
         });
       }
+      var badge = document.getElementById("plugins-badge");
+      function setUpdateBadge(value) {
+        var count = Number(value) || 0;
+        if (count > 0) {
+          badge.textContent = String(count);
+          badge.setAttribute(
+            "aria-label",
+            count === 1 ? "1 update available" : count + " updates available",
+          );
+          badge.title =
+            count === 1
+              ? "1 installed plugin has a newer version in its marketplace"
+              : count +
+                " installed plugins have a newer version in their marketplace";
+          badge.hidden = false;
+        } else {
+          badge.textContent = "";
+          badge.removeAttribute("aria-label");
+          badge.removeAttribute("title");
+          badge.hidden = true;
+        }
+      }
+      window.addEventListener("message", function (event) {
+        if (event.data && event.data.type === "updates") {
+          setUpdateBadge(event.data.count);
+        }
+      });
+      setUpdateBadge(badge.getAttribute("data-count"));
     })();
   </script>
 </body>

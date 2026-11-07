@@ -15,7 +15,7 @@ Claude Code 的 VS Code 驾驶舱：看清上下文窗口都花在了哪里、�
 | 视图 | 说明 |
 |---|---|
 | **Context** | 当前会话的实时上下文窗口用量、轮次统计、上下文来源、记忆文件、子代理、工作流运行和后台任务 |
-| **Customize** | 配置编辑器（Subagents / Skills / MCP / Hooks / Commands）、插件编辑器（Plugins / Marketplace）与 Computer Use 设置页的启动器。它们都在各自的编辑器标签页中打开，而不是在侧边栏里，且不会自动打开任何内容 |
+| **Customize** | 配置编辑器（Subagents / Skills / MCP / Hooks / Commands）、插件编辑器（Plugins / Marketplace）与 Computer Use 设置页的启动器。它们都在各自的编辑器标签页中打开，而不是在侧边栏里，且不会自动打开任何内容。有已安装插件可更新时，Plugins 卡片右上角显示数量角标 |
 
 Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。
 
