@@ -1,0 +1,373 @@
+// The rail marks and the counted fold sentence. The suite pins the scan's
+// cost model as much as its output: a mutation may only measure the rows it
+// mounted, a settled pass measures nothing, and a batch of rect reads has to
+// finish before the first style write. That model is what keeps expanding a
+// collapsed tool group from stalling on a long transcript.
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const BUNDLE = path.join(__dirname, '.artifacts', 'chat-polish.js');
+const code = fs.readFileSync(BUNDLE, 'utf8');
+
+let fails = 0;
+const check = (n, c, x) => {
+  console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? ' — ' + x : ''));
+  if (!c) fails++;
+};
+
+// ---- DOM -------------------------------------------------------------------
+const order = []; // "r" per rect read, "w" per --cc-mark-top write
+let rects = 0;
+
+const kebab = (k) => k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+
+class Elem {
+  constructor(tag, cls) {
+    this.nodeType = 1;
+    this.tagName = String(tag).toUpperCase();
+    this.children = [];
+    this.parentNode = null;
+    this.className = cls || '';
+    this.attrs = {};
+    this.handlers = {};
+    this._text = '';
+    this.tabIndex = -1;
+    this.title = '';
+    this.rectTop = 0;
+    this.rectHeight = 20;
+    this.style = {
+      top: '',
+      _map: {},
+      setProperty(k, v) {
+        this._map[k] = String(v);
+        if (k === '--cc-mark-top') order.push('w');
+      },
+      getPropertyValue(k) {
+        return this._map[k] || '';
+      },
+    };
+    const self = this;
+    this.dataset = new Proxy({}, {
+      set(t, k, v) {
+        t[k] = String(v);
+        self.attrs['data-' + kebab(k)] = String(v);
+        return true;
+      },
+      get(t, k) { return t[k]; },
+    });
+  }
+  get firstChild() { return this.children[0] || null; }
+  get parentElement() { return this.parentNode; }
+  get classList() {
+    const self = this;
+    return {
+      contains: (c) => self.className.split(/\s+/).indexOf(c) >= 0,
+      add: (...cs) => { for (const c of cs) if (!self.classList.contains(c)) self.className = (self.className + ' ' + c).trim(); },
+      remove: (...cs) => { self.className = self.className.split(/\s+/).filter((x) => cs.indexOf(x) < 0).join(' '); },
+      toggle: (c, force) => {
+        const has = self.classList.contains(c);
+        const want = force === undefined ? !has : !!force;
+        if (want && !has) self.classList.add(c);
+        if (!want && has) self.classList.remove(c);
+        return want;
+      },
+    };
+  }
+  appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
+  insertBefore(c, ref) {
+    c.parentNode = this;
+    const i = ref ? this.children.indexOf(ref) : -1;
+    if (i < 0) this.children.push(c);
+    else this.children.splice(i, 0, c);
+    return c;
+  }
+  removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; }
+  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'class') this.className = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  removeAttribute(k) { delete this.attrs[k]; }
+  addEventListener(t, f) { (this.handlers[t] = this.handlers[t] || []).push(f); }
+  dispatch(t, ev) {
+    const e = ev || {};
+    e.preventDefault = () => {};
+    e.stopPropagation = () => {};
+    if (!e.target) e.target = this;
+    for (const f of (this.handlers[t] || []).slice()) f(e);
+  }
+  getBoundingClientRect() {
+    rects++;
+    order.push('r');
+    return { top: this.rectTop, height: this.rectHeight, left: 0, right: 100, width: 100 };
+  }
+  closest(sel) {
+    for (let n = this; n; n = n.parentNode) if (matchPart(n, sel)) return n;
+    return null;
+  }
+  matches(sel) { return matchPart(this, sel); }
+  querySelector(sel) {
+    if (sel.indexOf(':scope') === 0) {
+      const rest = sel.replace(/^:scope\s*>\s*/, '');
+      return this.children.find((c) => matchPart(c, rest)) || null;
+    }
+    return this.querySelectorAll(sel)[0] || null;
+  }
+  querySelectorAll(sel) {
+    const out = [];
+    const walk = (n) => {
+      for (const c of n.children) {
+        if (matchPart(c, sel)) out.push(c);
+        walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  set textContent(v) { this._text = String(v); this.children = []; }
+  get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
+}
+
+const pieces = new Map();
+function atom(part) {
+  if (pieces.has(part)) return pieces.get(part);
+  let tag = null;
+  let rest = part;
+  const t = /^([a-zA-Z][\w-]*|\*)/.exec(rest);
+  if (t) {
+    tag = t[1] === '*' ? null : t[1].toUpperCase();
+    rest = rest.slice(t[0].length);
+  }
+  const tests = [];
+  const re = /\.([\w-]+)|\[([\w-]+)(?:(\*?)=("([^"]*)"|'([^']*)'|([^\]]*)))?\]/g;
+  let x;
+  while ((x = re.exec(rest))) {
+    if (x[1]) {
+      const cls = x[1];
+      tests.push((n) => String(n.className).split(/\s+/).indexOf(cls) >= 0);
+    } else {
+      const attr = x[2];
+      const star = x[3] === '*';
+      const want = x[5] !== undefined ? x[5] : x[6] !== undefined ? x[6] : x[7];
+      if (star) tests.push((n) => String(value(n, attr) || '').indexOf(want) >= 0);
+      else if (want === undefined) tests.push((n) => value(n, attr) !== null);
+      else tests.push((n) => value(n, attr) === want);
+    }
+  }
+  const fn = (n) => !!n && n.nodeType === 1 && (!tag || n.tagName === tag) && tests.every((t) => t(n));
+  pieces.set(part, fn);
+  return fn;
+}
+
+const value = (n, attr) =>
+  attr === 'class' ? n.className : attr in n.attrs ? n.attrs[attr] : null;
+
+function matchPart(node, selector) {
+  for (const part of selector.split(',')) {
+    const steps = part.trim().split(/\s+/);
+    if (steps.length === 1) {
+      if (atom(steps[0])(node)) return true;
+      continue;
+    }
+    if (!atom(steps[steps.length - 1])(node)) continue;
+    let i = steps.length - 2;
+    let p = node.parentNode;
+    while (i >= 0 && p) {
+      if (atom(steps[i])(p)) i--;
+      p = p.parentNode;
+    }
+    if (i < 0) return true;
+  }
+  return false;
+}
+
+// ---- fixture ---------------------------------------------------------------
+function toolRow(name, cls) {
+  const row = new Elem('div', 'timelineMessage_x ' + (cls || 'dotSuccess_x'));
+  const text = new Elem('span', 'toolNameText_x');
+  text.textContent = name;
+  row.appendChild(text);
+  return { row, text };
+}
+
+function thinkingRow() {
+  const row = new Elem('div', 'timelineMessage_x dotSuccess_x');
+  const toggle = new Elem('span', 'thinkingToggle_x');
+  toggle.textContent = 'Thought for 2s';
+  row.appendChild(toggle);
+  return { row, toggle };
+}
+
+function foldRow(fold) {
+  const row = new Elem('div', 'timelineMessage_x dotSuccess_x collapsibleToolCallsHeader_x');
+  const label = new Elem('label');
+  label.textContent = 'Explored';
+  const span = new Elem('span');
+  span.textContent = String(fold.toolCallCount);
+  row.appendChild(label);
+  row.appendChild(span);
+  // React keeps its props on the DOM node; the collapsed header's fold list
+  // sits on an ancestor's props, indexed by the row's header position.
+  row['__reactFiber$test'] = {
+    memoizedProps: {},
+    return: { memoizedProps: { folds: [fold] }, return: null },
+  };
+  return { row, label, span };
+}
+
+function scenario(parts) {
+  const body = new Elem('body');
+  const head = new Elem('head');
+  const box = new Elem('div', 'messagesContainer_x');
+  body.appendChild(box);
+  for (const p of parts) box.appendChild(p);
+  const document = {
+    body,
+    head,
+    documentElement: head,
+    createElement: (t) => new Elem(t),
+    createElementNS: (_ns, t) => new Elem(t),
+    getElementById: (id) => head.children.find((c) => c.getAttribute('id') === id) || null,
+    addEventListener: () => {},
+    querySelectorAll: (sel) => body.querySelectorAll(sel),
+    querySelector: (sel) => body.querySelector(sel),
+  };
+  const timers = { intervals: [] };
+  const frames = [];
+  let onMutate = null;
+  class MutationObserver {
+    constructor(cb) { onMutate = cb; }
+    observe() {}
+    takeRecords() { return []; }
+  }
+  const window = { addEventListener: () => {} };
+  const sandbox = {
+    window,
+    document,
+    console,
+    setTimeout: (f) => { f(); return 0; },
+    setInterval: (f) => { timers.intervals.push(f); return timers.intervals.length; },
+    // Like a real frame: callbacks queue and run together on the next tick,
+    // so three mutations in one task still produce one scan.
+    requestAnimationFrame: (f) => { frames.push(f); return frames.length; },
+    MutationObserver,
+    Date, JSON, Math, Object, Array, String, Number, RegExp, Promise, parseInt,
+    isNaN, isFinite, Set, WeakSet, Map, Proxy,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(code, sandbox);
+  const runFrames = () => {
+    const due = frames.splice(0, frames.length);
+    for (const f of due) f(0);
+  };
+  return { body, box, head, document, timers, window, frames, runFrames, mutate: (records) => onMutate(records) };
+}
+
+const marks = (row) => row.children.filter((c) => c.tagName === 'SVG' && c.className.indexOf('cc-mark') >= 0);
+const settle = (ctx) => { ctx.timers.intervals[0](); ctx.runFrames(); };
+
+(() => {
+  const fold = {
+    messages: [{
+      msg: {
+        type: 'assistant',
+        content: [
+          { content: { type: 'tool_use', name: 'Bash', input: {} } },
+          { content: { type: 'tool_use', name: 'Bash', input: {} } },
+          { content: { type: 'tool_use', name: 'Read', input: { file_path: '/tmp/a.ts' } } },
+        ],
+      },
+    }],
+    toolCallCount: 3,
+    errorCount: 0,
+  };
+  const plain = toolRow('Read');
+  const think = thinkingRow();
+  const header = foldRow(fold);
+  const ctx = scenario([plain.row, think.row, header.row]);
+
+  // ---- boot ---------------------------------------------------------------
+  check('a tool row is tagged with what ran and gets one glyph',
+    plain.row.dataset.ccTool === 'read' && marks(plain.row).length === 1,
+    plain.row.dataset.ccTool + ' / ' + marks(plain.row).length);
+  check('the fold sentence replaces the count',
+    header.label.textContent === 'ran 2 commands, Read 1 file' &&
+    header.span.textContent === '',
+    JSON.stringify([header.label.textContent, header.span.textContent]));
+  check('the fold row carries its family glyph',
+    header.row.dataset.ccTool === 'bash' &&
+    marks(header.row).length === 1 &&
+    /cc-mark\b/.test(marks(header.row)[0].getAttribute('class') || ''),
+    header.row.dataset.ccTool);
+  check('the thinking row gets its own mark',
+    think.row.dataset.ccRow === 'think' && marks(think.row).length === 1);
+  check('boot measures every mark once per row, reads before writes',
+    order.join('') === 'rrrrrrwww', order.join(''));
+
+  // ---- a settled pass does no measuring at all ---------------------------
+  // This is the regression guard for the old scan: it re-measured every tool
+  // row on every pass, so a long transcript forced a layout per row.
+  rects = 0;
+  order.length = 0;
+  settle(ctx);
+  settle(ctx);
+  check('a full pass over a settled transcript reads no layout',
+    rects === 0, String(rects) + ' rects');
+  check('and writes no line offset either', order.join('') === '', order.join(''));
+  check('repeat passes do not duplicate marks or labels',
+    marks(plain.row).length === 1 && marks(header.row).length === 1 &&
+    header.label.textContent === 'ran 2 commands, Read 1 file');
+
+  // ---- mounting rows measures only what was mounted ----------------------
+  const fresh = [toolRow('Bash'), toolRow('Grep'), toolRow('Edit')];
+  for (const f of fresh) ctx.box.appendChild(f.row);
+  rects = 0;
+  order.length = 0;
+  ctx.mutate([{
+    type: 'childList',
+    target: ctx.box,
+    addedNodes: fresh.map((f) => f.row),
+    removedNodes: [],
+  }]);
+  ctx.runFrames();
+  check('a mount measures two rects for each new row and no old one',
+    rects === 6, String(rects));
+  check('all rect reads finish before the first offset write',
+    order.join('') === 'rrrrrrwww', order.join(''));
+  check('the mounted rows are tagged in that same pass',
+    fresh.every((f) => f.row.dataset.ccTool) &&
+    fresh.every((f) => marks(f.row).length === 1));
+
+  // ---- a state flip repaints the glyph without measuring -----------------
+  plain.row.className = 'timelineMessage_x dotProgress_x';
+  rects = 0;
+  order.length = 0;
+  ctx.mutate([{
+    type: 'attributes',
+    target: plain.row,
+    addedNodes: [],
+    removedNodes: [],
+  }]);
+  ctx.runFrames();
+  const plainMark = marks(plain.row)[0];
+  check('a running row swaps to the spinner glyph',
+    plainMark && /cc-mark-run/.test(plainMark.getAttribute('class') || ''),
+    plainMark && plainMark.getAttribute('class'));
+  check('the repaint does not force a layout', rects === 0, String(rects));
+
+  // ---- a re-render that drops the glyph brings it back -------------------
+  plainMark.remove();
+  rects = 0;
+  ctx.mutate([{
+    type: 'childList',
+    target: plain.row,
+    addedNodes: [],
+    removedNodes: [{ nodeType: 1 }],
+  }]);
+  ctx.runFrames();
+  check('a stripped mark is rebuilt and measured once',
+    marks(plain.row).length === 1 && rects === 2,
+    marks(plain.row).length + ' / ' + rects);
+
+  console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
+  process.exit(fails ? 1 : 0);
+})();

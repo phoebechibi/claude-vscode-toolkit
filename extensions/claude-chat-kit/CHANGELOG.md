@@ -1,3 +1,18 @@
+## [0.12.1] - 2026-11-07
+
+### Fixed
+
+- **Expanding a collapsed tool group no longer freezes the chat.** The scan
+  behind the rail marks re-measured every tool row in the transcript on every
+  pass, interleaving a layout read and a style write per row; a group that
+  mounted dozens of rows at once paid the whole transcript's layout before the
+  first paint. Work is now scoped to the message or row a mutation touched,
+  measurements are batched reads-then-writes, and a settled pass measures
+  nothing at all. Code highlighting in newly mounted rows is spent against a
+  per-frame budget, so the rows and their labels paint first and the colours
+  fill in immediately after. Marks still follow a row's running/failed state
+  and re-align after a resize or font load.
+
 ## [0.12.0] - 2026-11-05
 
 ### Added

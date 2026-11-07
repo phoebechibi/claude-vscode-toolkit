@@ -270,7 +270,47 @@ const ROOT_CLASS = /(?:^|\s)root_[\w-]+(?:\s|$)/;
 const LANG_CLASS = /(?:^|\s)language-([\w#+-]+)(?:\s|$)/;
 const MAX_HIGHLIGHT = 50_000;
 
+// ---- work scheduling and line measurement ---------------------------------
+//
+// The observer used to wake a full-document pass for every batch of mutations.
+// That pass measured every tool row and re-dressed every fold header, so a
+// long transcript paid the whole transcript's layout cost on every streamed
+// token — and expanding a collapsed group, which mounts dozens of rows at
+// once, blocked the first paint for seconds. Work is now scoped to the nodes
+// the mutations touched, and row measurements are batched: every rect read
+// happens against one clean layout, then every write follows.
+
 let rafPending = false;
+let fullPending = false;
+let dirtyScopes: Element[] = [];
+let dirtySet: Set<Element> | null = null;
+const SCOPE_CAP = 400;
+let observer: MutationObserver | null = null;
+// Set by resize and by the font load: those move the text line without a
+// mutation, so the next full pass re-reads every mark.
+let remeasureDue = false;
+
+type LineJob = { row: HTMLElement; mark: SVGSVGElement | null };
+const lineJobs: LineJob[] = [];
+let lineQueued: WeakSet<HTMLElement> | null = null;
+
+// Marks-only mode (Chat Polish off) still runs the scheduler, the marks and
+// the fold sentences; it only skips typography, highlighting and root tagging.
+let deep = true;
+
+// Highlighting is the one pass that can cost tens of milliseconds per block.
+// Mounting an expanded group can add dozens of them at once, so the work is
+// queued and spent against a per-frame budget: the rows and their labels
+// paint in the first frame and the colours fill in over the next few.
+const codeQueue: HTMLElement[] = [];
+let codeQueued: WeakSet<Element> | null = null;
+const CODE_BUDGET = 10;
+
+function nowMs(): number {
+  return typeof performance !== "undefined" && performance.now
+    ? performance.now()
+    : Date.now();
+}
 
 function injectStyle(): void {
   if (document.getElementById(STYLE_ID)) return;
@@ -317,59 +357,103 @@ function toolKind(name: string): string | null {
   return null;
 }
 
-function tagToolRows(scope: ParentNode): void {
-  let names: NodeListOf<Element>;
+const TIMELINE_ROW = '[class*="timelineMessage_"]';
+const THINK_ROW_SELECTOR = '[class*="thinkingToggle_"],[class*="thinkingSummary_"]';
+const FOLD_ROW_SELECTOR =
+  '[data-testid="focus-fold-row"],[class*="collapsibleToolCallsHeader_"]';
+const MESSAGE_SELECTOR = '[data-testid="assistant-message"]';
+
+function collect(scope: ParentNode, selector: string): Element[] {
   try {
-    names = scope.querySelectorAll(TOOL_NAME_SELECTOR);
+    return Array.prototype.slice.call(
+      scope.querySelectorAll(selector),
+    ) as Element[];
   } catch {
-    return;
+    return [];
   }
+}
+
+function isElementNode(scope: ParentNode): boolean {
+  return typeof (scope as Element).tagName === "string";
+}
+
+function matchesSel(el: Element, selector: string): boolean {
+  const node = el as Element & {
+    matches?: (s: string) => boolean;
+    closest?: (s: string) => Element | null;
+  };
+  if (typeof node.matches === "function") return node.matches(selector);
+  return typeof node.closest === "function" && node.closest(selector) === el;
+}
+
+// The smallest ancestor the passes can handle for a node a mutation touched.
+// A node inside an assistant message rescans that message — the unit the host
+// re-renders anyway — so one streamed token never wakes the whole transcript.
+function scopeOf(el: Element): Element {
+  const node = el as Element & { closest?: (s: string) => Element | null };
+  if (typeof node.closest !== "function") return el;
+  const msg = node.closest(MESSAGE_SELECTOR);
+  if (msg) return msg;
+  const row = node.closest(TIMELINE_ROW);
+  if (row) return row;
+  return el;
+}
+
+function tagToolRows(scope: ParentNode): void {
+  const names = collect(scope, TOOL_NAME_SELECTOR);
   for (let i = 0; i < names.length; i++) {
     const node = names[i] as HTMLElement;
-    if (node.dataset.ccTool) continue;
-    const kind = toolKind(node.textContent || "");
-    if (!kind) continue;
     // The mark paints on the row, so tag the nearest ancestor that owns the
     // rail's ::before rather than the name span itself.
-    const row = node.closest('[class*="timelineMessage_"]');
-    if (!row || !(row as HTMLElement).dataset) continue;
-    (row as HTMLElement).dataset.ccTool = kind;
-    markRow(row as HTMLElement);
+    const row = node.closest(TIMELINE_ROW) as HTMLElement | null;
+    if (!row || !row.dataset) continue;
+    if (row.dataset.ccTool) {
+      // Already tagged. React can flip the state class in place, so the glyph
+      // follows — but its line was measured once and has not moved.
+      refreshMark(row);
+      continue;
+    }
+    const kind = toolKind(node.textContent || "");
+    if (!kind) continue;
+    row.dataset.ccTool = kind;
+    markRow(row);
   }
   // Thinking rows: the host marks them with a toggle/summary class, not a
   // tool name, so they get their own attribute and the ✻ glyph.
-  let thinks: NodeListOf<Element>;
-  try {
-    thinks = scope.querySelectorAll(
-      '[class*="thinkingToggle_"],[class*="thinkingSummary_"]',
-    );
-  } catch {
-    return;
-  }
+  const thinks = collect(scope, THINK_ROW_SELECTOR);
   for (let i = 0; i < thinks.length; i++) {
-    const row = thinks[i].closest('[class*="timelineMessage_"]');
-    if (!row || !(row as HTMLElement).dataset) continue;
-    (row as HTMLElement).dataset.ccRow = "think";
-    markRow(row as HTMLElement);
+    const row = thinks[i].closest(TIMELINE_ROW) as HTMLElement | null;
+    if (!row || !row.dataset) continue;
+    if (row.dataset.ccRow === "think") {
+      refreshMark(row);
+      continue;
+    }
+    row.dataset.ccRow = "think";
+    if (row.dataset.ccTool) refreshMark(row);
+    else markRow(row);
   }
   // Fold rows: the counted sentence. Two host variants share the treatment —
   // the focus fold row (data-testid) and the collapsed "Explored" header.
-  // Both are zipped against their fold data in document order, which is the
-  // order the host renders them in.
-  let headers: NodeListOf<Element>;
-  try {
-    headers = scope.querySelectorAll(
-      '[data-testid="focus-fold-row"],[class*="collapsibleToolCallsHeader_"]',
-    );
-  } catch {
-    return;
+  // The collapsed header's fold list lives on an ancestor and is indexed by
+  // the row's position among all headers, so the index stays document-wide
+  // even when this pass is scoped to one subtree.
+  const headers = collect(scope, FOLD_ROW_SELECTOR);
+  if (isElementNode(scope) && matchesSel(scope as Element, FOLD_ROW_SELECTOR)) {
+    headers.unshift(scope as unknown as Element);
   }
+  if (!headers.length) return;
+  const all = isElementNode(scope) ? collect(document, FOLD_ROW_SELECTOR) : headers;
   for (let i = 0; i < headers.length; i++) {
     const row = headers[i] as HTMLElement;
     if (!row.dataset) continue;
+    const index = all.indexOf(row);
+    // A row the document query cannot see is detached from the host's
+    // document order; guessing an index could pair it with another fold's
+    // counts, so it keeps the official label.
+    if (index < 0) continue;
     // Runs on every scan: React restores the official label on re-render, and
     // dressFoldRow writes only when the text differs, so the two settle.
-    dressFoldRow(row, i);
+    dressFoldRow(row, index);
   }
 }
 
@@ -396,11 +480,12 @@ const MARK_ICONS: Record<string, string[]> = {
 // `state` the tone class; a row with neither loses its mark. The svg is
 // absolutely positioned, so its DOM order among the row's children does not
 // matter to the host's layout — and React leaves unknown children alone.
-function ensureMark(row: HTMLElement, key: string | null, state: string): void {
+// Returns the mark so the caller can queue it for a line measurement.
+function ensureMark(row: HTMLElement, key: string | null, state: string): SVGSVGElement | null {
   let mark = row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null;
   if (!key) {
     if (mark) mark.remove();
-    return;
+    return null;
   }
   const paths = MARK_ICONS[key] || MARK_ICONS.wrench;
   if (!mark) {
@@ -427,24 +512,49 @@ function ensureMark(row: HTMLElement, key: string | null, state: string): void {
   }
   const cls = "cc-mark" + (state ? " cc-mark-" + state : "");
   if (mark.getAttribute("class") !== cls) mark.setAttribute("class", cls);
-  // Centre the mark on the row's own text line; publishLine also hands the
-  // same offset to the hover chevron through the row's custom property.
-  const top = publishLine(row);
-  if (top !== null) (mark as HTMLElement).style.top = top + "px";
+  return mark;
+}
+
+function markState(row: HTMLElement): string {
+  const cls = row.className || "";
+  if (cls.indexOf("dotFailure_") >= 0) return "err";
+  if (cls.indexOf("dotWarning_") >= 0) return "warn";
+  if (cls.indexOf("dotProgress_") >= 0) return "run";
+  return "";
 }
 
 // A row's mark: the attention states outrank the family glyph — a failed row
 // must say so before it says what ran. A row with neither keeps no mark.
 function markRow(row: HTMLElement): void {
-  let state = "";
-  let key: string | null = null;
-  if (row.className.indexOf("dotFailure_") >= 0) state = "err";
-  else if (row.className.indexOf("dotWarning_") >= 0) state = "warn";
-  else if (row.className.indexOf("dotProgress_") >= 0) state = "run";
-  if (state) key = state;
-  else if (row.dataset.ccTool) key = row.dataset.ccTool;
-  else if (row.dataset.ccRow) key = row.dataset.ccRow;
-  ensureMark(row, key, state);
+  const state = markState(row);
+  const key = state || row.dataset.ccTool || row.dataset.ccRow || null;
+  const mark = ensureMark(row, key, state);
+  if (mark) queueLine(row, mark);
+}
+
+// The cheap half of markRow: React flips the state class on the existing row,
+// so the glyph has to follow, but its position has not moved. Updating the
+// class costs one attribute write; measuring would force a layout.
+function refreshMark(row: HTMLElement): void {
+  const state = markState(row);
+  const key = state || row.dataset.ccTool || row.dataset.ccRow || null;
+  const mark = row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null;
+  if (!mark) {
+    if (!key) return;
+    const fresh = ensureMark(row, key, state);
+    if (fresh) queueLine(row, fresh);
+    return;
+  }
+  if (!key) {
+    mark.remove();
+    return;
+  }
+  if (mark.dataset.ccKind !== key) {
+    ensureMark(row, key, state);
+    return;
+  }
+  const cls = "cc-mark" + (state ? " cc-mark-" + state : "");
+  if (mark.getAttribute("class") !== cls) mark.setAttribute("class", cls);
 }
 
 function injectMarkStyle(): void {
@@ -608,25 +718,66 @@ function foldForRow(el: Element, headerIndex: number): FoldLike | null {
 // through React, which restores them on re-render; the scan runs again and
 // writes only when the text differs, so the two reach agreement instead of
 // fighting.
-// Centre line helper: measures the row's text and publishes --cc-mark-top so
-// the hover chevron (a pseudo-element that cannot be measured) shares the
-// line. Returns the offset for callers that also position a real mark.
-function publishLine(row: HTMLElement): number | null {
-  const text =
-    row.querySelector("[class*='toolNameText_'],label,[class*='thinkingToggle_'],[class*='thinkingSummary_']");
+
+// Centre line measurement, batched. The mark and the hover chevron need the
+// row's text-line offset, but reading two rects per row while interleaving
+// style writes forces a fresh layout for every row — on a mounted expand of
+// dozens of rows that was the seconds-long stall. Jobs are queued by the scan
+// and flushed in two passes: every rect read first, then every write.
+function lineText(row: HTMLElement): Element | null {
+  return row.querySelector(
+    "[class*='toolNameText_'],label,[class*='thinkingToggle_'],[class*='thinkingSummary_']",
+  );
+}
+
+function measureLine(row: HTMLElement): number | null {
+  const text = lineText(row);
   if (!text) return null;
   const r = row.getBoundingClientRect();
   const t = text.getBoundingClientRect();
   if (!(t.height > 0 && r.height > 0)) return null;
-  const top = Math.round((t.top - r.top + t.height / 2 - 6.5) * 2) / 2;
-  row.style.setProperty("--cc-mark-top", top + "px");
-  return top;
+  return Math.round((t.top - r.top + t.height / 2 - 6.5) * 2) / 2;
+}
+
+function queueLine(row: HTMLElement, mark: SVGSVGElement | null): void {
+  if (!lineQueued) lineQueued = new WeakSet();
+  if (lineQueued.has(row)) return;
+  lineQueued.add(row);
+  lineJobs.push({ row, mark });
+}
+
+function queueRowLine(row: HTMLElement): void {
+  queueLine(row, row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null);
+}
+
+function flushLines(): void {
+  if (!lineJobs.length) return;
+  const jobs = lineJobs.splice(0, lineJobs.length);
+  lineQueued = null;
+  const tops: Array<number | null> = new Array(jobs.length);
+  // Reads first: one clean layout serves the whole batch.
+  for (let i = 0; i < jobs.length; i++) tops[i] = measureLine(jobs[i].row);
+  // Then writes, with no reads in between.
+  for (let i = 0; i < jobs.length; i++) {
+    const top = tops[i];
+    if (top === null) continue;
+    const value = top + "px";
+    const row = jobs[i].row;
+    if (row.style.getPropertyValue("--cc-mark-top") !== value) {
+      row.style.setProperty("--cc-mark-top", value);
+    }
+    const mark = jobs[i].mark;
+    if (mark && mark.style.top !== value) mark.style.top = value;
+  }
 }
 
 function dressFoldRow(row: HTMLElement, headerIndex: number): void {
   const fold = foldForRow(row, headerIndex);
   if (!fold) {
-    publishLine(row);
+    if (row.dataset.ccLine !== "1") {
+      row.dataset.ccLine = "1";
+      queueRowLine(row);
+    }
     return;
   }
   // A thinking-only fold keeps the host's own label. Rewriting it to the
@@ -636,7 +787,11 @@ function dressFoldRow(row: HTMLElement, headerIndex: number): void {
   // the brain mark and the duration live on the block row below it.
   const sentence = foldSentence(fold);
   const label = row.querySelector("label");
-  if (sentence && label && label.textContent !== sentence) label.textContent = sentence;
+  let changed = false;
+  if (sentence && label && label.textContent !== sentence) {
+    label.textContent = sentence;
+    changed = true;
+  }
   if (sentence) {
     // The count is now inside the sentence: the collapsed header keeps a bare
     // number in a span, the focus fold row keeps "N tool calls" in one. The
@@ -644,14 +799,22 @@ function dressFoldRow(row: HTMLElement, headerIndex: number): void {
     for (const child of Array.from(row.children)) {
       if (child.tagName === "SPAN" && (child.textContent || "").trim() !== "") {
         child.textContent = "";
+        changed = true;
       }
     }
     const kind = foldKind(fold);
     if (kind && row.dataset.ccTool !== kind) row.dataset.ccTool = kind;
-    markRow(row);
+    // Only the glyph changes between passes; refreshMark re-measures just
+    // when the host has dropped the mark and it has to be rebuilt.
+    refreshMark(row);
   }
-  // Whatever the label says, the hover chevron needs the measured line.
-  publishLine(row);
+  // The hover chevron shares the mark's measured line. A row whose label was
+  // restored just moved its text, so it is measured again; the first pass
+  // always measures; later passes do not.
+  if (changed || row.dataset.ccLine !== "1") {
+    row.dataset.ccLine = "1";
+    queueRowLine(row);
+  }
 }
 
 function isMarkdownRoot(el: Element): boolean {
@@ -674,7 +837,10 @@ function isMarkdownRoot(el: Element): boolean {
 }
 
 function tagRoots(scope: ParentNode): void {
-  const msgs = scope.querySelectorAll('[data-testid="assistant-message"]');
+  const msgs = collect(scope, MESSAGE_SELECTOR);
+  if (isElementNode(scope) && matchesSel(scope as Element, MESSAGE_SELECTOR)) {
+    msgs.unshift(scope as unknown as Element);
+  }
   for (let m = 0; m < msgs.length; m++) {
     const spans = msgs[m].querySelectorAll("span[class]");
     for (let i = 0; i < spans.length; i++) {
@@ -800,72 +966,218 @@ function decorate(code: HTMLElement): void {
   }
 }
 
+const CODE_SELECTOR =
+  '[data-testid="assistant-message"] [class*="codeBlockWrapper_"] pre code[class]';
+
+function enqueueCode(code: HTMLElement): void {
+  if (!codeQueued) codeQueued = new WeakSet();
+  if (codeQueued.has(code)) return;
+  codeQueued.add(code);
+  codeQueue.push(code);
+}
+
 function scanCode(scope: ParentNode): void {
-  const codes = scope.querySelectorAll(
-    '[data-testid="assistant-message"] [class*="codeBlockWrapper_"] pre code[class]',
-  );
+  if (isElementNode(scope)) {
+    const el = scope as unknown as HTMLElement;
+    if (el.tagName === "CODE" && el.className && el.closest(MESSAGE_SELECTOR)) {
+      enqueueCode(el);
+    }
+  }
+  const codes = collect(scope, CODE_SELECTOR);
   for (let i = 0; i < codes.length; i++) {
-    decorate(codes[i] as HTMLElement);
+    enqueueCode(codes[i] as HTMLElement);
   }
 }
 
-function scan(): void {
-  rafPending = false;
-  injectStyle();
-  injectMarkStyle();
-  tagToolRows(document);
-  tagRoots(document);
-  scanCode(document);
+function pumpCode(): void {
+  if (!codeQueue.length) return;
+  const start = nowMs();
+  while (codeQueue.length) {
+    const code = codeQueue.shift() as HTMLElement;
+    if (codeQueued) codeQueued.delete(code);
+    if ((code as Element).isConnected === false) continue;
+    decorate(code);
+    if (nowMs() - start >= CODE_BUDGET) break;
+  }
+  if (codeQueue.length && !rafPending) {
+    rafPending = true;
+    requestAnimationFrame(scan);
+  }
 }
 
-function schedule(): void {
+function remeasureMarks(): void {
+  const rows = collect(document, "[data-cc-tool],[data-cc-row]");
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i] as HTMLElement;
+    const mark = row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null;
+    if (mark) queueLine(row, mark);
+  }
+}
+
+// Schedules one frame of work. A mutation turns into a scope — the message or
+// row it touched — so a streamed token costs that message, not the
+// transcript. Too many fragments or an interval tick mean one full pass is
+// cheaper, so it wins instead.
+function scheduleScope(scope: Element | null): void {
+  if (scope) {
+    if (!fullPending && dirtyScopes.length < SCOPE_CAP) {
+      if (!dirtySet) dirtySet = new Set();
+      if (!dirtySet.has(scope)) {
+        dirtySet.add(scope);
+        dirtyScopes.push(scope);
+      }
+    } else {
+      fullPending = true;
+    }
+  } else {
+    fullPending = true;
+  }
   if (rafPending) return;
   rafPending = true;
   requestAnimationFrame(scan);
 }
 
+function scan(): void {
+  rafPending = false;
+  if (deep) injectStyle();
+  injectMarkStyle();
+  const full = fullPending;
+  const scopes = dirtyScopes;
+  const due = remeasureDue;
+  fullPending = false;
+  remeasureDue = false;
+  dirtyScopes = [];
+  dirtySet = null;
+  if (full) {
+    tagToolRows(document);
+    if (deep) {
+      tagRoots(document);
+      scanCode(document);
+    }
+    // Fonts and panel width move the text line without a mutation; only
+    // those two events ask for a re-read. A mutation-driven full pass has
+    // already measured whatever it mounted.
+    if (due) remeasureMarks();
+  } else {
+    for (let i = 0; i < scopes.length; i++) {
+      const scope = scopes[i];
+      if ((scope as Element).isConnected === false) continue;
+      tagToolRows(scope);
+      if (deep) {
+        tagRoots(scope);
+        scanCode(scope);
+      }
+    }
+  }
+  pumpCode();
+  flushLines();
+  // Every write above is ours. Dropping its records keeps the observer from
+  // waking a second pass for the marks, labels and glyphs the scan itself
+  // installed.
+  if (observer) {
+    try {
+      observer.takeRecords();
+    } catch {
+      /* older engines: the next pass settles anyway */
+    }
+  }
+}
+
+// The observer only has to route mutations to their owning scope. Growth
+// arrives as childList records, streaming text as characterData, and a state
+// change as a class attribute on the row.
+function onChange(records: MutationRecord[]): void {
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i];
+    if (rec.type === "characterData") {
+      const parent = rec.target.parentNode as Element | null;
+      if (parent && parent.tagName) scheduleScope(scopeOf(parent));
+      continue;
+    }
+    if (rec.type === "attributes") {
+      const target = rec.target as Element;
+      // Our own glyph repaint is not news.
+      if (target && target.tagName && !matchesSel(target, "svg.cc-mark")) {
+        scheduleScope(scopeOf(target));
+      }
+      continue;
+    }
+    const added = rec.addedNodes;
+    for (let j = 0; j < added.length; j++) {
+      const n = added[j];
+      if (n.nodeType === 1) scheduleScope(scopeOf(n as Element));
+    }
+    // A re-render can strip the mark along with the host's own children; the
+    // removal's target is the row that needs its glyph back.
+    if (rec.removedNodes.length) {
+      const target = rec.target as Element;
+      if (target && target.tagName) scheduleScope(scopeOf(target));
+    }
+  }
+}
+
 function boot(): void {
-  injectStyle();
+  if (deep) injectStyle();
   injectMarkStyle();
   tagToolRows(document);
-  schedule();
+  if (deep) {
+    tagRoots(document);
+    scanCode(document);
+  }
+  pumpCode();
+  flushLines();
   try {
-    new MutationObserver(schedule).observe(document.body, {
+    observer = new MutationObserver(onChange);
+    observer.observe(document.body, {
       childList: true,
       subtree: true,
       characterData: true,
+      attributes: true,
+      attributeFilter: ["class"],
     });
   } catch {
-    /* body not ready; interval below covers it */
+    observer = null; // body not ready; the interval below covers it
   }
   // Safety net for mutations the observer coalescing misses.
-  setInterval(schedule, 1500);
+  setInterval(() => scheduleScope(null), 1500);
+  // A narrower panel rewraps summary lines, and the webview's font arrives
+  // after the first paint; both move the mark's line without a mutation.
+  try {
+    window.addEventListener("resize", () => {
+      remeasureDue = true;
+      scheduleScope(null);
+    });
+  } catch {
+    /* no window: nothing to track */
+  }
+  try {
+    const fonts = (document as Document & { fonts?: { ready?: Promise<unknown> } }).fonts;
+    if (fonts && fonts.ready && typeof fonts.ready.then === "function") {
+      fonts.ready.then(() => {
+        remeasureDue = true;
+        scheduleScope(null);
+      });
+    }
+  } catch {
+    /* no font-load signal */
+  }
+  if (observer) {
+    try {
+      observer.takeRecords();
+    } catch {
+      /* older engines: the next pass settles anyway */
+    }
+  }
 }
 
 // The extension sets `__ccCfMarksOnly` before this bundle runs: with Chat
 // Polish off, only the rail marks install — the typography, the highlighter
-// and the markdown tagging are skipped, and the observer that drives them
-// never starts. With it on, the flag stays 0 and everything runs.
+// and the markdown tagging are skipped. Both modes share the scheduler, so a
+// mutation still costs only the scope it touched.
 if (!window.__ccChatPolish) {
   window.__ccChatPolish = true;
-  const marksOnly = window.__ccCfMarksOnly === 1;
-  const start = () => {
-    if (marksOnly) {
-      injectMarkStyle();
-      tagToolRows(document);
-      try {
-        new MutationObserver(() => tagToolRows(document)).observe(document.body, {
-          childList: true,
-          subtree: true,
-        });
-      } catch {
-        /* body not ready; interval below covers it */
-      }
-      setInterval(() => tagToolRows(document), 1500);
-    } else {
-      boot();
-    }
-  };
+  deep = window.__ccCfMarksOnly !== 1;
+  const start = () => boot();
   if (document.body) start();
   else document.addEventListener("DOMContentLoaded", start, { once: true });
 }
