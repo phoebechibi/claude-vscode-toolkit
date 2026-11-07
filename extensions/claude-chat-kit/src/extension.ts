@@ -111,8 +111,10 @@ const ANCHOR_THINK_MS =
   /\{type:([A-Za-z_$][\w$]*)\.type,uuid:\1\.uuid,session_id:\1\.sessionId,message:\1\.message,[^{}]{0,160}?parent_agent_id:[A-Za-z_$][\w$]*\?\?null,/g;
 const THINK_MS_INSERT = (src: string) =>
   MARKER_THINK_MS + "thinkingDurationMs:" + src + ".thinkingDurationMs,";
-/** Bumped when the patch gains a bridge, so an older patch is re-applied once. */
-const PATCH_GEN = "/*cc-changed-files-card-gen62*/";
+/** Bumped on every change to the patched payload — bridges and the appended
+ *  Chat Polish bundle alike — so the refreshed URL defeats the webview cache
+ *  and an older patch is re-applied once. */
+const PATCH_GEN = "/*cc-changed-files-card-gen63*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */

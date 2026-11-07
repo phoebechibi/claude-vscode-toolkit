@@ -1,3 +1,18 @@
+## [0.12.3] - 2026-11-07
+
+### Fixed
+
+- **The last two releases actually reach the chat view.** The webview's
+  script URI carries a patch generation as its cache tag, and VS Code's
+  webview service worker serves a stable URL from its cache. 0.12.1 and
+  0.12.2 changed the appended Chat Polish bundle but left the generation at
+  `gen62`, so the view kept loading the pre-fix code no matter how often the
+  window was reloaded — which is why neither release seemed to change
+  anything. The generation is now `gen63`, the URL changes, and the scoped
+  scan and the viewport-skipping rows take effect. The generation is bumped
+  for every change to the appended payload from now on, not only for new
+  bridges.
+
 ## [0.12.2] - 2026-11-07
 
 ### Fixed
