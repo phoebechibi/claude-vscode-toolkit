@@ -13,7 +13,7 @@
  *
  * host -> webview : { type: "state", view, scope, scopes, installed,
  *                     marketplace, marketplaces, errors, installing,
- *                     removing, addingMarketplace, addSource }
+ *                     updating, removing, addingMarketplace, addSource }
  *                   { type: "pluginDetails", spec, details, error? }
  *                   { type: "marketplaceDir", path }
  *                   { type: "operationDone" | "operationError", kind,
@@ -22,13 +22,13 @@
  *                   { type: "pluginConfigError", spec, message }
  *                   { type: "error", message }
  * webview -> host : { type: "ready" | "reload" | "setView" | "setScope" |
- *                     "setPluginEnabled" | "installPlugin" |
+ *                     "setPluginEnabled" | "installPlugin" | "updatePlugin" |
  *                     "uninstallPlugin" | "openPlugin" |
  *                     "savePluginConfig" |
  *                     "chooseMarketplaceDir" | "addMarketplace" }
  *
- * `removing` holds `${scope}:${spec}` keys: the same spec can be installed at
- * two tiers, and uninstalling one must not lock the other's button.
+ * `updating` and `removing` hold `${scope}:${spec}` keys: the same spec can be
+ * installed at two tiers, and acting on one must not lock the other's button.
  */
 (function () {
   "use strict";
@@ -67,6 +67,7 @@
     // CLI runs the host is waiting on; while these are set the matching
     // controls stay locked so the same command cannot be launched twice.
     installing: [],
+    updating: [],
     removing: [],
     addingMarketplace: false,
     removingMarketplace: "",
@@ -101,6 +102,7 @@
       state.marketplaces = msg.marketplaces || [];
       state.errors = msg.errors || [];
       state.installing = Array.isArray(msg.installing) ? msg.installing : [];
+      state.updating = Array.isArray(msg.updating) ? msg.updating : [];
       state.removing = Array.isArray(msg.removing) ? msg.removing : [];
       state.addingMarketplace = !!msg.addingMarketplace;
       state.removingMarketplace = msg.removingMarketplace || "";
@@ -581,9 +583,70 @@
     return toggle;
   }
 
-  /** The key the host uses for an in-flight uninstall at one tier. */
-  function uninstallKey(p) {
+  /** The key the host uses for an in-flight action at one tier. */
+  function pluginActionKey(p) {
     return p.installScope + ":" + p.spec;
+  }
+
+  /** "→ v1.2.0" chip, paired with the installed version chip. */
+  function updateChip(p) {
+    if (!p.updateTo) {
+      return null;
+    }
+    var c = el("span", "chip builtin", "→ v" + p.updateTo);
+    c.title =
+      "The " +
+      p.marketplace +
+      " marketplace offers " +
+      p.updateTo +
+      "; installed is " +
+      (p.version || "unknown") +
+      ".";
+    return c;
+  }
+
+  /**
+   * Update control, shown only when `updateTo` names a newer marketplace
+   * version.
+   *
+   * The host re-checks the marketplace before running the CLI, so a stale
+   * panel cannot start a pointless update. It locks the control by pushing
+   * `updating` and clears that again when the dialog is cancelled.
+   */
+  function pluginUpdate(p) {
+    if (!p.updateTo) {
+      return null;
+    }
+    var key = pluginActionKey(p);
+    var pending = state.updating.indexOf(key) >= 0;
+    var title = pending
+      ? "Updating " + p.spec + "…"
+      : "Update " +
+        p.spec +
+        " from " +
+        (p.version || "its current version") +
+        " to " +
+        p.updateTo +
+        " (" +
+        p.installScope +
+        " scope)";
+    var b = groupButton(
+      "reload",
+      pending ? "Updating…" : "Update",
+      function () {
+        if (pending) {
+          return;
+        }
+        post({ type: "updatePlugin", spec: p.spec, scope: p.installScope });
+      },
+      title,
+    );
+    b.disabled = pending;
+    if (pending) {
+      b.setAttribute("aria-busy", "true");
+      b.insertBefore(el("span", "spinner tiny"), b.firstChild);
+    }
+    return b;
   }
 
   /**
@@ -596,7 +659,7 @@
    * cancelled, so no local guess can leave the button stuck.
    */
   function pluginUninstall(p, labeled) {
-    var key = uninstallKey(p);
+    var key = pluginActionKey(p);
     var pending = state.removing.indexOf(key) >= 0;
     var title = pending
       ? "Uninstalling " + p.spec + "…"
@@ -644,6 +707,10 @@
     if (p.version) {
       title.appendChild(el("span", "chip", "v" + p.version));
     }
+    var available = updateChip(p);
+    if (available) {
+      title.appendChild(available);
+    }
     var scopeChip = el("span", "chip", p.installScope);
     scopeChip.title =
       "Installed at " +
@@ -681,6 +748,10 @@
 
     var controls = el("div", "controls");
     controls.appendChild(pluginToggle(p));
+    var updateBtn = pluginUpdate(p);
+    if (updateBtn) {
+      controls.appendChild(updateBtn);
+    }
     controls.appendChild(pluginUninstall(p, false));
     card.appendChild(controls);
     return card;
@@ -819,6 +890,10 @@
       if (p.version) {
         title.appendChild(chip("v" + p.version));
       }
+      var available = updateChip(p);
+      if (available) {
+        title.appendChild(available);
+      }
     }
 
     var installed = !!(p && typeof p.enabled === "boolean");
@@ -896,6 +971,10 @@
     if (installed) {
       var controls = el("div", "controls detail-controls");
       controls.appendChild(pluginToggle(p));
+      var updateBtn = pluginUpdate(p);
+      if (updateBtn) {
+        controls.appendChild(updateBtn);
+      }
       controls.appendChild(pluginUninstall(p, true));
       body.appendChild(controls);
     } else if (p && !p.installed) {
@@ -1512,7 +1591,17 @@
    */
   function renderPendingBanner() {
     var label;
-    if (state.removing.length) {
+    if (state.updating.length) {
+      var updatingSpecs = state.updating.map(function (key) {
+        return key.slice(key.indexOf(":") + 1);
+      });
+      label =
+        "Updating " +
+        (updatingSpecs.length === 1
+          ? updatingSpecs[0]
+          : updatingSpecs.length + " plugins") +
+        "…";
+    } else if (state.removing.length) {
       var specs = state.removing.map(function (key) {
         return key.slice(key.indexOf(":") + 1);
       });
@@ -1599,6 +1688,7 @@
     if (
       state.installing.length ||
       state.addingMarketplace ||
+      state.updating.length ||
       state.removing.length
     ) {
       list.appendChild(renderPendingBanner());

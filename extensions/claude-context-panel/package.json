@@ -2,7 +2,7 @@
 	"name": "claude-context-panel",
 	"displayName": "Claude Cockpit",
 	"description": "A cockpit for Claude Code: live context-window usage, turn stats and cost, subagents, workflow runs and background tasks, following the active tab. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
-	"version": "0.33.0",
+	"version": "0.34.0",
 	"publisher": "phoebechibi",
 	"license": "MIT",
 	"author": {

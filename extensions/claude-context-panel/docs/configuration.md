@@ -472,8 +472,20 @@ every install or marketplace add runs with `--scope user`.
   performs the download, trust checks and cache writes itself. The terminal
   does not take focus; open the named **Install** terminal if the CLI asks for
   confirmation. The button shows a locked "Installing…" until the command
-  exits, then the list re-reads from disk; the same applies to **Uninstall**,
-  **Add marketplace** and **Remove**.
+  exits, then the list re-reads from disk; the same applies to **Update**,
+  **Uninstall**, **Add marketplace** and **Remove**.
+- **Update** appears only when the marketplace offers a version greater than
+  the installed one. The card shows the target as a `→ vX.Y.Z` chip beside the
+  installed `vX.Y.Z`, and both the card and the detail page get an **Update**
+  button. The host recomputes the comparison from disk before asking, so a
+  stale webview cannot start a pointless update; the modal names both versions,
+  then `claude plugin update <name>@<marketplace> --scope <tier>` runs in a
+  background terminal at the tier the plugin was installed at. The control
+  stays locked as "Updating…" until the command exits, and the result reminds
+  you to start a new session. Versions are compared only when both sides are
+  version-shaped: a plugin installed as a commit sha, and a marketplace entry
+  with no version (and no source manifest to read one from), show no button
+  rather than a false one.
 - **Uninstall** on an installed plugin's card and detail page asks once in a
   modal that names the install path and tier, then runs
   `claude plugin uninstall <name>@<marketplace> --scope <tier>` in a background

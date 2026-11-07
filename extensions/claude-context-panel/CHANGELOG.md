@@ -4,6 +4,31 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0] - 2026-11-07
+
+### Added
+
+- **Installed plugins show when a newer version is available and update in
+  place.** An installed plugin whose marketplace offers a greater version gets
+  a `→ vX.Y.Z` chip beside its version and an **Update** button on its card and
+  detail page. The host re-checks the marketplace rather than trusting the
+  painted button, confirms once with the version change, then runs
+  `claude plugin update <spec> --scope <tier>` in a background terminal; the
+  panel reports the result and reminds you to start a new session to apply it.
+  Versions are compared only when both sides are version-shaped, so a plugin
+  installed as a commit sha and a catalogue entry with no version get no button
+  instead of a false one. Directory-marketplace plugins now take their
+  available version from the plugin's own manifest when the marketplace entry
+  omits it, so a locally developed plugin's Update button appears as soon as
+  its `plugin.json` version moves.
+
+### Changed
+
+- **The Marketplace cards can show a version for directory-installed plugins.**
+  `marketplace.json` entries were the only source before; a local or
+  git-checkout marketplace that leaves `version` out now falls back to the
+  plugin manifest in its source folder, which is what an update would install.
+
 ## [0.33.0] - 2026-11-07
 
 ### Added

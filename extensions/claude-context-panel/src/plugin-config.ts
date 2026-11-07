@@ -141,6 +141,13 @@ export interface InstalledPlugin {
   installPath: string;
   /** Effective state for this project. */
   enabled: boolean;
+  /**
+   * A newer version the marketplace offers, when both the installed version
+   * and the marketplace's are version-shaped and the latter is greater.
+   * Undefined means "no comparable update", which includes plugins installed
+   * as a commit sha — a sha is not an older version than a number.
+   */
+  updateTo?: string;
   /** The selected settings scope's value, or null when it has no entry. */
   inScope: boolean | null;
   /** True when the settings file this scope writes says nothing about it. */
@@ -1215,13 +1222,22 @@ export function listMarketplacePlugins(): {
       const cached = catalog[spec];
       const cachedEntry = cached?.marketplace_entry;
       let components: PluginComponents | undefined;
+      let sourceVersion: string | undefined;
       const source =
         typeof entry.source === "string" &&
         (entry.source.startsWith(".") || path.isAbsolute(entry.source))
           ? path.resolve(location, entry.source)
           : null;
       if (source && fs.existsSync(source)) {
-        components = componentsOf(source, readManifest(source));
+        // Read the manifest once: its component counts feed the card and its
+        // version is the local marketplace's answer to "what would an update
+        // install?". Directory and git-checkout marketplaces often omit
+        // `version` from the catalogue entry but carry it in plugin.json.
+        const manifest = readManifest(source);
+        components = componentsOf(source, manifest);
+        if (typeof manifest?.version === "string") {
+          sourceVersion = manifest.version;
+        }
       } else if (cached?.components) {
         components = componentsFromCatalog(cached.components);
       }
@@ -1232,9 +1248,10 @@ export function listMarketplacePlugins(): {
         version:
           typeof entry.version === "string"
             ? entry.version
-            : typeof cachedEntry?.version === "string"
-              ? cachedEntry.version
-              : undefined,
+            : sourceVersion ??
+              (typeof cachedEntry?.version === "string"
+                ? cachedEntry.version
+                : undefined),
         description:
           typeof entry.description === "string"
             ? entry.description
@@ -1272,11 +1289,103 @@ export function listPlugins(
   scope: PluginSettingsScope,
 ): PluginListing {
   const market = listMarketplacePlugins();
+  const latest = new Map<string, string>();
+  for (const p of market.plugins) {
+    if (p.version) {
+      latest.set(p.spec, p.version);
+    }
+  }
   return {
-    installed: listInstalledPlugins(cwd, scope),
+    installed: listInstalledPlugins(cwd, scope).map((p) => {
+      const available = latest.get(p.spec);
+      const cmp = comparePluginVersions(available, p.version);
+      return cmp !== null && cmp > 0 && available
+        ? { ...p, updateTo: available }
+        : p;
+    }),
     marketplace: market.plugins,
     marketplaces: market.marketplaces,
     errors: market.errors,
+  };
+}
+
+/**
+ * Compare version-shaped strings, loosely following semver.
+ *
+ * Claude Code stores `record.version` from the plugin manifest when it has
+ * one and from the marketplace source's commit sha or ref when it does not.
+ * A sha is not an older version than a number, so this returns null whenever
+ * either side is not version-shaped; callers then offer no Update button
+ * rather than guessing. A leading `v`, build metadata (`+sha`) and prerelease
+ * tails are understood; missing core segments count as zero.
+ */
+export function comparePluginVersions(
+  a: string | undefined,
+  b: string | undefined,
+): number | null {
+  const pa = parsePluginVersion(a);
+  const pb = parsePluginVersion(b);
+  if (!pa || !pb) {
+    return null;
+  }
+  for (let i = 0; i < Math.max(pa.core.length, pb.core.length); i++) {
+    const x = pa.core[i] ?? 0;
+    const y = pb.core[i] ?? 0;
+    if (x !== y) {
+      return x > y ? 1 : -1;
+    }
+  }
+  // No prerelease is newer than any prerelease of the same core.
+  if (!pa.pre.length && !pb.pre.length) {
+    return 0;
+  }
+  if (!pa.pre.length) {
+    return 1;
+  }
+  if (!pb.pre.length) {
+    return -1;
+  }
+  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
+    const x = pa.pre[i];
+    const y = pb.pre[i];
+    if (x === undefined) {
+      return -1;
+    }
+    if (y === undefined) {
+      return 1;
+    }
+    const xNumeric = /^\d+$/.test(x);
+    const yNumeric = /^\d+$/.test(y);
+    if (xNumeric && yNumeric) {
+      const diff = Number(x) - Number(y);
+      if (diff !== 0) {
+        return diff > 0 ? 1 : -1;
+      }
+    } else if (xNumeric !== yNumeric) {
+      return xNumeric ? -1 : 1;
+    } else if (x !== y) {
+      return x > y ? 1 : -1;
+    }
+  }
+  return 0;
+}
+
+function parsePluginVersion(
+  value: string | undefined,
+): { core: number[]; pre: string[] } | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const match =
+    /^[vV]?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(
+      value.trim(),
+    );
+  if (!match) {
+    return null;
+  }
+  return {
+    core: match[1].split(".").map((n) => Number(n)),
+    pre: match[2] ? match[2].split(".") : [],
   };
 }
 

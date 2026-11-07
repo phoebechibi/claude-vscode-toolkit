@@ -1815,6 +1815,8 @@ class PluginEditor {
   private readonly installing = new Set<string>();
   /** Uninstalls in flight, keyed `${scope}:${spec}` like the controls. */
   private readonly uninstalling = new Set<string>();
+  /** Updates in flight, keyed `${scope}:${spec}` like the controls. */
+  private readonly updating = new Set<string>();
   /** Requests waiting on the trust dialog; these lock the button too. */
   private readonly approving = new Set<string>();
   private addingMarketplace: string | null = null;
@@ -1967,6 +1969,7 @@ class PluginEditor {
       marketplaces: listing.marketplaces,
       errors: listing.errors,
       installing: [...this.approving, ...this.installing],
+      updating: [...this.updating],
       removing: [...this.uninstalling],
       addingMarketplace: this.addingMarketplace !== null,
       removingMarketplace: this.removingMarketplace ?? "",
@@ -1998,6 +2001,16 @@ class PluginEditor {
     return listInstalledPlugins(this.workspaceCwd(), scope).some(
       (p) => p.spec === spec && p.installScope === scope,
     );
+  }
+
+  /** The installed version at one tier, or undefined when it is not there. */
+  private installedVersionAt(
+    spec: string,
+    scope: PluginInstallScope,
+  ): string | undefined {
+    return listInstalledPlugins(this.workspaceCwd(), scope).find(
+      (p) => p.spec === spec && p.installScope === scope,
+    )?.version;
   }
 
   /**
@@ -2118,6 +2131,36 @@ class PluginEditor {
         : ok
           ? `Uninstalling ${spec} finished. Use Refresh if it still appears.`
           : `Uninstalling ${spec} did not finish. Open the "Uninstall ${spec}" terminal to see the error.`,
+    });
+    this.pushState();
+    this.refreshSoon();
+  }
+
+  private finishUpdate(
+    spec: string,
+    scope: PluginInstallScope,
+    fromVersion: string | undefined,
+    ok: boolean,
+  ): void {
+    const key = `${scope}:${spec}`;
+    if (!this.updating.delete(key) || this.disposed) {
+      return;
+    }
+    const now = this.installedVersionAt(spec, scope);
+    const changed = !!now && now !== fromVersion;
+    this.log(
+      `${ok ? "finished" : "did not confirm"} updating ${spec} (${scope})` +
+        (changed ? ` -> ${now}` : ""),
+    );
+    void this.panel.webview.postMessage({
+      type: ok || changed ? "operationDone" : "operationError",
+      kind: "update",
+      spec,
+      message: changed
+        ? `Updated ${spec} to ${now}. Start a new session to apply it.`
+        : ok
+          ? `Updating ${spec} finished; it is still ${now ?? "at its previous version"}. Use Refresh if the marketplace moved.`
+          : `Updating ${spec} did not finish. Open the "Update ${spec}" terminal to see the error.`,
     });
     this.pushState();
     this.refreshSoon();
@@ -2417,6 +2460,93 @@ class PluginEditor {
           break;
         }
 
+        case "updatePlugin": {
+          const spec = String(msg.spec || "");
+          // Same shell-safety rule as install/uninstall.
+          if (!/^[A-Za-z0-9._@/-]+$/.test(spec)) {
+            fail("Invalid plugin id.");
+            return;
+          }
+          const scopeRaw = String(msg.scope || "");
+          if (
+            scopeRaw !== "user" &&
+            scopeRaw !== "project" &&
+            scopeRaw !== "local"
+          ) {
+            fail("Unknown plugin scope.");
+            return;
+          }
+          const scope = scopeRaw as PluginInstallScope;
+          if (scope !== "user" && !vscode.workspace.workspaceFolders?.length) {
+            fail("Open a folder to update a project or local plugin.");
+            return;
+          }
+          // Recompute rather than trusting the button: the marketplace may
+          // have moved since the webview was painted.
+          const installed = listPlugins(cwd, scope).installed.find(
+            (p) => p.spec === spec && p.installScope === scope,
+          );
+          if (!installed) {
+            fail(`No plugin named ${spec} installed at ${scope} scope.`);
+            return;
+          }
+          const toVersion = installed.updateTo;
+          if (!toVersion) {
+            fail(`${spec} has no comparable update at ${scope} scope.`);
+            return;
+          }
+          const key = `${scope}:${spec}`;
+          if (this.updating.has(key)) {
+            fail(`${spec} is already updating.`);
+            return;
+          }
+          // Lock from the click, like installPlugin: the dialog is async and
+          // a second click would otherwise queue a second update.
+          this.updating.add(key);
+          this.pushState();
+          let approval: string | undefined;
+          try {
+            approval = await vscode.window.showWarningMessage(
+              `Update ${spec} to ${toVersion}?`,
+              {
+                modal: true,
+                detail:
+                  `Installed ${installed.version ?? "version unknown"}; ${installed.marketplace} offers ${toVersion}.\n\n` +
+                  `Runs "claude plugin update ${spec} --scope ${scope}" in a background terminal. ` +
+                  "An update replaces the plugin's files; start a new session to apply it. " +
+                  `If the CLI asks for confirmation, open the "Update ${spec}" terminal from the terminal list.`,
+              },
+              "Update",
+            );
+          } finally {
+            if (approval !== "Update") {
+              this.updating.delete(key);
+            }
+          }
+          if (approval !== "Update") {
+            this.pushState();
+            return;
+          }
+          const terminal = vscode.window.createTerminal({
+            name: `Update ${spec}`,
+          });
+          // No show(): the update runs in the background, same as install.
+          this.log(
+            `updating plugin ${spec} (${scope}) in a background terminal`,
+          );
+          this.watchTerminal(
+            terminal,
+            (line) => line.includes("plugin update") && line.includes(spec),
+            () => this.installedVersionAt(spec, scope) !== installed.version,
+            (ok) => this.finishUpdate(spec, scope, installed.version, ok),
+          );
+          terminal.sendText(
+            `claude plugin update '${spec}' --scope ${scope}`,
+            true,
+          );
+          break;
+        }
+
         case "uninstallPlugin": {
           const spec = String(msg.spec || "");
           // Same shell-safety rule as installPlugin: the spec is interpolated
@@ -2617,11 +2747,15 @@ class PluginEditor {
       }
     } catch (e) {
       // A throw before the terminal takes over must not leave the control
-      // locked: the webview paints `removing` from the state pushed above.
+      // locked: the webview paints `updating`/`removing` from the state
+      // pushed above.
+      const key = `${String(msg?.scope || "")}:${String(msg?.spec || "")}`;
       if (msg?.type === "uninstallPlugin") {
-        this.uninstalling.delete(
-          `${String(msg.scope || "")}:${String(msg.spec || "")}`,
-        );
+        this.uninstalling.delete(key);
+        this.pushState();
+      }
+      if (msg?.type === "updatePlugin") {
+        this.updating.delete(key);
         this.pushState();
       }
       fail(String(e));

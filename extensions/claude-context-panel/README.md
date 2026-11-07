@@ -140,7 +140,12 @@ read-only, because a plugin update replaces those files. The plugin editor
 installs, uninstalls and adds marketplaces by running the `claude plugin` CLI
 in a background terminal rather than reimplementing the fetcher; an installed
 plugin's card and detail page offer **Uninstall**, which asks once (naming the
-install path and tier) and removes it from the tier it was installed at.
+install path and tier) and removes it from the tier it was installed at. When
+the marketplace reports a newer version than the installed one, the card shows
+that version beside the current one and an **Update** button, which re-checks
+the marketplace, confirms the version change and runs `claude plugin update`
+at the installed tier. Versions are compared only when both are version-shaped,
+so a commit-sha install shows no button rather than a false one.
 Clicking a plugin opens a detail page grouping the subagents, skills, MCP
 servers, commands and hooks it ships. An
 installed plugin that declares `userConfig` also gets a Configuration card at
