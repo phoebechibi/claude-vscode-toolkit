@@ -4,6 +4,16 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.2] - 2026-11-08
+
+### Fixed
+
+- **The header no longer prints the same model twice.** The requested alias and
+  the served id are compared after removing the `[1m]` window marker — the same
+  canonicalisation billing already uses — so `group/deepseek-v4.1-flash[1m]`
+  served by `group/deepseek-v4.1-flash` shows one model. The requested →
+  served arrow remains when a router genuinely answered with another model.
+
 ## [0.35.1] - 2026-11-08
 
 ### Fixed

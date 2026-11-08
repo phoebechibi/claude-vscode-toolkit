@@ -405,6 +405,13 @@ function ingestRecord(state: ParseState, d: any): void {
   // Canonicalise so `x` and `x[1m]` cannot split one model across two cost
   // buckets; the bracket suffix is an alias marker, not a distinct model.
   const billedAs = normalizeModelId(billingModel(requestedModel, servedModel));
+  // The arrow is only useful when a different model answered. A requested
+  // alias and the served id that differ only by the `[1m]` window marker are
+  // the same model; billingModel already compares them that way, so reuse its
+  // answer instead of comparing the raw strings in the UI.
+  const servedDiffers =
+    servedModel !== undefined &&
+    billedAs !== normalizeModelId(requestedModel);
   const denom = cacheRead + input + cacheCreation;
   const next = {
     inputTokens: input,
@@ -463,7 +470,7 @@ function ingestRecord(state: ParseState, d: any): void {
     cacheCreation: next.cacheCreation,
     outputTokens: next.outputTokens,
     model: requestedModel,
-    servedModel,
+    servedModel: servedDiffers ? servedModel : undefined,
     windowSize: win.size,
     windowAssumed: win.assumed,
   };
