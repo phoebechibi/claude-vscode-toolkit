@@ -4,6 +4,19 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.3] - 2026-11-08
+
+### Fixed
+
+- **A forked Skill subagent stops counting when it finishes.** The Subagents
+  row treated only `<task-notification>` as a completion, so a foreground
+  Skill run — reported as a `tool_result` with `toolUseResult.agentId` and
+  status `forked` — stayed "running" until the 30-minute abandonment timer
+  even though the main conversation already had its answer. The tool_result's
+  agent id is now folded into the completion map. Async Task launches
+  (`status: "async_launched"`) still wait for their own notification, so a
+  launch is not mistaken for a finish.
+
 ## [0.35.2] - 2026-11-08
 
 ### Fixed

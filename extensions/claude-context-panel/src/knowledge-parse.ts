@@ -225,6 +225,12 @@ export class IncrementalTranscript {
     if (d?.type !== "assistant" && d?.type !== "user") {
       return;
     }
+    // A foreground subagent (a Task call the caller waits on, or a Skill run
+    // with forked execution) reports completion in its own tool_result. That
+    // result carries `toolUseResult.agentId`; without it the Subagents row
+    // stays "running" until the 30-minute abandonment timer even though the
+    // main conversation already has the answer.
+    this.ingestAgentResult(d, ts);
     const content = d?.message?.content;
     if (!Array.isArray(content)) {
       return;
@@ -426,6 +432,56 @@ export class IncrementalTranscript {
         wf.stoppedAt = ts || undefined;
       }
     }
+  }
+
+  /**
+   * Completion carried by a subagent's own tool_result.
+   *
+   * Two shapes matter:
+   *   - `status: "forked"` + `success` — a Skill run with forked execution,
+   *     whose result is the finished answer (observed agentId + result).
+   *   - `status: "async_launched"` / `isAsync: true` — an async Task launch,
+   *     which is a start marker, not a completion; its terminal state still
+   *     arrives as a later `<task-notification>`.
+   *
+   * Anything else with an agent id and a success flag is treated as terminal,
+   * which also covers a foreground Task result.
+   */
+  private ingestAgentResult(d: any, ts: number): void {
+    const tr = d?.toolUseResult;
+    if (!tr || typeof tr !== "object" || typeof tr.agentId !== "string") {
+      return;
+    }
+    if (tr.isAsync === true || tr.status === "async_launched") {
+      return;
+    }
+    let status: AgentCompletion["status"] | null = null;
+    if (tr.status === "killed") {
+      status = "killed";
+    } else if (tr.success === false || tr.status === "failed") {
+      status = "failed";
+    } else if (tr.status === "forked" || tr.status === "completed" || tr.success === true) {
+      status = "completed";
+    }
+    if (!status) {
+      return;
+    }
+    const content = d?.message?.content;
+    const block = Array.isArray(content)
+      ? content.find((b: any) => b && b.type === "tool_result")
+      : null;
+    const raw = typeof tr.result === "string" ? tr.result : "";
+    const summary =
+      raw.replace(/\s+/g, " ").trim().slice(0, 200) ||
+      (typeof tr.commandName === "string" ? tr.commandName : "") ||
+      "completed";
+    this.agentCompletions.set(tr.agentId, {
+      taskId: tr.agentId,
+      useId: typeof block?.tool_use_id === "string" ? block.tool_use_id : undefined,
+      status,
+      at: ts,
+      summary,
+    });
   }
 
   private startShell(useId: string, command: string, ts: number): BackgroundTask {
