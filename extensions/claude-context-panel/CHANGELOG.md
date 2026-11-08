@@ -4,6 +4,39 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.1] - 2026-11-08
+
+### Fixed
+
+- **Turn stats now add up instead of hiding most of a long session.** Model
+  time is measured from the transcript's `api-request` record to the message's
+  final record (falling back to the triggering record when an older transcript
+  has no request record), and a new **Idle** row carries the remainder. Model +
+  tool + your time + idle equals Elapsed; previously gaps over the sanity caps
+  left 26.6h of a 40.5h session in no row at all.
+- **The "Average TTFT" row is gone.** An assistant record is written when the
+  stream ends, so the row was showing end-to-end response time, not time to
+  first token; it also displayed a median under an "Average" label. Real TTFT
+  needs a streaming or telemetry source, not the transcript.
+- **The thinkingDurationMs coverage count is correct.** A positive duration on
+  a thinking block was overwritten by the zero on the following text/tool_use
+  redraw, so a session with thousands of reported durations could claim zero.
+- **An unpriced model no longer renders as `$0`.** Removing an unpriced redraw
+  created a zero-valued key in the per-model cost map, which made a session
+  whose model had no price look free instead of unknown; it now shows `?` and
+  names the model as unpriced.
+- **The header names the served model when it differs from the requested
+  alias**, e.g. `claude-haiku-5.5[1m] → deepseek-v4.1-flash`, so the model
+  shown beside the cost is the one that cost was computed for.
+
+### Changed
+
+- **Response rate uses request time rather than trigger-to-record adjacency.**
+  It is output tokens over the `api-request`-to-final-record interval, so a
+  tool result written between another request's records can no longer become
+  its trigger. The figure now includes prompt processing and is an end-to-end
+  response rate, not a decode-only one.
+
 ## [0.35.0] - 2026-11-07
 
 ### Added

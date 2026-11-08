@@ -33,14 +33,14 @@ export interface UsageTotals {
   cacheRead: number;
   cacheCreation: number;
   /**
-   * Sum of thinkingDurationMs (ms).
+   * Sum of the largest thinkingDurationMs seen per message (ms).
    *
-   * Only ~22% of requests carry this field, so this is NOT the model's total
-   * generation time — `timing` measures that from record timestamps instead.
-   * Kept so the UI can report how sparse the field is.
+   * Diagnostic only: the field is sparse and is not wall-clock generation
+   * time — `timing.modelTimeSec` measures the request instead. Kept so the UI
+   * can report how many requests carried the field.
    */
   modelTimeMs: number;
-  /** Number of messages that carried thinkingDurationMs. */
+  /** Deduped messages that reported a positive thinkingDurationMs. */
   modelTimeSamples: number;
   /** Mean per-request cache hit ratio, 0..1. */
   cacheHitRate: number;
@@ -83,10 +83,13 @@ export interface IngestedMessage {
   cacheCreation: number;
   /** Per-request cache hit ratio, or null when the denominator was zero. */
   cacheRatio: number | null;
-  durationMs: number;
+  /** `requestRef` of the API request that produced this message, when recorded. */
+  requestRef: string | null;
+  /** Timestamp of the message's final record, epoch ms (0 when unknown). */
+  lastTs: number;
   model: string | null;
   cost: number | null;
-  /** Index into ParseState.events, so a redraw can update its output count. */
+  /** Index into ParseState.events, so a redraw can update its count and time. */
   eventIndex: number;
 }
 
@@ -148,6 +151,8 @@ export interface LastUsage {
   cacheCreation: number;
   outputTokens: number;
   model: string;
+  /** Backend model that actually answered, when it differs from `model`. */
+  servedModel?: string;
   /** Context window size we assume for this model. */
   windowSize: number;
   /** True when the window size was assumed rather than known. */
@@ -159,11 +164,14 @@ export interface TimingStats {
   /** Session wall-clock span in seconds. */
   elapsedSec: number;
   /**
-   * Time the model spent generating, seconds.
+   * Model request time, seconds.
    *
-   * Measured from record timestamps (trigger record -> assistant record), so it
-   * covers every request. The previous figure summed `thinkingDurationMs`,
-   * which only 22% of requests carry and so under-reported by ~5x.
+   * Measured from the `api-request` record (written when the call is sent) to
+   * the message's final assistant record, falling back to the triggering
+   * record for transcripts that predate `api-request`. This is request time,
+   * not decode time: it includes prompt processing. An assistant record's own
+   * timestamp marks the END of the stream, so it cannot yield a first-token
+   * time.
    */
   modelTimeSec: number;
   /**
@@ -177,25 +185,22 @@ export interface TimingStats {
   toolTimeSec: number;
   /**
    * Time between the last assistant message and the human's next prompt.
-   * The complement of toolTimeSec, reported separately so a long session's
-   * wall clock has a visible owner.
+   * Reported separately so a long session's wall clock has a visible owner.
    */
   humanTimeSec: number;
   /**
-   * Median user -> next assistant gap in seconds (TTFT proxy).
-   * Only tool_result-triggered turns count; a human-triggered turn measures
-   * how long the human took to send the prompt, not model latency.
+   * Wall-clock time not attributed to a model request, tool execution or a
+   * human reply. Includes gaps over the per-turn sanity caps (a long absence,
+   * a closed laptop) and records outside any turn, so
+   * model + tool + human + idle equals `elapsedSec`.
    */
-  ttftMedianSec: number;
-  ttftSamples: number;
+  idleSec: number;
   /**
-   * Output tokens per second over model generation.
+   * Output tokens per second over model request time.
    *
-   * Generation time is the gap from the triggering record (tool_result or
-   * human prompt) to the assistant record that follows it, because the
-   * assistant timestamp marks the END of the stream. This covers every
-   * request, unlike the old thinkingDurationMs-only rate, which silently
-   * excluded the 78% of requests that carry no such field.
+   * Request time is the `api-request` to final-record interval. It covers
+   * every request and includes prompt processing, so this is end-to-end
+   * response throughput, not a decode-only rate.
    */
   tokensPerSec: number;
   /** Output tokens per second including tool execution, per whole turn. */
@@ -591,6 +596,20 @@ export interface ParseState {
    * Zero-usage fragments never enter the map.
    */
   messages: Map<string, IngestedMessage>;
+  /**
+   * `api-request.id` -> the timestamp the record was written (epoch ms).
+   *
+   * The record is written when the request is sent, so pairing it with a
+   * message's final record gives an exact request boundary without relying on
+   * which event happened to be adjacent in the file.
+   */
+  apiRequests: Map<string, number>;
+  /**
+   * `message.id` -> largest positive `thinkingDurationMs` seen on any of its
+   * records. Captured before the zero-usage gate because a fragment can carry
+   * the only value; used only for the coverage count, never for model time.
+   */
+  modelDurations: Map<string, number>;
   totals: UsageTotals;
   last: LastUsage | null;
   timing: TimingStats;
@@ -612,14 +631,16 @@ export interface ParseState {
   events: Array<{
     ts: number;
     kind: "user" | "assistant" | "tool" | "human";
+    /** Assistant events only: the message id, to pair with `apiRequests`. */
+    id?: string;
     out?: number;
   }>;
   badLines: number;
   totalLines: number;
   /**
    * Retained for compatibility with older snapshots. Generation duration is now
-   * measured from record timestamps (see `events`), because only 22% of
-   * requests carry a usable `thinkingDurationMs`.
+   * measured from the `api-request` boundary (see `apiRequests`), falling back
+   * to the trigger-to-record gap when an older transcript has no request record.
    */
   speedSamples: Array<{ out: number; ms: number }>;
   /**

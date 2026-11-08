@@ -716,22 +716,6 @@
     return "bad";
   }
 
-  function ttftTone(s) {
-    if (!s || !isFinite(s)) {
-      return "";
-    }
-    if (s <= 5) {
-      return "good";
-    }
-    if (s <= 12) {
-      return "ok";
-    }
-    if (s <= 25) {
-      return "warn";
-    }
-    return "bad";
-  }
-
   function contextTone(r) {
     if (r >= 0.85) {
       return "bad";
@@ -1098,11 +1082,12 @@
         body.appendChild(
           row("Response", fmtRate(tim.tokensPerSec), {
             title: tim.speedSamples
-              ? "Model generation only, over " +
+              ? "Output tokens over model request time, for " +
                   tim.speedSamples +
-                  " requests that produced output. Excludes tool execution. " +
-                  "Main conversation only; subagent generation is counted inside " +
-                  "tool time and shown per subagent under Subagents."
+                  " requests with a measurable request boundary. Includes " +
+                  "prompt processing; excludes tool execution. Main conversation " +
+                  "only; subagent generation is counted inside tool time and " +
+                  "shown per subagent under Subagents."
               : undefined,
           }),
         );
@@ -1128,13 +1113,13 @@
         body.appendChild(
           row("Model time", fmtSecs(tim.modelTimeSec), {
             title:
-              "Measured from transcript timestamps, covering all " +
+              "API request time — from the request record to the message's " +
+              "final record — for all " +
               (tim.speedSamples || 0) +
-              " requests that produced output. (" +
+              " measurable requests. Includes prompt processing. (" +
               (t.modelTimeSamples || 0) +
-              " requests also reported thinkingDurationMs; older builds " +
-              "summed that field alone and so under-reported by ~5x.) " +
-              "Main conversation only.",
+              " requests also reported thinkingDurationMs; it is diagnostic " +
+              "only.) Main conversation only.",
           }),
         );
         body.appendChild(
@@ -1153,15 +1138,12 @@
           }),
         );
         body.appendChild(
-          row("Average TTFT", tim.ttftSamples ? fmtSecs(tim.ttftMedianSec) : "—", {
-            tone: tim.ttftSamples ? ttftTone(tim.ttftMedianSec) : "",
-            title: tim.ttftSamples
-              ? "Median latency over " +
-                  tim.ttftSamples +
-                  " tool-triggered turns (green ≤5s, blue ≤12s, amber ≤25s, " +
-                  "red beyond). Turns you started yourself are excluded: " +
-                  "they measure typing, not latency. Main conversation only."
-              : undefined,
+          row("Idle", fmtSecs(tim.idleSec), {
+            title:
+              "Wall-clock time not attributed to a model request, tool " +
+              "execution or your replies: absences longer than the sanity " +
+              "caps, clock jumps, and records outside a turn. Model + tool + " +
+              "your time + idle equals Elapsed.",
           }),
         );
         var tk = tokensOf(p);
@@ -1420,12 +1402,16 @@
 
   /** The measurement caveat, shown in the header's info popover. */
   function footnoteText(p) {
+    var model = p.last && p.last.model ? p.last.model : "unknown";
+    if (p.last && p.last.servedModel && p.last.servedModel !== p.last.model) {
+      model += " → " + p.last.servedModel;
+    }
     return (
       "Messages and cache figures are exact, read from the session transcript. " +
       "Dimmer values are estimated from enumerable static sources: the exact " +
       "system-prompt / tool-schema / skill split is not written to disk. " +
       "Model: " +
-      (p.last && p.last.model ? p.last.model : "unknown") +
+      model +
       (p.last && p.last.windowAssumed ? " (window assumed 200K)" : "") +
       "."
     );

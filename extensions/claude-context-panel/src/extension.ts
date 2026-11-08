@@ -4461,6 +4461,13 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         );
       }
     }
+    // Idle is the complement of the parsed intervals. Moving the in-flight wait
+    // into tool time must move the same amount out of idle, and elapsed stays
+    // record-bounded, so clamp rather than report a negative remainder.
+    timing.idleSec = Math.max(
+      0,
+      timing.elapsedSec - timing.modelTimeSec - timing.toolTimeSec - timing.humanTimeSec,
+    );
     // Skills/MCP that enabled plugins contribute are part of what the model
     // sees, so both the counts and the token estimate include them.
     const skills = enumerateSkills(cwd, { includePlugins: true });
@@ -4799,8 +4806,7 @@ function emptyTiming() {
     modelTimeSec: 0,
     toolTimeSec: 0,
     humanTimeSec: 0,
-    ttftMedianSec: 0,
-    ttftSamples: 0,
+    idleSec: 0,
     tokensPerSec: 0,
     turnTokensPerSec: 0,
     speedSamples: 0,

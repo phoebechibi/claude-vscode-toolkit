@@ -34,22 +34,23 @@ workspace; clicking it opens the full, machine-wide
 |---|---|
 | **Context** | Current context size as a share of the model's window. The bar is the six-way split stacked in the categories' own colours, with the unfilled remainder as a track; the percentage turns amber past 60% and red past 85% |
 | **Context windows** | The six-way split, largest share first — messages are derived from the transcript and rescaled to fit the measured context, so they are approximate; system prompt, system tools, MCP tools, skills and meta context are estimated — each row carrying its colour swatch, plus the average per-request cache hit rate. **Memory files** is one more line in that list, aligned with the categories and collapsed by default: the instruction files this session loaded (filled dot), then the rest of the project's memory directory (hollow dot), each with its file size (write time in the tooltip); the badge counts loaded / total, clicking a row opens it, right-clicking one offers open, reveal in the OS file manager (Reveal in Finder on macOS) and delete — behind a confirmation, moving the file to the trash — and the row is absent for a project with no memory |
-| **Turn stats** | Response and whole-turn token rate, elapsed, model time, tool time, *your* time, median TTFT, tokens in/out, cache hit rate, cost and request count |
+| **Turn stats** | Response and whole-turn token rate, elapsed, model time, tool time, *your* time, idle, tokens in/out, cache hit rate, cost and request count |
 | **Context sources** | The skills enabled for the session, including ones enabled plugins contribute: active out of found, counted the way the Skills editor counts them — a skill whose frontmatter sets `disable-model-invocation` still counts, because it runs as a slash command, and the row's tooltip gives the narrower number the model is actually shown plus the names left out. MCP servers from user/project config and enabled plugins show active out of defined, so a server switched off for the project or awaiting `.mcp.json` approval is visible rather than silently missing; plugins show enabled out of installed. Each row's tooltip also lists what this session *used* of that source, with the context that use occupied: a skill's injected body, an MCP call's input and result, falling back to call counts where the transcript recorded no size |
 | **Subagents** | One row per Task subagent, read incrementally from its own transcript: tier, live timer, requests, tokens, cost and context. Context and wall-clock time stay per subagent; tokens, cost, requests and cache are true totals. Clicking a row opens that subagent's transcript in a live editor view: the panel polls the file once a second, keeps to the bottom while you are there (a "N new messages" pill otherwise), renders tool calls as cards with their result folded inside, thinking blocks as foldable previews, marks Edit/Write with a +N −M badge over a tinted unified diff, opens a path a tool named in the editor on click, and renders assistant prose as markdown with highlighted code — the same typography, code-block chrome, fold-at-20-lines behaviour, curated language set and theme palette as the chat-kit extension's Chat Polish |
 | **Workflow** | A `Workflow(...)` run as a three-level tree (run → phases → subagents), with status derived from the artifact journal; clicking a subagent opens its full transcript in an editor |
 | **Background** | Shell processes launched with `run_in_background` (including ones auto-backgrounded by a tool timeout), reconstructed from the transcript, with a best-effort stop button on macOS/Linux. Both Workflow and Background stay hidden when empty |
 
-The turn-stats split is deliberately disjoint: model time is generation, tool
-time is execution, and your time is the rest, so a long session's elapsed time
-has a visible owner instead of being attributed to tools. TTFT counts only
-tool-triggered turns, because a turn you started measures how long you took to
-write the prompt. Tokens are session consumption, not a context size. The full
-method, including which figures are exact and which are reconstructed, is in
+The turn-stats split is deliberately disjoint: model time is API request time,
+tool time is execution, your time is the gap between turns, and idle is the
+remainder, so the four rows add up to elapsed instead of leaving most of a long
+session unaccounted. Response rate divides output tokens by request time, so it
+includes prompt processing and is not a decode-only rate. Tokens are session
+consumption, not a context size. The full method, including which figures are
+exact and which are reconstructed, is in
 [measurement.md](docs/measurement.md).
 
 Only metrics with an intrinsic good→bad direction are coloured (context used,
-cache hit rate, median TTFT), using VS Code's theme chart palette so they adapt
+cache hit rate), using VS Code's theme chart palette so they adapt
 to light/dark and any installed theme. Durations, token totals, cost and request
 counts stay neutral, and a value that is not present renders as an em dash
 rather than a confident `0`.

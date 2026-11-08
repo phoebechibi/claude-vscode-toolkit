@@ -19,39 +19,45 @@ Also shows the average per-request cache hit rate.
 
 ### How the turn-stats rows are measured
 
-Claude writes a transcript record at three points in every turn, and an
-assistant record's timestamp marks the **end** of the stream. That makes the
-intervals disjoint, so the session's wall clock can be split without
-double-counting:
+An assistant record's timestamp marks the **end** of the stream, not its first
+token. That is why the transcript cannot yield a TTFT — real time to first
+token needs a streaming or telemetry source. The transcript does give exact
+request boundaries: the `api-request` record is written when the call is sent,
+and the message's final record closes it.
 
 ```
-trigger (tool_result / your prompt) --generation--> assistant record
-assistant record --tool execution--> tool_result
-assistant record --you thinking-->  your next prompt
+api-request             --model request-->  final assistant record
+final assistant record  --tool execution-->  tool_result
+final assistant record  --you thinking-->   your next prompt
+everything else         --idle-->            remainder
 ```
 
-- **Model time** is the generation interval. It covers *every* request.
+- **Model time** is the request interval: `api-request` to the message's final
+  record, falling back to the triggering record for transcripts that predate
+  `api-request`. It covers every request and includes prompt processing.
 - **Tool time** is the execution interval. A `user` record is only a tool result
   if it carries a `tool_result` block or a sibling `toolUseResult`; a plain
   string is your own prompt.
-- **Your time** is the rest, reported separately so a long session's elapsed
-  time has a visible owner.
-- **Subagent waits** are tool time. An async Task subagent returns its launch
-  result immediately; the completion arrives later as a `<task-notification>`,
-  and the interval between those two machine records is time the session spent
-  waiting, not time you spent typing.
+- **Your time** is the interval between the final assistant record and your next
+  prompt, for gaps up to ten minutes.
+- **Idle** is the complement of the three rows above. It absorbs gaps over the
+  per-turn sanity caps (a long absence, a closed laptop), records outside a
+  turn, and the local time before a request is sent. Model + tool + your time +
+  idle equals Elapsed.
 
-The distinction matters: on a real 22-hour session the old code reported 2h14m
-of "tool time", of which **1h26m was the user typing**. An earlier build also
-measured generation by summing `thinkingDurationMs`, which only 22% of requests
-carry and so under-reported model time by ~5x.
+A request longer than an hour, a tool wait longer than an hour and a human gap
+longer than ten minutes are treated as clock jumps; the time is not lost, it
+lands in Idle. The previous build dropped those intervals entirely, so most of
+a long session's wall clock had no row.
 
-**TTFT** counts only tool-triggered turns. A turn you started yourself measures
-how long you took to write the prompt, not model latency (measured: up to 136s).
+The distinction between tool time and your time matters: on a real 22-hour
+session the old code reported 2h14m of "tool time", of which **1h26m was the
+user typing**. An earlier build also measured generation by summing
+`thinkingDurationMs`, which is sparse and is not wall-clock generation time.
 
-**Response rate** is output tokens over generation time; **Whole turn** divides
-the same tokens by generation plus tool execution, i.e. what you actually waited
-for per turn.
+**Response rate** is output tokens over model request time (prompt processing
+included, tool execution excluded); **Whole turn** divides the same tokens by
+request time plus tool execution, i.e. what you actually waited for per turn.
 
 **Tokens** is the whole session's consumption: every request's uncached input,
 output, cache read and cache write, plus the subagent transcripts the session
@@ -71,7 +77,6 @@ theme chart palette so it adapts to light/dark and any installed theme:
 |---|---|---|---|---|
 | Context used | < 60% | — | 60–85% | ≥ 85% |
 | Cache hit rate | ≥ 70% | 50–70% | 30–50% | < 30% |
-| Median TTFT | ≤ 5s | ≤ 12s | ≤ 25s | > 25s |
 
 Everything with no direction — durations, token totals, cost, request counts —
 stays neutral, so colour never asserts something the number does not mean.
@@ -101,7 +106,7 @@ tooltips flash once per refresh tick.
 Exact (read from `~/.claude/projects/<cwd>/<session-id>.jsonl`):
 
 - context size, token totals (main transcript + subagents), cache hit rate
-- elapsed, model time, tool time, TTFT, token rate
+- elapsed, model time, tool time, idle, token rate
 - skill and MCP server counts
 - cost, main transcript plus subagents, when the model is priceable
 

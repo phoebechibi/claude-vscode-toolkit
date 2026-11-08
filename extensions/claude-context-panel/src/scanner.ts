@@ -163,8 +163,7 @@ function emptyTiming(): TimingStats {
     modelTimeSec: 0,
     toolTimeSec: 0,
     humanTimeSec: 0,
-    ttftMedianSec: 0,
-    ttftSamples: 0,
+    idleSec: 0,
     tokensPerSec: 0,
     turnTokensPerSec: 0,
     speedSamples: 0,
@@ -176,6 +175,8 @@ export function newParseState(transcriptPath: string): ParseState {
     transcriptPath,
     byteOffset: 0,
     messages: new Map(),
+    apiRequests: new Map(),
+    modelDurations: new Map(),
     totals: emptyTotals(),
     last: null,
     timing: emptyTiming(),
@@ -254,6 +255,8 @@ export function parseIncremental(state: ParseState): void {
       // File was truncated/rotated (e.g. after compaction). Start over.
       state.byteOffset = 0;
       state.messages.clear();
+      state.apiRequests.clear();
+      state.modelDurations.clear();
       state.totals = emptyTotals();
       state.timing = emptyTiming();
       state.events = [];
@@ -325,6 +328,17 @@ function ingestRecord(state: ParseState, d: any): void {
     state.lastTs = ts;
   }
 
+  // The API request record is written when the call is sent. Paired with the
+  // message's final record, it gives a request boundary that does not depend
+  // on which event happened to be written next — the old trigger-to-record
+  // adjacency could pair a message with another request's tool result.
+  if (d?.type === "api-request") {
+    if (typeof d.id === "string" && ts !== null) {
+      state.apiRequests.set(d.id, ts);
+    }
+    return;
+  }
+
   if (d?.type !== "assistant") {
     if (d?.type === "user") {
       // A `user` record is one of two very different things, and telling them
@@ -357,6 +371,18 @@ function ingestRecord(state: ParseState, d: any): void {
     return; // a message with no usage
   }
 
+  // Both fields are also written on the zero-usage fragment, and that fragment
+  // can be the only record carrying a thinking duration. Capture them before
+  // the usage gate so the measurement does not depend on which redraw is last.
+  const requestRef = typeof d.requestRef === "string" ? d.requestRef : null;
+  const thinkingMs = num(d.thinkingDurationMs);
+  if (thinkingMs > 0) {
+    state.modelDurations.set(
+      mid,
+      Math.max(state.modelDurations.get(mid) ?? 0, thinkingMs),
+    );
+  }
+
   const input = num(usage.input_tokens);
   const output = num(usage.output_tokens);
   const cacheRead = num(usage.cache_read_input_tokens);
@@ -386,7 +412,6 @@ function ingestRecord(state: ParseState, d: any): void {
     cacheRead,
     cacheCreation,
     cacheRatio: denom > 0 ? cacheRead / denom : null,
-    durationMs: num(d.thinkingDurationMs),
     model: billedAs,
     cost: estimateModelCost(billedAs, { input, output, cacheRead, cacheCreation }),
   };
@@ -399,7 +424,8 @@ function ingestRecord(state: ParseState, d: any): void {
       cacheRead: 0,
       cacheCreation: 0,
       cacheRatio: null,
-      durationMs: 0,
+      requestRef,
+      lastTs: ts ?? 0,
       model: null,
       cost: null,
       eventIndex: state.events.length,
@@ -407,11 +433,23 @@ function ingestRecord(state: ParseState, d: any): void {
     state.messages.set(mid, entry);
     state.totals.requests++;
     state.messageTokens += contentTokens(d);
-    state.events.push({ ts: ts ?? 0, kind: "assistant", out: output });
+    state.events.push({ ts: ts ?? 0, kind: "assistant", out: output, id: mid });
     applyUsage(state, entry, next);
   } else {
     // The same request redrawn with more complete usage: replace this message's
-    // contribution instead of adding a second one.
+    // contribution instead of adding a second one. The event's timestamp is
+    // moved to the final redraw, so the intervals that follow start at the end
+    // of the stream rather than at an earlier fragment.
+    if (requestRef) {
+      prev.requestRef = requestRef;
+    }
+    if (ts !== null) {
+      prev.lastTs = Math.max(prev.lastTs, ts);
+      state.events[prev.eventIndex].ts = Math.max(
+        state.events[prev.eventIndex].ts,
+        ts,
+      );
+    }
     applyUsage(state, prev, next);
     state.events[prev.eventIndex].out = output;
   }
@@ -425,6 +463,7 @@ function ingestRecord(state: ParseState, d: any): void {
     cacheCreation: next.cacheCreation,
     outputTokens: next.outputTokens,
     model: requestedModel,
+    servedModel,
     windowSize: win.size,
     windowAssumed: win.assumed,
   };
@@ -436,7 +475,6 @@ type UsageUpdate = {
   cacheRead: number;
   cacheCreation: number;
   cacheRatio: number | null;
-  durationMs: number;
   model: string;
   cost: number | null;
 };
@@ -463,27 +501,23 @@ function applyUsage(state: ParseState, entry: IngestedMessage, next: UsageUpdate
     t.cacheHitSamples = Math.max(0, t.cacheHitSamples - 1);
   }
 
-  // Model time is measured from record timestamps in recomputeTiming, not from
-  // this field: only 22% of requests carry `thinkingDurationMs`, so summing it
-  // reported a fifth of the real generation time. The field is still counted
-  // here so the UI can say how many requests it would have covered.
-  if (entry.durationMs > 0) {
-    t.modelTimeMs -= entry.durationMs;
-  }
-  if (next.durationMs > 0) {
-    t.modelTimeMs += next.durationMs;
-  }
-  if (entry.durationMs === 0 && next.durationMs > 0) {
-    t.modelTimeSamples++;
-  } else if (entry.durationMs > 0 && next.durationMs === 0) {
-    t.modelTimeSamples = Math.max(0, t.modelTimeSamples - 1);
-  }
-
   // Price this request at its own model's rate. A session that switches models
   // must not have its earlier requests repriced at the new rate, which is what
   // happened when the whole session was costed at `state.last.model`.
+  //
+  // A null cost means "not priced", not "free". Subtracting it and creating the
+  // key anyway left a zero-valued ghost in `costByModel`, which made
+  // costForState() return 0 and the UI print `$0` for a model it could not
+  // price. Only touch the map when there is a real amount to remove.
   if (entry.model !== null) {
-    t.costByModel[entry.model] = (t.costByModel[entry.model] ?? 0) - (entry.cost ?? 0);
+    if (entry.cost !== null) {
+      const left = (t.costByModel[entry.model] ?? 0) - entry.cost;
+      if (left > 1e-9) {
+        t.costByModel[entry.model] = left;
+      } else {
+        delete t.costByModel[entry.model];
+      }
+    }
     const remaining = (t.requestsByModel[entry.model] ?? 0) - 1;
     if (remaining > 0) {
       t.requestsByModel[entry.model] = remaining;
@@ -508,7 +542,6 @@ function applyUsage(state: ParseState, entry: IngestedMessage, next: UsageUpdate
   entry.cacheRead = next.cacheRead;
   entry.cacheCreation = next.cacheCreation;
   entry.cacheRatio = next.cacheRatio;
-  entry.durationMs = next.durationMs;
   entry.model = next.model;
   entry.cost = next.cost;
 }
@@ -546,26 +579,50 @@ function isToolResult(d: any): boolean {
 }
 
 /**
- * Recompute every timing figure from the event list.
+ * Recompute every timing figure.
  *
- * The three intervals below are disjoint and together account for the whole
- * session, because an assistant record's timestamp marks the END of the stream:
+ * An assistant record's timestamp marks the END of the stream, not its first
+ * token, so no latency figure can be recovered from it. What the transcript
+ * does give is an exact boundary for each request: the `api-request` record is
+ * written when the call is sent, and the message's final redraw closes it.
  *
- *   trigger (tool_result / human prompt)  --generation-->  assistant record
- *   assistant record  --tool execution-->  tool_result
- *   assistant record  --human thinking-->  human prompt
+ *   api-request            --model request-->  final assistant record
+ *   final assistant record --tool execution-->  tool_result
+ *   final assistant record --human thinking-->  human prompt
+ *   everything else        --idle-->            remainder
  *
- * This was verified against a real 947-request session: 13,329s generation +
- * 2,952s tool + 5,189s human, with no interval counted twice.
- *
- * The old code collapsed the last two into "tool time", which reported 2.8x the
- * real figure (64% of it was the user's own typing time), and measured
- * generation only for the 22% of requests carrying `thinkingDurationMs`.
+ * The first interval falls back to `trigger -> final record` for transcripts
+ * from older builds that did not write `api-request`. The four intervals are
+ * disjoint and `idleSec` is their complement, so model + tool + human + idle
+ * equals `elapsedSec`.
  */
+const MAX_REQUEST_SEC = 3600;
+
 function recomputeTiming(state: ParseState): void {
   const ev = state.events;
   if (state.firstTs !== null && state.lastTs !== null) {
     state.timing.elapsedSec = Math.max(0, (state.lastTs - state.firstTs) / 1000);
+  }
+
+  // Request durations come from the api-request record and the message's final
+  // record. This is independent of event adjacency, so a tool result belonging
+  // to another request that happens to be written just before this message
+  // cannot become its "trigger" and produce an impossible per-request rate.
+  const requestSec = new Map<string, number>();
+  for (const [mid, entry] of state.messages) {
+    if (!entry.requestRef || entry.lastTs <= 0) {
+      continue;
+    }
+    const start = state.apiRequests.get(entry.requestRef);
+    if (start === undefined) {
+      continue;
+    }
+    const dur = (entry.lastTs - start) / 1000;
+    // A real request can run for many minutes; one longer than an hour is a
+    // clock jump / suspended machine, not generation.
+    if (dur > 0 && dur <= MAX_REQUEST_SEC) {
+      requestSec.set(mid, dur);
+    }
   }
 
   let toolSec = 0;
@@ -573,7 +630,6 @@ function recomputeTiming(state: ParseState): void {
   let genSec = 0;
   let genOut = 0;
   let genSamples = 0;
-  const ttfts: number[] = [];
 
   for (let i = 0; i < ev.length; i++) {
     const cur = ev[i];
@@ -583,15 +639,18 @@ function recomputeTiming(state: ParseState): void {
     }
 
     if (cur.kind === "assistant") {
-      // Generation time is the gap that ENDS at this assistant record, i.e. from
-      // whatever triggered it. The next record bounds the turn's tail instead.
+      // Generation is the interval that ENDS at this record. When the request
+      // boundary is known, use it; otherwise fall back to the gap from whatever
+      // triggered the turn.
       const prev = i > 0 ? ev[i - 1] : null;
-      if (prev && prev.ts && prev.kind !== "assistant") {
-        const gen = (cur.ts - prev.ts) / 1000;
-        if (gen > 0 && gen <= 600) {
-          genSec += gen;
-          genOut += cur.out ?? 0;
-          genSamples++;
+      if (!cur.id || !requestSec.has(cur.id)) {
+        if (prev && prev.ts && prev.kind !== "assistant") {
+          const gen = (cur.ts - prev.ts) / 1000;
+          if (gen > 0 && gen <= 600) {
+            genSec += gen;
+            genOut += cur.out ?? 0;
+            genSamples++;
+          }
         }
       }
       if (!nxt || !nxt.ts) {
@@ -620,38 +679,46 @@ function recomputeTiming(state: ParseState): void {
       if (wait > 0 && wait <= 3600) {
         toolSec += wait;
       }
-      continue;
     }
+  }
 
-    // TTFT: only a tool result triggering the model measures latency. A human
-    // prompt in between measures how long the human took to type.
-    if ((cur.kind === "tool" || cur.kind === "human") && nxt && nxt.ts) {
-      if (nxt.kind !== "assistant") {
-        continue;
-      }
-      const dt = (nxt.ts - cur.ts) / 1000;
-      if (dt > 0 && dt <= 600 && cur.kind === "tool") {
-        ttfts.push(dt);
-      }
-    }
+  for (const [mid, dur] of requestSec) {
+    genSec += dur;
+    genOut += state.messages.get(mid)?.outputTokens ?? 0;
+    genSamples++;
   }
 
   state.timing.modelTimeSec = genSec;
   state.timing.toolTimeSec = toolSec;
   state.timing.humanTimeSec = humanSec;
-  state.timing.ttftSamples = ttfts.length;
-  if (ttfts.length) {
-    ttfts.sort((x, y) => x - y);
-    state.timing.ttftMedianSec = ttfts[Math.floor(ttfts.length / 2)];
-  }
+  state.timing.idleSec = Math.max(
+    0,
+    state.timing.elapsedSec - genSec - toolSec - humanSec,
+  );
 
   state.timing.speedSamples = genSamples;
-  // Response rate: output tokens over the time the model spent generating them.
+  // Response rate: output tokens over the time the model spent on the request
+  // (prompt processing included, tool execution excluded).
   state.timing.tokensPerSec = genSec > 0 ? genOut / genSec : 0;
-  // Whole-turn rate: the same tokens over generation + tool execution, which is
+  // Whole-turn rate: the same tokens over request plus tool execution, which is
   // what the user actually waited for.
   state.timing.turnTokensPerSec =
     genSec + toolSec > 0 ? genOut / (genSec + toolSec) : 0;
+
+  // thinkingDurationMs is diagnostic only: it is sparse and is not wall-clock
+  // generation time. Count each deduped message once, taking the largest value
+  // seen across its redraws — a zero-usage fragment can carry the only value.
+  let modelTimeMs = 0;
+  let modelTimeSamples = 0;
+  for (const [mid, ms] of state.modelDurations) {
+    if (!state.messages.has(mid)) {
+      continue;
+    }
+    modelTimeMs += ms;
+    modelTimeSamples++;
+  }
+  state.totals.modelTimeMs = modelTimeMs;
+  state.totals.modelTimeSamples = modelTimeSamples;
 }
 
 /**

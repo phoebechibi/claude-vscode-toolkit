@@ -12,7 +12,7 @@ red past 85%.
 **Context windows** — the six-way split of what is occupying the window, sorted by share, a **Memory files** disclosure in that list (aligned with the categories, above the cache footnote, collapsed by default; sourcing below), and the average per-request cache hit rate. The table and the measurement notes are in [measurement.md](measurement.md).
 
 **Turn stats** — response/whole-turn token rate, elapsed, model time, tool time,
-*your* time, median TTFT, tokens in/out, cache hit rate, cost and request count.
+*your* time, idle, tokens in/out, cache hit rate, cost and request count.
 
 **Context sources** — the skills the model is actually shown (including ones
 enabled plugins contribute), MCP servers from user/project config and enabled
