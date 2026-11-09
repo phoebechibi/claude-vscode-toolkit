@@ -3472,6 +3472,70 @@
     }
   }
 
+  // ---- one-shot self-check (diagnostic) ----------------------------------
+  // Reports what the prompt pass can see to the extension's Output channel
+  // (the host logs cc_hist_report as `view {...}`). The line is written once
+  // per page load and names the DOM classes, the tags and the computed
+  // display, so a page where the pass cannot find its rows can be told apart
+  // from a page where the stylesheet lost the cascade. Remove once the
+  // current report is understood.
+  var DIAG = { done: false, tries: 0 };
+  function reportBubbles() {
+    if (DIAG.done || !document || !document.body) return;
+    var rows = messageRows();
+    // The 1.5s interval keeps calling back while the transcript mounts; give
+    // it eight ticks before reporting an empty page.
+    if (!rows.length && DIAG.tries < 8) return;
+    DIAG.done = true;
+    // Run the pass once more right before reading, so a failure of the boot
+    // pass is not mistaken for a selector mismatch.
+    if (rows.length) syncUserBubbles();
+    var userRows = 0;
+    var first = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].className || "").indexOf("userMessageContainer_") < 0) continue;
+      userRows++;
+      if (!first) first = rows[i];
+    }
+    var info = { why: "bubbles", rows: rows.length, userRows: userRows };
+    if (first) {
+      info.rowClass = String(first.className || "").slice(0, 160);
+      info.rowTag = first.getAttribute("data-ccf-bubble");
+      var bubble = bubbleOf(first);
+      info.bubbleClass = bubble ? String(bubble.className || "").slice(0, 120) : null;
+      var box = bubble ? bubble.parentNode : null;
+      info.boxClass = box ? String(box.className || "").slice(0, 120) : null;
+      info.boxTag = box ? box.getAttribute("data-ccf-bubble-box") : null;
+      info.actions =
+        box && box.querySelectorAll ? box.querySelectorAll("[data-ccf-msg-actions]").length : null;
+      info.style = !!document.getElementById(BUBBLE_STYLE_ID);
+      if (typeof window.getComputedStyle === "function") {
+        if (box) info.boxDisplay = window.getComputedStyle(box).display;
+        if (bubble) info.bubbleDisplay = window.getComputedStyle(bubble).display;
+      }
+    }
+    try {
+      var conn =
+        window.__ccSession && window.__ccSession.connection && window.__ccSession.connection.value;
+      if (conn && typeof conn.sendRequest === "function") {
+        conn.sendRequest({ type: "cc_hist_report", data: info });
+      }
+    } catch (e) {
+      /* diagnostic only */
+    }
+    toast(
+      "Chat Kit diag: rows=" + info.rows + " user=" + info.userRows +
+        " tag=" + info.rowTag + " box=" + info.boxTag + " style=" + info.style +
+        " display=" + info.boxDisplay + "/" + info.bubbleDisplay,
+    );
+    // The shared toast hides after 4s; this one has to stay readable while
+    // the user switches to the chat and reads it.
+    if (typeof clearTimeout === "function" && REWIND.timer) clearTimeout(REWIND.timer);
+    REWIND.timer = setTimeout(function () {
+      if (REWIND.toast) REWIND.toast.style.display = "none";
+    }, 20000);
+  }
+
   // ---- find in conversation ----------------------------------------------
   // ⌘F over the transcript. Highlights come from the CSS Custom Highlight
   // API: React re-renders replace nodes, so wrapping matches in spans would be
@@ -4196,6 +4260,7 @@
       if (TIMES.cache) annotateToolTimes();
       syncSummaryRows();
       syncUserBubbles();
+      if (!DIAG.done && ++DIAG.tries > 1) reportBubbles();
       syncChannel();
       // React can drop the block while re-rendering the transcript.
       if (HIST.data && !document.querySelector("[" + HIST_ATTR + "]")) mountHistory();

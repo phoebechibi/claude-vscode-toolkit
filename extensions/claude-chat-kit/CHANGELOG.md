@@ -1,3 +1,18 @@
+## [0.13.2] - 2026-11-09
+
+### Added
+
+- **A one-shot prompt self-check, for diagnosis.** Once per page load the
+  renderer reports the transcript row count, the first prompt row's classes,
+  whether its bubble and action row were tagged, whether the bubble stylesheet
+  is present, and the computed display of the box and the bubble. The report
+  goes to the **Claude Chat Kit** output channel as a `view {...}` line and is
+  also shown as a 20-second toast in the chat. It exists to tell a page the
+  pass cannot find apart from a page whose stylesheet lost the cascade, and it
+  will be removed once the current report is understood.
+
+  Patch generation is `gen67`.
+
 ## [0.13.1] - 2026-11-09
 
 ### Fixed
