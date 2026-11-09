@@ -20,6 +20,30 @@
   .row { margin: 0 0 10px 0; padding: 10px 14px; border-radius: 10px; max-width: 88%; }
   .row.user { background: #2a2a2a; margin-left: auto; }
   .row.assistant { background: transparent; border: 1px solid #2b2b2b; }
+
+  /* The official prompt row, for ?bubble=1. Only the rules the bubble and its
+     action row actually read; the values are the ones the webview ships. */
+  :root {
+    --app-input-background: #2a2a2a; --app-input-border: #3a3a3a;
+    --app-secondary-background: #333; --app-secondary-foreground: #9a9a9a;
+    --app-primary-background: #1f1f1f; --app-primary-foreground: #ddd;
+    --corner-radius-medium: 6px; --corner-radius-large: 8px;
+  }
+  .message_07S1Yg { --message-padding-top: 8px; color: #ddd; display: flex;
+    padding: var(--message-padding-top) 0 8px; position: relative;
+    flex-direction: column; align-items: flex-start; gap: 0; }
+  .userMessageContainer_07S1Yg { display: block; width: 100%; position: relative; }
+  .userMessage_07S1Yg { white-space: pre-wrap; word-break: break-word;
+    border: 1px solid var(--app-input-border); border-radius: var(--corner-radius-medium);
+    background-color: var(--app-input-background); display: block; max-width: none;
+    overflow-y: auto; max-height: 40vh; box-sizing: border-box; padding: 4px 6px;
+    cursor: pointer; }
+  .container_v2CdxQ { position: absolute; z-index: 10; top: -10px; right: -10px; }
+  .actionButton_v2CdxQ { display: flex; border: .5px solid var(--app-secondary-foreground);
+    background-color: var(--app-secondary-background); cursor: pointer; opacity: 1;
+    color: var(--app-secondary-foreground); border-radius: 14px;
+    justify-content: center; align-items: center; width: 20px; height: 20px; padding: 3px; }
+  .actionButton_v2CdxQ svg { width: 14px; height: 14px; }
 </style>
 </head>
 <body class="vscode-dark">
@@ -63,6 +87,49 @@
   for (let k = 0; k < COUNT; k++) {
     post("user", prompts[k % prompts.length], 40);
     post("assistant", "好，先看清楚现状再动手。第 " + (k + 1) + " 轮的回答内容，用来把转录撑高一些，让滚动条真的存在。", 150);
+  }
+  // ?bubble=1 renders the official prompt row instead of the stand-in bars, so
+  // the responsive bubble and its footer can be checked without VS Code.
+  if (q.get("bubble")) {
+    box.innerHTML = "";
+    function promptRow(text, tall) {
+      const row = document.createElement("div");
+      row.className = "message_07S1Yg userMessageContainer_07S1Yg";
+      row.setAttribute("data-transcript-message", "");
+      const inner = document.createElement("div");
+      inner.className = "userMessageContainer_07S1Yg";
+      const actions = document.createElement("div");
+      actions.className = "container_v2CdxQ";
+      const btn = document.createElement("button");
+      btn.className = "actionButton_v2CdxQ";
+      btn.title = "Message actions";
+      btn.setAttribute("aria-expanded", "false");
+      btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+        'stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" ' +
+        'd="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3"/></svg>';
+      actions.appendChild(btn);
+      inner.appendChild(actions);
+      const bubble = document.createElement("div");
+      bubble.className = "userMessage_07S1Yg";
+      bubble.textContent = text;
+      if (tall) bubble.style.maxHeight = "64px";
+      inner.appendChild(bubble);
+      row.appendChild(inner);
+      box.appendChild(row);
+    }
+    promptRow("帮我分析下 exa mcp 和 tavily mcp 留哪个，当前我两个都开了。" +
+      "另外帮我看看这两个 MCP 的工具列表里，哪些工具和内置工具重复，重复的部分应该怎么取舍。" +
+      "最后给一个一句话结论，方便我直接决定。", true);
+    promptRow("好，开始吧");
+    promptRow("参考别人的设计");
+    promptRow("所以你当前也只是显示了一部分吗，如果要看更早的就看不了？");
+    box.scrollTop = 0;
+    // Focus the copy button so the footer is visible in the shot, the way it
+    // appears on hover or keyboard focus.
+    setTimeout(function () {
+      const copy = box.querySelector('[data-ccf-userbtn="copy"]');
+      if (copy) copy.focus();
+    }, 300);
   }
   // ?fold=1 previews a long code block folded behind its header.
   if (q.get("fold")) {
@@ -160,7 +227,7 @@
     host.appendChild(wrap);
   }
 
-  setTimeout(() => {
+  if (!q.get("bubble")) setTimeout(() => {
     const rail = document.querySelector("[data-ccf-rail]");
     if (!rail) return;
     const item = rail.children[COUNT > 10 ? 40 : 3];

@@ -2930,20 +2930,6 @@
     attempt();
   }
 
-  // The prompt text only, without the attachments row or our own injection.
-  function promptText(row) {
-    if (!row) return "";
-    var box = null;
-    var nodes = row.querySelectorAll ? row.querySelectorAll('[class*="userMessage_"]') : [];
-    for (var i = 0; i < nodes.length; i++) {
-      var cls = String(nodes[i].className || "");
-      if (cls.indexOf("Container_") >= 0 || cls.indexOf("Attachments_") >= 0) continue;
-      box = nodes[i];
-      break;
-    }
-    return String((box || row).textContent || "").replace(/ /g, " ").trim();
-  }
-
   // Rewinding throws away a turn, so it asks first — one small panel in the
   // same chrome the host uses, no native confirm (which the webview drops).
   function askRewind(onOk) {
@@ -3172,6 +3158,316 @@
     popup.insertBefore(item, option);
   }
 
+  // ---- prompt bubble ------------------------------------------------------
+  // The official prompt is a full-width block, and its message-actions circle
+  // is pinned to the bubble's top-right corner, outside the bubble's box. That
+  // corner is what the polish layer's `content-visibility:auto` used to clip
+  // (its paint containment cut the circle in half, and the clipped half stopped
+  // taking clicks). The polish layer now leaves prompt rows alone; this pass
+  // settles the shape without relying on overflow: the bubble hugs its text up
+  // to the panel width, and the actions get their own line under it, revealed
+  // on hover or keyboard focus. Copy and expand join the official actions; the
+  // menu keeps its popup, which opens below the new footer.
+  var BUBBLE_STYLE_ID = "ccf-bubble-style";
+  var BUBBLE = { styled: false };
+  var COPY_LABEL = "Copy prompt";
+  var EXPAND_LABEL = "Expand prompt";
+  var COLLAPSE_LABEL = "Collapse prompt";
+  // Official 20px glyphs, so the added buttons read as the same family.
+  var ICON_COPY_20 = [
+    "M15.988 3.012A2.25 2.25 0 0 1 18 5.25v6.5A2.25 2.25 0 0 1 15.75 14H13.5v-3.379a3 3 0 0 0-.879-2.121l-3.12-3.121a3 3 0 0 0-1.402-.791 2.252 2.252 0 0 1 1.913-1.576A2.25 2.25 0 0 1 12.25 1h1.5a2.25 2.25 0 0 1 2.238 2.012ZM11.5 3.25a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 .75.75v.25h-3v-.25Z",
+    "M3.5 6A1.5 1.5 0 0 0 2 7.5v9A1.5 1.5 0 0 0 3.5 18h7a1.5 1.5 0 0 0 1.5-1.5v-5.879a1.5 1.5 0 0 0-.44-1.06L8.44 6.439A1.5 1.5 0 0 0 7.378 6H3.5Z",
+  ];
+  var ICON_CHECK_20 = [
+    "M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z",
+  ];
+  var ICON_EXPAND = [
+    "M12.5 3.5h4v4M16.5 3.5l-5 5",
+    "M7.5 16.5h-4v-4M3.5 16.5l5-5",
+  ];
+  var ICON_COLLAPSE = [
+    "M16.5 7.5l-5-5M16.5 3.5v4h-4",
+    "M3.5 12.5l5 5M3.5 16.5v-4h4",
+  ];
+
+  function bubbleStyles() {
+    if (BUBBLE.styled) return;
+    BUBBLE.styled = true;
+    if (!document || !document.head || !document.createElement) return;
+    var style = document.createElement("style");
+    style.id = BUBBLE_STYLE_ID;
+    style.textContent =
+      "[data-ccf-bubble-box]{display:flex;flex-direction:column;align-items:flex-start;" +
+      "width:fit-content;max-width:100%}" +
+      "[data-ccf-bubble-box] > [class*='userMessage_']{display:inline-block;width:auto;" +
+      "max-width:100%;box-sizing:border-box;padding:8px 12px;" +
+      "border-radius:var(--corner-radius-large,8px);cursor:text}" +
+      "[data-ccf-bubble] [data-ccf-msg-actions]{position:static;order:1;display:flex;" +
+      "align-items:center;justify-content:flex-end;gap:2px;align-self:stretch;" +
+      "height:20px;margin-top:3px;opacity:0;pointer-events:none;" +
+      "transition:opacity .14s ease}" +
+      "[data-ccf-bubble]:hover [data-ccf-msg-actions]," +
+      "[data-ccf-bubble]:focus-within [data-ccf-msg-actions]," +
+      // An open menu must not fade out when the pointer leaves the row.
+      "[data-ccf-msg-actions]:has(> [class*='actionButton_'][aria-expanded='true'])" +
+      "{opacity:1;pointer-events:auto}" +
+      "[data-ccf-msg-actions] > button{display:flex;align-items:center;justify-content:center;" +
+      "box-sizing:border-box;width:20px;height:20px;padding:2px;border:0;border-radius:4px;" +
+      "background:transparent;color:var(--app-secondary-foreground," +
+      "var(--vscode-descriptionForeground,#8b949e));cursor:pointer;opacity:1;font:inherit}" +
+      "[data-ccf-msg-actions] > button:hover{color:var(--app-primary-foreground," +
+      "var(--vscode-foreground,#ddd));background:var(--app-secondary-background," +
+      "rgba(128,128,128,.16))}" +
+      "[data-ccf-msg-actions] > button:focus-visible{outline:1px solid " +
+      "var(--vscode-focusBorder,#4daafc);outline-offset:1px}" +
+      "[data-ccf-msg-actions] > button svg{display:block;width:14px;height:14px}" +
+      "[data-ccf-userbtn='expand'] .ccf-ico-collapse,[data-ccf-copied='1'] .ccf-ico-copy{" +
+      "display:none}" +
+      "[data-ccf-bubble][data-ccf-expanded='1'] [data-ccf-userbtn='expand'] .ccf-ico-expand{" +
+      "display:none}" +
+      "[data-ccf-bubble][data-ccf-expanded='1'] [data-ccf-userbtn='expand'] .ccf-ico-collapse{" +
+      "display:block}" +
+      "[data-ccf-msg-actions] .ccf-ico-check{display:none}" +
+      "[data-ccf-msg-actions] [data-ccf-copied='1'] .ccf-ico-check{display:block}" +
+      "[data-ccf-bubble]:not([data-ccf-overflow='1']) [data-ccf-userbtn='expand']{" +
+      "display:none}" +
+      "[data-ccf-bubble][data-ccf-expanded='1'] [data-ccf-bubble-box] > [class*='userMessage_']{" +
+      "max-height:none;overflow:visible}";
+    document.head.appendChild(style);
+  }
+
+  function icon20(paths, stroke) {
+    var svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("width", "14");
+    svg.setAttribute("height", "14");
+    svg.setAttribute("aria-hidden", "true");
+    if (stroke) {
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.5");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+    } else {
+      svg.setAttribute("fill", "currentColor");
+    }
+    for (var i = 0; i < paths.length; i++) {
+      var p = document.createElementNS(SVG_NS, "path");
+      p.setAttribute("d", paths[i]);
+      svg.appendChild(p);
+    }
+    return svg;
+  }
+
+  function userButton(kind, label, nodes, onClick) {
+    var btn = el("button", {});
+    btn.setAttribute("type", "button");
+    btn.className = "ccf-userbtn";
+    btn.setAttribute("data-ccf-userbtn", kind);
+    btn.setAttribute("title", label);
+    btn.setAttribute("aria-label", label);
+    for (var i = 0; i < nodes.length; i++) btn.appendChild(nodes[i]);
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
+  // The bubble, without the attachments row or the containers around it.
+  function bubbleOf(row) {
+    if (!row || !row.querySelectorAll) return null;
+    var nodes = row.querySelectorAll('[class*="userMessage_"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var cls = String(nodes[i].className || "");
+      if (cls.indexOf("Container_") >= 0 || cls.indexOf("Attachments_") >= 0) continue;
+      return nodes[i];
+    }
+    return null;
+  }
+
+  // The prompt text only. The official "Show more" control lives inside the
+  // bubble, so plain textContent would copy its label into the draft (or the
+  // clipboard); walk the tree and leave the controls and attachments out.
+  function promptText(row) {
+    var box = bubbleOf(row) || row;
+    if (!box) return "";
+    var parts = [];
+    (function walk(node) {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        parts.push(String(node.nodeValue || ""));
+        return;
+      }
+      if (node.nodeType && node.nodeType !== 1) return;
+      var cls = String(node.className || "");
+      if (
+        cls.indexOf("expandButton_") >= 0 ||
+        cls.indexOf("collapseButton_") >= 0 ||
+        cls.indexOf("userMessageAttachments_") >= 0
+      ) {
+        return;
+      }
+      var kids = node.childNodes;
+      if (kids && kids.length) {
+        for (var i = 0; i < kids.length; i++) walk(kids[i]);
+        return;
+      }
+      var children = node.children;
+      if (children && children.length) {
+        for (var j = 0; j < children.length; j++) walk(children[j]);
+        return;
+      }
+      if (typeof node.textContent === "string") parts.push(node.textContent);
+    })(box);
+    return parts.join("").replace(/ /g, " ").trim();
+  }
+
+  function copyPrompt(row, btn) {
+    var text = promptText(row);
+    if (!text) return;
+    function done(ok) {
+      if (!ok) {
+        toast("Could not copy the prompt.");
+        return;
+      }
+      btn.setAttribute("data-ccf-copied", "1");
+      btn.setAttribute("title", "Copied");
+      btn.setAttribute("aria-label", "Copied");
+      if (btn._ccfCopyTimer) clearTimeout(btn._ccfCopyTimer);
+      btn._ccfCopyTimer = setTimeout(function () {
+        btn.removeAttribute("data-ccf-copied");
+        btn.setAttribute("title", COPY_LABEL);
+        btn.setAttribute("aria-label", COPY_LABEL);
+      }, 1400);
+    }
+    var nav = typeof navigator !== "undefined" ? navigator : null;
+    var api = nav && nav.clipboard;
+    if (!api || typeof api.writeText !== "function") return done(false);
+    try {
+      var pending = api.writeText(text);
+      if (pending && typeof pending.then === "function") {
+        pending.then(function () { done(true); }, function () { done(false); });
+      } else {
+        done(true);
+      }
+    } catch (e) {
+      done(false);
+    }
+  }
+
+  // The bubble scrolls inside a 40vh cap, so a very long prompt hides its own
+  // end. Measure only when the pointer or keyboard focus arrives: the sync
+  // pass never reads layout, and a short prompt keeps the expand slot hidden.
+  function measureBubble(row) {
+    if (row.getAttribute("data-ccf-expanded") === "1") return;
+    var bubble = bubbleOf(row);
+    if (!bubble || typeof bubble.scrollHeight !== "number") return;
+    var overflow = bubble.scrollHeight > bubble.clientHeight + 1;
+    row.setAttribute("data-ccf-overflow", overflow ? "1" : "0");
+  }
+
+  function toggleExpanded(row, btn) {
+    var open = row.getAttribute("data-ccf-expanded") === "1";
+    row.setAttribute("data-ccf-expanded", open ? "0" : "1");
+    btn.setAttribute("title", open ? EXPAND_LABEL : COLLAPSE_LABEL);
+    btn.setAttribute("aria-label", open ? EXPAND_LABEL : COLLAPSE_LABEL);
+    if (open) measureBubble(row);
+    else row.setAttribute("data-ccf-overflow", "1");
+  }
+
+  function ensureUserActions(row, actions) {
+    if (!actions.querySelector('[data-ccf-userbtn="copy"]')) {
+      var copyIcon = icon20(ICON_COPY_20, false);
+      copyIcon.setAttribute("class", "ccf-ico-copy");
+      var checkIcon = icon20(ICON_CHECK_20, false);
+      checkIcon.setAttribute("class", "ccf-ico-check");
+      var copyBtn = userButton("copy", COPY_LABEL, [copyIcon, checkIcon], function (ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        copyPrompt(row, copyBtn);
+      });
+      // In front of the official trigger, so the visual order (copy, actions,
+      // expand) is also the keyboard order.
+      actions.insertBefore(copyBtn, actions.firstChild || null);
+    }
+    if (!actions.querySelector('[data-ccf-userbtn="expand"]')) {
+      var expandIcon = icon20(ICON_EXPAND, true);
+      expandIcon.setAttribute("class", "ccf-ico-expand");
+      var collapseIcon = icon20(ICON_COLLAPSE, true);
+      collapseIcon.setAttribute("class", "ccf-ico-collapse");
+      var expandBtn = userButton("expand", EXPAND_LABEL, [expandIcon, collapseIcon], function (ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        toggleExpanded(row, expandBtn);
+      });
+      actions.appendChild(expandBtn);
+    }
+    // One listener per row: the bubble moves when React re-renders, but the
+    // row and this handler stay put.
+    if (!row.getAttribute("data-ccf-bubble-listen")) {
+      row.setAttribute("data-ccf-bubble-listen", "1");
+      var measure = function () { measureBubble(row); };
+      row.addEventListener("pointerenter", measure);
+      row.addEventListener("focusin", measure);
+    }
+  }
+
+  function syncUserBubbles() {
+    var rows = messageRows();
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (!row || !row.getAttribute || !row.querySelectorAll) continue;
+      // One string test per row: assistant rows (the bulk of a transcript) are
+      // skipped before any query runs.
+      var rowClass = String(row.className || "");
+      if (rowClass.indexOf("userMessageContainer_") < 0) continue;
+      // The latest prompt is pinned over the transcript while the turn runs;
+      // a footer under a sticky row would ride along with it.
+      if (rowClass.indexOf("stickyHeader_") >= 0) continue;
+      // The compaction summary is a `user` line too, but it is not a prompt.
+      if (row.getAttribute(SUMMARY_ATTR) !== null) continue;
+      var bubbles;
+      try {
+        bubbles = row.querySelectorAll('[class*="userMessage_"]');
+      } catch (e) {
+        continue;
+      }
+      for (var j = 0; j < bubbles.length; j++) {
+        var bubble = bubbles[j];
+        var cls = String(bubble.className || "");
+        if (cls.indexOf("Container_") >= 0 || cls.indexOf("Attachments_") >= 0) continue;
+        var box = bubble.parentNode;
+        if (!box || !box.setAttribute) continue;
+        bubbleStyles();
+        row.setAttribute("data-ccf-bubble", "1");
+        box.setAttribute("data-ccf-bubble-box", "1");
+        var actions = null;
+        try {
+          actions = box.querySelector("[data-ccf-msg-actions]");
+        } catch (e2) {
+          actions = null;
+        }
+        if (!actions) {
+          // The official trigger's class is the only stable hook (its `title`
+          // is English prose). It is a direct child of the action container,
+          // which is a direct child of the box; look at the box's own children
+          // so a button inside the bubble cannot be mistaken for it.
+          var kids = box.children || [];
+          for (var k = 0; k < kids.length; k++) {
+            var trigger = null;
+            try {
+              trigger = kids[k].querySelector ? kids[k].querySelector('[class*="actionButton_"]') : null;
+            } catch (e3) {
+              trigger = null;
+            }
+            if (trigger && kids[k].setAttribute) {
+              actions = kids[k];
+              actions.setAttribute("data-ccf-msg-actions", "1");
+              break;
+            }
+          }
+        }
+        if (actions) ensureUserActions(row, actions);
+      }
+    }
+  }
+
   // ---- find in conversation ----------------------------------------------
   // ⌘F over the transcript. Highlights come from the CSS Custom Highlight
   // API: React re-renders replace nodes, so wrapping matches in spans would be
@@ -3200,6 +3496,7 @@
     "data-ccf-pill": 1,
     "data-ccf-toast": 1,
     "data-ccf-confirm": 1,
+    "data-ccf-msg-actions": 1,
   };
 
   function findStyles() {
@@ -3838,6 +4135,7 @@
   }
 
   window.__ccfFind = { open: openFind, close: closeFind, run: runFind, state: FIND, summaries: syncSummaryRows };
+  window.__ccfBubbles = { sync: syncUserBubbles, state: BUBBLE };
   window.__ccfCards = {
     poll: pollCards,
     mount: mountPayloadCard,
@@ -3879,6 +4177,7 @@
         if (PILL.armed) syncPill();
         syncRewindMenu();
         syncSummaryRows();
+        syncUserBubbles();
         if (FIND.open) scheduleFind();
       });
       mo.observe(document.body, { childList: true, subtree: true });
@@ -3892,6 +4191,7 @@
       syncToolRows();
       if (TIMES.cache) annotateToolTimes();
       syncSummaryRows();
+      syncUserBubbles();
       syncChannel();
       // React can drop the block while re-rendering the transcript.
       if (HIST.data && !document.querySelector("[" + HIST_ATTR + "]")) mountHistory();
@@ -3925,6 +4225,7 @@
     fetchToolTimes();
     syncToolRows();
     syncSummaryRows();
+    syncUserBubbles();
     syncRail();
     syncPill();
     syncRewindMenu();

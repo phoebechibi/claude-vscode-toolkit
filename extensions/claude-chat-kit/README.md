@@ -115,13 +115,31 @@ Enter/Space while it is focused, glides back to the end. Replies that arrived
 while you were away are counted in its tooltip and screen-reader label
 (`3 new messages — jump to the latest`); the button itself stays a bare arrow.
 
+### Prompt bubbles
+
+A sent prompt hugs its text up to the width of the panel instead of spanning
+the full width. Its action row sits underneath the bubble and fades in on
+hover or keyboard focus: **Copy**, the official `↰` message actions, and
+**Expand** when the prompt scrolls inside its height cap. Copy takes the prompt
+text only — the official *Show more* control and attachment chips are not part
+of it — and confirms on the button itself. Expand lifts the cap so the whole
+prompt is readable; a prompt that already fits keeps the slot empty. The `↰`
+menu keeps its *Fork conversation from here* / rewind entries and opens below
+the footer.
+
+Those actions used to live in a 20px circle pinned to the bubble's top-right
+corner. The circle hung outside the bubble's box, and the rule that skips
+off-screen rows (`content-visibility:auto`) clipped it in half, leaving a
+visible half that no longer took clicks. Prompt rows are excluded from that
+rule now, so the circle — and the menu it opens — is whole again.
+
 ### Edit & rewind this turn
 
-Hover a prompt, open its `↰` message actions and choose **Edit & rewind this
-turn** (above the official *Fork conversation from here*). It asks once, then
-cuts the session transcript back to the reply before that prompt, stops and
-relaunches the CLI from the shortened file, reloads the view, and puts the
-prompt back in the composer as a draft.
+Hover or focus a prompt, open its `↰` message actions under the bubble and
+choose **Edit & rewind this turn** (above the official *Fork conversation from
+here*). It asks once, then cuts the session transcript back to the reply
+before that prompt, stops and relaunches the CLI from the shortened file,
+reloads the view, and puts the prompt back in the composer as a draft.
 
 The removed turns are saved beside the transcript
 (`<session>.jsonl.rewound-<timestamp>`) first; appending that file back restores
@@ -173,9 +191,10 @@ An optional layer for assistant messages, on by default:
   tables, `ch`-based ordered-list gutters, and a 13px treatment for thinking
   blocks.
 
-User bubbles and tool rows are never restyled, and Mermaid diagrams are not
-rendered. Toggle with `claudeChatKit.chatPolish` or **Chat Kit: Toggle Chat
-Polish**. Third-party license text: `media/third-party-licenses.txt`.
+The polish layer styles assistant markdown only; the prompt-bubble layout
+above comes from the card layer, and Mermaid diagrams are not rendered. Toggle
+with `claudeChatKit.chatPolish` or **Chat Kit: Toggle Chat Polish**.
+Third-party license text: `media/third-party-licenses.txt`.
 
 ### Template tab
 
@@ -460,9 +479,10 @@ touched, and another extension's marked segment is preserved.
   dropped while their text remains. Arguments and results are truncated.
 - **The summary is folded, not removed.** The compaction summary is still a
   `user` line on disk; the extension only collapses its rendering.
-- **Chat Polish scope.** It styles assistant markdown only. User bubbles and
-  tool rows stay untouched; Mermaid is not rendered; blocks over 50 KB stay
-  plain; unknown fences keep their label but are not auto-detected.
+- **Chat Polish scope.** It styles assistant markdown only; the prompt-bubble
+  layout comes from the card layer that draws the transcript chrome. Mermaid is
+  not rendered; blocks over 50 KB stay plain; unknown fences keep their label
+  but are not auto-detected.
 - **Rewind does not roll back files.** It edits the conversation transcript and
   restarts the session. Use the official *Rewind code to here* on a forked copy
   to restore the working tree. A transcript that no longer contains the anchor

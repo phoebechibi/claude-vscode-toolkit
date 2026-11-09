@@ -204,9 +204,12 @@ const MARK_CSS = `
    A restored conversation and an expanded fold both mount hundreds of rows at
    once; without this the first layout of every one of them blocked the click
    that asked for it. The intrinsic size is only a placeholder for a row that
-   has never been rendered — once it has, the browser remembers its height. */
-[class*="timelineMessage_"],
-[class*="userMessageContainer_"]:not([class*="stickyHeader_"]){
+   has never been rendered — once it has, the browser remembers its height.
+   Prompt rows are deliberately excluded: their message-actions button hangs
+   outside the bubble's top-right corner, and content-visibility's paint
+   containment clips it in half (the visible half stops taking clicks). The
+   tool rows this was measured for are the expensive ones anyway. */
+[class*="timelineMessage_"]{
   content-visibility:auto;
   contain-intrinsic-size:auto 72px;
 }

@@ -1,3 +1,32 @@
+## [0.13.0] - 2026-11-09
+
+### Added
+
+- **Sent prompts have a footer.** Hovering or focusing a prompt fades in
+  **Copy**, the official `↰` message actions and **Expand** under the bubble.
+  Copy takes the prompt text only (the official *Show more* control and
+  attachment chips are excluded) and confirms on the button. Expand appears
+  when the prompt scrolls inside its 40vh cap and lifts the cap; the slot stays
+  empty for a prompt that fits. The official menu keeps its Fork/Rewind entries
+  and opens below the new footer.
+
+### Changed
+
+- **A prompt bubble sizes to its text** — up to the panel width — instead of
+  spanning the full row. The action row sits under the bubble, aligned to its
+  right edge, and the circle's old top-right overlay is gone.
+
+### Fixed
+
+- **The message-actions button responds to clicks again.** The 20px circle is
+  positioned outside the bubble's box at the top-right corner, and
+  `content-visibility:auto` on prompt rows painted-contained them, clipping the
+  circle in half; the visible half no longer took a click. Prompt rows are now
+  excluded from that rule (the tool rows it was measured for keep it), so the
+  circle and the menu it opens are whole again.
+
+  Patch generation is `gen65`.
+
 ## [0.12.5] - 2026-11-09
 
 ### Fixed
