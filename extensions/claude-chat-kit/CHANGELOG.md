@@ -1,3 +1,17 @@
+## [0.13.4] - 2026-11-09
+
+### Changed
+
+- **A prompt now reads as a sent message.** The bubble sits at the right edge
+  of the transcript and hugs its text up to 85% of the panel, with 10×14
+  padding, a 14px radius and no outline. The prompt row no longer keeps the
+  official sticky positioning and gradient cap, which made a hugging bubble
+  look like it floated over the conversation; it scrolls in the flow like any
+  other message, and the action row fades in on hovering the bubble or
+  focusing it.
+
+  Patch generation is `gen69`.
+
 ## [0.13.3] - 2026-11-09
 
 ### Fixed

@@ -3197,20 +3197,30 @@
     var style = document.createElement("style");
     style.id = BUBBLE_STYLE_ID;
     style.textContent =
+      // The view marks every prompt row `stickyHeader_` (`position:sticky`
+      // plus a full-width gradient cap). Left in place, the hugging bubble
+      // looked like it floated over the transcript. The row stays in flow, and
+      // the bubble moves to the right of a fit-content box, the way a sent
+      // message reads in a chat.
+      "[data-ccf-bubble][class]{position:static;background-image:none;" +
+      "padding-top:6px;padding-bottom:6px}" +
       // The official sheet has `.stickyMode_x .userMessageContainer_x{display:block;
       // width:100%}` and the same for the bubble. Those are (0,2,0); the extra
       // [class] keeps these rules at the same level, and being appended after the
       // sheet wins the tie, without !important.
-      "[data-ccf-bubble-box][class]{display:flex;flex-direction:column;align-items:flex-start;" +
-      "width:fit-content;max-width:100%}" +
+      // margin-left:auto right-aligns a fit-content box in a block row (the
+      // official `.stickyMode_x .userMessageContainer_x{display:block}` makes
+      // the row block, not flex) and in a flex one alike.
+      "[data-ccf-bubble-box][class]{display:flex;flex-direction:column;align-items:flex-end;" +
+      "width:fit-content;max-width:85%;margin-left:auto;align-self:flex-end}" +
       "[data-ccf-bubble-box][class] > [class*='userMessage_']{display:inline-block;width:auto;" +
-      "max-width:100%;box-sizing:border-box;padding:8px 12px;" +
-      "border-radius:var(--corner-radius-large,8px);cursor:text}" +
+      "max-width:100%;box-sizing:border-box;padding:10px 14px;border:0;" +
+      "border-radius:14px;cursor:text}" +
       "[data-ccf-bubble] [data-ccf-msg-actions]{position:static;order:1;display:flex;" +
       "align-items:center;justify-content:flex-end;gap:2px;align-self:stretch;" +
       "height:20px;margin-top:3px;opacity:0;pointer-events:none;" +
       "transition:opacity .14s ease}" +
-      "[data-ccf-bubble]:hover [data-ccf-msg-actions]," +
+      "[data-ccf-bubble-box]:hover [data-ccf-msg-actions]," +
       "[data-ccf-bubble]:focus-within [data-ccf-msg-actions]," +
       // An open menu must not fade out when the pointer leaves the row.
       "[data-ccf-msg-actions]:has(> [class*='actionButton_'][aria-expanded='true'])" +

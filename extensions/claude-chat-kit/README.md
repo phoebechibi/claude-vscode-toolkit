@@ -117,8 +117,11 @@ while you were away are counted in its tooltip and screen-reader label
 
 ### Prompt bubbles
 
-A sent prompt hugs its text up to the width of the panel instead of spanning
-the full width. Its action row sits underneath the bubble and fades in on
+A sent prompt hugs its text and sits at the right edge of the transcript, the
+way a sent message reads in a chat, instead of spanning the full width (up to
+85% of the panel). The prompt row no longer sticks to the top with the
+official gradient cap, so the bubble stays in the flow of the conversation.
+Its action row sits underneath the bubble and fades in on
 hover or keyboard focus: **Copy**, the official `↰` message actions, and
 **Expand** when the prompt scrolls inside its height cap. Copy takes the prompt
 text only — the official *Show more* control and attachment chips are not part

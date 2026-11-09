@@ -255,6 +255,15 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
     bubbleCss.includes("[data-ccf-bubble-box][class]{display:flex") &&
     bubbleCss.includes("[data-ccf-bubble-box][class] > [class*='userMessage_']{display:inline-block"),
     bubbleCss.slice(0, 90));
+  // The official row is position:sticky with a full-width gradient; a hugging
+  // bubble inside it reads as floating. The row has to stay in flow.
+  check('the prompt row leaves the official sticky flow',
+    bubbleCss.includes('[data-ccf-bubble][class]{position:static'),
+    bubbleCss.slice(0, 90));
+  check('the bubble is anchored to the right edge',
+    bubbleCss.includes('[data-ccf-bubble-box][class]{display:flex;flex-direction:column;align-items:flex-end') &&
+    bubbleCss.includes('margin-left:auto'),
+    bubbleCss.slice(0, 120));
 
   // ---- syncing again does not duplicate them -----------------------------
   ctx.window.__ccfBubbles.sync();
