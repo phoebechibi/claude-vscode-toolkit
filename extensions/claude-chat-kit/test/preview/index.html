@@ -33,6 +33,9 @@
     padding: var(--message-padding-top) 0 8px; position: relative;
     flex-direction: column; align-items: flex-start; gap: 0; }
   .userMessageContainer_07S1Yg { display: block; width: 100%; position: relative; }
+  /* The container always carries stickyMode in the real view. */
+  .stickyMode_07S1Yg .userMessageContainer_07S1Yg { display: block; width: 100%; }
+  .stickyMode_07S1Yg .userMessage_07S1Yg { display: block; max-width: none; }
   .userMessage_07S1Yg { white-space: pre-wrap; word-break: break-word;
     border: 1px solid var(--app-input-border); border-radius: var(--corner-radius-medium);
     background-color: var(--app-input-background); display: block; max-width: none;
@@ -50,7 +53,7 @@
 <div id="shell">
   <div id="side"></div>
   <div id="chat">
-    <div class="messagesContainer_x" id="box"></div>
+    <div class="messagesContainer_x stickyMode_07S1Yg" id="box"></div>
     <div class="inputContainer_07S1Yg">Ask Claude…</div>
   </div>
 </div>

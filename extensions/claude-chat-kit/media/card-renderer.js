@@ -3197,9 +3197,13 @@
     var style = document.createElement("style");
     style.id = BUBBLE_STYLE_ID;
     style.textContent =
-      "[data-ccf-bubble-box]{display:flex;flex-direction:column;align-items:flex-start;" +
+      // The official sheet has `.stickyMode_x .userMessageContainer_x{display:block;
+      // width:100%}` and the same for the bubble. Those are (0,2,0); the extra
+      // [class] keeps these rules at the same level, and being appended after the
+      // sheet wins the tie, without !important.
+      "[data-ccf-bubble-box][class]{display:flex;flex-direction:column;align-items:flex-start;" +
       "width:fit-content;max-width:100%}" +
-      "[data-ccf-bubble-box] > [class*='userMessage_']{display:inline-block;width:auto;" +
+      "[data-ccf-bubble-box][class] > [class*='userMessage_']{display:inline-block;width:auto;" +
       "max-width:100%;box-sizing:border-box;padding:8px 12px;" +
       "border-radius:var(--corner-radius-large,8px);cursor:text}" +
       "[data-ccf-bubble] [data-ccf-msg-actions]{position:static;order:1;display:flex;" +

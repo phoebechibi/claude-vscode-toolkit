@@ -227,7 +227,7 @@ function transcript(opts) {
   };
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
-  return { body, box, user, inner, actions, trigger, bubble, copied, timers, window };
+  return { body, box, head, user, inner, actions, trigger, bubble, copied, timers, window };
 }
 
 const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' + kind + '"]');
@@ -246,6 +246,14 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
   check('the official actions container is tagged', ctx.actions.getAttribute('data-ccf-msg-actions') === '1');
   check('copy and expand join the official action', !!buttonOf(ctx, 'copy') && !!buttonOf(ctx, 'expand'),
     ctx.actions.children.map((c) => c.getAttribute('data-ccf-userbtn') || c.className).join(' | '));
+  // The view always carries `.stickyMode`, whose container rule is (0,2,0).
+  // The [class] qualifier is what keeps these rules above it without
+  // !important; dropping it puts the actions back above the bubble.
+  const bubbleCss = (ctx.head.children.find((c) => c.id === 'ccf-bubble-style') || {}).textContent || '';
+  check('the bubble rules outrank the official sticky-mode rule',
+    bubbleCss.includes("[data-ccf-bubble-box][class]{display:flex") &&
+    bubbleCss.includes("[data-ccf-bubble-box][class] > [class*='userMessage_']{display:inline-block"),
+    bubbleCss.slice(0, 90));
 
   // ---- syncing again does not duplicate them -----------------------------
   ctx.window.__ccfBubbles.sync();

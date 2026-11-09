@@ -1,3 +1,19 @@
+## [0.13.1] - 2026-11-09
+
+### Fixed
+
+- **The prompt footer actually sits under the bubble.** The view always puts
+  the official `stickyMode` class on the transcript, and its rules
+  `.stickyMode_x .userMessageContainer_x{display:block;width:100%}` and the
+  matching bubble rule are one class more specific than the new layout rules.
+  The container therefore stayed block/full-width, the action row (first in the
+  DOM) rendered above the bubble, and only the bubble's padding and radius
+  changed — the footer looked like the old top-right button. The new rules now
+  carry a `[class]` qualifier, which matches that specificity and wins by sheet
+  order, so the footer is below the bubble.
+
+  Patch generation is `gen66`.
+
 ## [0.13.0] - 2026-11-09
 
 ### Added
