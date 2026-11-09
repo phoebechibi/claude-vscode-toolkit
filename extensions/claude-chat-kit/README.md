@@ -123,7 +123,10 @@ way a sent message reads in a chat, instead of spanning the full width (up to
 official gradient cap, so the bubble stays in the flow of the conversation.
 Its action row sits underneath the bubble and fades in on
 hover or keyboard focus: **Copy**, the official `↰` message actions, and
-**Expand** when the prompt scrolls inside its height cap. Copy takes the prompt
+**Expand** when the prompt scrolls inside its height cap. The space under the
+bubble is reserved for the row, so it never paints over the first line of the
+assistant reply, that strip is part of the hover target, and the row stays
+live for a moment after the pointer leaves so it can actually be clicked. Copy takes the prompt
 text only — the official *Show more* control and attachment chips are not part
 of it — and confirms on the button itself. Expand lifts the cap so the whole
 prompt is readable; a prompt that already fits keeps the slot empty. The `↰`

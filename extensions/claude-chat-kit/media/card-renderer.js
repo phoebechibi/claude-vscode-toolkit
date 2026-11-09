@@ -3226,8 +3226,13 @@
       // margin-left:auto right-aligns a fit-content box in a block row (the
       // official `.stickyMode_x .userMessageContainer_x{display:block}` makes
       // the row block, not flex) and in a flex one alike.
+      // The bottom padding is the footer's reserved strip. It is part of the
+      // box, so the pointer stays inside the hover target while travelling
+      // from the bubble down to the buttons, and the buttons no longer paint
+      // over the first line of the assistant reply below.
       box + "{position:relative;display:flex;flex-direction:column;align-items:flex-end;" +
-      "width:fit-content;max-width:85%;margin-left:auto;align-self:flex-end}" +
+      "width:fit-content;max-width:85%;margin-left:auto;align-self:flex-end;" +
+      "padding-bottom:22px}" +
       bubble + "{display:inline-block;width:auto;max-width:100%;box-sizing:border-box;" +
       "padding:10px 14px;border:1px solid var(--app-input-border,rgba(128,128,128,.3));" +
       // Half the border colour, so the line is there without drawing a frame.
@@ -3236,12 +3241,18 @@
       // Out of flow on purpose: the footer must not take part in the row's
       // height or the box's width while the transcript scrolls, or hovering a
       // row during a scroll nudges the layout around.
-      "[data-ccf-bubble] [data-ccf-msg-actions]{position:absolute;top:100%;right:0;" +
+      // The footer sits inside the box's reserved bottom strip (bottom:0, not
+      // top:100%), so it cannot cover the reply. The hold attribute is set by
+      // armBubbleHover() when the pointer leaves: it keeps the buttons live
+      // for a moment, because a control that starts fading as soon as the
+      // cursor leaves the bubble is impossible to reach without a steady hand.
+      "[data-ccf-bubble] [data-ccf-msg-actions]{position:absolute;top:auto;bottom:0;right:0;" +
       "display:flex;align-items:center;justify-content:flex-end;gap:2px;" +
-      "height:20px;margin-top:2px;opacity:0;pointer-events:none;" +
+      "height:20px;opacity:0;pointer-events:none;" +
       "transition:opacity .14s ease}" +
       "[data-ccf-bubble-box]:hover [data-ccf-msg-actions]," +
       "[data-ccf-bubble]:focus-within [data-ccf-msg-actions]," +
+      "[data-ccf-bubble-box][data-ccf-actions-hold='1'] [data-ccf-msg-actions]," +
       // An open menu must not fade out when the pointer leaves the row.
       "[data-ccf-msg-actions]:has(> [class*='actionButton_'][aria-expanded='true'])" +
       "{opacity:1;pointer-events:auto}" +
@@ -3390,6 +3401,36 @@
   // The bubble scrolls inside a 40vh cap, so a very long prompt hides its own
   // end. Measure only when the pointer or keyboard focus arrives: the sync
   // pass never reads layout, and a short prompt keeps the expand slot hidden.
+  /**
+   * Keep the footer alive briefly after the pointer leaves the bubble.
+   *
+   * The buttons sit under the bubble in space the box reserves for them, so a
+   * straight move down never leaves the hover target. A move along the bubble
+   * then down, or a short overshoot, used to hide the row before the cursor
+   * arrived; a 350 ms hold makes the return trip possible without pinning the
+   * footer open (it still fades once the hold expires).
+   */
+  function armBubbleHover(box) {
+    if (!box || box.__ccfHoverArmed) return;
+    box.__ccfHoverArmed = true;
+    var timer = 0;
+    box.addEventListener("mouseleave", function () {
+      if (timer) clearTimeout(timer);
+      box.setAttribute("data-ccf-actions-hold", "1");
+      timer = setTimeout(function () {
+        timer = 0;
+        box.removeAttribute("data-ccf-actions-hold");
+      }, 350);
+    });
+    box.addEventListener("mouseenter", function () {
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+      box.removeAttribute("data-ccf-actions-hold");
+    });
+  }
+
   function measureBubble(row) {
     if (row.getAttribute("data-ccf-expanded") === "1") return;
     // scrollHeight reads force layout. Measuring when the row is mounted is
@@ -3470,6 +3511,7 @@
         if (!box || !box.setAttribute) continue;
         row.setAttribute("data-ccf-bubble", "1");
         box.setAttribute("data-ccf-bubble-box", "1");
+        armBubbleHover(box);
         var actions = null;
         try {
           actions = box.querySelector("[data-ccf-msg-actions]");
@@ -4279,6 +4321,13 @@
             }
           }
         }
+        // Collapse freshly mounted tool rows before the browser paints them.
+        // The interval below already did this, but up to 1.5 s later — the row
+        // appeared expanded, then shrank when the pass reached it, which is
+        // what made the transcript jump on open and while scrolling. The
+        // callback runs before paint, so the collapsed shape is the first one
+        // the row is ever seen in.
+        syncToolRows();
         // Only worth recounting while the reader is away from the bottom.
         if (PILL.armed) syncPill();
         syncRewindMenu();

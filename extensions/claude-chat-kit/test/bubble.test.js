@@ -270,10 +270,18 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
     bubbleCss.includes('padding:10px 14px;border:1px solid var(--app-input-border'),
     bubbleCss.slice(0, 240));
   // In flow, the footer changed the row's height and the box's width, which
-  // made the transcript shift while hovering rows during a scroll.
+  // made the transcript shift while hovering rows during a scroll. It stays
+  // absolute, but inside a bottom strip the box reserves for it: out of flow,
+  // out of the reply's way, and still part of the hover target.
   check('the footer stays out of the layout',
-    bubbleCss.includes('[data-ccf-bubble] [data-ccf-msg-actions]{position:absolute;top:100%'),
+    bubbleCss.includes('[data-ccf-bubble] [data-ccf-msg-actions]{position:absolute;top:auto;bottom:0'),
     bubbleCss.slice(0, 220));
+  check('the box reserves a strip for the footer',
+    bubbleCss.includes('padding-bottom:22px'),
+    bubbleCss.slice(0, 220));
+  check('the footer survives the pointer leaving briefly',
+    bubbleCss.includes("[data-ccf-bubble-box][data-ccf-actions-hold='1'] [data-ccf-msg-actions]"),
+    bubbleCss.slice(0, 260));
 
   // ---- syncing again does not duplicate them -----------------------------
   ctx.window.__ccfBubbles.sync();

@@ -1,3 +1,26 @@
+## [0.13.8] - 2026-11-10
+
+### Fixed
+
+- **The prompt action row no longer covers the assistant reply.** Its buttons
+  were absolutely positioned under the bubble, outside the flow, so the first
+  line of the next message sat behind them. The box now reserves a 22px strip
+  below the bubble and the row lives inside it: nothing overlaps, and because
+  the strip is part of the box, moving the pointer down from the bubble keeps
+  the row revealed instead of dropping through a 2px dead gap.
+- **The action row can be reached before it fades.** Leaving the box starts a
+  350ms hold; the buttons stay visible and clickable for that window, then
+  fade as before. A control that vanished the instant the cursor left the
+  bubble was effectively impossible to click.
+- **Tool rows no longer appear expanded and then collapse.** The pass that
+  folds a tool row to its one-line summary ran only on the 1.5 s interval for
+  rows React had just mounted, so the row painted tall and shrank later — the
+  transcript visibly jumped on open and while scrolling. The mutation observer
+  now folds tool rows in the same callback that sees them mount, before the
+  browser paints, so the collapsed shape is the first one shown.
+
+  Patch generation is `gen73`.
+
 ## [0.13.7] - 2026-11-10
 
 ### Fixed
