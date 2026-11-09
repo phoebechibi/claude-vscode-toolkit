@@ -255,7 +255,7 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
     bubbleCss.includes("[data-transcript-message][class*='userMessageContainer_'][class]"),
     bubbleCss.slice(0, 90));
   check('the bubble sheet is injected before the transcript mounts',
-    /function start\(\) \{[\s\S]{0,300}?bubbleStyles\(\)/.test(code));
+    /bubbleStyles\(\);\s*\n\s*if \(document\.readyState === "loading"\)/.test(code));
   // The official row is position:sticky with a full-width gradient; a hugging
   // bubble inside it reads as floating. The row has to stay in flow.
   check('the prompt row leaves the official sticky flow',
@@ -307,8 +307,9 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
     buttonOf(c2, 'copy').getAttribute('aria-label') === 'Copy prompt');
 
   // ---- expand -------------------------------------------------------------
+  // Overflow is measured by the sync pass (never on hover, where a read would
+  // force layout in the middle of a scroll).
   let c3 = transcript({ long: true });
-  c3.user.dispatch('pointerenter');
   check('a prompt that scrolls inside its cap offers expand',
     c3.user.getAttribute('data-ccf-overflow') === '1', c3.user.getAttribute('data-ccf-overflow'));
   buttonOf(c3, 'expand').dispatch('click');
@@ -319,7 +320,6 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
     buttonOf(c3, 'expand').getAttribute('aria-label') === 'Expand prompt');
 
   let c4 = transcript({});
-  c4.user.dispatch('pointerenter');
   check('a prompt that fits does not offer expand',
     c4.user.getAttribute('data-ccf-overflow') === '0', c4.user.getAttribute('data-ccf-overflow'));
 

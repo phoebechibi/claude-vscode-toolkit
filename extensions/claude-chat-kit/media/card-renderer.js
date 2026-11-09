@@ -2747,7 +2747,18 @@
     PILL.box = box;
     if (!box.__ccfPillHooked) {
       box.__ccfPillHooked = 1;
-      if (box.addEventListener) box.addEventListener("scroll", syncPill, { passive: true });
+      if (box.addEventListener) {
+        box.addEventListener(
+          "scroll",
+          function () {
+            // The bubble pass skips its layout reads while this is fresh.
+            box.__ccfScrollAt = Date.now();
+            probeScroll(box);
+            syncPill();
+          },
+          { passive: true },
+        );
+      }
     }
     var height = box.clientHeight || 0;
     var total = box.scrollHeight || 0;
@@ -3218,7 +3229,9 @@
       box + "{position:relative;display:flex;flex-direction:column;align-items:flex-end;" +
       "width:fit-content;max-width:85%;margin-left:auto;align-self:flex-end}" +
       bubble + "{display:inline-block;width:auto;max-width:100%;box-sizing:border-box;" +
-      "padding:10px 14px;border:1px solid var(--app-input-border,rgba(128,128,128,.35));" +
+      "padding:10px 14px;border:1px solid var(--app-input-border,rgba(128,128,128,.3));" +
+      // Half the border colour, so the line is there without drawing a frame.
+      "border-color:color-mix(in srgb,var(--app-input-border,rgba(128,128,128,.3)) 55%,transparent);" +
       "border-radius:14px;cursor:text}" +
       // Out of flow on purpose: the footer must not take part in the row's
       // height or the box's width while the transcript scrolls, or hovering a
@@ -3379,6 +3392,11 @@
   // pass never reads layout, and a short prompt keeps the expand slot hidden.
   function measureBubble(row) {
     if (row.getAttribute("data-ccf-expanded") === "1") return;
+    // scrollHeight reads force layout. Measuring when the row is mounted is
+    // fine; measuring while the transcript is moving is not — it stalls the
+    // scroll. The pass measures again after the scroll settles.
+    var box = messagesBox();
+    if (box && Date.now() - (box.__ccfScrollAt || 0) < 250) return;
     var bubble = bubbleOf(row);
     if (!bubble || typeof bubble.scrollHeight !== "number") return;
     var overflow = bubble.scrollHeight > bubble.clientHeight + 1;
@@ -3418,14 +3436,6 @@
         toggleExpanded(row, expandBtn);
       });
       actions.appendChild(expandBtn);
-    }
-    // One listener per row: the bubble moves when React re-renders, but the
-    // row and this handler stay put.
-    if (!row.getAttribute("data-ccf-bubble-listen")) {
-      row.setAttribute("data-ccf-bubble-listen", "1");
-      var measure = function () { measureBubble(row); };
-      row.addEventListener("pointerenter", measure);
-      row.addEventListener("focusin", measure);
     }
   }
 
@@ -3488,7 +3498,80 @@
         }
         if (actions) ensureUserActions(row, actions);
       }
+      // Measured as part of the pass, never on hover: a hover during a scroll
+      // forced a synchronous layout on every row that slid under the pointer.
+      if (row.getAttribute("data-ccf-bubble") === "1") measureBubble(row);
     }
+  }
+
+  // ---- scroll probe (temporary) ------------------------------------------
+  // Silent, and read from the Claude Chat Kit output channel: reports whether
+  // the transcript's scrollHeight moves while the view opens or scrolls, and
+  // by how much. Used to tell layout jitter from scroll-position jitter; gone
+  // in the next release.
+  function probeSend(info) {
+    try {
+      var conn =
+        window.__ccSession && window.__ccSession.connection && window.__ccSession.connection.value;
+      if (conn && typeof conn.sendRequest === "function") {
+        conn.sendRequest({ type: "cc_hist_report", data: info });
+      }
+    } catch (e) {
+      /* diagnostic only */
+    }
+  }
+  function probeOpen() {
+    var box = messagesBox();
+    if (!box) {
+      probeOpen.tries = (probeOpen.tries || 0) + 1;
+      if (probeOpen.tries < 20) setTimeout(probeOpen, 500);
+      return;
+    }
+    probeOpen.tries = 0;
+    var heights = [];
+    var last = -1;
+    var n = 0;
+    function tick() {
+      box = messagesBox() || box;
+      var h = box.scrollHeight || 0;
+      if (h !== last) {
+        last = h;
+        heights.push(Math.round(h));
+      }
+      if (++n < 16) setTimeout(tick, 250);
+      else
+        probeSend({
+          why: "open",
+          heights: heights,
+          top: Math.round(box.scrollTop || 0),
+          rows: messageRows().length,
+        });
+    }
+    tick();
+  }
+  var SCROLLP = { run: null, timer: 0 };
+  function probeScroll(box) {
+    if (typeof clearTimeout !== "function") return;
+    var h = box.scrollHeight || 0;
+    if (!SCROLLP.run) {
+      SCROLLP.run = { h: h, min: h, max: h, changes: 0, from: Math.round(box.scrollTop || 0) };
+    } else {
+      if (h !== SCROLLP.run.h) {
+        SCROLLP.run.changes++;
+        SCROLLP.run.h = h;
+      }
+      if (h < SCROLLP.run.min) SCROLLP.run.min = h;
+      if (h > SCROLLP.run.max) SCROLLP.run.max = h;
+    }
+    if (SCROLLP.timer) clearTimeout(SCROLLP.timer);
+    SCROLLP.timer = setTimeout(function () {
+      var r = SCROLLP.run || {};
+      SCROLLP.run = null;
+      r.why = "scroll";
+      r.to = Math.round(box.scrollTop || 0);
+      r.rows = messageRows().length;
+      probeSend(r);
+    }, 600);
   }
 
   // ---- find in conversation ----------------------------------------------
@@ -4180,9 +4263,6 @@
 
   function start() {
     if (!document || !document.body) return;
-    // Before the transcript mounts: the prompt layout has to be right on the
-    // first paint, not one MutationObserver later.
-    bubbleStyles();
     scan(document);
 
     if (typeof MutationObserver === "function") {
@@ -4256,7 +4336,14 @@
     syncPill();
     syncRewindMenu();
     restoreDraft();
+    // Only a real page has rAF; the node test harnesses do not schedule it.
+    if (typeof requestAnimationFrame === "function") setTimeout(probeOpen, 400);
   }
+
+  // Injected at bundle evaluation, not on DOMContentLoaded: the sheet has to
+  // be in place before the app's first paint, or the transcript shows the
+  // official bubble for a frame and then reflows.
+  bubbleStyles();
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start, { once: true });

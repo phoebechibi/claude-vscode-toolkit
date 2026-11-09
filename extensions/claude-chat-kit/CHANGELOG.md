@@ -1,3 +1,30 @@
+## [0.13.7] - 2026-11-10
+
+### Fixed
+
+- **A prompt is no longer measured on hover.** Reading `scrollHeight` forces a
+  synchronous layout; the row under the pointer was measured on `pointerenter`,
+  so scrolling up with the mouse over the transcript forced a layout for every
+  row that slid under it, and the content stuttered. Rows are now measured by
+  the sync pass itself, and the read is skipped while the transcript scrolled
+  in the last 250 ms.
+- **The prompt sheet is injected when the bundle evaluates**, not on
+  `DOMContentLoaded`, so the first painted frame already uses it.
+
+### Changed
+
+- **The bubble outline is fainter** — half the input-border colour via
+  `color-mix`, falling back to the solid border where that is unsupported.
+
+### Added
+
+- A temporary, silent scroll probe reports transcript `scrollHeight` changes
+  on open and at the end of each scroll burst as a `view {...}` line in the
+  output channel, to tell layout jitter from scroll-position jitter. It will
+  be removed once the current report is read.
+
+  Patch generation is `gen72`.
+
 ## [0.13.6] - 2026-11-10
 
 ### Fixed
