@@ -9,7 +9,7 @@ the six-way split stacked in each category's colour (the same swatches the rows
 below carry), so a band names itself; the percentage turns amber past 60% and
 red past 85%.
 
-**Context windows** — the six-way split of what is occupying the window, sorted by share, a **Memory files** disclosure in that list (aligned with the categories, above the cache footnote, collapsed by default; sourcing below), and the average per-request cache hit rate. The table and the measurement notes are in [measurement.md](measurement.md).
+**Context windows** — the six-way split of what is occupying the window, sorted by share, a **Memory files** disclosure in that list (aligned with the categories, above the cache footnote, collapsed by default; sourcing below), and the token-weighted cache hit rate (cache reads over the whole prompt, main and subagents; the per-request mean is in the tooltip). The table and the measurement notes are in [measurement.md](measurement.md).
 
 **Turn stats** — response/whole-turn token rate, elapsed, model time, tool time,
 *your* time, idle, tokens in/out, cache hit rate, cost and request count.

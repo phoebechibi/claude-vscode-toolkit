@@ -4,6 +4,19 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.4] - 2026-11-09
+
+### Fixed
+
+- **The cache hit rate is token-weighted, matching Claude Code and router
+  dashboards.** The row averaged each request's cache share equally, so a cold
+  first turn and a 100k-token cache miss counted as much as a late turn that
+  read 160k tokens from cache: a session whose requests were 90.0% cached by
+  tokens displayed 85.9%. The headline is now cache reads over the whole
+  prompt (uncached input, cache reads and cache writes), main conversation
+  plus subagents — the same figure `/cost` reports. The tooltip keeps the mean
+  of the per-request rates as "typical request", with the main/subagent split.
+
 ## [0.35.3] - 2026-11-08
 
 ### Fixed

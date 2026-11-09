@@ -359,33 +359,57 @@
   /**
    * Cache hit rate across main and subagent requests.
    *
-   * The per-request ratios are summed in the host; dividing by the combined
-   * sample count is an average over every API request the session made, which
-   * is what the label claims. A main-only figure would hide the agents'
+   * The headline is token-weighted: cache reads over the whole prompt
+   * (uncached input, cache reads and cache writes). That is the figure
+   * Claude Code's `/cost`, the provider consoles and router dashboards
+   * report, so the panel can be compared with them. The mean of the
+   * per-request rates is kept for the tooltip — it answers "what did a
+   * typical request hit" — but as a headline it would weight a cold first
+   * turn and a one-line answer like a request that read the whole
+   * conversation from cache. A main-only figure would hide the agents'
    * usually-different cache behaviour.
    */
   function cacheOf(p) {
+    var tk = tokensOf(p);
+    var sub = tk.subagents || {};
+    var mainRead = tk.cacheRead || 0;
+    var subRead = sub.cacheRead || 0;
+    var mainPrompt = mainRead + (tk.inputTokens || 0) + (tk.cacheCreation || 0);
+    var subPrompt = subRead + (sub.inputTokens || 0) + (sub.cacheCreation || 0);
     var t = (p && p.totals) || {};
-    var sub = (p && p.tokens && p.tokens.subagents) || {};
     var mainSamples = t.cacheHitSamples || 0;
     var subSamples = sub.cacheHitSamples || 0;
     var samples = mainSamples + subSamples;
     var sum = (t.cacheHitRate || 0) + (sub.cacheHitRate || 0);
+    var prompt = mainPrompt + subPrompt;
     return {
       samples: samples,
-      main: mainSamples ? t.cacheHitRate / mainSamples : null,
-      sub: subSamples ? sub.cacheHitRate / subSamples : null,
-      avg: samples ? sum / samples : null,
+      rate: prompt > 0 ? (mainRead + subRead) / prompt : null,
+      main: mainPrompt > 0 ? mainRead / mainPrompt : null,
+      sub: subPrompt > 0 ? subRead / subPrompt : null,
+      mean: samples ? sum / samples : null,
     };
   }
 
   function cacheTip(c) {
-    var lines = ["Average over every request: main conversation plus subagents."];
+    var lines = [
+      "Cache reads over the whole prompt: uncached input, cache reads and cache writes.",
+      "Main conversation plus subagents.",
+    ];
     if (c.main !== null) {
       lines.push("Main " + pct(c.main));
     }
     if (c.sub !== null) {
       lines.push("Subagents " + pct(c.sub));
+    }
+    if (c.mean !== null) {
+      lines.push(
+        "Typical request " +
+          pct(c.mean) +
+          " (mean of " +
+          c.samples +
+          (c.samples === 1 ? " request)" : " requests)"),
+      );
     }
     lines.push("Higher is cheaper and faster.");
     return lines.join("\n");
@@ -1055,10 +1079,10 @@
                 body.appendChild(divider());
                 var cache = cacheOf(p);
                 body.appendChild(
-                  row("Average cache hit rate", cache.avg === null ? "—" : pct(cache.avg), {
+                  row("Cache hit rate", cache.rate === null ? "—" : pct(cache.rate), {
                     key: "cache-total",
-                    tone: cacheTone(cache.avg),
-                    title: cache.avg === null ? undefined : cacheTip(cache),
+                    tone: cacheTone(cache.rate),
+                    title: cache.rate === null ? undefined : cacheTip(cache),
                   }),
                 );
               } else {
@@ -1155,17 +1179,11 @@
         );
         var cache = cacheOf(p);
         body.appendChild(
-          row(
-            "Cache",
-            cache.avg === null
-              ? "—"
-              : pct(cache.avg) + " of " + cache.samples + " req",
-            {
-              key: "cache-turn",
-              tone: cacheTone(cache.avg),
-              title: cache.avg === null ? undefined : cacheTip(cache),
-            },
-          ),
+          row("Cache", cache.rate === null ? "—" : pct(cache.rate), {
+            key: "cache-turn",
+            tone: cacheTone(cache.rate),
+            title: cache.rate === null ? undefined : cacheTip(cache),
+          }),
         );
         var cd = costOf(p);
         body.appendChild(

@@ -15,7 +15,11 @@ How the Context view measures each row, and which figures are exact.
 | Skills | estimated |
 | Meta context | estimated remainder |
 
-Also shows the average per-request cache hit rate.
+Also shows the cache hit rate: cache reads over the whole prompt (uncached
+input, cache reads and cache writes), main conversation plus subagents. This is
+the token-weighted figure Claude Code's `/cost` and router dashboards report,
+so the two are comparable; the tooltip keeps the mean of the per-request rates
+for "what a typical request hit", along with the main/subagent split.
 
 ### How the turn-stats rows are measured
 
@@ -65,8 +69,10 @@ spawned. It is *not* a context size — each request re-reads the whole
 conversation, so the figure grows every turn. Hover (or click to pin) for the
 split between main transcript, subagents and the cache. **Requests** and
 **Cache** likewise cover every API request, main and subagent; their tooltips
-show the split. The **Context** row shows the live figure for the most recent
-*main* request.
+show the split, and **Cache** is token-weighted (cache reads over uncached
+input, reads and writes), so its figure matches `/cost` rather than the mean of
+each request's rate. The **Context** row shows the live figure for the most
+recent *main* request.
 
 ### Colours
 

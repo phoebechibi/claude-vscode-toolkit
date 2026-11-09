@@ -42,7 +42,11 @@ export interface UsageTotals {
   modelTimeMs: number;
   /** Deduped messages that reported a positive thinkingDurationMs. */
   modelTimeSamples: number;
-  /** Mean per-request cache hit ratio, 0..1. */
+  /**
+   * Sum of per-request cache hit ratios (divide by cacheHitSamples for the
+   * mean). The panel's headline is token-weighted; this per-request mean is
+   * what its tooltip calls "typical request".
+   */
   cacheHitRate: number;
   /** Number of requests that contributed to cacheHitRate. */
   cacheHitSamples: number;
