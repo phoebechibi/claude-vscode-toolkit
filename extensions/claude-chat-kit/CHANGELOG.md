@@ -1,3 +1,24 @@
+## [0.13.6] - 2026-11-10
+
+### Fixed
+
+- **The transcript no longer lurches while it opens or scrolls up.** The
+  prompt sheet used to be injected on the first sync pass, and the layout was
+  keyed to the tags that pass adds, so history mounted with the official
+  layout and was restyled a moment later; that visible reflow settled once
+  every row had been tagged. The sheet is now injected at start-up and the
+  layout rules match the view's own markup (`[data-transcript-message]`,
+  `userMessageContainer_`, `userMessage_`), so a prompt is laid out correctly
+  on its first paint. A row's tag now only controls its footer and hover
+  state, neither of which takes part in layout.
+
+### Changed
+
+- **The bubble has a thin outline again** — a 1px `--app-input-border` line
+  around the 14px-radius bubble.
+
+  Patch generation is `gen71`.
+
 ## [0.13.5] - 2026-11-10
 
 ### Fixed

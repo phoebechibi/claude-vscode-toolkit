@@ -3194,6 +3194,15 @@
     if (BUBBLE.styled) return;
     BUBBLE.styled = true;
     if (!document || !document.head || !document.createElement) return;
+    // Keyed to the view's own markup, not to our tags: the sheet is injected at
+    // start-up, so a prompt is laid out correctly on its first paint. Styling
+    // rows only once they were tagged restyled history as it mounted, and the
+    // transcript lurched while it loaded and scrolled.
+    var row =
+      "[data-transcript-message][class*='userMessageContainer_'][class]" +
+      ":not([data-ccf-summary])";
+    var box = row + " > [class*='userMessageContainer_'][class]";
+    var bubble = box + " > [class*='userMessage_']:not([class*='Attachments_'])";
     var style = document.createElement("style");
     style.id = BUBBLE_STYLE_ID;
     style.textContent =
@@ -3202,19 +3211,14 @@
       // looked like it floated over the transcript. The row stays in flow with
       // its official spacing untouched, and the bubble moves to the right of a
       // fit-content box, the way a sent message reads in a chat.
-      "[data-ccf-bubble][class]{position:static;background-image:none}" +
-      // The official sheet has `.stickyMode_x .userMessageContainer_x{display:block;
-      // width:100%}` and the same for the bubble. Those are (0,2,0); the extra
-      // [class] keeps these rules at the same level, and being appended after the
-      // sheet wins the tie, without !important.
+      row + "{position:static;background-image:none}" +
       // margin-left:auto right-aligns a fit-content box in a block row (the
       // official `.stickyMode_x .userMessageContainer_x{display:block}` makes
       // the row block, not flex) and in a flex one alike.
-      "[data-ccf-bubble-box][class]{position:relative;display:flex;flex-direction:column;" +
-      "align-items:flex-end;width:fit-content;max-width:85%;margin-left:auto;" +
-      "align-self:flex-end}" +
-      "[data-ccf-bubble-box][class] > [class*='userMessage_']{display:inline-block;width:auto;" +
-      "max-width:100%;box-sizing:border-box;padding:10px 14px;border:0;" +
+      box + "{position:relative;display:flex;flex-direction:column;align-items:flex-end;" +
+      "width:fit-content;max-width:85%;margin-left:auto;align-self:flex-end}" +
+      bubble + "{display:inline-block;width:auto;max-width:100%;box-sizing:border-box;" +
+      "padding:10px 14px;border:1px solid var(--app-input-border,rgba(128,128,128,.35));" +
       "border-radius:14px;cursor:text}" +
       // Out of flow on purpose: the footer must not take part in the row's
       // height or the box's width while the transcript scrolls, or hovering a
@@ -3449,9 +3453,11 @@
         var bubble = bubbles[j];
         var cls = String(bubble.className || "");
         if (cls.indexOf("Container_") >= 0 || cls.indexOf("Attachments_") >= 0) continue;
+        // A slash-command row hangs its bubble straight under the row, with no
+        // inner container; it is a notice, not a prompt.
+        if (bubble.parentNode === row) continue;
         var box = bubble.parentNode;
         if (!box || !box.setAttribute) continue;
-        bubbleStyles();
         row.setAttribute("data-ccf-bubble", "1");
         box.setAttribute("data-ccf-bubble-box", "1");
         var actions = null;
@@ -4174,6 +4180,9 @@
 
   function start() {
     if (!document || !document.body) return;
+    // Before the transcript mounts: the prompt layout has to be right on the
+    // first paint, not one MutationObserver later.
+    bubbleStyles();
     scan(document);
 
     if (typeof MutationObserver === "function") {

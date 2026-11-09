@@ -247,23 +247,28 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
   check('the official actions container is tagged', ctx.actions.getAttribute('data-ccf-msg-actions') === '1');
   check('copy and expand join the official action', !!buttonOf(ctx, 'copy') && !!buttonOf(ctx, 'expand'),
     ctx.actions.children.map((c) => c.getAttribute('data-ccf-userbtn') || c.className).join(' | '));
-  // The view always carries `.stickyMode`, whose container rule is (0,2,0).
-  // The [class] qualifier is what keeps these rules above it without
-  // !important; dropping it puts the actions back above the bubble.
   const bubbleCss = (ctx.head.children.find((c) => c.id === 'ccf-bubble-style') || {}).textContent || '';
-  check('the bubble rules outrank the official sticky-mode rule',
-    bubbleCss.includes("[data-ccf-bubble-box][class]{position:relative;display:flex") &&
-    bubbleCss.includes("[data-ccf-bubble-box][class] > [class*='userMessage_']{display:inline-block"),
+  // Keyed to the view's own markup, and injected at start-up: a prompt is laid
+  // out on its first paint. Tagging rows first and styling them afterwards
+  // restyled mounted history and made the transcript lurch while scrolling.
+  check('the prompt layout is keyed to the official markup',
+    bubbleCss.includes("[data-transcript-message][class*='userMessageContainer_'][class]"),
     bubbleCss.slice(0, 90));
+  check('the bubble sheet is injected before the transcript mounts',
+    /function start\(\) \{[\s\S]{0,300}?bubbleStyles\(\)/.test(code));
   // The official row is position:sticky with a full-width gradient; a hugging
   // bubble inside it reads as floating. The row has to stay in flow.
   check('the prompt row leaves the official sticky flow',
-    bubbleCss.includes('[data-ccf-bubble][class]{position:static'),
+    bubbleCss.includes(":not([data-ccf-summary]){position:static"),
     bubbleCss.slice(0, 90));
   check('the bubble is anchored to the right edge',
-    bubbleCss.includes('[data-ccf-bubble-box][class]{position:relative;display:flex;flex-direction:column;align-items:flex-end') &&
+    bubbleCss.includes(" > [class*='userMessageContainer_'][class]{position:relative;display:flex;" +
+      'flex-direction:column;align-items:flex-end') &&
     bubbleCss.includes('margin-left:auto'),
-    bubbleCss.slice(0, 120));
+    bubbleCss.slice(0, 160));
+  check('the bubble keeps a thin outline',
+    bubbleCss.includes('padding:10px 14px;border:1px solid var(--app-input-border'),
+    bubbleCss.slice(0, 240));
   // In flow, the footer changed the row's height and the box's width, which
   // made the transcript shift while hovering rows during a scroll.
   check('the footer stays out of the layout',
