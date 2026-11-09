@@ -1,3 +1,18 @@
+## [0.13.3] - 2026-11-09
+
+### Fixed
+
+- **The prompt footer reaches the real view.** Every prompt row carries the
+  view's `stickyHeader_` class — the whole prompt sticks while its reply
+  scrolls past — so the pass that skipped `stickyHeader_` rows skipped every
+  prompt. The redesign was therefore invisible in VS Code even though the
+  preview looked right; only the official top-right button had changed, because
+  the paint-containment fix from 0.13.0 was still in effect. The skip is gone,
+  the test fixture now carries the real class triple, and the preview mirrors
+  the sticky row.
+
+  Patch generation is `gen68`.
+
 ## [0.13.2] - 2026-11-09
 
 ### Added

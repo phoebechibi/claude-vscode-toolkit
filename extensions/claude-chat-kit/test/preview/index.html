@@ -36,6 +36,12 @@
   /* The container always carries stickyMode in the real view. */
   .stickyMode_07S1Yg .userMessageContainer_07S1Yg { display: block; width: 100%; }
   .stickyMode_07S1Yg .userMessage_07S1Yg { display: block; max-width: none; }
+  /* Every prompt row is itself sticky, with the official gradient cap. */
+  .stickyHeader_07S1Yg { --sticky-bg: var(--app-primary-background); position: sticky;
+    z-index: 2; top: 0; align-items: stretch; padding-top: 14px; padding-bottom: 12px;
+    background-image: linear-gradient(to bottom, var(--sticky-bg) calc(100% - 12px), transparent 100%),
+      linear-gradient(to bottom, var(--app-secondary-background) calc(100% - 12px), transparent 100%); }
+  .stickyHeader_07S1Yg .userMessage_07S1Yg { cursor: pointer; overflow-y: auto; max-height: 40vh; }
   .userMessage_07S1Yg { white-space: pre-wrap; word-break: break-word;
     border: 1px solid var(--app-input-border); border-radius: var(--corner-radius-medium);
     background-color: var(--app-input-background); display: block; max-width: none;
@@ -97,7 +103,7 @@
     box.innerHTML = "";
     function promptRow(text, tall) {
       const row = document.createElement("div");
-      row.className = "message_07S1Yg userMessageContainer_07S1Yg";
+      row.className = "message_07S1Yg userMessageContainer_07S1Yg stickyHeader_07S1Yg";
       row.setAttribute("data-transcript-message", "");
       const inner = document.createElement("div");
       inner.className = "userMessageContainer_07S1Yg";

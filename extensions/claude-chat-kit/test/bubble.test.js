@@ -157,9 +157,10 @@ function transcript(opts) {
   box.scrollHeight = 600;
   body.appendChild(box);
 
-  const user = new Elem('div', 'message_abc userMessageContainer_abc');
+  // The real view puts all three classes on every prompt row: the row itself
+  // carries `stickyHeader_` (position:sticky while its reply scrolls past).
+  const user = new Elem('div', 'message_abc userMessageContainer_abc stickyHeader_abc');
   user.setAttribute('data-transcript-message', '1');
-  if (o.sticky) user.className += ' stickyHeader_abc';
   const inner = new Elem('div', 'userMessageContainer_abc');
   const actions = new Elem('div', 'container_abc');
   const trigger = new Elem('button', 'actionButton_abc');
@@ -311,9 +312,11 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
   check('the compaction summary is left alone',
     c5.user.getAttribute('data-ccf-summary') === '0' &&
     c5.user.getAttribute('data-ccf-bubble') === null && !buttonOf(c5, 'copy'));
-  let c6 = transcript({ sticky: true });
-  check('the pinned prompt is left alone',
-    c6.user.getAttribute('data-ccf-bubble') === null && !buttonOf(c6, 'copy'));
+  // Skipping `stickyHeader_` rows left every prompt unstyled in the real view;
+  // the class is on every prompt row, not just a pinned one.
+  let c6 = transcript({});
+  check('a prompt carrying the official stickyHeader class is styled',
+    c6.user.getAttribute('data-ccf-bubble') === '1' && !!buttonOf(c6, 'copy'));
 
   // ---- a prompt without the official trigger still hugs its text ---------
   let c7 = transcript({});

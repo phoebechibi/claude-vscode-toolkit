@@ -3421,9 +3421,9 @@
       // skipped before any query runs.
       var rowClass = String(row.className || "");
       if (rowClass.indexOf("userMessageContainer_") < 0) continue;
-      // The latest prompt is pinned over the transcript while the turn runs;
-      // a footer under a sticky row would ride along with it.
-      if (rowClass.indexOf("stickyHeader_") >= 0) continue;
+      // Every prompt row carries the view's `stickyHeader_` class (the whole
+      // prompt sticks while its reply scrolls past). It is not a pinned
+      // duplicate, so it must be treated like any other prompt.
       // The compaction summary is a `user` line too, but it is not a prompt.
       if (row.getAttribute(SUMMARY_ATTR) !== null) continue;
       var bubbles;
