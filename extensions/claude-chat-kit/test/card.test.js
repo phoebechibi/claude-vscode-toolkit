@@ -55,6 +55,10 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   let { card, header, rows, calls, find } = ctx;
   check('one row per file', rows.length === 3, rows.length + '');
   check('header has only the chevron icon', header.children.filter((c) => c.tagName === 'svg').length === 1);
+  // The card sits on the chat's own surface. A badge fill (#616161 in Dark
+  // Modern) left the deleted count at 1.35:1 and the title at 3.9:1, because
+  // every foreground in the rows is an editor-relative theme token.
+  check('card paints no fill of its own', !card.style.background, card.style.background);
   check('header title is plain text', /^Changed files \(3\)/.test(header.children[1].textContent), header.children[1].textContent);
   check('no status badges left', !/Modified|Written|Deleted/.test(rows.map((r) => r.textContent).join(' ')),
     rows.map((r) => r.textContent).join(' | '));

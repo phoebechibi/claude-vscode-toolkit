@@ -1,3 +1,22 @@
+## [0.12.5] - 2026-11-09
+
+### Fixed
+
+- **The changed-files card is readable in both default themes again.** The
+  card painted its surface with `--app-badge-background`, which is VS Code's
+  `badge.background` — a chip fill (`#616161` in Dark Modern, `#CCCCCC` in
+  Light Modern), not a card surface. Every colour inside the card is an
+  editor-relative theme token, so the fill ate the contrast: in the default
+  dark theme the deleted count fell to 1.35:1, the added count to 2.7:1, the
+  title to 3.9:1 and the Review link to 2.2:1; in the light theme the added
+  count (3.0:1) and the Review link (3.9:1) were below 4.5:1. The
+  changed-files card, the history block and the compaction summary bar now
+  stay on the chat's own surface, so their text keeps the contrast the theme
+  was designed for. The summary bar's hover is a themed background now (the
+  old `brightness()` filter did nothing on a transparent surface).
+
+  Patch generation is `gen64`.
+
 ## [0.12.4] - 2026-11-07
 
 ### Fixed

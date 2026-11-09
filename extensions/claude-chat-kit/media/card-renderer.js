@@ -342,6 +342,10 @@
     // this is a fabricated or half-written fence.
     if (!files.length) return null;
 
+    // The surface stays the chat's own: every colour in the rows (foreground,
+    // gitDecoration, textLink) is calibrated for the editor background, while
+    // --app-badge-background is a chip fill (#616161 in Dark Modern) that
+    // leaves the deleted count at 1.35:1 and the title at 3.9:1.
     var card = el("div", {
       border: "1px solid var(--app-list-border-color,var(--app-input-border,rgba(128,128,128,.28)))",
       borderRadius: "8px",
@@ -349,7 +353,6 @@
       maxWidth: "100%",
       boxSizing: "border-box",
       overflow: "hidden",
-      background: "var(--app-badge-background,transparent)",
     });
     card.dataset[CARD_FLAG] = "1";
 
@@ -1239,12 +1242,13 @@
     }
     var total = boundary.count || rows.length;
 
+    // No badge fill here either: the header and rows use the same
+    // editor-relative theme tokens as the changed-files card.
     var block = el("div", {
       border: "1px solid var(--app-input-border,rgba(128,128,128,.28))",
       borderRadius: "8px",
       margin: "10px 0 6px",
       overflow: "hidden",
-      background: "var(--app-badge-background,transparent)",
     });
     block.setAttribute(HIST_ATTR, "1");
 
@@ -1957,10 +1961,9 @@
       ".ccf-summary-bar{display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:6px;" +
       "cursor:pointer;user-select:none;font-size:11.5px;line-height:1.4;" +
       "color:var(--app-secondary-foreground,inherit);" +
-      "background:var(--app-badge-background,rgba(128,128,128,.1));" +
       "border:1px dashed var(--app-input-border,rgba(128,128,128,.35))}" +
       "[data-ccf-summary='1'] > .ccf-summary-bar{border-style:solid}" +
-      ".ccf-summary-bar:hover{filter:brightness(1.08)}" +
+      ".ccf-summary-bar:hover{background:var(--app-list-hover-background,rgba(128,128,128,.12))}" +
       ".ccf-summary-bar .ccf-chev{flex:0 0 auto;opacity:.65;transition:transform .12s ease}" +
       "[data-ccf-summary='1'] > .ccf-summary-bar .ccf-chev{transform:rotate(90deg)}";
     document.head.appendChild(style);
