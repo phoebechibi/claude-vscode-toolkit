@@ -1,3 +1,23 @@
+## [0.13.5] - 2026-11-10
+
+### Fixed
+
+- **Hovering a prompt no longer nudges the transcript.** The action footer ran
+  in the bubble box's flow, so a fit-content box grew as wide as the footer
+  and the row grew taller by the footer's height; hovering rows while
+  scrolling moved the bubble sideways and the messages below it. The footer is
+  now absolutely positioned under the bubble, taking part in neither the row's
+  height nor the box's width. The pass also leaves the row's official padding
+  alone instead of tightening it.
+
+### Removed
+
+- **The prompt self-check is gone.** The diagnostic report from 0.13.2 (the
+  20-second toast and the `view {...}` line) did its job: it showed the real
+  rows and the missing tags. It is removed along with the toast.
+
+  Patch generation is `gen70`.
+
 ## [0.13.4] - 2026-11-09
 
 ### Changed

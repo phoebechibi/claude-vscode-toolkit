@@ -3199,11 +3199,10 @@
     style.textContent =
       // The view marks every prompt row `stickyHeader_` (`position:sticky`
       // plus a full-width gradient cap). Left in place, the hugging bubble
-      // looked like it floated over the transcript. The row stays in flow, and
-      // the bubble moves to the right of a fit-content box, the way a sent
-      // message reads in a chat.
-      "[data-ccf-bubble][class]{position:static;background-image:none;" +
-      "padding-top:6px;padding-bottom:6px}" +
+      // looked like it floated over the transcript. The row stays in flow with
+      // its official spacing untouched, and the bubble moves to the right of a
+      // fit-content box, the way a sent message reads in a chat.
+      "[data-ccf-bubble][class]{position:static;background-image:none}" +
       // The official sheet has `.stickyMode_x .userMessageContainer_x{display:block;
       // width:100%}` and the same for the bubble. Those are (0,2,0); the extra
       // [class] keeps these rules at the same level, and being appended after the
@@ -3211,14 +3210,18 @@
       // margin-left:auto right-aligns a fit-content box in a block row (the
       // official `.stickyMode_x .userMessageContainer_x{display:block}` makes
       // the row block, not flex) and in a flex one alike.
-      "[data-ccf-bubble-box][class]{display:flex;flex-direction:column;align-items:flex-end;" +
-      "width:fit-content;max-width:85%;margin-left:auto;align-self:flex-end}" +
+      "[data-ccf-bubble-box][class]{position:relative;display:flex;flex-direction:column;" +
+      "align-items:flex-end;width:fit-content;max-width:85%;margin-left:auto;" +
+      "align-self:flex-end}" +
       "[data-ccf-bubble-box][class] > [class*='userMessage_']{display:inline-block;width:auto;" +
       "max-width:100%;box-sizing:border-box;padding:10px 14px;border:0;" +
       "border-radius:14px;cursor:text}" +
-      "[data-ccf-bubble] [data-ccf-msg-actions]{position:static;order:1;display:flex;" +
-      "align-items:center;justify-content:flex-end;gap:2px;align-self:stretch;" +
-      "height:20px;margin-top:3px;opacity:0;pointer-events:none;" +
+      // Out of flow on purpose: the footer must not take part in the row's
+      // height or the box's width while the transcript scrolls, or hovering a
+      // row during a scroll nudges the layout around.
+      "[data-ccf-bubble] [data-ccf-msg-actions]{position:absolute;top:100%;right:0;" +
+      "display:flex;align-items:center;justify-content:flex-end;gap:2px;" +
+      "height:20px;margin-top:2px;opacity:0;pointer-events:none;" +
       "transition:opacity .14s ease}" +
       "[data-ccf-bubble-box]:hover [data-ccf-msg-actions]," +
       "[data-ccf-bubble]:focus-within [data-ccf-msg-actions]," +
@@ -3480,70 +3483,6 @@
         if (actions) ensureUserActions(row, actions);
       }
     }
-  }
-
-  // ---- one-shot self-check (diagnostic) ----------------------------------
-  // Reports what the prompt pass can see to the extension's Output channel
-  // (the host logs cc_hist_report as `view {...}`). The line is written once
-  // per page load and names the DOM classes, the tags and the computed
-  // display, so a page where the pass cannot find its rows can be told apart
-  // from a page where the stylesheet lost the cascade. Remove once the
-  // current report is understood.
-  var DIAG = { done: false, tries: 0 };
-  function reportBubbles() {
-    if (DIAG.done || !document || !document.body) return;
-    var rows = messageRows();
-    // The 1.5s interval keeps calling back while the transcript mounts; give
-    // it eight ticks before reporting an empty page.
-    if (!rows.length && DIAG.tries < 8) return;
-    DIAG.done = true;
-    // Run the pass once more right before reading, so a failure of the boot
-    // pass is not mistaken for a selector mismatch.
-    if (rows.length) syncUserBubbles();
-    var userRows = 0;
-    var first = null;
-    for (var i = 0; i < rows.length; i++) {
-      if (String(rows[i].className || "").indexOf("userMessageContainer_") < 0) continue;
-      userRows++;
-      if (!first) first = rows[i];
-    }
-    var info = { why: "bubbles", rows: rows.length, userRows: userRows };
-    if (first) {
-      info.rowClass = String(first.className || "").slice(0, 160);
-      info.rowTag = first.getAttribute("data-ccf-bubble");
-      var bubble = bubbleOf(first);
-      info.bubbleClass = bubble ? String(bubble.className || "").slice(0, 120) : null;
-      var box = bubble ? bubble.parentNode : null;
-      info.boxClass = box ? String(box.className || "").slice(0, 120) : null;
-      info.boxTag = box ? box.getAttribute("data-ccf-bubble-box") : null;
-      info.actions =
-        box && box.querySelectorAll ? box.querySelectorAll("[data-ccf-msg-actions]").length : null;
-      info.style = !!document.getElementById(BUBBLE_STYLE_ID);
-      if (typeof window.getComputedStyle === "function") {
-        if (box) info.boxDisplay = window.getComputedStyle(box).display;
-        if (bubble) info.bubbleDisplay = window.getComputedStyle(bubble).display;
-      }
-    }
-    try {
-      var conn =
-        window.__ccSession && window.__ccSession.connection && window.__ccSession.connection.value;
-      if (conn && typeof conn.sendRequest === "function") {
-        conn.sendRequest({ type: "cc_hist_report", data: info });
-      }
-    } catch (e) {
-      /* diagnostic only */
-    }
-    toast(
-      "Chat Kit diag: rows=" + info.rows + " user=" + info.userRows +
-        " tag=" + info.rowTag + " box=" + info.boxTag + " style=" + info.style +
-        " display=" + info.boxDisplay + "/" + info.bubbleDisplay,
-    );
-    // The shared toast hides after 4s; this one has to stay readable while
-    // the user switches to the chat and reads it.
-    if (typeof clearTimeout === "function" && REWIND.timer) clearTimeout(REWIND.timer);
-    REWIND.timer = setTimeout(function () {
-      if (REWIND.toast) REWIND.toast.style.display = "none";
-    }, 20000);
   }
 
   // ---- find in conversation ----------------------------------------------
@@ -4270,7 +4209,6 @@
       if (TIMES.cache) annotateToolTimes();
       syncSummaryRows();
       syncUserBubbles();
-      if (!DIAG.done && ++DIAG.tries > 1) reportBubbles();
       syncChannel();
       // React can drop the block while re-rendering the transcript.
       if (HIST.data && !document.querySelector("[" + HIST_ATTR + "]")) mountHistory();

@@ -252,7 +252,7 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
   // !important; dropping it puts the actions back above the bubble.
   const bubbleCss = (ctx.head.children.find((c) => c.id === 'ccf-bubble-style') || {}).textContent || '';
   check('the bubble rules outrank the official sticky-mode rule',
-    bubbleCss.includes("[data-ccf-bubble-box][class]{display:flex") &&
+    bubbleCss.includes("[data-ccf-bubble-box][class]{position:relative;display:flex") &&
     bubbleCss.includes("[data-ccf-bubble-box][class] > [class*='userMessage_']{display:inline-block"),
     bubbleCss.slice(0, 90));
   // The official row is position:sticky with a full-width gradient; a hugging
@@ -261,9 +261,14 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
     bubbleCss.includes('[data-ccf-bubble][class]{position:static'),
     bubbleCss.slice(0, 90));
   check('the bubble is anchored to the right edge',
-    bubbleCss.includes('[data-ccf-bubble-box][class]{display:flex;flex-direction:column;align-items:flex-end') &&
+    bubbleCss.includes('[data-ccf-bubble-box][class]{position:relative;display:flex;flex-direction:column;align-items:flex-end') &&
     bubbleCss.includes('margin-left:auto'),
     bubbleCss.slice(0, 120));
+  // In flow, the footer changed the row's height and the box's width, which
+  // made the transcript shift while hovering rows during a scroll.
+  check('the footer stays out of the layout',
+    bubbleCss.includes('[data-ccf-bubble] [data-ccf-msg-actions]{position:absolute;top:100%'),
+    bubbleCss.slice(0, 220));
 
   // ---- syncing again does not duplicate them -----------------------------
   ctx.window.__ccfBubbles.sync();
