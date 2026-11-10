@@ -229,27 +229,32 @@ const MARK_CSS = `
 .cc-mark-warn{color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow,#e1c08d))!important}
 .cc-mark-run{color:var(--vscode-progressBar-background,var(--app-accent-color,#3b82f6))!important;animation:cc-mark-spin 1s linear infinite}
 @keyframes cc-mark-spin{to{transform:rotate(360deg)}}
-[class*="timelineMessage_"][data-cc-tool]:hover:before,
-[class*="timelineMessage_"][data-cc-tool]:focus-within:before{
+/* The gutter chevron belongs to the tool row the host has no icon for. The
+   two host fold rows (the "Explored N" group header, the N-tool-call focus
+   row) draw their own chevron, and it is the one that knows the open state:
+   chevron-right collapsed, chevron-down expanded. Drawing ours on top of it
+   put two arrows on the row on hover, so those rows are excluded here and
+   keep only the host chevron. A square box keeps the glyph centred on the
+   mark's line, and keeps the open-state rotation in place: a bare text box
+   slid off the gutter when rotated. */
+[class*="timelineMessage_"][data-cc-tool]:not([data-testid="focus-fold-row"]):not([class*="collapsibleToolCallsHeader_"]):hover:before,
+[class*="timelineMessage_"][data-cc-tool]:not([data-testid="focus-fold-row"]):not([class*="collapsibleToolCallsHeader_"]):focus-within:before{
   content:"\u203A";
   position:absolute;
   color:var(--app-primary-foreground,var(--vscode-foreground));
-  font-size:12px;line-height:1;
-  left:9px;
+  font-size:12px;
+  line-height:12px;
+  width:12px;height:12px;
+  text-align:center;
+  left:6px;
   top:var(--cc-mark-top,calc(var(--message-padding-top,8px) + 3px));
 }
 /* The tool row's own fold (data-ccf-tool, set by the card layer): once the
    body is open the gutter chevron turns to point down. */
-[class*="timelineMessage_"][data-cc-tool]:has([data-ccf-tool="1"]):hover:before,
-[class*="timelineMessage_"][data-cc-tool]:has([data-ccf-tool="1"]):focus-within:before{
+[class*="timelineMessage_"][data-cc-tool]:not([data-testid="focus-fold-row"]):not([class*="collapsibleToolCallsHeader_"]):has([data-ccf-tool="1"]):hover:before,
+[class*="timelineMessage_"][data-cc-tool]:not([data-testid="focus-fold-row"]):not([class*="collapsibleToolCallsHeader_"]):has([data-ccf-tool="1"]):focus-within:before{
   transform:rotate(90deg);
 }
-/* The host's fold rows (the "Explored N" group header, the N-tool-call focus
-   row) draw their own chevron, and it is the one that knows the open state:
-   chevron-right when collapsed, chevron-down when expanded. It used to be
-   hidden to avoid a second arrow, which left the gutter glyph static. The
-   gutter keeps the family mark at rest and hides it on hover instead; the
-   host chevron is the affordance and the state. */
 [class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
 [class*="timelineMessage_"][data-cc-tool]:focus-within .cc-mark,
 [class*="timelineMessage_"][data-cc-row]:hover .cc-mark,

@@ -22,8 +22,12 @@ const check = (n, c, x) => {
 // has no icon for, borrows the gutter glyph and turns it.
 check('the host fold chevron is not hidden',
   !/svg:not\(\.cc-mark\)\{display:none!important\}/.test(code));
+check('the gutter chevron is not drawn over the host fold rows',
+  code.includes(
+    ':not([data-testid="focus-fold-row"]):not([class*="collapsibleToolCallsHeader_"]):hover:before',
+  ));
 check('the gutter chevron turns on an open tool row',
-  /\[data-cc-tool\]:has\(\[data-ccf-tool="1"\]\):hover:before/.test(code));
+  code.includes(':has([data-ccf-tool="1"]):hover:before'));
 
 // ---- DOM -------------------------------------------------------------------
 const order = []; // "r" per rect read, "w" per --cc-mark-top write

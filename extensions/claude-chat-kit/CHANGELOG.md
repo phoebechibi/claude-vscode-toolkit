@@ -1,3 +1,19 @@
+## [0.13.10] - 2026-11-10
+
+### Fixed
+
+- **One arrow per fold row.** Restoring the host chevron in 0.13.9 left the
+  "Explored N" group header and the N-tool-call focus row with two arrows on
+  hover: the host's state chevron at the right and the gutter chevron at the
+  left. The gutter chevron is now scoped to plain tool rows — the ones the
+  host draws no icon for — so those fold rows show only their own chevron.
+- **The open tool row's chevron stays on the gutter line.** The rotated glyph
+  was a bare text box, so turning it moved it off the line the family mark
+  sits on. It now uses a 12px square box centred where the mark sits, so the
+  collapsed and expanded arrows are aligned.
+
+  Patch generation is `gen75`.
+
 ## [0.13.9] - 2026-11-10
 
 ### Fixed
