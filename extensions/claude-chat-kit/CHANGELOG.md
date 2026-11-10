@@ -1,3 +1,18 @@
+## [0.13.9] - 2026-11-10
+
+### Fixed
+
+- **The fold arrows change with the fold again.** The host draws its own
+  chevron on the "Explored N" group header and the N-tool-call focus row, and
+  swaps it for a chevron-down when the fold opens. The mark layer used to hide
+  that chevron and draw a static `›` in the gutter on hover, so the arrow
+  looked the same whether the group was open or closed. The host chevron is
+  visible again and the gutter keeps only the family mark at rest; the tool
+  row's own fold, which the host has no icon for, now turns its gutter chevron
+  down while the body is open.
+
+  Patch generation is `gen74`.
+
 ## [0.13.8] - 2026-11-10
 
 ### Fixed

@@ -16,6 +16,15 @@ const check = (n, c, x) => {
   if (!c) fails++;
 };
 
+// The host draws its own chevron on both fold-row variants and swaps it with
+// the open state (right when collapsed, down when expanded). The mark layer
+// must leave that chevron alone; only the tool row's own fold, which the host
+// has no icon for, borrows the gutter glyph and turns it.
+check('the host fold chevron is not hidden',
+  !/svg:not\(\.cc-mark\)\{display:none!important\}/.test(code));
+check('the gutter chevron turns on an open tool row',
+  /\[data-cc-tool\]:has\(\[data-ccf-tool="1"\]\):hover:before/.test(code));
+
 // ---- DOM -------------------------------------------------------------------
 const order = []; // "r" per rect read, "w" per --cc-mark-top write
 let rects = 0;

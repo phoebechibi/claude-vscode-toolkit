@@ -238,18 +238,19 @@ const MARK_CSS = `
   left:9px;
   top:var(--cc-mark-top,calc(var(--message-padding-top,8px) + 3px));
 }
-
-[class*="timelineMessage_"][data-testid="focus-fold-row"]:hover:before,
-[class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within:before,
-[class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:hover:before,
-[class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:focus-within:before{
-  content:"\u203A";
-  position:absolute;
-  color:var(--app-primary-foreground,var(--vscode-foreground));
-  font-size:12px;line-height:1;
-  left:9px;
-  top:var(--cc-mark-top,calc(var(--message-padding-top,8px) + 3px));
-}[class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
+/* The tool row's own fold (data-ccf-tool, set by the card layer): once the
+   body is open the gutter chevron turns to point down. */
+[class*="timelineMessage_"][data-cc-tool]:has([data-ccf-tool="1"]):hover:before,
+[class*="timelineMessage_"][data-cc-tool]:has([data-ccf-tool="1"]):focus-within:before{
+  transform:rotate(90deg);
+}
+/* The host's fold rows (the "Explored N" group header, the N-tool-call focus
+   row) draw their own chevron, and it is the one that knows the open state:
+   chevron-right when collapsed, chevron-down when expanded. It used to be
+   hidden to avoid a second arrow, which left the gutter glyph static. The
+   gutter keeps the family mark at rest and hides it on hover instead; the
+   host chevron is the affordance and the state. */
+[class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
 [class*="timelineMessage_"][data-cc-tool]:focus-within .cc-mark,
 [class*="timelineMessage_"][data-cc-row]:hover .cc-mark,
 [class*="timelineMessage_"][data-cc-row]:focus-within .cc-mark,
@@ -257,8 +258,6 @@ const MARK_CSS = `
 [class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within .cc-mark,
 [class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:hover .cc-mark,
 [class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:focus-within .cc-mark{display:none}
-[data-testid="focus-fold-row"] > svg:not(.cc-mark),
-[class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){display:none!important}
 `;
 
 const STYLE_ID = "cc-chat-polish-style";
