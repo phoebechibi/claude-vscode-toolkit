@@ -22,6 +22,8 @@ const check = (n, c, x) => {
 // has no icon for, borrows the gutter glyph and turns it.
 check('the host fold chevron is not hidden',
   !/svg:not\(\.cc-mark\)\{display:none!important\}/.test(code));
+check('the host fold chevron takes the gutter slot',
+  code.includes('[class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){\n  position:absolute;'));
 check('the gutter chevron is not drawn over the host fold rows',
   code.includes(
     ':not([data-testid="focus-fold-row"]):not([class*="collapsibleToolCallsHeader_"]):hover:before',

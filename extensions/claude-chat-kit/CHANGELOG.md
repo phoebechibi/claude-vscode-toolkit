@@ -1,3 +1,21 @@
+## [0.13.11] - 2026-11-10
+
+### Fixed
+
+- **The fold rows keep their gutter arrow, and it follows the fold.** The
+  previous build moved the host chevron to the right and left the gutter with
+  no glyph on hover. The host chevron now takes the gutter slot where the
+  family mark sits: the mark shows at rest, the host's icon replaces it on
+  hover or focus, and the host swaps that icon with the open state (right when
+  collapsed, down when expanded). One arrow per row, in the column it has
+  always been in, and always pointing the right way.
+- **The gutter glyph no longer inherits the status dot's fill.** The chevron
+  box has a size now, and the official success/failure dot colour rules
+  outrank the reset — without clearing it, a green or red square would have
+  painted behind the glyph.
+
+  Patch generation is `gen76`.
+
 ## [0.13.10] - 2026-11-10
 
 ### Fixed

@@ -248,6 +248,11 @@ const MARK_CSS = `
   text-align:center;
   left:6px;
   top:var(--cc-mark-top,calc(var(--message-padding-top,8px) + 3px));
+  /* The official status dot is painted by these same rows' ::before rules,
+     and its colour rule outranks the reset above; the glyph's box must not
+     inherit the dot's green/red fill now that it has a size. */
+  background-color:transparent!important;
+  border-radius:0;
 }
 /* The tool row's own fold (data-ccf-tool, set by the card layer): once the
    body is open the gutter chevron turns to point down. */
@@ -263,6 +268,25 @@ const MARK_CSS = `
 [class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within .cc-mark,
 [class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:hover .cc-mark,
 [class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:focus-within .cc-mark{display:none}
+/* The host's fold rows already draw the state chevron and swap the icon when
+   the fold opens. That icon moves into the gutter slot and takes the family
+   mark's place on hover: the row keeps one arrow, in the same column as the
+   mark, and the arrow is always right (the host owns the state). */
+[data-testid="focus-fold-row"] > svg:not(.cc-mark),
+[class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){
+  position:absolute;
+  left:6px;
+  top:var(--cc-mark-top,calc(var(--message-padding-top,8px) + 4px));
+  width:13px;height:13px;
+  margin:0;
+  opacity:0;
+}
+[data-testid="focus-fold-row"]:hover > svg:not(.cc-mark),
+[data-testid="focus-fold-row"]:focus-within > svg:not(.cc-mark),
+[class*="collapsibleToolCallsHeader_"]:hover > svg:not(.cc-mark),
+[class*="collapsibleToolCallsHeader_"]:focus-within > svg:not(.cc-mark){
+  opacity:1;
+}
 `;
 
 const STYLE_ID = "cc-chat-polish-style";
