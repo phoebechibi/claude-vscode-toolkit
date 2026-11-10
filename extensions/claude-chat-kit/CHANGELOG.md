@@ -1,3 +1,19 @@
+## [0.13.12] - 2026-11-10
+
+### Fixed
+
+- **A thinking row keeps its glyph on hover.** Hovering a "Thought for …" row
+  hid the brain mark, but that row's arrow lives next to its label, not in the
+  gutter, so the slot just went blank. The glyph now stays; the host's own
+  chevron still turns with the block.
+- **The failed fold row's error glyph lines up with the rest of the gutter.**
+  The host sizes the icons inside its fold rows with an svg rule that sets
+  `margin-left:.2em`; the mark rule outranked its height but not that margin,
+  so the absolutely positioned box drifted ~3px right and the red circle-x sat
+  off the column every other mark uses. The mark now resets its margin.
+
+  Patch generation is `gen77`.
+
 ## [0.13.11] - 2026-11-10
 
 ### Fixed

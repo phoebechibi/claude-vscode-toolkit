@@ -223,6 +223,12 @@ const MARK_CSS = `
   left:6px;
   top:calc(var(--message-padding-top,8px) + 4px);
   width:13px;height:13px;
+  /* The host fold rows size their own icon with an svg rule that sets
+     height:1em and margin-left:.2em. The height is outranked here, but a
+     margin nobody resets shifts the absolutely positioned box right by
+     .2em — the failed fold row's error glyph sat ~3px off the rest of the
+     gutter. */
+  margin:0;
   color:var(--app-secondary-foreground,var(--vscode-descriptionForeground,#8b949e));
 }
 .cc-mark-err{color:var(--app-error-foreground,var(--vscode-errorForeground,#c74e39))!important}
@@ -260,10 +266,12 @@ const MARK_CSS = `
 [class*="timelineMessage_"][data-cc-tool]:not([data-testid="focus-fold-row"]):not([class*="collapsibleToolCallsHeader_"]):has([data-ccf-tool="1"]):focus-within:before{
   transform:rotate(90deg);
 }
+/* Only the rows whose arrow lives in this column drop their mark. A thinking
+   row keeps its glyph on hover: the host already draws the state chevron next
+   to "Thought for …", and the gutter had no arrow of its own to put in the
+   mark's place, so hiding it just blanked the rail. */
 [class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
 [class*="timelineMessage_"][data-cc-tool]:focus-within .cc-mark,
-[class*="timelineMessage_"][data-cc-row]:hover .cc-mark,
-[class*="timelineMessage_"][data-cc-row]:focus-within .cc-mark,
 [class*="timelineMessage_"][data-testid="focus-fold-row"]:hover .cc-mark,
 [class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within .cc-mark,
 [class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:hover .cc-mark,

@@ -30,6 +30,16 @@ check('the gutter chevron is not drawn over the host fold rows',
   ));
 check('the gutter chevron turns on an open tool row',
   code.includes(':has([data-ccf-tool="1"]):hover:before'));
+// A thinking row has no gutter arrow to swap in; hiding the glyph on hover
+// just left an empty slot.
+check('hovering a thinking row keeps its glyph',
+  !code.includes('[data-cc-row]:hover .cc-mark') &&
+  !code.includes('[data-cc-row]:focus-within .cc-mark'));
+// The host fold rows size their own icon with `svg{height:1em;margin-left:.2em}`.
+// The height loses to the mark rule's specificity, the margin did not: the
+// failed fold row's error glyph sat ~3px right of every other mark.
+check('the gutter mark resets the host fold-row svg margin',
+  /\[class\*="timelineMessage_"\] \.cc-mark\{[^}]*margin:0/.test(code));
 
 // ---- DOM -------------------------------------------------------------------
 const order = []; // "r" per rect read, "w" per --cc-mark-top write
