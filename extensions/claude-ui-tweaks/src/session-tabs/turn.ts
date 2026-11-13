@@ -5,9 +5,16 @@
  * what the session is doing: an assistant entry whose `stop_reason` is missing
  * or `"tool_use"` means the turn has not finished (text still streaming, or a
  * tool call awaiting its result), while `"end_turn"` / `"stop_sequence"` /
- * `"max_tokens"` means it has. A trailing user entry means the turn is over —
- * including the interrupt case, where the interrupt arrives as a user message
- * and the assistant entry before it still carries `tool_use`.
+ * `"max_tokens"` means it has.
+ *
+ * A trailing user entry leaves the turn open: a prompt starts a turn and a
+ * tool result continues one, and in both cases the assistant's reply is still
+ * coming. The CLI writes the user entry the moment the prompt is sent, so
+ * during a long first-token wait the last line of a generating conversation is
+ * a prompt — reading that as "finished" made the running session look idle.
+ * The one user entry that ends a turn is the CLI's own interrupt marker,
+ * `[Request interrupted by user…]`, written when the user stops it. An
+ * interrupted or abandoned turn still ages out through `OPEN_TURN_MS`.
  *
  * Pure string work so the node suite can exercise it; `projects.ts` feeds it
  * the tail of the file.
@@ -15,7 +22,10 @@
 
 const CLOSED = new Set(["end_turn", "stop_sequence", "max_tokens"]);
 
-/** `true` when the last message is an assistant entry whose turn is unfinished. */
+/** The CLI's marker for a turn the user stopped; it arrives as a user entry. */
+const INTERRUPT = "[request interrupted by user";
+
+/** `true` when the last message leaves a turn unfinished. */
 export function isTurnOpen(tailText: string): boolean {
   let open = false;
   for (const line of tailText.split("\n")) {
@@ -31,9 +41,8 @@ export function isTurnOpen(tailText: string): boolean {
     } catch {
       continue;
     }
-    // Any user entry (prompt or tool result) ends the previous assistant turn.
     if (obj.type === "user") {
-      open = false;
+      open = !isInterrupt(obj);
       continue;
     }
     if (obj.type !== "assistant") continue;
@@ -41,4 +50,22 @@ export function isTurnOpen(tailText: string): boolean {
     open = typeof stop !== "string" || !CLOSED.has(stop);
   }
   return open;
+}
+
+/** True when this user entry is the CLI's interrupt marker, not a prompt. */
+function isInterrupt(obj: Record<string, unknown>): boolean {
+  const content = (obj.message as { content?: unknown } | undefined)?.content;
+  if (typeof content === "string") return isInterruptText(content);
+  if (!Array.isArray(content)) return false;
+  return content.some(
+    (block) =>
+      block !== null &&
+      typeof block === "object" &&
+      typeof (block as { text?: unknown }).text === "string" &&
+      isInterruptText((block as { text: string }).text),
+  );
+}
+
+function isInterruptText(text: string): boolean {
+  return text.trimStart().toLowerCase().startsWith(INTERRUPT);
 }

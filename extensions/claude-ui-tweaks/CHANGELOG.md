@@ -5,6 +5,20 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2] - 2026-11-14
+
+### Fixed
+
+- The cap closed the tab of a session that was still generating, while the
+  conversation waited for the model's first output. During that wait the
+  transcript's last entry is the user's own prompt — or a tool result — and
+  the open-turn check read any trailing user entry as "the turn is over", so
+  only the 45-second write window kept a running session safe. A trailing
+  user entry now leaves the turn open, bounded by the same ten-minute age
+  limit as an unfinished assistant turn; the one user entry that still ends
+  a turn is the CLI's own interrupt marker,
+  `[Request interrupted by user…]`.
+
 ## [0.8.1] - 2026-11-04
 
 ### Added
