@@ -1269,24 +1269,26 @@
   // ---------- skills ----------
 
   /**
-   * A skill (or MCP server) the Computer Use page owns.
+   * A skill (or MCP server) a settings page owns.
    *
    * It is still listed because it is part of what the session loads; what it
-   * does not get is a switch. The page decides both the MCP server and the
-   * skill together — one toggle here would let them drift apart, and the page
-   * also has to install the driver before either can work.
+   * does not get is a switch. Computer Use decides the MCP server, the skill
+   * and the grants together; Browser Use decides the skill and the app. One
+   * toggle here would let those sets drift apart.
    */
   function renderManagedSkillCard(s) {
+    var browser = s.managed === "browser-use";
     var card = el("div", "card readonly");
     card.appendChild(avatar(SKILL_ICON, true));
 
     var body = el("div", "body");
     var titleRow = el("div", "title-row");
     titleRow.appendChild(el("span", "name", s.name));
-    var chip = el("span", "chip builtin", "Computer Use");
-    chip.title =
-      "Installed and switched by the Computer Use settings page, together " +
-      "with its MCP server and the macOS grants.";
+    var chip = el("span", "chip builtin", browser ? "Browser Use" : "Computer Use");
+    chip.title = browser
+      ? "Installed by ego lite and switched by the Browser Use settings page."
+      : "Installed and switched by the Computer Use settings page, together " +
+        "with its MCP server and the macOS grants.";
     titleRow.appendChild(chip);
     body.appendChild(titleRow);
     body.appendChild(el("div", "desc clamp", s.description || "(no description)"));
@@ -1297,7 +1299,7 @@
   }
 
   function renderSkillCard(s) {
-    if (s.managed === "computer-use") {
+    if (s.managed === "computer-use" || s.managed === "browser-use") {
       return renderManagedSkillCard(s);
     }
     var card = el("div", "card");
@@ -4334,10 +4336,10 @@
     // read-only card. Taking them out of the normal buckets keeps the origin
     // labels honest: "global" would suggest this tab owns them.
     var managedS = shownS.filter(function (s) {
-      return s.managed === "computer-use";
+      return s.managed === "computer-use" || s.managed === "browser-use";
     });
     shownS = shownS.filter(function (s) {
-      return s.managed !== "computer-use";
+      return s.managed !== "computer-use" && s.managed !== "browser-use";
     });
     if (!shownS.length && !managedS.length) {
       list.appendChild(el("div", "empty", "No skills match."));
@@ -4433,27 +4435,41 @@
     // The Computer Use bucket sits last, like the plugin buckets: it belongs
     // to neither settings scope, and the page that owns it is one click away.
     if (managedS.length) {
-      var cuRow = el("div", "group-head");
-      cuRow.appendChild(
-        el("span", "group-label", "Computer Use " + managedS.length),
-      );
-      cuRow.appendChild(el("span", "group-grow"));
-      if (!firstBucket) {
-        firstBucket = true;
-        cuRow.appendChild(
-          groupButton(
-            "reload",
-            "Refresh",
-            function () {
-              post({ type: "reload" });
-            },
-            "Re-read the list from disk",
-          ),
+      // Split by owner so the group label names the page whose switch applies;
+      // both are read-only here for the same reason.
+      var owners = [
+        { id: "computer-use", label: "Computer Use" },
+        { id: "browser-use", label: "Browser Use" },
+      ];
+      owners.forEach(function (owner) {
+        var items = managedS.filter(function (s) {
+          return s.managed === owner.id;
+        });
+        if (!items.length) {
+          return;
+        }
+        var ownerRow = el("div", "group-head");
+        ownerRow.appendChild(
+          el("span", "group-label", owner.label + " " + items.length),
         );
-      }
-      list.appendChild(cuRow);
-      managedS.forEach(function (s) {
-        list.appendChild(renderManagedSkillCard(s));
+        ownerRow.appendChild(el("span", "group-grow"));
+        if (!firstBucket) {
+          firstBucket = true;
+          ownerRow.appendChild(
+            groupButton(
+              "reload",
+              "Refresh",
+              function () {
+                post({ type: "reload" });
+              },
+              "Re-read the list from disk",
+            ),
+          );
+        }
+        list.appendChild(ownerRow);
+        items.forEach(function (s) {
+          list.appendChild(renderManagedSkillCard(s));
+        });
       });
     }
 

@@ -114,9 +114,9 @@ export interface ScopedSkill {
   /** Enabled plugin that ships this skill; undefined for user/project skills. */
   plugin?: string;
   /**
-   * Set when another surface owns this skill's switches ("computer-use").
-   * The Skills tab still lists it — it is what the session loads — but renders
-   * it read-only and points at the page that owns it.
+   * Set when another surface owns this skill's switches ("computer-use" or
+   * "browser-use"). The Skills tab still lists it — it is what the session
+   * loads — but renders it read-only and points at the page that owns it.
    */
   managed?: string;
   /**

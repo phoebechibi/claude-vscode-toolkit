@@ -120,8 +120,21 @@ import {
   findCuaDriver,
   privacyPaneUrl,
   readCuaState,
+  updateCuaSkill,
   type CuaState,
 } from "./computer-use";
+import {
+  EGO_DOCS_URL,
+  EGO_MANAGED_BY,
+  EGO_REPO_URL,
+  EGO_SKILL_NAME,
+  checkEgoCli,
+  findEgoApp,
+  findEgoCli,
+  readEgoState,
+  setEgoSkillEnabled,
+  type EgoState,
+} from "./browser-use";
 import {
   AgentTranscriptReader,
   buildAgentTranscript,
@@ -880,6 +893,9 @@ class ConfigEditor {
         if (s.installScope === "user" && s.name === CUA_SKILL_NAME) {
           s.managed = CUA_MANAGED_BY;
         }
+        if (s.installScope === "user" && s.name === EGO_SKILL_NAME) {
+          s.managed = EGO_MANAGED_BY;
+        }
       }
       payload.skills = skills;
       counts.agents = this.countAgents(cwd, scope);
@@ -1173,6 +1189,12 @@ class ConfigEditor {
             fail("That skill is managed by the Computer Use settings page.");
             return;
           }
+          // ego-browser's switch lives on the Browser Use page, which also
+          // knows whether the app and the CLI are present.
+          if (name === EGO_SKILL_NAME) {
+            fail("That skill is managed by the Browser Use settings page.");
+            return;
+          }
           // Write to the scope the user is editing — the selected tab, never
           // the skill's install directory. That distinction is what made the
           // Project toggle apply globally before.
@@ -1188,6 +1210,10 @@ class ConfigEditor {
             fail("That skill is managed by the Computer Use settings page.");
             return;
           }
+          if (name === EGO_SKILL_NAME) {
+            fail("That skill is managed by the Browser Use settings page.");
+            return;
+          }
           // Remove this scope's override so the skill reverts to inherited.
           clearSkillOverride(cwd, this.scope, name);
           this.log(`cleared skill override ${name} (${this.scope})`);
@@ -1199,6 +1225,10 @@ class ConfigEditor {
           const name = String(msg.name || "");
           if (name === CUA_SKILL_NAME) {
             fail("That skill is managed by the Computer Use settings page.");
+            return;
+          }
+          if (name === EGO_SKILL_NAME) {
+            fail("That skill is managed by the Browser Use settings page.");
             return;
           }
           const { entries } = enumerateSkills(cwd);
@@ -2839,7 +2869,7 @@ class ComputerUseEditor {
     const webview = this.panel.webview;
     const base = vscode.Uri.joinPath(this.context.extensionUri, "media");
     const cssUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(base, "computer-use.css"),
+      vscode.Uri.joinPath(base, "settings.css"),
     );
     const jsUri = webview.asWebviewUri(
       vscode.Uri.joinPath(base, "computer-use.js"),
@@ -2886,6 +2916,7 @@ class ComputerUseEditor {
       enabled: state.mcp.present && state.mcp.enabled,
       present: state.mcp.present,
       skillLinked: state.skillLinked,
+      skillLinks: state.skillLinks,
       busy: this.busy,
       flash: this.flash,
     });
@@ -2996,6 +3027,254 @@ class ComputerUseEditor {
           await vscode.env.openExternal(vscode.Uri.parse(CUA_DOCS_URL));
           break;
 
+        case "updateSkill": {
+          this.busy = "skill";
+          void this.pushState();
+          try {
+            this.setFlash(await updateCuaSkill(), "ok");
+          } catch (e) {
+            this.setFlash((e as Error).message, "error");
+          } finally {
+            this.busy = null;
+            void this.pushState();
+          }
+          break;
+        }
+
+        default:
+          break;
+      }
+    } catch (e) {
+      this.setFlash((e as Error).message, "error");
+    }
+  }
+}
+
+/**
+ * The Browser Use settings page.
+ *
+ * A sibling of the Computer Use page with the same shape — install, configure,
+ * one switch — but a different subject: ego lite is a browser the agent drives
+ * from a script, and it has no MCP server and no OS grant to report. The three
+ * facts it does have are the app on disk, the `ego-browser` CLI and the skill
+ * Claude Code loads.
+ *
+ * The switch writes a `skillOverrides` entry in user settings rather than
+ * touching the symlink the app owns: the link is shared with every other agent
+ * on the machine and is recreated by the app anyway, while the override is
+ * what this session's agent actually obeys.
+ */
+class BrowserUseEditor {
+  private static current: BrowserUseEditor | null = null;
+
+  private busy: string | null = null;
+  private flash: { text: string; tone: "ok" | "error" } | null = null;
+  private disposed = false;
+  private flashTimer: NodeJS.Timeout | null = null;
+
+  static open(context: vscode.ExtensionContext): void {
+    const existing = BrowserUseEditor.current;
+    if (existing) {
+      existing.panel.reveal();
+      void existing.pushState();
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      "claudeBrowserUse",
+      "Claude Browser Use",
+      vscode.ViewColumn.Active,
+      { enableScripts: true, retainContextWhenHidden: true },
+    );
+    const editor = new BrowserUseEditor(context, panel);
+    BrowserUseEditor.current = editor;
+    void editor.pushState();
+  }
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly panel: vscode.WebviewPanel,
+  ) {
+    this.panel.webview.html = this.renderShell();
+    this.panel.webview.onDidReceiveMessage((msg) => void this.handle(msg));
+    this.panel.onDidDispose(() => {
+      this.disposed = true;
+      if (this.flashTimer) {
+        clearTimeout(this.flashTimer);
+      }
+      if (BrowserUseEditor.current === this) {
+        BrowserUseEditor.current = null;
+      }
+    });
+  }
+
+  private renderShell(): string {
+    const nonce = nonceOf();
+    const webview = this.panel.webview;
+    const base = vscode.Uri.joinPath(this.context.extensionUri, "media");
+    const cssUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(base, "settings.css"),
+    );
+    const jsUri = webview.asWebviewUri(
+      vscode.Uri.joinPath(base, "browser-use.js"),
+    );
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';" />
+<link rel="stylesheet" href="${cssUri}" />
+<title>Browser Use</title>
+</head>
+<body>
+  <div id="app" class="page"><div class="empty">Loading…</div></div>
+  <script nonce="${nonce}" src="${jsUri}"></script>
+</body>
+</html>`;
+  }
+
+  private workspaceCwd(): string {
+    return (
+      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ??
+      process.env.HOME ??
+      "/"
+    );
+  }
+
+  private async pushState(): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    let state: EgoState;
+    try {
+      state = await readEgoState();
+    } catch (e) {
+      void this.panel.webview.postMessage({
+        type: "stateError",
+        message: (e as Error).message,
+      });
+      return;
+    }
+    if (this.disposed) {
+      return;
+    }
+    void this.panel.webview.postMessage({
+      type: "state",
+      platform: state.platform,
+      app: state.app,
+      cli: state.cli,
+      running: state.running,
+      skill: state.skill,
+      sharedSkillRoot: state.sharedSkillRoot,
+      busy: this.busy,
+      flash: this.flash,
+    });
+  }
+
+  private setFlash(text: string, tone: "ok" | "error"): void {
+    this.flash = { text, tone };
+    this.pushState();
+    if (this.flashTimer) {
+      clearTimeout(this.flashTimer);
+    }
+    this.flashTimer = setTimeout(() => {
+      this.flash = null;
+      void this.pushState();
+    }, 8000);
+  }
+
+  private async handle(msg: any): Promise<void> {
+    if (!msg || typeof msg !== "object") {
+      return;
+    }
+    try {
+      switch (msg.type) {
+        case "ready":
+        case "refresh":
+          void this.pushState();
+          break;
+
+        case "setEnabled": {
+          const enabled = msg.enabled === true;
+          this.busy = enabled ? "enable" : "disable";
+          void this.pushState();
+          try {
+            this.setFlash(
+              setEgoSkillEnabled(this.workspaceCwd(), enabled),
+              "ok",
+            );
+          } catch (e) {
+            this.setFlash((e as Error).message, "error");
+          } finally {
+            this.busy = null;
+            void this.pushState();
+          }
+          break;
+        }
+
+        case "openApp": {
+          const app = findEgoApp();
+          if (!app) {
+            this.setFlash("ego lite is not installed yet.", "error");
+            break;
+          }
+          await vscode.env.openExternal(vscode.Uri.file(app));
+          break;
+        }
+
+        case "checkCli": {
+          this.busy = "check";
+          void this.pushState();
+          try {
+            this.setFlash(await checkEgoCli(), "ok");
+          } catch (e) {
+            this.setFlash((e as Error).message, "error");
+          } finally {
+            this.busy = null;
+            void this.pushState();
+          }
+          break;
+        }
+
+        case "upgradeCli": {
+          const bin = findEgoCli();
+          if (!bin) {
+            this.setFlash("ego-browser is not on PATH.", "error");
+            break;
+          }
+          const terminal = vscode.window.createTerminal({
+            name: "ego lite upgrade",
+          });
+          terminal.show();
+          terminal.sendText(`'${bin.replace(/'/g, `'\\''`)}' upgrade`, true);
+          this.setFlash(
+            "Upgrade started in a terminal. Press Refresh when it finishes.",
+            "ok",
+          );
+          break;
+        }
+
+        case "openDocs":
+          await vscode.env.openExternal(vscode.Uri.parse(EGO_DOCS_URL));
+          break;
+
+        case "openRepo":
+          await vscode.env.openExternal(vscode.Uri.parse(EGO_REPO_URL));
+          break;
+
+        case "openSkillDir": {
+          const dir = String(msg.path || "");
+          if (!dir) {
+            break;
+          }
+          await vscode.commands.executeCommand(
+            "revealFileInOS",
+            vscode.Uri.file(dir),
+          );
+          break;
+        }
+
         default:
           break;
       }
@@ -3102,6 +3381,10 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
         ComputerUseEditor.open(this.context);
         return;
       }
+      if (msg.mode === "browser-use") {
+        BrowserUseEditor.open(this.context);
+        return;
+      }
       ConfigEditor.open(this.context, configModeOf(msg.mode));
     });
   }
@@ -3154,6 +3437,10 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
       <button class="item" data-mode="computer-use">
         <span class="item-title">Computer Use</span>
         <span class="item-desc">Let an agent drive macOS apps in the background with Cua Driver</span>
+      </button>
+      <button class="item" data-mode="browser-use">
+        <span class="item-title">Browser Use</span>
+        <span class="item-desc">Let an agent browse in ego lite, with your own logins and tabs</span>
       </button>
     </div>
     <p class="hint">Closing the editor leaves this launcher here.</p>

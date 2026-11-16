@@ -550,6 +550,14 @@ pretends one stands for another:
   "off" misleadingly. (The MCP tab's per-server switch keeps its per-project
   semantics.) A failed skill download is reported and does not undo the MCP
   write.
+- **Skill pack** — the card's headline is the driver's own
+  `cua-driver skills status`: one row per agent it detected (Claude Code,
+  Codex, Cursor and the rest), folded into an **Agent links** list, with the
+  linked/missing counts on the row. `skills update` has its own button and runs
+  without touching the MCP server, so a stale guide can be refreshed while the
+  server keeps working. When the command fails, the card falls back to the one
+  directory this panel can read for itself and says the report is missing —
+  it never turns "unknown" into "missing".
 
 Claude Code reads MCP configuration when a session starts, so the tools appear
 in a new conversation. The composer button that would surface Computer Use
@@ -561,6 +569,45 @@ a **Computer Use** group at the end of the list. Both cards are read-only and
 carry no switch — the page decides the server, the skill and the grants
 together, and the host refuses a toggle or delete aimed at either name even
 when it comes from a stale webview.
+
+## Browser Use page
+
+A settings page for [ego lite](https://github.com/citrolabs/ego-lite), a desktop
+browser the agent drives from a script. It deliberately has one fewer card than
+Computer Use, because the subject has one fewer thing to wire: there is no MCP
+server and no OS grant. The three facts it reports are:
+
+- **App** — `ego lite.app` at `/Applications`, falling back to
+  `~/Applications`. The version comes from the bundle's `Info.plist`, so it is
+  read without launching anything. The **Browser** row says whether the app's
+  main process is up, because the CLI can install and upgrade with the app
+  closed while no script can reach a page.
+- **CLI** — `ego-browser`, looked up in `~/.local/bin` first and then on
+  `PATH`. That first path matters: the app's onboarding puts the command there,
+  and a VS Code launched from the Dock often does not inherit it. The version is
+  the first line of `ego-browser --version` (which the CLI writes to stderr).
+  **Check** runs the embedded Node runtime and asks it to print a line, which is
+  the one check that proves both halves answer; **Upgrade** hands
+  `ego-browser upgrade` to a terminal.
+- **Skill** — `~/.claude/skills/ego-browser`, which the app symlinks to its own
+  bundled copy (through `~/.local/share/ego/ego-skills`, itself a link into the
+  versioned framework directory). The page resolves the link, reports a broken
+  one as broken rather than missing, and says when the skills directory is
+  shared with other agents — on a machine whose `~/.claude/skills` is a symlink
+  to `~/.agents/skills`, the link is not Claude-only.
+
+The **Enable Browser Use** switch writes `skillOverrides["ego-browser"]` in user
+settings, not the link. Removing the link would take the skill away from every
+other agent that reads the shared directory, and the app recreates it on its
+next launch; the override is what Claude Code actually obeys and outranks the
+app's own upgrade. Turning it off writes `"off"`; turning it on clears the
+entry, restoring the normal default.
+
+The skill is listed read-only under a **Browser Use** group in the Skills tab,
+and the host refuses a toggle or delete aimed at its name even from a stale
+webview — the same rule as Computer Use. Nothing on the page downloads or
+executes anything silently: the only shell-outs are the card's own **Check**,
+and the **Upgrade** it hands to a terminal.
 
 ## Settings
 

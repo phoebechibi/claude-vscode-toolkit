@@ -6,11 +6,11 @@
  *   wiring       the `cua-computer-use` MCP server and the agent skill pack
  *
  * host -> webview : { type: "state", platform, installed, permissions,
- *                     enabled, present, skillLinked, busy, flash }
+ *                     enabled, present, skillLinked, skillLinks, busy, flash }
  *                   { type: "stateError", message }
  * webview -> host : { type: "ready" | "refresh" | "setEnabled" |
  *                     "installDriver" | "grantPermissions" |
- *                     "openPrivacySettings" | "openDocs" }
+ *                     "openPrivacySettings" | "openDocs" | "updateSkill" }
  */
 (function () {
   "use strict";
@@ -28,7 +28,8 @@
     enabled: false,
     present: false,
     skillLinked: false,
-    busy: null, // "enable" | "disable"
+    skillLinks: null, // [{ agent, state, path }] | null
+    busy: null, // "enable" | "disable" | "skill"
     flash: null, // { text, tone: "ok" | "error" }
   };
 
@@ -57,6 +58,7 @@
       state.enabled = !!msg.enabled;
       state.present = !!msg.present;
       state.skillLinked = !!msg.skillLinked;
+      state.skillLinks = Array.isArray(msg.skillLinks) ? msg.skillLinks : null;
       state.busy = msg.busy || null;
       state.flash = msg.flash || null;
       render();
@@ -121,6 +123,7 @@
     if (opts && opts.title) {
       b.title = opts.title;
     }
+    b.disabled = !!(opts && opts.disabled);
     b.addEventListener("click", onClick);
     return b;
   }
@@ -168,6 +171,9 @@
         + "for the MCP server to start.";
     } else if (busy) {
       desc = state.busy === "enable" ? "Enabling…" : "Disabling…";
+    } else if (!state.skillLinked) {
+      desc += " The skill pack link is missing; Update pack below restores it "
+        + "without touching the MCP server.";
     } else if (state.enabled && !state.present) {
       desc = "The toggle is on but no user-level server definition was found.";
     }
@@ -265,6 +271,120 @@
     return group;
   }
 
+  /** The driver's own link report, one line per agent it detected.
+   *
+   * The pack is linked into every agent's skills directory, not just Claude
+   * Code's, so a single "Installed" pill hid drift in the others. Rows come
+   * from `cua-driver skills status`; when that read failed the fallback is the
+   * one link this panel can see for itself, clearly marked as such. */
+  function skillSection() {
+    var group = el("section", "card group");
+    var links = state.skillLinks;
+    var linked = 0;
+    var missing = 0;
+    if (links) {
+      for (var i = 0; i < links.length; i++) {
+        if (links[i].state === "linked") {
+          linked++;
+        } else if (links[i].state === "missing") {
+          missing++;
+        }
+      }
+    }
+    var actions = el("div", "row-actions");
+    if (links) {
+      actions.appendChild(
+        pill(
+          linked + " linked",
+          linked ? "ok" : "off",
+          null,
+          "Agents whose skills directory holds the driver's link",
+        ),
+      );
+      if (missing) {
+        actions.appendChild(
+          pill(
+            missing + " missing",
+            "warn",
+            function () {
+              post({ type: "updateSkill" });
+            },
+            "Click to refresh the pack, which re-creates the links",
+          ),
+        );
+      }
+    } else {
+      actions.appendChild(
+        pill(
+          state.skillLinked ? "Linked" : "Missing",
+          state.skillLinked ? "ok" : "off",
+        ),
+      );
+    }
+    actions.appendChild(
+      button(
+        "Update pack",
+        function () {
+          post({ type: "updateSkill" });
+        },
+        {
+          disabled: state.busy === "skill",
+          title: "Runs \"cua-driver skills update\" — refreshes the guide the " +
+            "agent reads",
+        },
+      ),
+    );
+    group.appendChild(
+      row(
+        "Skill pack",
+        "Teaches the agent the driver's own workflow: snapshot, act on an "
+          + "element token, verify from fresh state. The same pack is linked "
+          + "into every agent the driver finds, not only Claude Code.",
+        actions,
+      ),
+    );
+    if (!links) {
+      group.appendChild(
+        row(
+          "Claude Code",
+          "The driver did not answer a link report; this is the directory "
+            + "Claude Code reads.",
+          pill(
+            state.skillLinked ? "Linked" : "Missing",
+            state.skillLinked ? "ok" : "off",
+          ),
+        ),
+      );
+      return group;
+    }
+    // Folded by default: the per-agent list is the answer to "why is this
+    // scattered?", not the headline. `absent` rows stay in the list so a
+    // future agent directory is not silently missing from the count.
+    var details = el("details", "links");
+    details.appendChild(el("summary", null, "Agent links"));
+    for (var j = 0; j < links.length; j++) {
+      var l = links[j];
+      var control =
+        l.state === "linked"
+          ? pill("Linked", "ok", null, l.path)
+          : l.state === "missing"
+            ? pill("Missing", "warn", function () {
+                post({ type: "updateSkill" });
+              }, "Click to refresh the pack, which re-creates the link")
+            : pill("Absent", "off", null, l.path);
+      details.appendChild(
+        row(
+          l.agent,
+          l.path || "Agent directory not present",
+          control,
+          l.state === "absent" ? "muted-row" : "",
+        ),
+      );
+    }
+    group.appendChild(details);
+    return group;
+  }
+
   function driverSection() {
     var group = el("section", "card group");
     var installed = state.installed;
@@ -308,23 +428,6 @@
             + "which holds its own Accessibility and Screen Recording grants.",
         right,
         "path-row",
-      ),
-    );
-    group.appendChild(
-      row(
-        "Skill pack",
-        "Teaches the agent the driver's own workflow: snapshot, act on an "
-          + "element token, verify from fresh state.",
-        pill(
-          state.skillLinked ? "Installed" : "Not installed",
-          state.skillLinked ? "ok" : "off",
-          state.skillLinked ? null : function () {
-            post({ type: "setEnabled", enabled: true });
-          },
-          state.skillLinked
-            ? ""
-            : "Prefers a skill pack from the driver's releases",
-        ),
       ),
     );
     return group;
@@ -383,6 +486,7 @@
     app.appendChild(enableSection());
     app.appendChild(permissionsSection());
     app.appendChild(driverSection());
+    app.appendChild(skillSection());
     app.appendChild(footer());
     window.scrollTo(0, scroll);
   }

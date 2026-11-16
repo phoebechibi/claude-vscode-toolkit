@@ -76,8 +76,25 @@ export interface CuaState {
   mcp: { present: boolean; enabled: boolean };
   /** Whether Claude Code's skills directory has the driver's skill pack. */
   skillLinked: boolean;
+  /**
+   * The driver's own view of its skill pack links, one entry per detected
+   * agent. `null` when the driver could not be asked — an old build without
+   * `skills status`, or the read timed out. The page shows the links the
+   * driver reports rather than guessing from one directory, because the same
+   * pack is linked into Codex, Cursor and the rest.
+   */
+  skillLinks: CuaSkillLink[] | null;
   /** macOS is the only platform with TCC grants to show. */
   platform: NodeJS.Platform;
+}
+
+/** One agent the driver has (or could have) linked its skill pack into. */
+export interface CuaSkillLink {
+  agent: string;
+  /** `linked`, `missing`, or `absent` when the agent's skills dir does not exist. */
+  state: "linked" | "missing" | "absent";
+  /** Where the driver puts the link, or why it cannot. */
+  path: string;
 }
 
 function isExecutable(p: string): boolean {
@@ -191,6 +208,45 @@ async function permissionsOf(bin: string): Promise<CuaPermissions> {
   }
 }
 
+/**
+ * The skill pack links, as `cua-driver skills status` reports them.
+ *
+ * The command has no `--json`, so its tables are parsed: a line is
+ * `<Agent> — ✅ linked: <path>` or `<Agent> — agent dir not present (<path>)`.
+ * Anything unrecognised is skipped rather than shown as a broken link — a
+ * future format change should cost the detail section, not produce false red
+ * rows.
+ */
+async function skillLinksOf(bin: string): Promise<CuaSkillLink[] | null> {
+  let out: string;
+  try {
+    out = await run(bin, ["skills", "status"], 20_000);
+  } catch {
+    return null;
+  }
+  const links: CuaSkillLink[] = [];
+  for (const raw of out.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || /^Agent links/i.test(line) || /^Local skill pack/i.test(line)) {
+      continue;
+    }
+    const absent = /^(.+?)\s+—\s+agent dir not present\s*(?:\((.+)\))?$/i.exec(line);
+    if (absent) {
+      links.push({ agent: absent[1].trim(), state: "absent", path: absent[2] ?? "" });
+      continue;
+    }
+    const linked = /^(.+?)\s+—\s+.*?(?:linked|missing)[^:]*:\s*(.+)$/i.exec(line);
+    if (linked) {
+      links.push({
+        agent: linked[1].trim(),
+        state: /missing/i.test(line) ? "missing" : "linked",
+        path: linked[2].trim(),
+      });
+    }
+  }
+  return links.length ? links : null;
+}
+
 /** The MCP entry Claude Code loads, looked up in the user tier only: this
  *  panel writes one definition and must not fight a project's own copy. */
 function mcpState(cwd: string): { present: boolean; enabled: boolean } {
@@ -217,18 +273,21 @@ export async function readCuaState(cwd: string): Promise<CuaState> {
       },
       mcp,
       skillLinked,
+      skillLinks: null,
       platform: process.platform,
     };
   }
-  const [version, permissions] = await Promise.all([
+  const [version, permissions, skillLinks] = await Promise.all([
     versionOf(bin).catch(() => ""),
     permissionsOf(bin),
+    skillLinksOf(bin),
   ]);
   return {
     installed: version ? { path: bin, version } : null,
     permissions,
     mcp,
     skillLinked,
+    skillLinks,
     platform: process.platform,
   };
 }
@@ -274,6 +333,20 @@ export async function enableCua(cwd: string): Promise<string> {
       (e as Error).message
     );
   }
+}
+
+/**
+ * Refresh the skill pack in place, for the case where the MCP half is already
+ * wired and only the guide the agent reads has gone stale. Kept separate from
+ * enable so a failed download cannot unregister a working server.
+ */
+export async function updateCuaSkill(): Promise<string> {
+  const bin = findCuaDriver();
+  if (!bin) {
+    throw new Error("Cua Driver is not installed yet.");
+  }
+  await run(bin, ["skills", "update"], 120_000);
+  return "Skill pack updated — new sessions read the refreshed guide.";
 }
 
 /** Remove the server definition outright. A project-scoped disable would look

@@ -4,6 +4,36 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.36.0] - 2026-11-16
+
+### Added
+
+- **A Browser Use page for ego lite.** The Customize launcher gains a card that
+  opens a settings page for [ego lite](https://github.com/citrolabs/ego-lite),
+  the desktop browser an agent drives through `ego-browser`. It reports the app
+  and its bundle version, the CLI's path and version (with a health check that
+  proves the embedded Node runtime answers), and the skill Claude Code loads,
+  including whether that skill directory is shared with other agents. The
+  switch writes Claude Code's own `skillOverrides` entry rather than the app's
+  symlink, which every other agent on the machine also reads and which the app
+  recreates on launch.
+
+### Changed
+
+- **The Computer Use page reports the driver's whole skill pack.** The single
+  "Installed" pill became the driver's own `cua-driver skills status`: linked
+  and missing counts on the row, one row per agent it detected folded into an
+  **Agent links** list, and an **Update pack** button that refreshes the guide
+  without touching the MCP server. When the driver cannot answer, the card
+  falls back to the one directory this panel can read and says the report is
+  missing.
+- **`ego-browser` joins the skills the Customize pages own.** The Skills tab
+  lists it read-only under a **Browser Use** group, and the host refuses a
+  toggle, clear or delete aimed at that name from any webview, exactly as it
+  already did for `cua-driver`.
+- The settings stylesheet is shared by both pages (`media/settings.css`,
+  formerly `computer-use.css`).
+
 ## [0.35.4] - 2026-11-09
 
 ### Fixed

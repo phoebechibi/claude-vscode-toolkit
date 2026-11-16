@@ -19,7 +19,7 @@ Two activity-bar entries, both under **Claude Cockpit**:
 | View | What it is |
 |---|---|
 | **Context** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
-| **Customize** | A launcher for the configuration editor (Subagents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use page. They open in their own editor tabs, not in the sidebar, and nothing opens by itself. The Plugins card carries a count badge when installed plugins have a newer marketplace version |
+| **Customize** | A launcher for the configuration editor (Subagents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use / Browser Use pages. They open in their own editor tabs, not in the sidebar, and nothing opens by itself. The Plugins card carries a count badge when installed plugins have a newer marketplace version |
 
 The Context view follows the active Claude Code tab, so switching tabs switches
 the data.
@@ -164,13 +164,32 @@ driver and granting permissions both hand a command to a terminal (the
 installer prints its own progress; the grant command waits for you in System
 Settings) — nothing is downloaded or granted silently. The page also opens the
 matching System Settings pane and reports the installed version and path. Its
-MCP server and skill are listed read-only under a **Computer Use** group in the
-MCP and Skills tabs, without a switch, so those tabs never offer a second,
-conflicting toggle.
+**Skill pack** card reports the links the driver itself finds, one per agent it
+detects (Claude Code, Codex, Cursor and the rest), folded into an **Agent
+links** list, and can refresh the pack in place without touching the MCP
+server. Its MCP server and skill are listed read-only under a **Computer Use**
+group in the MCP and Skills tabs, without a switch, so those tabs never offer a
+second, conflicting toggle.
+
+The **Browser Use** page is the same shape for
+[ego lite](https://github.com/citrolabs/ego-lite), a desktop browser an agent
+drives through the `ego-browser` command with the logins and tabs you already
+have. It reports three independent things: the app on disk (path and bundle
+version), the `ego-browser` CLI (path and the version its embedded runtime
+prints), and the `ego-browser` skill Claude Code loads. The switch writes
+Claude Code's own `skillOverrides` entry rather than touching the app's
+symlink: that link is shared with every other agent on the machine and the app
+recreates it on launch, so removing it would be both wider than Claude Code and
+undone by the next upgrade. The page says when the skills directory is shared,
+opens the app, and runs the CLI's health check and upgrade in a terminal;
+nothing is downloaded or granted silently. Its skill is listed read-only under a
+**Browser Use** group in the Skills tab, without a switch. There is no MCP
+server and no OS permission to report, and the page says so by omission rather
+than inventing a second switch.
 
 | Entry | Command |
 |---|---|
-| Customize (activity bar) | Launcher: Subagents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use opens the driver settings page |
+| Customize (activity bar) | Launcher: Subagents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use and Browser Use open their settings pages |
 | Palette only | `Claude Cockpit: Edit Subagents` |
 | Palette only | `Claude Cockpit: Edit Skills` |
 | Palette only | `Claude Cockpit: Edit MCP Servers` |
