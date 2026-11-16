@@ -111,18 +111,28 @@ import type {
 } from "./types";
 import {
   CUA_DOCS_URL,
-  CUA_INSTALL_COMMAND,
-  CUA_MANAGED_BY,
-  CUA_SERVER_NAME,
-  CUA_SKILL_NAME,
-  disableCua,
-  enableCua,
-  findCuaDriver,
   privacyPaneUrl,
-  readCuaState,
   updateCuaSkill,
-  type CuaState,
 } from "./computer-use";
+import {
+  COMPUTER_USE_MANAGED_MCP_SERVERS,
+  COMPUTER_USE_MANAGED_SKILLS,
+  COMPUTER_USE_MANAGED_BY,
+  DEFAULT_PROVIDER,
+  deactivateProvider,
+  describeActivationPlan,
+  docsUrlFor,
+  installCommandFor,
+  isProviderId,
+  permissionGuideFor,
+  planActivation,
+  applyActivation,
+  providerLabel,
+  readComputerUseState,
+  skillCommandFor,
+  type ComputerUseProviderId,
+  type ComputerUseState,
+} from "./computer-use-provider";
 import {
   EGO_DOCS_URL,
   EGO_MANAGED_BY,
@@ -890,8 +900,8 @@ class ConfigEditor {
       // tab shows it read-only instead of offering a second, conflicting
       // switch. Only the user tier can own it: the page installs it there.
       for (const s of skills) {
-        if (s.installScope === "user" && s.name === CUA_SKILL_NAME) {
-          s.managed = CUA_MANAGED_BY;
+        if (s.installScope === "user" && COMPUTER_USE_MANAGED_SKILLS.has(s.name)) {
+          s.managed = COMPUTER_USE_MANAGED_BY;
         }
         if (s.installScope === "user" && s.name === EGO_SKILL_NAME) {
           s.managed = EGO_MANAGED_BY;
@@ -918,8 +928,9 @@ class ConfigEditor {
         const tools = toolInventory.get(mcpToolServerKey(m.cliName));
         const entry: McpEntry =
           tools && tools.length ? { ...m, toolNames: tools } : m;
-        return entry.scope === "user" && entry.name === CUA_SERVER_NAME
-          ? { ...entry, managed: CUA_MANAGED_BY }
+        return entry.scope === "user" &&
+          COMPUTER_USE_MANAGED_MCP_SERVERS.has(entry.name)
+          ? { ...entry, managed: COMPUTER_USE_MANAGED_BY }
           : entry;
       });
       payload.mcpErrors = mcpListing.errors;
@@ -1185,7 +1196,7 @@ class ConfigEditor {
           // The page installs this skill together with the driver and the MCP
           // server; a stray override from a stale webview would leave the
           // three disagreeing.
-          if (name === CUA_SKILL_NAME) {
+          if (COMPUTER_USE_MANAGED_SKILLS.has(name)) {
             fail("That skill is managed by the Computer Use settings page.");
             return;
           }
@@ -1206,7 +1217,7 @@ class ConfigEditor {
 
         case "clearSkill": {
           const name = String(msg.name || "");
-          if (name === CUA_SKILL_NAME) {
+          if (COMPUTER_USE_MANAGED_SKILLS.has(name)) {
             fail("That skill is managed by the Computer Use settings page.");
             return;
           }
@@ -1223,7 +1234,7 @@ class ConfigEditor {
 
         case "deleteSkill": {
           const name = String(msg.name || "");
-          if (name === CUA_SKILL_NAME) {
+          if (COMPUTER_USE_MANAGED_SKILLS.has(name)) {
             fail("That skill is managed by the Computer Use settings page.");
             return;
           }
@@ -1344,7 +1355,7 @@ class ConfigEditor {
             fail("Unknown MCP scope.");
             return;
           }
-          if (name === CUA_SERVER_NAME && scope === "user") {
+          if (COMPUTER_USE_MANAGED_MCP_SERVERS.has(name) && scope === "user") {
             fail("That server is managed by the Computer Use settings page.");
             return;
           }
@@ -1396,7 +1407,7 @@ class ConfigEditor {
             fail("Unknown MCP scope.");
             return;
           }
-          if (name === CUA_SERVER_NAME && scope === "user") {
+          if (COMPUTER_USE_MANAGED_MCP_SERVERS.has(name) && scope === "user") {
             fail("That server is managed by the Computer Use settings page.");
             return;
           }
@@ -2801,25 +2812,30 @@ class PluginEditor {
 /**
  * The Computer Use settings page.
  *
- * It is a settings surface, not a data panel: three independent facts about
- * Cua Driver (is it installed, does it hold the two macOS grants, is it wired
- * into Claude Code) and the actions that change them. Everything the page
- * reports comes from the driver itself — the version from `--version`, the
- * grants from `permissions status --json` through its daemon — so the page
- * can never disagree with the tool the agent will actually call.
+ * A settings surface, not a data panel: one provider drives the desktop at a
+ * time, and each provider reports three independent facts about itself —
+ * whether its program is installed, whether it holds the macOS grants, and
+ * whether it is wired into Claude Code. Every answer comes from the tool
+ * itself (`--version`, `status`, `doctor --json`, the MCP entry, the skill
+ * override), so the page can never disagree with what the agent will call.
  *
- * Actions that need a terminal (the installer, which is a network download and
- * prints its own progress, and `permissions grant`, which waits for the user
- * to flip switches in System Settings) are handed to one. Nothing is executed
- * silently in the extension host, and no grant is ever toggled by this code.
+ * The selection is a page-local view; the switch is the real change. Switching
+ * shows one modal that names every file it touches, cleans up the other active
+ * providers, and never uninstalls anything. Actions that wait on the user or
+ * download something (installers, permission guides, the skill installer) are
+ * handed to a terminal; nothing runs silently here.
  */
 class ComputerUseEditor {
   private static current: ComputerUseEditor | null = null;
 
+  private selected: ComputerUseProviderId = DEFAULT_PROVIDER;
+  private pendingAgentDesktopSkill = false;
   private busy: string | null = null;
   private flash: { text: string; tone: "ok" | "error" } | null = null;
   private disposed = false;
   private flashTimer: NodeJS.Timeout | null = null;
+  /** Discards a state read whose selection was superseded mid-flight. */
+  private stateSeq = 0;
 
   static open(context: vscode.ExtensionContext): void {
     const existing = ComputerUseEditor.current;
@@ -2895,28 +2911,39 @@ class ComputerUseEditor {
     if (this.disposed) {
       return;
     }
-    let state: CuaState;
+    const seq = ++this.stateSeq;
+    const selected = this.selected;
+    let state: ComputerUseState;
     try {
-      state = await readCuaState(this.workspaceCwd());
+      state = await readComputerUseState(this.workspaceCwd(), selected);
     } catch (e) {
+      if (seq !== this.stateSeq) {
+        return;
+      }
       void this.panel.webview.postMessage({
         type: "stateError",
         message: (e as Error).message,
       });
       return;
     }
-    if (this.disposed) {
+    if (this.disposed || seq !== this.stateSeq) {
       return;
+    }
+    // The installer runs in a terminal the extension cannot watch; the first
+    // read that sees the files is the one that clears the notice. Presence is
+    // the right stop signal, not the Claude Code link: an install aimed at
+    // another agent still means this installer finished.
+    const agentInstalled = state.summaries["agent-desktop"].skill?.present;
+    if (agentInstalled) {
+      this.pendingAgentDesktopSkill = false;
     }
     void this.panel.webview.postMessage({
       type: "state",
       platform: state.platform,
-      installed: state.installed,
-      permissions: state.permissions,
-      enabled: state.mcp.present && state.mcp.enabled,
-      present: state.mcp.present,
-      skillLinked: state.skillLinked,
-      skillLinks: state.skillLinks,
+      selected: state.selected,
+      summaries: state.summaries,
+      detail: state.detail,
+      pending: { agentDesktopSkill: this.pendingAgentDesktopSkill },
       busy: this.busy,
       flash: this.flash,
     });
@@ -2934,6 +2961,145 @@ class ComputerUseEditor {
     }, 8000);
   }
 
+  private runInTerminal(title: string, command: string): void {
+    const terminal = vscode.window.createTerminal({ name: title });
+    terminal.show();
+    terminal.sendText(command, true);
+  }
+
+  /** Turn a provider on: one modal when anything else changes, then apply. */
+  private async activate(rawId: unknown): Promise<void> {
+    if (!isProviderId(rawId) || this.busy) {
+      return;
+    }
+    const id = rawId;
+    // Lock before the read: a second click while the modal is open would
+    // otherwise plan against the same stale state and stack dialogs.
+    this.busy = "activate";
+    this.selected = id;
+    void this.pushState();
+    try {
+      const cwd = this.workspaceCwd();
+      // A shallow read: the plan needs wiring, not a daemon's full status, and
+      // the modal should not wait on Cua's slow `skills status`.
+      const state = await readComputerUseState(cwd, id, { detail: false });
+      const plan = planActivation(state.summaries, id);
+      if (plan.blockedReason) {
+        this.setFlash(plan.blockedReason, "error");
+        return;
+      }
+      const needsConfirm = plan.cleanup.length > 0 || plan.runSkillInstall;
+      if (needsConfirm) {
+        const title =
+          plan.cleanup.length > 0
+            ? `Switch Computer Use to ${plan.targetLabel}?`
+            : `Enable ${plan.targetLabel}?`;
+        const confirmLabel = plan.runSkillInstall
+          ? plan.cleanup.length
+            ? "Switch and install"
+            : "Install and enable"
+          : plan.cleanup.length
+            ? "Switch"
+            : "Enable";
+        const approval = await vscode.window.showWarningMessage(
+          title,
+          { modal: true, detail: describeActivationPlan(plan) },
+          confirmLabel,
+        );
+        if (approval !== confirmLabel) {
+          return;
+        }
+      }
+      const result = await applyActivation(cwd, plan);
+      if (result.terminal) {
+        this.runInTerminal(result.terminal.title, result.terminal.command);
+        this.pendingAgentDesktopSkill = true;
+      }
+      this.setFlash(result.message, "ok");
+    } catch (e) {
+      this.setFlash((e as Error).message, "error");
+    } finally {
+      this.busy = null;
+      void this.pushState();
+    }
+  }
+
+  private deactivate(rawId: unknown): void {
+    if (!isProviderId(rawId) || this.busy) {
+      return;
+    }
+    this.busy = "deactivate";
+    void this.pushState();
+    try {
+      this.setFlash(deactivateProvider(this.workspaceCwd(), rawId), "ok");
+    } catch (e) {
+      this.setFlash((e as Error).message, "error");
+    } finally {
+      this.busy = null;
+      void this.pushState();
+    }
+  }
+
+  /** Run a provider's skill installer in a terminal, after one confirmation. */
+  private async installSkill(rawId: unknown): Promise<void> {
+    if (!isProviderId(rawId) || this.busy) {
+      return;
+    }
+    const skill = skillCommandFor(rawId);
+    if (!skill) {
+      this.setFlash("Cua's skill pack installs with the driver, not here.", "error");
+      return;
+    }
+    const approval = await vscode.window.showWarningMessage(
+      `Install the ${rawId} skill?`,
+      {
+        modal: true,
+        detail:
+          "Runs this in a terminal — a network download that may ask which " +
+          `agents to install into:\n${skill.command}`,
+      },
+      "Install",
+    );
+    if (approval !== "Install") {
+      return;
+    }
+    this.runInTerminal(`Install ${rawId} skill`, skill.command);
+    if (rawId === "agent-desktop") {
+      this.pendingAgentDesktopSkill = true;
+    }
+    this.setFlash(
+      skill.resolved
+        ? "Installer started in a terminal. Press Refresh when it finishes."
+        : "Installer started; npx was not visible from this app, so the terminal's own PATH is used.",
+      skill.resolved ? "ok" : "error",
+    );
+  }
+
+  /** Install a provider's program. Only Cua has a scripted installer; the npm
+   *  packages are one command, still shown and run in a terminal. */
+  private async installProvider(rawId: unknown): Promise<void> {
+    if (!isProviderId(rawId) || this.busy) {
+      return;
+    }
+    const command = installCommandFor(rawId);
+    const approval = await vscode.window.showWarningMessage(
+      `Install ${providerLabel(rawId)}?`,
+      {
+        modal: true,
+        detail: `Runs this in a terminal:\n${command}\n\nNothing is started automatically afterwards; come back and switch it on when the installer finishes.`,
+      },
+      "Install",
+    );
+    if (approval !== "Install") {
+      return;
+    }
+    this.runInTerminal(`Install ${providerLabel(rawId)}`, command);
+    this.setFlash(
+      "Installer started in a terminal. Press Refresh when it finishes.",
+      "ok",
+    );
+  }
+
   private async handle(msg: any): Promise<void> {
     if (!msg || typeof msg !== "object") {
       return;
@@ -2945,72 +3111,43 @@ class ComputerUseEditor {
           void this.pushState();
           break;
 
-        case "setEnabled": {
-          const enabled = msg.enabled === true;
-          this.busy = enabled ? "enable" : "disable";
-          void this.pushState();
-          try {
-            const text = enabled
-              ? await enableCua(this.workspaceCwd())
-              : disableCua(this.workspaceCwd());
-            this.setFlash(text, "ok");
-          } catch (e) {
-            this.setFlash((e as Error).message, "error");
-          } finally {
-            this.busy = null;
+        case "selectProvider": {
+          if (isProviderId(msg.id)) {
+            this.selected = msg.id;
             void this.pushState();
           }
           break;
         }
 
-        case "installDriver": {
-          const approval = await vscode.window.showWarningMessage(
-            "Install Cua Driver?",
-            {
-              modal: true,
-              detail:
-                "Runs the official installer in a terminal. It downloads " +
-                "CuaDriver.app, and macOS will then ask you to grant it " +
-                "Accessibility and Screen Recording — a driver holding those " +
-                "can operate any app on this Mac.",
-            },
-            "Install",
-          );
-          if (approval !== "Install") {
+        case "activateProvider":
+          await this.activate(msg.id);
+          break;
+
+        case "deactivateProvider":
+          this.deactivate(msg.id);
+          break;
+
+        case "installProvider":
+          await this.installProvider(msg.id);
+          break;
+
+        case "installSkill":
+          await this.installSkill(msg.id);
+          break;
+
+        case "openPermissionGuide": {
+          if (!isProviderId(msg.id)) {
             return;
           }
-          const terminal = vscode.window.createTerminal({
-            name: "Install Cua Driver",
-          });
-          terminal.show();
-          terminal.sendText(CUA_INSTALL_COMMAND, true);
-          this.setFlash(
-            "Installer started in a terminal. Press Refresh when it finishes.",
-            "ok",
-          );
+          const guide = permissionGuideFor(msg.id);
+          this.runInTerminal(guide.title, guide.command);
+          this.setFlash(guide.flash, "ok");
           break;
         }
 
-        case "grantPermissions": {
-          const bin = findCuaDriver();
-          if (!bin) {
-            this.setFlash("Cua Driver is not installed yet.", "error");
-            return;
-          }
-          const terminal = vscode.window.createTerminal({
-            name: "Cua permissions",
-          });
-          terminal.show();
-          // The command keeps running while the user flips the switches; the
-          // panel stays honest by only reporting what the next read says.
-          terminal.sendText(
-            `'${bin.replace(/'/g, `'\\''`)}' permissions grant`,
-            true,
-          );
-          this.setFlash(
-            "Approve Cua Driver in System Settings, then press Refresh.",
-            "ok",
-          );
+        case "openDocs": {
+          const url = isProviderId(msg.id) ? docsUrlFor(msg.id) : CUA_DOCS_URL;
+          await vscode.env.openExternal(vscode.Uri.parse(url));
           break;
         }
 
@@ -3023,11 +3160,11 @@ class ComputerUseEditor {
           break;
         }
 
-        case "openDocs":
-          await vscode.env.openExternal(vscode.Uri.parse(CUA_DOCS_URL));
-          break;
-
         case "updateSkill": {
+          if (msg.id !== undefined && msg.id !== "cua") {
+            this.setFlash("Only Cua's skill pack has an update command.", "error");
+            return;
+          }
           this.busy = "skill";
           void this.pushState();
           try {
@@ -3049,7 +3186,6 @@ class ComputerUseEditor {
     }
   }
 }
-
 /**
  * The Browser Use settings page.
  *
@@ -3436,7 +3572,7 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
       </button>
       <button class="item" data-mode="computer-use">
         <span class="item-title">Computer Use</span>
-        <span class="item-desc">Let an agent drive macOS apps in the background with Cua Driver</span>
+        <span class="item-desc">Choose how an agent drives desktop apps: Agent Desktop, Cua Driver or Open Computer Use</span>
       </button>
       <button class="item" data-mode="browser-use">
         <span class="item-title">Browser Use</span>

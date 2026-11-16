@@ -19,7 +19,7 @@ Two activity-bar entries, both under **Claude Cockpit**:
 | View | What it is |
 |---|---|
 | **Context** | Live context-window usage, turn statistics, context sources, memory files, subagents, workflow runs and background tasks for the session you are talking to |
-| **Customize** | A launcher for the configuration editor (Subagents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use / Browser Use pages. They open in their own editor tabs, not in the sidebar, and nothing opens by itself. The Plugins card carries a count badge when installed plugins have a newer marketplace version |
+| **Customize** | A launcher for the configuration editor (Subagents / Skills / MCP / Hooks / Commands), the plugin editor (Plugins / Marketplace) and the Computer Use (three providers) / Browser Use pages. They open in their own editor tabs, not in the sidebar, and nothing opens by itself. The Plugins card carries a count badge when installed plugins have a newer marketplace version |
 
 The Context view follows the active Claude Code tab, so switching tabs switches
 the data.
@@ -153,25 +153,35 @@ installed plugin that declares `userConfig` also gets a Configuration card at
 the bottom, where its values are edited and saved to the user settings file
 (Claude Code reads plugin options from that tier only).
 
-The **Computer Use** page is a settings surface for
-[Cua Driver](https://cua.ai/docs/cua-driver), the background driver that lets
-an agent drive macOS apps without moving your pointer or stealing focus. One
-switch registers the `cua-computer-use` MCP server in `~/.claude.json` and
-installs the driver's skill pack; the two macOS grants — Accessibility and
-Screen Recording — are reported as the driver's daemon sees them, so the page
-cannot disagree with the tool the agent will actually call. Installing the
-driver and granting permissions both hand a command to a terminal (the
-installer prints its own progress; the grant command waits for you in System
-Settings) — nothing is downloaded or granted silently. The page also opens the
-matching System Settings pane and reports the installed version and path. Its
-**Skill pack** card reports the links the driver itself finds, folded into an
-**Agent links** list, and can refresh the pack in place without touching the
-MCP server. Links are counted as files, not as agents: where
-`~/.claude/skills` is a symlink to `~/.agents/skills` (the layout this repo's
-author uses), Claude Code, Codex, Pi and Cursor share one link, and the row
-names them together instead of pretending there are four. Its MCP server and skill are listed read-only under a **Computer Use**
-group in the MCP and Skills tabs, without a switch, so those tabs never offer a
-second, conflicting toggle.
+The **Computer Use** page is a settings surface for the three providers that
+can drive desktop apps, with exactly **one active at a time** and
+[agent-desktop](https://github.com/vercel-labs/agent-desktop) selected by
+default:
+
+- **Agent Desktop** (Vercel Labs): an accessibility-tree CLI that runs
+  headless by default. It is wired as a **skill plus the CLI** — no MCP server,
+  so its 57 commands cost no context until the skill tells the agent to run
+  one. Its macOS grants belong to the app that launches the CLI (here, VS
+  Code), and the page says so.
+- **Cua Driver**: a background daemon with its own Accessibility identity,
+  wired as the `cua-computer-use` MCP server plus its skill pack. Its **Skill
+  pack** card reports the links the driver itself finds, folded into an **Agent
+  links** list; links are counted as files, not as agents, because where
+  `~/.claude/skills` is a symlink to `~/.agents/skills` Claude Code, Codex, Pi
+  and Cursor share one link.
+- **Open Computer Use**: nine MCP tools plus a JavaScript API, wired as the
+  `open-computer-use` MCP server and its skill.
+
+Every row shows what the provider itself reports (binary path and version,
+grants from `status` or `doctor --json`, the skill on disk and any override
+that would keep it off), and a **Needs attention** note when the wiring is
+half-done. Installers, permission guides and the skill installer are all
+handed to a terminal after one confirmation — nothing is downloaded or granted
+silently. Switching asks once and names every change: the previous provider's
+MCP entry is removed and its skill switched off, but nothing is uninstalled,
+and any provider can be switched back on. All three providers' skills and MCP
+servers are listed read-only under **Computer Use** groups in the Skills and
+MCP tabs, so those tabs never offer a second, conflicting toggle.
 
 The **Browser Use** page is the same shape for
 [ego lite](https://github.com/citrolabs/ego-lite), a desktop browser an agent
@@ -191,7 +201,7 @@ than inventing a second switch.
 
 | Entry | Command |
 |---|---|
-| Customize (activity bar) | Launcher: Subagents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use and Browser Use open their settings pages |
+| Customize (activity bar) | Launcher: Subagents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use (three providers) and Browser Use open their settings pages |
 | Palette only | `Claude Cockpit: Edit Subagents` |
 | Palette only | `Claude Cockpit: Edit Skills` |
 | Palette only | `Claude Cockpit: Edit MCP Servers` |

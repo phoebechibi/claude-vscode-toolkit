@@ -1287,8 +1287,8 @@
     var chip = el("span", "chip builtin", browser ? "Browser Use" : "Computer Use");
     chip.title = browser
       ? "Installed by ego lite and switched by the Browser Use settings page."
-      : "Installed and switched by the Computer Use settings page, together " +
-        "with its MCP server and the macOS grants.";
+      : "Installed or switched by the Computer Use settings page; its switch " +
+        "lives there.";
     titleRow.appendChild(chip);
     body.appendChild(titleRow);
     body.appendChild(el("div", "desc clamp", s.description || "(no description)"));
@@ -1579,8 +1579,7 @@
     if (managed) {
       var mc = el("span", "chip builtin", "Computer Use");
       mc.title =
-        "Registered and switched by the Computer Use settings page, together " +
-        "with the driver's skill pack and the macOS grants.";
+        "Registered and switched by the Computer Use settings page.";
       titleRow.appendChild(mc);
     } else if (m.scope === "plugin") {
       var pc = el("span", "chip builtin", "plugin: " + (m.plugin || "?"));

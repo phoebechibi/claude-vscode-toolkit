@@ -4,6 +4,37 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.0] - 2026-11-17
+
+### Added
+
+- **Computer Use now offers three providers, with agent-desktop as the
+  default.** The page previously managed only Cua Driver. It now shows Agent
+  Desktop ([Vercel Labs](https://github.com/vercel-labs/agent-desktop)), Cua
+  Driver and [Open Computer
+  Use](https://github.com/iFurySt/open-computer-use) side by side, reports each
+  one's binary, version, macOS grants and skill from the tool itself, and
+  switches between them. Agent Desktop is wired as a **skill plus the CLI** and
+  writes no MCP server, so its command surface costs no context until the skill
+  is used; Cua and Open Computer Use keep their user-scope MCP entries.
+
+### Changed
+
+- **Exactly one provider is active at a time.** Switching confirms once, in a
+  modal that names every change: the previous provider's user-scope MCP entry
+  is removed from `~/.claude.json`, its skill override is set to `"off"`, and
+  any needed installer runs in a terminal. Nothing is uninstalled, and the
+  previous provider can be switched back on. A half-wired provider (an MCP with
+  no skill, a skill Claude Code does not load) is reported as *Needs
+  attention* instead of quietly reading as off.
+- **Cua's toggle now owns its skill, too.** Enabling sets the `cua-driver`
+  override on and disabling sets it off, so a switch away from Cua cannot leave
+  its guide loading in the next session.
+- The Skills and MCP tabs mark `cua-driver`, `agent-desktop`,
+  `open-computer-use`, `cua-computer-use` and `open-computer-use` read-only
+  under **Computer Use**; the host refuses edits, toggles and deletes aimed at
+  those names from any webview.
+
 ## [0.36.0] - 2026-11-16
 
 ### Added

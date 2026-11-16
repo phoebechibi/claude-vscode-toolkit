@@ -1,13 +1,17 @@
 import * as fs from "fs";
 import * as path from "path";
 import { execFile } from "child_process";
-import { claudeHomeDir } from "./config";
+import {
+  clearSkillOverride,
+  setSkillOverride,
+} from "./config";
 import {
   deleteMcpServer,
   listMcpServers,
   saveMcpServer,
   setMcpEnabled,
 } from "./mcp-config";
+import { readManagedSkill, type ManagedSkillState } from "./provider-support";
 
 /**
  * Reading and writing the state of Cua Driver — the background computer-use
@@ -74,8 +78,8 @@ export interface CuaState {
   installed: CuaInstall | null;
   permissions: CuaPermissions;
   mcp: { present: boolean; enabled: boolean };
-  /** Whether Claude Code's skills directory has the driver's skill pack. */
-  skillLinked: boolean;
+  /** The skill pack's state on disk plus the override Claude Code obeys. */
+  skill: ManagedSkillState;
   /**
    * The driver's own view of its skill pack links, one entry per detected
    * agent. `null` when the driver could not be asked — an old build without
@@ -301,15 +305,16 @@ function mcpState(cwd: string): { present: boolean; enabled: boolean } {
   return { present: !!entry, enabled: !!entry?.enabled };
 }
 
-export async function readCuaState(cwd: string): Promise<CuaState> {
+export async function readCuaState(
+  cwd: string,
+  opts: { detail?: boolean } = {},
+): Promise<CuaState> {
   const bin = findCuaDriver();
   const mcp = mcpState(cwd);
-  const skillLinked = fs.existsSync(
-    path.join(claudeHomeDir(), "skills", "cua-driver"),
-  );
-  if (!bin) {
+  const skill = readManagedSkill(cwd, CUA_SKILL_NAME);
+  if (!bin || opts.detail === false) {
     return {
-      installed: null,
+      installed: bin ? { path: bin, version: "" } : null,
       permissions: {
         accessibility: null,
         screenRecording: null,
@@ -317,7 +322,7 @@ export async function readCuaState(cwd: string): Promise<CuaState> {
         error: "",
       },
       mcp,
-      skillLinked,
+      skill,
       skillLinks: null,
       platform: process.platform,
     };
@@ -331,18 +336,22 @@ export async function readCuaState(cwd: string): Promise<CuaState> {
     installed: version ? { path: bin, version } : null,
     permissions,
     mcp,
-    skillLinked,
+    skill,
     skillLinks,
     platform: process.platform,
   };
 }
 
 /**
- * Register the server with Claude Code, then install the skill pack.
+ * Register the server with Claude Code, turn the skill's override on, then
+ * install the skill pack.
  *
  * The MCP write is the switch that matters: without it the agent has no
- * `cua-computer-use` tools at all. The skill pack is a behaviour guide layered
- * on top, so a failed download is reported but does not undo the wiring.
+ * `cua-computer-use` tools at all. Clearing the override comes next, because a
+ * leftover `"off"` from a previous provider switch would otherwise suppress
+ * the pack even after it reinstalls. The install itself is last: it is a
+ * network download layered on top, so a failure there is reported but does not
+ * undo the wiring.
  *
  * An existing entry is enabled rather than rewritten: it may point at a
  * wrapper or pass flags this panel does not model, and `/mcp disable` is
@@ -369,6 +378,7 @@ export async function enableCua(cwd: string): Promise<string> {
       null,
     );
   }
+  clearSkillOverride(cwd, "user", CUA_SKILL_NAME);
   try {
     await run(bin, ["skills", "install"], 120_000);
     return "Computer Use enabled — MCP server registered and skill pack installed.";
@@ -394,13 +404,23 @@ export async function updateCuaSkill(): Promise<string> {
   return "Skill pack updated — new sessions read the refreshed guide.";
 }
 
-/** Remove the server definition outright. A project-scoped disable would look
- *  like "off" in this panel while other projects still loaded it. */
+/** Remove the server definition and turn the skill off. A project-scoped
+ *  disable would look like "off" in this panel while other projects still
+ *  loaded it. The driver itself stays installed. */
 export function disableCua(cwd: string): string {
   if (mcpState(cwd).present) {
     deleteMcpServer(cwd, CUA_SERVER_NAME, "user");
   }
-  return "Computer Use disabled — the MCP server was removed from ~/.claude.json.";
+  const skill = readManagedSkill(cwd, CUA_SKILL_NAME);
+  const hadSkill = skill.present || skill.userOverride === "on";
+  if (hadSkill) {
+    setSkillOverride(cwd, "user", CUA_SKILL_NAME, "off");
+  }
+  return (
+    "Computer Use disabled — the MCP server was removed from ~/.claude.json" +
+    (hadSkill ? " and the skill pack turned off." : ".") +
+    " Cua Driver itself stays installed."
+  );
 }
 
 /** The System Settings pane for one grant. Deep links are documented by Apple
