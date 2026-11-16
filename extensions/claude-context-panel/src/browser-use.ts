@@ -29,8 +29,6 @@ export const EGO_SKILL_NAME = "ego-browser";
 /** The activity-bar page that owns the skill's switch. */
 export const EGO_MANAGED_BY = "browser-use";
 
-export const EGO_DOCS_URL = "https://lite.ego.app/document/";
-
 export const EGO_REPO_URL = "https://github.com/citrolabs/ego-lite";
 
 export interface EgoApp {
@@ -74,8 +72,6 @@ export interface EgoState {
    *  Null where this platform's process table is not read. */
   running: boolean | null;
   skill: EgoSkill;
-  /** Where the browser's own skills root lives, for the page to show. */
-  sharedSkillRoot: string;
   platform: NodeJS.Platform;
 }
 
@@ -303,7 +299,6 @@ export async function readEgoState(): Promise<EgoState> {
     cli,
     running: appRunning(appPath),
     skill: skillState(),
-    sharedSkillRoot: path.join(os.homedir(), ".agents", "skills"),
     platform: process.platform,
   };
 }

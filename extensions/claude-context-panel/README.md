@@ -161,34 +161,30 @@ MCP server, so its 57 commands cost no context until the skill tells the agent
 to run one. Every fact on the page comes from the tool itself: the binary's
 path and version, its `status` report (Accessibility, Screen Recording and
 Automation, with the note that macOS grants these to the app that *launches*
-the CLI — here, VS Code — not to a helper), the skill on disk and the override
-Claude Code obeys, and the surfaces it says it can present. Installing the CLI
-and the skill, and opening the permission guide, are each confirmed and then
-handed to a terminal; nothing is downloaded or granted silently.
-
-Cua Driver and Open Computer Use are no longer managed by the page. If either
-was wired by an earlier version, the page says so and the one switch offers to
-retire that wiring once: their user-scope MCP entries are removed and their
-skill overrides set to `"off"`, but nothing is uninstalled. Afterwards their
-entries are ordinary MCP servers and skills, editable in the MCP and Skills
-tabs. The `agent-desktop` skill stays listed read-only under a **Computer Use**
-group in the Skills tab, without a second switch.
+the CLI — here, VS Code — not to a helper), and the skill on disk plus the
+override Claude Code obeys. A `Grant` or `Unknown` pill opens the matching
+pane in System Settings, **Check** asks npm for the newest release (and
+**Update** hands the upgrade to a terminal), and installing the CLI and the
+skill, updating, and opening the permission guide are each confirmed before
+anything runs; nothing is downloaded or granted silently. The `agent-desktop`
+skill stays listed read-only under a **Computer Use** group in the Skills tab,
+without a second switch.
 
 The **Browser Use** page is the same shape for
 [ego lite](https://github.com/citrolabs/ego-lite), a desktop browser an agent
 drives through the `ego-browser` command with the logins and tabs you already
-have. It reports three independent things: the app on disk (path and bundle
-version), the `ego-browser` CLI (path and the version its embedded runtime
-prints), and the `ego-browser` skill Claude Code loads. The switch writes
-Claude Code's own `skillOverrides` entry rather than touching the app's
-symlink: that link is shared with every other agent on the machine and the app
-recreates it on launch, so removing it would be both wider than Claude Code and
-undone by the next upgrade. The page says when the skills directory is shared,
-opens the app, and runs the CLI's health check and upgrade in a terminal;
-nothing is downloaded or granted silently. Its skill is listed read-only under a
-**Browser Use** group in the Skills tab, without a switch. There is no MCP
-server and no OS permission to report, and the page says so by omission rather
-than inventing a second switch.
+have. It reports two independent things: the app on disk (path and bundle
+version, plus whether its main process is up), and the `ego-browser` CLI (path
+and the version its embedded runtime prints). The switch writes Claude Code's
+own `skillOverrides` entry rather than touching the app's symlink: that link is
+shared with every other agent on the machine and the app recreates it on
+launch, so removing it would be both wider than Claude Code and undone by the
+next upgrade. The toggle's description says when the skills directory is
+shared, the app row opens the app, and **Check** / **Upgrade** run the CLI's
+health check and upgrade; nothing is downloaded or granted silently. Its skill
+is listed read-only under a **Browser Use** group in the Skills tab, without a
+switch. There is no MCP server and no OS permission to report, and the page
+says so by omission rather than inventing a second switch.
 
 | Entry | Command |
 |---|---|

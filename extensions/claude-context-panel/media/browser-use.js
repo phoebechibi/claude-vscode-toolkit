@@ -9,12 +9,16 @@
  * switch to offer: the only real one is the skill, and it is written to
  * settings rather than to the symlink the app owns.
  *
+ * The skill has no card of its own. It is not independently switchable, and
+ * the one toggle's copy already says when it is missing or shared; a card
+ * would only restate the path. The shared-directory fact is likewise one
+ * clause in that description rather than a row and a link.
+ *
  * host -> webview : { type: "state", platform, app, cli, running,
- *                     skill, sharedSkillRoot, busy, flash }
+ *                     skill, busy, flash }
  *                   { type: "stateError", message }
  * webview -> host : { type: "ready" | "refresh" | "setEnabled" | "openApp" |
- *                     "checkCli" | "upgradeCli" | "openDocs" | "openRepo" |
- *                     "openSkillDir" }
+ *                     "checkCli" | "upgradeCli" | "openRepo" }
  */
 (function () {
   "use strict";
@@ -32,7 +36,6 @@
       shared: false,
       broken: false,
     },
-    sharedSkillRoot: "",
     busy: null, // "enable" | "disable" | "check"
     flash: null, // { text, tone: "ok" | "error" }
   };
@@ -62,7 +65,6 @@
       state.running =
         msg.running === true ? true : msg.running === false ? false : null;
       state.skill = msg.skill || state.skill;
-      state.sharedSkillRoot = msg.sharedSkillRoot || "";
       state.busy = msg.busy || null;
       state.flash = msg.flash || null;
       render();
@@ -177,6 +179,10 @@
         + "without it.";
     } else if (busy) {
       desc = state.busy === "enable" ? "Enabling…" : "Disabling…";
+    } else if (state.skill.broken) {
+      desc =
+        "The skill link points at a directory that is gone. Finish ego lite's "
+        + "first-run onboarding to recreate it.";
     } else if (!state.skill.present) {
       desc += " The skill is not in the skills directory yet; finishing ego "
         + "lite's first-run onboarding creates it.";
@@ -245,24 +251,6 @@
         ),
       );
     }
-    var actions = el("div", "row-actions");
-    actions.appendChild(
-      link(
-        "Repository",
-        function () {
-          post({ type: "openRepo" });
-        },
-        "https://github.com/citrolabs/ego-lite",
-      ),
-    );
-    group.appendChild(
-      row(
-        "Install",
-        "Download the app for macOS or Windows; Linux is not supported yet.",
-        actions,
-        "muted-row",
-      ),
-    );
     return group;
   }
 
@@ -323,62 +311,13 @@
     return group;
   }
 
-  function skillSection() {
-    var group = el("section", "card group");
-    var skill = state.skill;
-    var control;
-    if (skill.broken) {
-      control = pill("Broken link", "warn", null, skill.target);
-    } else if (skill.present) {
-      control = pill("Present", "ok", null, skill.target);
-    } else {
-      control = pill("Missing", "off");
-    }
-    var desc = skill.present
-      ? skill.target
-      : "Created by ego lite's first-run onboarding; nothing here recreates it.";
-    var r = row(
-      "Skill",
-      desc,
-      control,
-      skill.present ? "path-row" : "",
-    );
-    if (skill.present && skill.shared) {
-      var actions = el("div", "row-actions");
-      actions.appendChild(
-        link(
-          "Reveal shared skills",
-          function () {
-            post({ type: "openSkillDir", path: state.sharedSkillRoot });
-          },
-          "Opens the skills directory every agent on this machine reads",
-        ),
-      );
-      r.querySelector(".row-text").appendChild(actions);
-    }
-    group.appendChild(r);
-    if (skill.present && skill.shared) {
-      group.appendChild(
-        row(
-          "Shared with other agents",
-          "This machine's Claude Code skills directory is a link to the one "
-            + "Codex, Cursor and other agents read, so the skill directory "
-            + "itself is common. The switch above writes Claude Code's own "
-            + "setting and does not change the other agents.",
-          pill("Shared", "unknown"),
-        ),
-      );
-    }
-    return group;
-  }
-
   function footer() {
     var f = el("div", "footer");
     f.appendChild(
       link(
-        "ego lite docs",
+        "ego lite repository",
         function () {
-          post({ type: "openDocs" });
+          post({ type: "openRepo" });
         },
         "https://github.com/citrolabs/ego-lite",
       ),
@@ -426,7 +365,6 @@
     app.appendChild(enableSection());
     app.appendChild(appSection());
     app.appendChild(cliSection());
-    app.appendChild(skillSection());
     app.appendChild(footer());
     window.scrollTo(0, scroll);
   }

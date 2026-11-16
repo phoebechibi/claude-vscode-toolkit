@@ -4,14 +4,19 @@
  *
  *   cli          agent-desktop on disk, its version, its own grant report
  *   skill        the agent-desktop skill Claude Code loads, plus its override
- *   legacy       whatever the old Cua / OCU page left wired (retired on enable)
+ *
+ * The skill is not a card of its own: it has no independent switch (the
+ * top toggle writes it) and every actionable state it can be in — missing,
+ * switched off, for other agents only — already changes that toggle's label
+ * and description. Its own card would only repeat the file path.
  *
  * host -> webview : { type: "state", platform, cli, skill, permissions,
- *                     supportedSurfaces, residual, pending, busy, flash }
+ *                     supportedSurfaces, latest, pending, busy, flash }
  *                   { type: "stateError", message }
  * webview -> host : { type: "ready" | "refresh" | "activate" | "deactivate" |
- *                     "installCli" | "installSkill" | "openPermissionGuide" |
- *                     "openPrivacySettings" | "openDocs" }
+ *                     "installCli" | "checkUpdate" | "updateCli" |
+ *                     "openPrivacySettings" | "openPermissionGuide" |
+ *                     "openDocs" }
  *
  * The page never infers "enabled" from a pill: `skill.enabled` is the override
  * Claude Code obeys, and the host owns every write.
@@ -31,7 +36,7 @@
       error: "",
     },
     supportedSurfaces: [],
-    residual: { present: false, labels: [], changes: [] },
+    latest: null, // { version, error } — newest npm release, once checked
     pending: { agentDesktopSkill: false },
     busy: null,
     flash: null,
@@ -63,7 +68,7 @@
       state.supportedSurfaces = Array.isArray(msg.supportedSurfaces)
         ? msg.supportedSurfaces
         : [];
-      state.residual = msg.residual || state.residual;
+      state.latest = msg.latest || null;
       state.pending = msg.pending || { agentDesktopSkill: false };
       state.busy = msg.busy || null;
       state.flash = msg.flash || null;
@@ -164,7 +169,12 @@
   }
 
   function skillOn() {
-    return !!(state.skill && state.skill.present && state.skill.enabled);
+    return !!(
+      state.skill &&
+      state.skill.present &&
+      state.skill.enabled &&
+      state.skill.claudeLinked
+    );
   }
 
   function installed() {
@@ -176,6 +186,8 @@
   function enableSection() {
     var card = el("section", "card");
     var busy = state.busy === "activate" || state.busy === "deactivate";
+    var s = state.skill || { present: false, enabled: true, claudeLinked: false, broken: false };
+    var pending = state.pending.agentDesktopSkill;
     var desc;
     if (!installed()) {
       desc =
@@ -183,11 +195,22 @@
         "nothing to call.";
     } else if (busy) {
       desc = state.busy === "activate" ? "Enabling…" : "Disabling…";
-    } else if (!state.skill || !state.skill.present) {
+    } else if (pending) {
+      desc =
+        "Its skill is installing in a terminal. Press Refresh when it finishes.";
+    } else if (!s.present) {
       desc =
         "Turning this on installs the agent-desktop skill and loads it in " +
         "new sessions. No MCP server is written.";
-    } else if (state.skill.enabled) {
+    } else if (s.broken) {
+      desc =
+        "The skill link points at a directory that is gone. Reinstall the " +
+        "skill to repair it.";
+    } else if (!s.claudeLinked) {
+      desc =
+        "The skill is installed for other agents but not linked into Claude " +
+        "Code, so turning this on would load nothing until it is installed here.";
+    } else if (s.enabled) {
       desc =
         "Enabled — new sessions load the agent-desktop skill, which teaches " +
         "the snapshot/ref loop and runs the CLI. No MCP server, so its 57 " +
@@ -207,25 +230,30 @@
     return card;
   }
 
-  /** The old provider page's leftovers. Only shown when there are any, and
-   *  the switch is what retires them — no second button surface. */
-  function legacyCard() {
-    if (!state.residual.present) {
-      return null;
+  /** True when the npm `latest` version is newer than what is installed. */
+  function updateAvailable() {
+    if (!state.latest || !state.latest.version || !state.cli || !state.cli.version) {
+      return false;
     }
-    var card = el("section", "card");
-    var r = row(
-      "Old providers still wired",
-      state.residual.labels.join(" and ") +
-        " from the previous version of this page. Switching Computer Use on " +
-        "retires that wiring once: " +
-        state.residual.changes.join("; ") +
-        ". Nothing is uninstalled.",
-      null,
-      "warn-row",
-    );
-    card.appendChild(r);
-    return card;
+    var parts = function (v) {
+      return String(v)
+        .replace(/^v/i, "")
+        .split("-")[0]
+        .split(".")
+        .map(function (n) {
+          return parseInt(n, 10) || 0;
+        });
+    };
+    var a = parts(state.latest.version);
+    var b = parts(state.cli.version);
+    for (var i = 0; i < Math.max(a.length, b.length); i += 1) {
+      var x = a[i] || 0;
+      var y = b[i] || 0;
+      if (x !== y) {
+        return x > y;
+      }
+    }
+    return false;
   }
 
   function cliSection() {
@@ -233,7 +261,43 @@
     var right = el("div", "row-actions");
     if (state.cli) {
       if (state.cli.version) {
-        right.appendChild(pill("v" + state.cli.version, "ok"));
+        var checked = state.latest && !state.latest.error;
+        right.appendChild(
+          pill(
+            "v" +
+              state.cli.version +
+              (checked && !updateAvailable() ? " · latest" : ""),
+            updateAvailable() ? "warn" : "ok",
+            null,
+            updateAvailable()
+              ? "npm has " + state.latest.version + " — press Update"
+              : "Installed version",
+          ),
+        );
+      }
+      if (updateAvailable()) {
+        right.appendChild(
+          button(
+            "Update",
+            function () {
+              post({ type: "updateCli" });
+            },
+            { primary: true, title: "Runs npm install -g agent-desktop@latest in a terminal" },
+          ),
+        );
+      } else {
+        right.appendChild(
+          button(
+            "Check",
+            function () {
+              post({ type: "checkUpdate" });
+            },
+            {
+              title: "Asks npm for the newest release",
+              disabled: state.busy === "checkUpdate",
+            },
+          ),
+        );
       }
       right.appendChild(
         button(
@@ -256,64 +320,15 @@
         ),
       );
     }
-    card.appendChild(
-      row(
-        "agent-desktop CLI",
-        state.cli
-          ? state.cli.path
-          : "Install with npm install -g agent-desktop (or Homebrew), then press Refresh.",
-        right,
-        "path-row",
-      ),
-    );
-    return card;
-  }
-
-  function skillSection() {
-    var card = el("section", "card");
-    var s = state.skill || { present: false, enabled: true, target: "", shared: false, claudeLinked: false, broken: false };
-    var pending = state.pending.agentDesktopSkill;
-    var right = el("div", "row-actions");
-    right.appendChild(
-      pill(
-        pending ? "Installing…" : s.present ? (s.enabled ? "On" : "Off") : "Missing",
-        pending ? "warn" : s.present ? (s.enabled ? "ok" : "off") : "off",
-        null,
-        s.target || "",
-      ),
-    );
-    if (!s.present && !pending) {
-      right.appendChild(
-        button(
-          "Install skill",
-          function () {
-            post({ type: "installSkill" });
-          },
-          {
-            // The skill calls the CLI, so installing it first would only
-            // produce a guide that fails on its first command.
-            disabled: !installed(),
-            title: installed()
-              ? "Runs the repo's skills installer in a terminal"
-              : "Install the agent-desktop CLI first",
-          },
-        ),
-      );
+    var desc = state.cli
+      ? state.cli.path
+      : "Install with npm install -g agent-desktop (or Homebrew), then press Refresh.";
+    if (state.busy === "checkUpdate") {
+      desc = "Checking npm for the newest release…";
+    } else if (state.latest && state.latest.error && state.cli) {
+      desc = state.cli.path + " · update check failed (npm unreachable)";
     }
-    var desc = s.present
-      ? s.target
-      : "Not on disk yet — the installer adds it to your skills directory.";
-    if (s.present && s.shared) {
-      desc +=
-        " That directory is shared with other agents; this switch only changes what Claude Code loads.";
-    }
-    if (s.present && !s.claudeLinked) {
-      desc += " Linked for other agents only — Claude Code does not load it.";
-    }
-    if (s.broken) {
-      desc += " The link points at a directory that is gone.";
-    }
-    card.appendChild(row("Skill", desc, right, "path-row"));
+    card.appendChild(row("agent-desktop CLI", desc, right, "path-row"));
     return card;
   }
 
@@ -321,28 +336,23 @@
     return v === true ? "Granted" : v === false ? "Denied" : "Unknown";
   }
 
-  function grantPill(value) {
+  /** A grant pill: granted is a fact, anything else jumps to the pane that
+   *  owns it, where the app that launches the CLI is switched on. */
+  function grantPill(value, pane, label) {
     if (value === true) {
       return pill("Granted", "ok", null, "Read from agent-desktop itself");
     }
+    var open = function () {
+      post({ type: "openPrivacySettings", pane: pane });
+    };
+    var title =
+      "Opens System Settings → Privacy & Security → " +
+      label +
+      " to switch on the app that launches the CLI";
     if (value === false) {
-      return pill(
-        "Grant",
-        "warn",
-        function () {
-          post({ type: "openPermissionGuide" });
-        },
-        "Runs agent-desktop permissions --guide in a terminal",
-      );
+      return pill("Grant", "warn", open, title);
     }
-    return pill(
-      "Unknown",
-      "unknown",
-      function () {
-        post({ type: "openPermissionGuide" });
-      },
-      "Click to open the permission guide",
-    );
+    return pill("Unknown", "unknown", open, title);
   }
 
   function permissionsSection() {
@@ -363,14 +373,18 @@
       row(
         "Accessibility",
         "Read and drive UI elements",
-        grantPill(state.permissions.accessibility),
+        grantPill(state.permissions.accessibility, "accessibility", "Accessibility"),
       ),
     );
     group.appendChild(
       row(
         "Screen Recording",
         "Capture the screen",
-        grantPill(state.permissions.screenRecording),
+        grantPill(
+          state.permissions.screenRecording,
+          "screen-recording",
+          "Screen Recording",
+        ),
       ),
     );
     group.appendChild(
@@ -388,42 +402,15 @@
         "div",
         "card-note",
         "macOS grants these to the app that launches the CLI — here, VS " +
-          "Code. agent-desktop has no helper of its own, so a terminal " +
-          "session shows the terminal's grants instead.",
+          "Code. A Grant or Unknown pill on the first two rows opens that " +
+          "pane in System Settings; agent-desktop has no helper of its own, " +
+          "so a terminal session shows the terminal's grants instead.",
       ),
     );
     if (state.permissions.error) {
       group.appendChild(el("div", "card-note", state.permissions.error));
     }
-    group.appendChild(
-      row(
-        "System Settings",
-        "Opens the Accessibility pane directly",
-        link("Open", function () {
-          post({ type: "openPrivacySettings", pane: "accessibility" });
-        }),
-      ),
-    );
     return group;
-  }
-
-  function surfacesCard() {
-    if (!state.supportedSurfaces.length) {
-      return null;
-    }
-    var details = el("details", "links");
-    details.appendChild(el("summary", null, "Supported surfaces"));
-    details.appendChild(
-      row(
-        "What the CLI can present",
-        state.supportedSurfaces.join(", "),
-        null,
-        "muted-row",
-      ),
-    );
-    var card = el("section", "card");
-    card.appendChild(details);
-    return card;
   }
 
   function footer() {
@@ -437,13 +424,28 @@
         "https://github.com/vercel-labs/agent-desktop",
       ),
     );
+    if (state.platform === "darwin") {
+      f.appendChild(el("span", "sep", "·"));
+      f.appendChild(
+        link(
+          "permission guide",
+          function () {
+            post({ type: "openPermissionGuide" });
+          },
+          "Runs agent-desktop permissions --guide in a terminal",
+        ),
+      );
+    }
     f.appendChild(el("span", "sep", "·"));
     f.appendChild(
       el(
         "span",
         "hint",
         "Claude Code reads skill settings when a session starts; open a new " +
-          "conversation to see the change.",
+          "conversation to see the change." +
+          (state.supportedSurfaces.length
+            ? " Surfaces: " + state.supportedSurfaces.join(", ") + "."
+            : ""),
       ),
     );
     return f;
@@ -475,18 +477,9 @@
     if (flash) {
       app.appendChild(flash);
     }
-    var legacy = legacyCard();
-    if (legacy) {
-      app.appendChild(legacy);
-    }
     app.appendChild(enableSection());
     app.appendChild(cliSection());
-    app.appendChild(skillSection());
     app.appendChild(permissionsSection());
-    var surfaces = surfacesCard();
-    if (surfaces) {
-      app.appendChild(surfaces);
-    }
     app.appendChild(footer());
     window.scrollTo(0, scroll);
   }

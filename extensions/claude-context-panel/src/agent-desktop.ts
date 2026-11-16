@@ -1,9 +1,9 @@
+import * as https from "node:https";
 import {
   clearSkillOverride,
   setSkillOverride,
   type Source,
 } from "./config";
-import { deleteMcpServer, listMcpServers } from "./mcp-config";
 import {
   findExecutable,
   parseJsonLines,
@@ -25,12 +25,6 @@ import {
  * Its macOS grants belong to the app that *launches* the CLI — here, VS Code —
  * so the page reports what `agent-desktop status` says about this process and
  * says so plainly, rather than implying a helper holds its own grant.
- *
- * The page also knows about the two providers it used to manage. When Agent
- * Desktop is switched on, any surviving Cua / Open Computer Use wiring is
- * retired once, with a modal naming it: their MCP entries are removed and
- * their skill overrides set off, but nothing is uninstalled. After that they
- * are ordinary entries in the MCP and Skills tabs again.
  */
 
 /** The skill name the repo and the bundled docs both use. */
@@ -48,6 +42,9 @@ const SKILLS_REPO = "https://github.com/vercel-labs/agent-desktop";
 
 /** The npm package is the only documented install path. */
 export const AGENT_DESKTOP_INSTALL_COMMAND = "npm install -g agent-desktop";
+
+export const AGENT_DESKTOP_UPDATE_COMMAND =
+  "npm install -g agent-desktop@latest";
 
 /** One permission, as the CLI reports it. `null` means unreadable. */
 export type GrantState = boolean | null;
@@ -228,104 +225,85 @@ export function agentDesktopSkillCommand(): {
   return skillsAddCommand(SKILLS_REPO, AGENT_DESKTOP_SKILL_NAME);
 }
 
-/** The two providers the page no longer manages, kept here so the one-time
- *  retirement names the same strings the old page wrote. */
-const LEGACY_CUA_SERVER = "cua-computer-use";
-const LEGACY_CUA_SKILL = "cua-driver";
-const LEGACY_OCU_SERVER = "open-computer-use";
-const LEGACY_OCU_SKILL = "open-computer-use";
+/**
+ * The System Settings pane a grant is toggled in. On macOS the TCC grant
+ * belongs to the app that launches the CLI (VS Code), so the page can take
+ * the user straight to the right list instead of describing how to find it.
+ */
+export function agentDesktopPrivacyPaneUrl(
+  pane: "accessibility" | "screen-recording",
+): string {
+  const anchor =
+    pane === "screen-recording" ? "Privacy_ScreenCapture" : "Privacy_Accessibility";
+  return `x-apple.systempreferences:com.apple.preference.security?${anchor}`;
+}
 
-export interface ResidualWiring {
-  /** Anything from the old providers is still wired. */
-  present: boolean;
-  /** Human names for the page note and the modal title. */
-  labels: string[];
-  /** One line per exact change the retirement will make. */
-  changes: string[];
+function fetchJson(url: string, timeoutMs = 6000): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      url,
+      { headers: { accept: "application/json" } },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status < 200 || status >= 300) {
+          res.resume();
+          reject(new Error(`HTTP ${status}`));
+          return;
+        }
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          body += chunk;
+        });
+        res.on("end", () => {
+          try {
+            resolve(JSON.parse(body));
+          } catch {
+            reject(new Error("The registry answered with malformed JSON."));
+          }
+        });
+      },
+    );
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error("timeout"));
+    });
+    req.on("error", reject);
+  });
 }
 
 /**
- * What of the old provider page is still wired.
- *
- * This is deliberately machine-wide: a user-scope MCP entry is removed even
- * when this project had disabled it, because other projects still load it. A
- * skill is retired whenever it would load anywhere.
+ * The newest published version on npm, or `""` when the registry cannot be
+ * reached. Read-only and cheap: the registry's `latest` document is a few
+ * hundred bytes, so an explicit "check" is the only time it is fetched.
  */
-export function readResidualWiring(cwd: string): ResidualWiring {
-  const servers = listMcpServers(cwd, "all").servers;
-  const hasUserServer = (name: string): boolean =>
-    !!servers.find((s) => s.name === name && s.scope === "user");
-  const cuaMcp = hasUserServer(LEGACY_CUA_SERVER);
-  const ocuMcp = hasUserServer(LEGACY_OCU_SERVER);
-  const cuaSkillState = readManagedSkill(cwd, LEGACY_CUA_SKILL);
-  const ocuSkillState = readManagedSkill(cwd, LEGACY_OCU_SKILL);
-  // A skill counts as residual only if it would load: the files exist and the
-  // user tier has not switched them off. An "off" override is what the
-  // retirement writes, so this is also what makes the warning disappear.
-  const cuaSkill =
-    cuaSkillState.present && cuaSkillState.userOverride !== "off";
-  const ocuSkill =
-    ocuSkillState.present && ocuSkillState.userOverride !== "off";
-  const labels: string[] = [];
-  const changes: string[] = [];
-  if (cuaMcp || cuaSkill) {
-    labels.push("Cua Driver");
-  }
-  if (ocuMcp || ocuSkill) {
-    labels.push("Open Computer Use");
-  }
-  if (cuaMcp) {
-    changes.push(`remove ${LEGACY_CUA_SERVER} from ~/.claude.json`);
-  }
-  if (ocuMcp) {
-    changes.push(`remove ${LEGACY_OCU_SERVER} from ~/.claude.json`);
-  }
-  if (cuaSkill) {
-    changes.push(`turn off the ${LEGACY_CUA_SKILL} skill`);
-  }
-  if (ocuSkill) {
-    changes.push(`turn off the ${LEGACY_OCU_SKILL} skill`);
-  }
-  return { present: changes.length > 0, labels, changes };
-}
-
-/** Retire the old providers once. Their installs and skill files stay. */
-export function retireResidualWiring(cwd: string): string {
-  const residual = readResidualWiring(cwd);
-  if (!residual.present) {
+export async function readLatestAgentDesktopVersion(): Promise<string> {
+  try {
+    const data = (await fetchJson(
+      "https://registry.npmjs.org/agent-desktop/latest",
+    )) as { version?: unknown } | null;
+    return typeof data?.version === "string" ? data.version : "";
+  } catch {
     return "";
   }
-  const servers = listMcpServers(cwd, "all").servers;
-  const userHas = (name: string): boolean =>
-    !!servers.find((s) => s.name === name && s.scope === "user");
-  if (userHas(LEGACY_CUA_SERVER)) {
-    deleteMcpServer(cwd, LEGACY_CUA_SERVER, "user");
-  }
-  if (userHas(LEGACY_OCU_SERVER)) {
-    deleteMcpServer(cwd, LEGACY_OCU_SERVER, "user");
-  }
-  // Mirrors the detector: only a skill that would load is worth switching off,
-  // and writing "off" twice would rewrite the settings file on every enable.
-  for (const name of [LEGACY_CUA_SKILL, LEGACY_OCU_SKILL]) {
-    const skill = readManagedSkill(cwd, name);
-    if (skill.present && skill.userOverride !== "off") {
-      setSkillOverride(cwd, "user", name, "off");
-    }
-  }
-  return (
-    `Switched off ${residual.labels.join(
-      " and ",
-    )} — their MCP entries were removed and their skills turned off. ` +
-    "Nothing was uninstalled."
-  );
 }
 
-/** The System Settings pane for one macOS grant. Deep links are documented by
- *  Apple and stable across macOS versions; they only open the pane. */
-export function privacyPaneUrl(
-  grant: "accessibility" | "screen-recording",
-): string {
-  return grant === "accessibility"
-    ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-    : "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
+/** True when `latest` is a newer release than `current` (dotted numbers). */
+export function isNewerVersion(latest: string, current: string): boolean {
+  const parts = (v: string): number[] =>
+    v
+      .trim()
+      .replace(/^v/i, "")
+      .split("-")[0]
+      .split(".")
+      .map((n) => Number.parseInt(n, 10) || 0);
+  const a = parts(latest);
+  const b = parts(current);
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x !== y) {
+      return x > y;
+    }
+  }
+  return false;
 }

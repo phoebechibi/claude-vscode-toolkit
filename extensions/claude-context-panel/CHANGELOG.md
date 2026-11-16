@@ -4,6 +4,42 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.0] - 2026-11-17
+
+### Added
+
+- **A grant pill now opens the pane that grants it.** On macOS, clicking
+  `Grant` or `Unknown` on the Accessibility and Screen Recording rows opens
+  System Settings → Privacy & Security on that exact pane
+  (`x-apple.systempreferences:…?Privacy_Accessibility` /
+  `Privacy_ScreenCapture`), where the app that launches the CLI — VS Code — is
+  switched on. The narrated `agent-desktop permissions --guide` moved to a
+  **permission guide** link in the footer, so the quick path and the explained
+  one are both one click away.
+- **Check for updates, and Update.** The CLI row gains **Check**, which fetches
+  the npm `latest` document (the page's only network request, and only when
+  pressed) and turns the version pill into `v1.3.1 · latest` when nothing is
+  newer. A newer release turns the button into a primary **Update**, which
+  confirms and runs `npm install -g agent-desktop@latest` in a terminal — the
+  skill is bundled in the binary, so it updates with it. A failed check says so
+  in the row instead of pretending the version is current.
+
+### Changed
+
+- **The two settings pages show only what changes a decision.** The Skill card
+  is gone from both: the skill has no independent switch (the top toggle writes
+  it), and every state it can be in — missing, switched off, linked for other
+  agents only, broken, shared — already changes that toggle's description, so
+  the card only repeated a path. Computer Use's surface list folded into a
+  footer hint; Browser Use's muted "Install" row went with the skill card.
+- **The one-time retirement of Cua Driver and Open Computer Use is gone.** The
+  provider page it belonged to is gone too, and the residue it looked for is
+  something to remove by hand once rather than to keep a code path for. The
+  Computer Use page is a single provider's settings page again, with no warning
+  row, no retirement modal and no machine-wide leftover scan — which also makes
+  every read of the page local. The Skills tab still lists `cua-driver` and
+  `open-computer-use` as ordinary skills if they exist.
+
 ## [0.37.1] - 2026-11-17
 
 ### Changed

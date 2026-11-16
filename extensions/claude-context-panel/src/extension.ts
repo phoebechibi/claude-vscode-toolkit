@@ -113,18 +113,18 @@ import {
   AGENT_DESKTOP_DOCS_URL,
   AGENT_DESKTOP_INSTALL_COMMAND,
   AGENT_DESKTOP_SKILL_NAME,
+  AGENT_DESKTOP_UPDATE_COMMAND,
+  agentDesktopPrivacyPaneUrl,
   agentDesktopSkillCommand,
   findAgentDesktopCli,
-  privacyPaneUrl,
+  isNewerVersion,
   readAgentDesktopState,
-  readResidualWiring,
-  retireResidualWiring,
+  readLatestAgentDesktopVersion,
   setAgentDesktopSkillEnabled,
   type AgentDesktopState,
 } from "./agent-desktop";
 import { shellQuote } from "./provider-support";
 import {
-  EGO_DOCS_URL,
   EGO_MANAGED_BY,
   EGO_REPO_URL,
   EGO_SKILL_NAME,
@@ -2807,12 +2807,15 @@ class PluginEditor {
  * what the agent will call. Its macOS grants belong to the app that launches
  * the CLI, and the page says so rather than implying a helper holds them.
  *
- * The page also knows about the two providers it used to manage. If Cua or
- * Open Computer Use is still wired, the page says so and the one switch offers
- * to retire that wiring — one modal naming each MCP entry and skill — so a
- * machine that used the old page never ends up with two computer-use setups
- * competing. Nothing is ever uninstalled: the old entries are ordinary MCP
- * servers and skills again after the retirement.
+ * The page manages one provider: agent-desktop — a skill plus a CLI, no MCP
+ * server — and every fact it shows comes from the tool itself
+ * (`agent-desktop status`/`version`, the skill on disk, the override Claude
+ * Code obeys), so the page can never disagree with what the agent will call.
+ * Its macOS grants belong to the app that launches the CLI, and the page says
+ * so rather than implying a helper holds them.
+ *
+ * Updates are checked on demand, not on a timer: the registry request only
+ * runs when the page asks, so opening the page stays a local read.
  */
 class ComputerUseEditor {
   private static current: ComputerUseEditor | null = null;
@@ -2822,6 +2825,8 @@ class ComputerUseEditor {
   private flash: { text: string; tone: "ok" | "error" } | null = null;
   private disposed = false;
   private flashTimer: NodeJS.Timeout | null = null;
+  /** Newest version npm reports, once the page has asked for a check. */
+  private latest: { version: string; error: string } | null = null;
   /** Discards a state read that a newer one superseded. */
   private stateSeq = 0;
 
@@ -2901,11 +2906,8 @@ class ComputerUseEditor {
     }
     const seq = ++this.stateSeq;
     let state: AgentDesktopState;
-    let residual: ReturnType<typeof readResidualWiring>;
     try {
-      const cwd = this.workspaceCwd();
-      state = await readAgentDesktopState(cwd);
-      residual = readResidualWiring(cwd);
+      state = await readAgentDesktopState(this.workspaceCwd());
     } catch (e) {
       if (seq !== this.stateSeq) {
         return;
@@ -2931,11 +2933,7 @@ class ComputerUseEditor {
       skill: state.skill,
       permissions: state.permissions,
       supportedSurfaces: state.supportedSurfaces,
-      residual: {
-        present: residual.present,
-        labels: residual.labels,
-        changes: residual.changes,
-      },
+      latest: this.latest,
       pending: { agentDesktopSkill: this.pendingAgentDesktopSkill },
       busy: this.busy,
       flash: this.flash,
@@ -2976,7 +2974,6 @@ class ComputerUseEditor {
     try {
       const cwd = this.workspaceCwd();
       const state = await readAgentDesktopState(cwd, { detail: false });
-      const residual = readResidualWiring(cwd);
       if (!state.cli) {
         this.setFlash(
           `Agent Desktop is not installed. Run "${AGENT_DESKTOP_INSTALL_COMMAND}" first.`,
@@ -2985,44 +2982,20 @@ class ComputerUseEditor {
         return;
       }
       const runInstall = !state.skill.present;
-      if (residual.present || runInstall) {
-        const detail: string[] = [];
-        if (residual.present) {
-          detail.push(
-            "This will:",
-            ...residual.changes.map((c) => `   – ${c}`),
-            "",
-            "Nothing is uninstalled; their installs and skill files stay.",
-          );
-        }
-        if (runInstall) {
-          detail.push(
-            "",
-            "It will also install the agent-desktop skill by running, in a terminal:",
-            agentDesktopSkillCommand().command,
-          );
-        }
-        detail.push("", "The change takes effect in a new conversation.");
-        const confirmLabel = residual.present
-          ? runInstall
-            ? "Retire and install"
-            : "Retire and enable"
-          : "Install and enable";
+      if (runInstall) {
         const approval = await vscode.window.showWarningMessage(
-          residual.present
-            ? "Turn on Agent Desktop and retire the old providers?"
-            : "Enable Agent Desktop?",
-          { modal: true, detail: detail.join("\n") },
-          confirmLabel,
+          "Enable Agent Desktop?",
+          {
+            modal: true,
+            detail:
+              "Installs the agent-desktop skill by running this in a terminal — a network download that may ask which agents to install into:\n" +
+              agentDesktopSkillCommand().command +
+              "\n\nThe change takes effect in a new conversation.",
+          },
+          "Install and enable",
         );
-        if (approval !== confirmLabel) {
+        if (approval !== "Install and enable") {
           return;
-        }
-      }
-      if (residual.present) {
-        const message = retireResidualWiring(cwd);
-        if (message) {
-          this.setFlash(message, "ok");
         }
       }
       setAgentDesktopSkillEnabled(cwd, true);
@@ -3036,9 +3009,7 @@ class ComputerUseEditor {
         );
       } else {
         this.setFlash(
-          residual.present
-            ? "Agent Desktop enabled. The old providers were switched off, not uninstalled."
-            : "Agent Desktop enabled — new sessions load the agent-desktop skill.",
+          "Agent Desktop enabled — new sessions load the agent-desktop skill.",
           "ok",
         );
       }
@@ -3069,35 +3040,6 @@ class ComputerUseEditor {
     }
   }
 
-  /** Run the skill installer in a terminal, after one confirmation. */
-  private async installSkill(): Promise<void> {
-    if (this.busy) {
-      return;
-    }
-    const skill = agentDesktopSkillCommand();
-    const approval = await vscode.window.showWarningMessage(
-      "Install the agent-desktop skill?",
-      {
-        modal: true,
-        detail:
-          "Runs this in a terminal — a network download that may ask which " +
-          `agents to install into:\n${skill.command}`,
-      },
-      "Install",
-    );
-    if (approval !== "Install") {
-      return;
-    }
-    this.runInTerminal("Install agent-desktop skill", skill.command);
-    this.pendingAgentDesktopSkill = true;
-    this.setFlash(
-      skill.resolved
-        ? "Installer started in a terminal. Press Refresh when it finishes."
-        : "Installer started; npx was not visible from this app, so the terminal's own PATH is used.",
-      skill.resolved ? "ok" : "error",
-    );
-  }
-
   private async installCli(): Promise<void> {
     if (this.busy) {
       return;
@@ -3116,6 +3058,66 @@ class ComputerUseEditor {
     this.runInTerminal("Install Agent Desktop", AGENT_DESKTOP_INSTALL_COMMAND);
     this.setFlash(
       "Installer started in a terminal. Press Refresh when it finishes.",
+      "ok",
+    );
+  }
+
+  /** Ask npm for the newest release and remember it for the row. */
+  private async checkUpdate(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    this.busy = "checkUpdate";
+    void this.pushState();
+    try {
+      const [latest, state] = await Promise.all([
+        readLatestAgentDesktopVersion(),
+        readAgentDesktopState(this.workspaceCwd()),
+      ]);
+      if (!latest) {
+        this.latest = { version: "", error: "unreachable" };
+        this.setFlash(
+          "Could not reach the npm registry to check for updates.",
+          "error",
+        );
+        return;
+      }
+      this.latest = { version: latest, error: "" };
+      const current = state.cli?.version ?? "";
+      this.setFlash(
+        current && isNewerVersion(latest, current)
+          ? `agent-desktop ${latest} is available — Update installs it.`
+          : `agent-desktop ${current || "?"} is the latest release.`,
+        "ok",
+      );
+    } catch (e) {
+      this.setFlash((e as Error).message, "error");
+    } finally {
+      this.busy = null;
+      void this.pushState();
+    }
+  }
+
+  private async updateCli(): Promise<void> {
+    if (this.busy) {
+      return;
+    }
+    const target = this.latest?.version;
+    const approval = await vscode.window.showWarningMessage(
+      target ? `Update Agent Desktop to ${target}?` : "Update Agent Desktop?",
+      {
+        modal: true,
+        detail: `Runs this in a terminal:\n${AGENT_DESKTOP_UPDATE_COMMAND}\n\nThe skill is bundled with the binary, so it updates with it.`,
+      },
+      "Update",
+    );
+    if (approval !== "Update") {
+      return;
+    }
+    this.runInTerminal("Update Agent Desktop", AGENT_DESKTOP_UPDATE_COMMAND);
+    this.latest = null;
+    this.setFlash(
+      "Update started in a terminal. Press Refresh when it finishes.",
       "ok",
     );
   }
@@ -3143,8 +3145,24 @@ class ComputerUseEditor {
           await this.installCli();
           break;
 
-        case "installSkill":
-          await this.installSkill();
+        case "checkUpdate":
+          await this.checkUpdate();
+          break;
+
+        case "updateCli":
+          await this.updateCli();
+          break;
+
+        case "openPrivacySettings":
+          await vscode.env.openExternal(
+            vscode.Uri.parse(
+              agentDesktopPrivacyPaneUrl(
+                msg.pane === "screen-recording"
+                  ? "screen-recording"
+                  : "accessibility",
+              ),
+            ),
+          );
           break;
 
         case "openPermissionGuide": {
@@ -3168,15 +3186,6 @@ class ComputerUseEditor {
             "Approve VS Code (the app that launches the CLI) in System Settings, then press Refresh.",
             "ok",
           );
-          break;
-        }
-
-        case "openPrivacySettings": {
-          const pane =
-            msg.pane === "screen-recording"
-              ? "screen-recording"
-              : "accessibility";
-          await vscode.env.openExternal(vscode.Uri.parse(privacyPaneUrl(pane)));
           break;
         }
 
@@ -3310,7 +3319,6 @@ class BrowserUseEditor {
       cli: state.cli,
       running: state.running,
       skill: state.skill,
-      sharedSkillRoot: state.sharedSkillRoot,
       busy: this.busy,
       flash: this.flash,
     });
@@ -3399,25 +3407,9 @@ class BrowserUseEditor {
           break;
         }
 
-        case "openDocs":
-          await vscode.env.openExternal(vscode.Uri.parse(EGO_DOCS_URL));
-          break;
-
         case "openRepo":
           await vscode.env.openExternal(vscode.Uri.parse(EGO_REPO_URL));
           break;
-
-        case "openSkillDir": {
-          const dir = String(msg.path || "");
-          if (!dir) {
-            break;
-          }
-          await vscode.commands.executeCommand(
-            "revealFileInOS",
-            vscode.Uri.file(dir),
-          );
-          break;
-        }
 
         default:
           break;

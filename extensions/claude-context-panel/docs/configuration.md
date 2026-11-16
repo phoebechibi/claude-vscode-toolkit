@@ -534,33 +534,28 @@ session.
   Homebrew, `/usr/local/bin`, `~/.local/bin`) and then `PATH`, because a VS
   Code launched from the Dock does not inherit nvm. Version and grants come
   from the CLI's own `version` and `status` JSON. **Install** hands
-  `npm install -g agent-desktop` to a terminal.
+  `npm install -g agent-desktop` to a terminal. **Check** fetches the npm
+  `latest` document — the only network request the page makes, and only when
+  pressed — and a newer release turns the button into **Update**, which
+  confirms and runs `npm install -g agent-desktop@latest` in a terminal. The
+  skill is bundled inside the binary, so it updates with it.
 - **Grants** — Accessibility, Screen Recording and Automation are reported by
   the CLI from the perspective of the app that launches it. On a page opened
   in VS Code, that is VS Code; the page says so instead of implying a helper
-  holds its own grant. **Grant** runs `agent-desktop permissions --guide`,
-  which opens System Settings with a guide, and each row can also open the
-  Accessibility pane directly.
+  holds its own grant. A `Grant` or `Unknown` pill opens the matching pane in
+  System Settings (`x-apple.systempreferences:…?Privacy_Accessibility` or
+  `Privacy_ScreenCapture`), and the footer's **permission guide** runs
+  `agent-desktop permissions --guide` in a terminal for the narrated version.
 - **Skill** — `agent-desktop` under `~/.claude/skills` (or
-  `~/.agents/skills`), reported with the override Claude Code obeys. Switching
-  on clears the override; when the skill is missing it also starts the repo's
-  installer (`npx --yes skills add
+  `~/.agents/skills`), reported with the override Claude Code obeys. Its state
+  is folded into the switch's own description rather than a second card: it
+  has no independent switch, and every state it can be in (missing, switched
+  off, linked for other agents only) already changes what that description
+  says. Switching on clears the override; when the skill is missing it also
+  starts the repo's installer (`npx --yes skills add
   https://github.com/vercel-labs/agent-desktop --skill agent-desktop --global
   --agent claude-code --yes`) in a terminal. Switching off writes `"off"` and
-  leaves the CLI and `~/.agent-desktop` state installed. No MCP entry is
-  written either way.
-
-### Retiring the old provider page
-
-Earlier versions managed Cua Driver and Open Computer Use from this page. Those
-two are no longer offered. When either is still wired — a user-scope
-`cua-computer-use` or `open-computer-use` MCP entry, or a `cua-driver` /
-`open-computer-use` skill — the page shows a warning row, and switching
-Computer Use on first asks once, naming each change: the MCP entries are
-removed from `~/.claude.json` and the skill overrides are set to `"off"`.
-Nothing is uninstalled, and afterwards those entries are ordinary MCP servers
-and skills that the MCP and Skills tabs can edit again. The check is
-machine-wide (user scope), so a leftover from another project is retired too.
+  leaves the CLI installed. No MCP entry is written either way.
 
 Claude Code reads skill settings when a session starts, so a change takes
 effect in a new conversation. The `agent-desktop` skill is listed read-only
@@ -572,7 +567,7 @@ refuses a toggle, edit or delete aimed at that name even from a stale webview.
 A settings page for [ego lite](https://github.com/citrolabs/ego-lite), a desktop
 browser the agent drives from a script. It deliberately has one fewer card than
 Computer Use, because the subject has one fewer thing to wire: there is no MCP
-server and no OS grant. The three facts it reports are:
+server and no OS grant. The facts it reports are:
 
 - **App** — `ego lite.app` at `/Applications`, falling back to
   `~/Applications`. The version comes from the bundle's `Info.plist`, so it is
@@ -588,10 +583,13 @@ server and no OS grant. The three facts it reports are:
   `ego-browser upgrade` to a terminal.
 - **Skill** — `~/.claude/skills/ego-browser`, which the app symlinks to its own
   bundled copy (through `~/.local/share/ego/ego-skills`, itself a link into the
-  versioned framework directory). The page resolves the link, reports a broken
-  one as broken rather than missing, and says when the skills directory is
-  shared with other agents — on a machine whose `~/.claude/skills` is a symlink
-  to `~/.agents/skills`, the link is not Claude-only.
+  versioned framework directory). Unlike Computer Use the skill gets no card of
+  its own: the switch's description already changes when it is missing, broken,
+  shared with other agents or switched off, so a card would only restate the
+  path. The page still resolves the link and reports a broken one as broken
+  rather than missing, and says when the skills directory is shared with other
+  agents — on a machine whose `~/.claude/skills` is a symlink to
+  `~/.agents/skills`, the link is not Claude-only.
 
 The **Enable Browser Use** switch writes `skillOverrides["ego-browser"]` in user
 settings, not the link. Removing the link would take the skill away from every
