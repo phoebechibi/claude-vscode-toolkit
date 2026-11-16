@@ -164,10 +164,12 @@ driver and granting permissions both hand a command to a terminal (the
 installer prints its own progress; the grant command waits for you in System
 Settings) — nothing is downloaded or granted silently. The page also opens the
 matching System Settings pane and reports the installed version and path. Its
-**Skill pack** card reports the links the driver itself finds, one per agent it
-detects (Claude Code, Codex, Cursor and the rest), folded into an **Agent
-links** list, and can refresh the pack in place without touching the MCP
-server. Its MCP server and skill are listed read-only under a **Computer Use**
+**Skill pack** card reports the links the driver itself finds, folded into an
+**Agent links** list, and can refresh the pack in place without touching the
+MCP server. Links are counted as files, not as agents: where
+`~/.claude/skills` is a symlink to `~/.agents/skills` (the layout this repo's
+author uses), Claude Code, Codex, Pi and Cursor share one link, and the row
+names them together instead of pretending there are four. Its MCP server and skill are listed read-only under a **Computer Use**
 group in the MCP and Skills tabs, without a switch, so those tabs never offer a
 second, conflicting toggle.
 

@@ -551,11 +551,14 @@ pretends one stands for another:
   semantics.) A failed skill download is reported and does not undo the MCP
   write.
 - **Skill pack** — the card's headline is the driver's own
-  `cua-driver skills status`: one row per agent it detected (Claude Code,
-  Codex, Cursor and the rest), folded into an **Agent links** list, with the
-  linked/missing counts on the row. `skills update` has its own button and runs
-  without touching the MCP server, so a stale guide can be refreshed while the
-  server keeps working. When the command fails, the card falls back to the one
+  `cua-driver skills status`: one row per **link**, with the agents that reach
+  it named together, folded into an **Agent links** list, plus the
+  linked/missing counts on the row. Two agent paths that resolve to the same
+  file are one link: `~/.claude/skills` is frequently a symlink to
+  `~/.agents/skills`, so Claude Code, Codex, Pi and Cursor share one link
+  rather than four. `skills update` has its own button and runs without
+  touching the MCP server, so a stale guide can be refreshed while the server
+  keeps working. When the command fails, the card falls back to the one
   directory this panel can read for itself and says the report is missing —
   it never turns "unknown" into "missing".
 

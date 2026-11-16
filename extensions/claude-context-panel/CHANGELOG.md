@@ -22,11 +22,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **The Computer Use page reports the driver's whole skill pack.** The single
   "Installed" pill became the driver's own `cua-driver skills status`: linked
-  and missing counts on the row, one row per agent it detected folded into an
-  **Agent links** list, and an **Update pack** button that refreshes the guide
-  without touching the MCP server. When the driver cannot answer, the card
-  falls back to the one directory this panel can read and says the report is
-  missing.
+  and missing counts on the row, one row per link folded into an **Agent
+  links** list, and an **Update pack** button that refreshes the guide without
+  touching the MCP server. Links that resolve to the same file are one row:
+  `~/.claude/skills` is often a symlink to `~/.agents/skills`, so Claude Code,
+  Codex, Pi and Cursor share one link rather than four. When the driver cannot
+  answer, the card falls back to the one directory this panel can read and says
+  the report is missing.
 - **`ego-browser` joins the skills the Customize pages own.** The Skills tab
   lists it read-only under a **Browser Use** group, and the host refuses a
   toggle, clear or delete aimed at that name from any webview, exactly as it

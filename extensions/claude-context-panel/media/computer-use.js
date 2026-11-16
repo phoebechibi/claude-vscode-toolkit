@@ -282,8 +282,12 @@
     var links = state.skillLinks;
     var linked = 0;
     var missing = 0;
+    var agents = 0;
     if (links) {
       for (var i = 0; i < links.length; i++) {
+        if (links[i].state !== "absent") {
+          agents += links[i].agents ? links[i].agents.length : 1;
+        }
         if (links[i].state === "linked") {
           linked++;
         } else if (links[i].state === "missing") {
@@ -295,10 +299,11 @@
     if (links) {
       actions.appendChild(
         pill(
-          linked + " linked",
+          linked + (linked === 1 ? " link" : " links"),
           linked ? "ok" : "off",
           null,
-          "Agents whose skills directory holds the driver's link",
+          "Files on disk the driver linked its pack to; agents sharing a " +
+            "skills directory share one link",
         ),
       );
       if (missing) {
@@ -357,16 +362,26 @@
       );
       return group;
     }
-    // Folded by default: the per-agent list is the answer to "why is this
-    // scattered?", not the headline. `absent` rows stay in the list so a
-    // future agent directory is not silently missing from the count.
+    // Folded by default: the per-link list is the answer to "why is this
+    // scattered?", not the headline. Links that resolve to the same file are
+    // one row naming every agent that reaches it, because `~/.claude/skills`
+    // is often the same directory as `~/.agents/skills`. `absent` rows stay so
+    // a future agent directory is not silently missing from the count.
     var details = el("details", "links");
-    details.appendChild(el("summary", null, "Agent links"));
+    details.appendChild(
+      el(
+        "summary",
+        null,
+        agents > links.length
+          ? "Agent links — " + agents + " agents over " + links.length + " links"
+          : "Agent links",
+      ),
+    );
     for (var j = 0; j < links.length; j++) {
       var l = links[j];
       var control =
         l.state === "linked"
-          ? pill("Linked", "ok", null, l.path)
+          ? pill("Linked", "ok", null, l.target || l.path)
           : l.state === "missing"
             ? pill("Missing", "warn", function () {
                 post({ type: "updateSkill" });
@@ -374,7 +389,7 @@
             : pill("Absent", "off", null, l.path);
       details.appendChild(
         row(
-          l.agent,
+          l.agents.join(", "),
           l.path || "Agent directory not present",
           control,
           l.state === "absent" ? "muted-row" : "",

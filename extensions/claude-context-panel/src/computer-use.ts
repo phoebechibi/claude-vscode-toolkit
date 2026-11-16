@@ -88,13 +88,21 @@ export interface CuaState {
   platform: NodeJS.Platform;
 }
 
-/** One agent the driver has (or could have) linked its skill pack into. */
+/** One physical link the driver reports, with every agent that resolves to it.
+ *
+ * The driver prints one line per agent, but two lines can name the same file:
+ * `~/.claude/skills` is often a symlink to `~/.agents/skills`, so the Claude
+ * Code and Codex/Pi/Cursor paths are one link, not three. Grouping by the
+ * link's physical path keeps the card honest about how many files exist. */
 export interface CuaSkillLink {
-  agent: string;
+  /** Every agent whose reported path resolves to this link. */
+  agents: string[];
   /** `linked`, `missing`, or `absent` when the agent's skills dir does not exist. */
   state: "linked" | "missing" | "absent";
-  /** Where the driver puts the link, or why it cannot. */
+  /** The link path, with any `→ target` suffix removed. */
   path: string;
+  /** The link's target as the driver printed it, when it did. */
+  target: string;
 }
 
 function isExecutable(p: string): boolean {
@@ -217,6 +225,19 @@ async function permissionsOf(bin: string): Promise<CuaPermissions> {
  * future format change should cost the detail section, not produce false red
  * rows.
  */
+/**
+ * The physical path of a link: resolve the *directory* it sits in, but not the
+ * link itself, so two agent paths that reach the same file through a symlinked
+ * skills directory collapse while two genuinely separate links stay apart.
+ */
+function physicalLinkPath(p: string): string {
+  try {
+    return path.join(fs.realpathSync(path.dirname(p)), path.basename(p));
+  } catch {
+    return p;
+  }
+}
+
 async function skillLinksOf(bin: string): Promise<CuaSkillLink[] | null> {
   let out: string;
   try {
@@ -224,7 +245,7 @@ async function skillLinksOf(bin: string): Promise<CuaSkillLink[] | null> {
   } catch {
     return null;
   }
-  const links: CuaSkillLink[] = [];
+  const byPhysical = new Map<string, CuaSkillLink>();
   for (const raw of out.split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || /^Agent links/i.test(line) || /^Local skill pack/i.test(line)) {
@@ -232,19 +253,43 @@ async function skillLinksOf(bin: string): Promise<CuaSkillLink[] | null> {
     }
     const absent = /^(.+?)\s+—\s+agent dir not present\s*(?:\((.+)\))?$/i.exec(line);
     if (absent) {
-      links.push({ agent: absent[1].trim(), state: "absent", path: absent[2] ?? "" });
+      const key = `absent:${absent[2] ?? absent[1]}`;
+      const existing = byPhysical.get(key);
+      if (existing) {
+        existing.agents.push(absent[1].trim());
+      } else {
+        byPhysical.set(key, {
+          agents: [absent[1].trim()],
+          state: "absent",
+          path: absent[2] ?? "",
+          target: "",
+        });
+      }
       continue;
     }
     const linked = /^(.+?)\s+—\s+.*?(?:linked|missing)[^:]*:\s*(.+)$/i.exec(line);
     if (linked) {
-      links.push({
-        agent: linked[1].trim(),
-        state: /missing/i.test(line) ? "missing" : "linked",
-        path: linked[2].trim(),
-      });
+      const rawPath = linked[2].trim();
+      const arrow = rawPath.indexOf(" → ");
+      const linkPath = arrow >= 0 ? rawPath.slice(0, arrow).trim() : rawPath;
+      const target = arrow >= 0 ? rawPath.slice(arrow + 3).trim() : "";
+      const state = /missing/i.test(line) ? "missing" : "linked";
+      const physical = physicalLinkPath(linkPath);
+      const key = `${state}:${physical}`;
+      const existing = byPhysical.get(key);
+      if (existing) {
+        existing.agents.push(linked[1].trim());
+      } else {
+        byPhysical.set(key, {
+          agents: [linked[1].trim()],
+          state,
+          path: physical,
+          target,
+        });
+      }
     }
   }
-  return links.length ? links : null;
+  return byPhysical.size ? [...byPhysical.values()] : null;
 }
 
 /** The MCP entry Claude Code loads, looked up in the user tier only: this
