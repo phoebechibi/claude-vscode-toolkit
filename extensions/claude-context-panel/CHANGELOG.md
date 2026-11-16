@@ -4,18 +4,18 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.38.0] - 2026-11-17
+## [0.38.1] - 2026-11-17
 
 ### Added
 
 - **A grant pill now opens the pane that grants it.** On macOS, clicking
-  `Grant` or `Unknown` on the Accessibility and Screen Recording rows opens
-  System Settings → Privacy & Security on that exact pane
-  (`x-apple.systempreferences:…?Privacy_Accessibility` /
-  `Privacy_ScreenCapture`), where the app that launches the CLI — VS Code — is
-  switched on. The narrated `agent-desktop permissions --guide` moved to a
-  **permission guide** link in the footer, so the quick path and the explained
-  one are both one click away.
+  `Grant` or `Unknown — open` on any of the three rows opens System Settings →
+  Privacy & Security on that exact pane (`Privacy_Accessibility`,
+  `Privacy_ScreenCapture`, `Privacy_Automation`), where the app that launches
+  the CLI — VS Code — is switched on. The URL goes through `/usr/bin/open`:
+  `vscode.env.openExternal` hands it to LaunchServices and nothing opens. The
+  footer carries the same action as **open permission settings**, aimed at the
+  first grant that still needs a switch.
 - **Check for updates, and Update.** The CLI row gains **Check**, which fetches
   the npm `latest` document (the page's only network request, and only when
   pressed) and turns the version pill into `v1.3.1 · latest` when nothing is

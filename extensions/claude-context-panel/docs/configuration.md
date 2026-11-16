@@ -543,9 +543,13 @@ session.
   the CLI from the perspective of the app that launches it. On a page opened
   in VS Code, that is VS Code; the page says so instead of implying a helper
   holds its own grant. A `Grant` or `Unknown` pill opens the matching pane in
-  System Settings (`x-apple.systempreferences:…?Privacy_Accessibility` or
-  `Privacy_ScreenCapture`), and the footer's **permission guide** runs
-  `agent-desktop permissions --guide` in a terminal for the narrated version.
+  System Settings (`x-apple.systempreferences:com.apple.preference.security?…`
+  with `Privacy_Accessibility`, `Privacy_ScreenCapture` or
+  `Privacy_Automation`), through `/usr/bin/open` rather than
+  `vscode.env.openExternal` — LaunchServices opens nothing for that scheme
+  through the webview's external-URL path. The footer's **open permission
+  settings** link does the same for the first grant that is not reported as
+  granted, and says so when both are.
 - **Skill** — `agent-desktop` under `~/.claude/skills` (or
   `~/.agents/skills`), reported with the override Claude Code obeys. Its state
   is folded into the switch's own description rather than a second card: it

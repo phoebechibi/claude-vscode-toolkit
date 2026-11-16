@@ -231,10 +231,14 @@ export function agentDesktopSkillCommand(): {
  * the user straight to the right list instead of describing how to find it.
  */
 export function agentDesktopPrivacyPaneUrl(
-  pane: "accessibility" | "screen-recording",
+  pane: "accessibility" | "screen-recording" | "automation",
 ): string {
   const anchor =
-    pane === "screen-recording" ? "Privacy_ScreenCapture" : "Privacy_Accessibility";
+    pane === "screen-recording"
+      ? "Privacy_ScreenCapture"
+      : pane === "automation"
+        ? "Privacy_Automation"
+        : "Privacy_Accessibility";
   return `x-apple.systempreferences:com.apple.preference.security?${anchor}`;
 }
 

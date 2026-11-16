@@ -332,10 +332,6 @@
     return card;
   }
 
-  function grantText(v) {
-    return v === true ? "Granted" : v === false ? "Denied" : "Unknown";
-  }
-
   /** A grant pill: granted is a fact, anything else jumps to the pane that
    *  owns it, where the app that launches the CLI is switched on. */
   function grantPill(value, pane, label) {
@@ -352,7 +348,7 @@
     if (value === false) {
       return pill("Grant", "warn", open, title);
     }
-    return pill("Unknown", "unknown", open, title);
+    return pill("Unknown — open", "unknown", open, title);
   }
 
   function permissionsSection() {
@@ -391,10 +387,7 @@
       row(
         "Automation",
         "Drive other apps through Apple Events",
-        pill(
-          grantText(state.permissions.automation),
-          state.permissions.automation ? "ok" : "unknown",
-        ),
+        grantPill(state.permissions.automation, "automation", "Automation"),
       ),
     );
     group.appendChild(
@@ -402,9 +395,9 @@
         "div",
         "card-note",
         "macOS grants these to the app that launches the CLI — here, VS " +
-          "Code. A Grant or Unknown pill on the first two rows opens that " +
-          "pane in System Settings; agent-desktop has no helper of its own, " +
-          "so a terminal session shows the terminal's grants instead.",
+          "Code. A Grant or Unknown pill on any row opens that pane in System " +
+          "Settings; agent-desktop has no helper of its own, so a terminal " +
+          "session shows the terminal's grants instead.",
       ),
     );
     if (state.permissions.error) {
@@ -428,11 +421,11 @@
       f.appendChild(el("span", "sep", "·"));
       f.appendChild(
         link(
-          "permission guide",
+          "open permission settings",
           function () {
             post({ type: "openPermissionGuide" });
           },
-          "Runs agent-desktop permissions --guide in a terminal",
+          "Opens System Settings at the first grant that still needs switching on",
         ),
       );
     }

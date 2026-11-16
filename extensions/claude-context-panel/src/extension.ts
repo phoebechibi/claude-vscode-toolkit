@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as path from "path";
 import * as fs from "fs";
 import * as os from "os";
+import { execFile } from "node:child_process";
 import { TabTracker, type PanelTabEntry } from "./tabTracker";
 import {
   buildCostBreakdown,
@@ -116,14 +117,12 @@ import {
   AGENT_DESKTOP_UPDATE_COMMAND,
   agentDesktopPrivacyPaneUrl,
   agentDesktopSkillCommand,
-  findAgentDesktopCli,
   isNewerVersion,
   readAgentDesktopState,
   readLatestAgentDesktopVersion,
   setAgentDesktopSkillEnabled,
   type AgentDesktopState,
 } from "./agent-desktop";
-import { shellQuote } from "./provider-support";
 import {
   EGO_MANAGED_BY,
   EGO_REPO_URL,
@@ -2817,6 +2816,21 @@ class PluginEditor {
  * Updates are checked on demand, not on a timer: the registry request only
  * runs when the page asks, so opening the page stays a local read.
  */
+/** What the user should look for once the pane is open. */
+function permissionPaneHint(
+  pane: "accessibility" | "screen-recording" | "automation",
+): string {
+  const name =
+    pane === "screen-recording"
+      ? "Screen Recording"
+      : pane === "automation"
+        ? "Automation"
+        : "Accessibility";
+  return `Opened System Settings → Privacy & Security → ${name}. Switch on ${
+    pane === "automation" ? "the app that asks" : "the app that launches the CLI (VS Code)"
+  }, then press Refresh.`;
+}
+
 class ComputerUseEditor {
   private static current: ComputerUseEditor | null = null;
 
@@ -2956,6 +2970,20 @@ class ComputerUseEditor {
     const terminal = vscode.window.createTerminal({ name: title });
     terminal.show();
     terminal.sendText(command, true);
+  }
+
+  /**
+   * Open a System Settings pane directly. `vscode.env.openExternal` hands an
+   * `x-apple.systempreferences:` URL to LaunchServices and macOS opens nothing
+   * for it, so the request goes through `open`, which does honour the scheme.
+   */
+  private openSystemSettingsPane(
+    pane: "accessibility" | "screen-recording" | "automation",
+  ): Promise<void> {
+    const url = agentDesktopPrivacyPaneUrl(pane);
+    return new Promise((resolve) => {
+      execFile("/usr/bin/open", [url], () => resolve());
+    });
   }
 
   /**
@@ -3153,17 +3181,22 @@ class ComputerUseEditor {
           await this.updateCli();
           break;
 
-        case "openPrivacySettings":
-          await vscode.env.openExternal(
-            vscode.Uri.parse(
-              agentDesktopPrivacyPaneUrl(
-                msg.pane === "screen-recording"
-                  ? "screen-recording"
-                  : "accessibility",
-              ),
-            ),
-          );
+        case "openPrivacySettings": {
+          if (process.platform !== "darwin") {
+            this.setFlash(
+              "Accessibility grants are macOS-only; this system asks at run time.",
+              "error",
+            );
+            return;
+          }
+          const pane =
+            msg.pane === "screen-recording" || msg.pane === "automation"
+              ? msg.pane
+              : "accessibility";
+          await this.openSystemSettingsPane(pane);
+          this.setFlash(permissionPaneHint(pane), "ok");
           break;
+        }
 
         case "openPermissionGuide": {
           if (process.platform !== "darwin") {
@@ -3173,19 +3206,24 @@ class ComputerUseEditor {
             );
             return;
           }
-          const bin = findAgentDesktopCli();
-          if (!bin) {
-            this.setFlash("Agent Desktop is not installed yet.", "error");
+          // The footer link is a "guide" without a terminal: open the first
+          // pane that still needs a switch, or say there is nothing to do.
+          const state = await readAgentDesktopState(this.workspaceCwd());
+          const pane =
+            state.permissions.accessibility !== true
+              ? ("accessibility" as const)
+              : state.permissions.screenRecording !== true
+                ? ("screen-recording" as const)
+                : null;
+          if (!pane) {
+            this.setFlash(
+              "Accessibility and Screen Recording are already granted. Automation asks the first time the agent drives another app.",
+              "ok",
+            );
             return;
           }
-          this.runInTerminal(
-            "Agent Desktop permissions",
-            `${shellQuote(bin)} permissions --guide`,
-          );
-          this.setFlash(
-            "Approve VS Code (the app that launches the CLI) in System Settings, then press Refresh.",
-            "ok",
-          );
+          await this.openSystemSettingsPane(pane);
+          this.setFlash(permissionPaneHint(pane), "ok");
           break;
         }
 
