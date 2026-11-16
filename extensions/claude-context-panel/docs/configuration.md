@@ -523,90 +523,49 @@ after a plugin operation finishes.
 
 ## Computer Use page
 
-A settings page for the three providers that let an agent drive desktop apps.
-Exactly one should be active at a time; the page opens on **Agent Desktop** and
-lets you select and switch any of the three.
-
-### Agent Desktop (default)
-
-[agent-desktop](https://github.com/vercel-labs/agent-desktop) reads the
-accessibility tree and acts through element refs, headless by default. It is
-wired as **a skill plus the CLI**, deliberately not as an MCP server:
-`agent-desktop mcp` would expose all of its commands as tools in every session.
+A settings page for
+[agent-desktop](https://github.com/vercel-labs/agent-desktop), the CLI that
+reads the accessibility tree and acts through element refs, headless by
+default. It is wired as **a skill plus the CLI**, deliberately not as an MCP
+server: `agent-desktop mcp` would expose all of its commands as tools in every
+session.
 
 - **CLI** — found as `agent-desktop` under the usual Node install roots (nvm,
   Homebrew, `/usr/local/bin`, `~/.local/bin`) and then `PATH`, because a VS
   Code launched from the Dock does not inherit nvm. Version and grants come
-  from the CLI's own `version` and `status` JSON; **Install** hands
+  from the CLI's own `version` and `status` JSON. **Install** hands
   `npm install -g agent-desktop` to a terminal.
 - **Grants** — Accessibility, Screen Recording and Automation are reported by
   the CLI from the perspective of the app that launches it. On a page opened
   in VS Code, that is VS Code; the page says so instead of implying a helper
   holds its own grant. **Grant** runs `agent-desktop permissions --guide`,
-  which opens System Settings with a guide.
+  which opens System Settings with a guide, and each row can also open the
+  Accessibility pane directly.
 - **Skill** — `agent-desktop` under `~/.claude/skills` (or
-  `~/.agents/skills`), with the override Claude Code obeys. **Enable** clears
-  the override; when the skill is missing it also starts the repo's installer
-  (`npx --yes skills add https://github.com/vercel-labs/agent-desktop --skill
-  agent-desktop --global --agent claude-code --yes`) in a terminal. No MCP
-  entry is written.
+  `~/.agents/skills`), reported with the override Claude Code obeys. Switching
+  on clears the override; when the skill is missing it also starts the repo's
+  installer (`npx --yes skills add
+  https://github.com/vercel-labs/agent-desktop --skill agent-desktop --global
+  --agent claude-code --yes`) in a terminal. Switching off writes `"off"` and
+  leaves the CLI and `~/.agent-desktop` state installed. No MCP entry is
+  written either way.
 
-### Cua Driver
+### Retiring the old provider page
 
-- **Installation** — the binary is looked up at
-  `/Applications/CuaDriver.app/Contents/MacOS/cua-driver`, then
-  `~/.local/bin/cua-driver`, then `PATH`. The version comes from the binary's
-  own `--version`. Installing or reinstalling hands the official installer
-  (`curl -fsSL https://cua.ai/driver/install.sh | bash`) to a terminal.
-- **Grants** — Accessibility and Screen Recording are read with
-  `cua-driver permissions status --json`, which answers through the driver's
-  daemon and therefore carries the driver's own TCC identity
-  (`com.trycua.driver`). A grant macOS could not be read is shown as *Unknown*,
-  not as denied. **Grant** runs `cua-driver permissions grant` in a terminal;
-  each row can also open its System Settings pane.
-- **Wiring** — the switch writes the `cua-computer-use` MCP server (stdio,
-  `cua-driver mcp`) into the user tier of `~/.claude.json`, clears the
-  `cua-driver` skill override and runs `cua-driver skills install`. Turning it
-  off removes the definition and sets the override to `"off"`; the driver
-  itself stays installed.
-- **Skill pack** — the headline is the driver's own `cua-driver skills status`:
-  one row per **link**, with the agents that reach it named together, folded
-  into an **Agent links** list. Two agent paths that resolve to the same file
-  are one link, because `~/.claude/skills` is frequently a symlink to
-  `~/.agents/skills`. `skills update` has its own button so a stale guide can
-  be refreshed while the server keeps working.
+Earlier versions managed Cua Driver and Open Computer Use from this page. Those
+two are no longer offered. When either is still wired — a user-scope
+`cua-computer-use` or `open-computer-use` MCP entry, or a `cua-driver` /
+`open-computer-use` skill — the page shows a warning row, and switching
+Computer Use on first asks once, naming each change: the MCP entries are
+removed from `~/.claude.json` and the skill overrides are set to `"off"`.
+Nothing is uninstalled, and afterwards those entries are ordinary MCP servers
+and skills that the MCP and Skills tabs can edit again. The check is
+machine-wide (user scope), so a leftover from another project is retired too.
 
-### Open Computer Use
-
-- **CLI** — `ocu` (or `open-computer-use`) on the same install roots; version
-  from `ocu version`. **Install** hands `npm install -g open-computer-use` to a
-  terminal.
-- **Grants** — read only through `ocu doctor --json`. The bare `ocu doctor`
-  launches macOS onboarding, so it is reserved for the **Run doctor** action
-  and never used during a refresh.
-- **Wiring** — the switch writes the `open-computer-use` MCP server (stdio,
-  `ocu mcp`) at user scope and clears its skill override. Turning it off
-  removes the entry and sets the override `"off"`.
-
-### Switching
-
-Selecting a row only changes which detail is shown. The switch is the change:
-turning a provider on while another is active shows one modal that names every
-file the switch will touch — the MCP entry removed from `~/.claude.json`, the
-skill override set to `"off"`, and any installer it will run — then cleans up
-the others and enables the target. Cancelling writes nothing. Nothing is ever
-uninstalled; the previous provider can be switched back on, and its binary and
-its files stay where they were.
-
-Claude Code reads MCP configuration and skill settings when a session starts,
-so a switch takes effect in a new conversation.
-
-The entries the page owns are still listed where a session reads them: the MCP
-tab shows `cua-computer-use` and `open-computer-use`, the Skills tab shows
-`cua-driver`, `agent-desktop` and `open-computer-use`, each in a **Computer
-Use** group at the end of the list. All of them are read-only and carry no
-switch — the page decides the wiring — and the host refuses a toggle, edit or
-delete aimed at those names even when it comes from a stale webview.
+Claude Code reads skill settings when a session starts, so a change takes
+effect in a new conversation. The `agent-desktop` skill is listed read-only
+under a **Computer Use** group at the end of the Skills tab, and the host
+refuses a toggle, edit or delete aimed at that name even from a stale webview.
 
 ## Browser Use page
 

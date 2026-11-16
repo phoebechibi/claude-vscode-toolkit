@@ -1540,9 +1540,8 @@
     // view's store by accident. Making those rows inert was the reason an MCP
     // tab opened on Local showed a list with no hover and no way in. Both
     // kinds keep the per-project toggle, which writes this project's record.
-    var managed = m.managed === "computer-use";
     var foreign = m.scope !== "plugin" && m.scope !== state.scope;
-    var readonly = managed || m.scope === "plugin";
+    var readonly = m.scope === "plugin";
     var card = el(
       "div",
       "card" + (readonly ? " readonly" : " clickable") + (m.enabled ? "" : " off"),
@@ -1576,12 +1575,7 @@
     var titleRow = el("div", "title-row");
     titleRow.appendChild(el("span", "name", m.name));
 
-    if (managed) {
-      var mc = el("span", "chip builtin", "Computer Use");
-      mc.title =
-        "Registered and switched by the Computer Use settings page.";
-      titleRow.appendChild(mc);
-    } else if (m.scope === "plugin") {
+    if (m.scope === "plugin") {
       var pc = el("span", "chip builtin", "plugin: " + (m.plugin || "?"));
       pc.title =
         "Shipped by the " +
@@ -1716,9 +1710,6 @@
     body.appendChild(cmd);
     card.appendChild(body);
 
-    if (managed) {
-      return card;
-    }
     var controls = el("div", "controls");
     // Claude Code owns the OAuth flow, so this button only launches the CLI
     // command in a terminal; the panel never reads or stores the credential.
@@ -3896,16 +3887,6 @@
           .toLowerCase();
         return !q || hay.indexOf(q) >= 0;
       });
-      // Servers owned by the Computer Use page are taken out of the tier
-      // groups: their switch lives there, and leaving them under "User MCP
-      // servers" would show a toggle this tab must not offer.
-      var managedM = shownM.filter(function (m) {
-        return m.managed === "computer-use";
-      });
-      shownM = shownM.filter(function (m) {
-        return m.managed !== "computer-use";
-      });
-
       // Project and Local views list the whole cascade (user + .mcp.json +
       // local + plugins), so build one group per scope actually present rather
       // than assuming everything belongs to the selected tier.
@@ -4003,26 +3984,6 @@
             list.appendChild(renderMcpCard(m));
           });
       });
-
-      // The managed group is last, after tiers and plugins: it is not a store,
-      // and its card is read-only.
-      if (managedM.length) {
-        mcpEmitted = true;
-        var cuMcpRow = el("div", "group-head");
-        cuMcpRow.appendChild(
-          el("span", "group-label", "Computer Use " + managedM.length),
-        );
-        // When it is the only group, it carries the toolbar too — otherwise
-        // there would be no way to add a second server.
-        if (!mcpToolbarAdded) {
-          mcpToolbarAdded = true;
-          addMcpToolbar(cuMcpRow);
-        }
-        list.appendChild(cuMcpRow);
-        managedM.forEach(function (m) {
-          list.appendChild(renderMcpCard(m));
-        });
-      }
 
       if (!mcpEmitted) {
         // Without this row an empty config would have no way to add the first

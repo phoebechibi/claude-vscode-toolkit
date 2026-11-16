@@ -110,29 +110,19 @@ import type {
   WorkflowRun,
 } from "./types";
 import {
-  CUA_DOCS_URL,
+  AGENT_DESKTOP_DOCS_URL,
+  AGENT_DESKTOP_INSTALL_COMMAND,
+  AGENT_DESKTOP_SKILL_NAME,
+  agentDesktopSkillCommand,
+  findAgentDesktopCli,
   privacyPaneUrl,
-  updateCuaSkill,
-} from "./computer-use";
-import {
-  COMPUTER_USE_MANAGED_MCP_SERVERS,
-  COMPUTER_USE_MANAGED_SKILLS,
-  COMPUTER_USE_MANAGED_BY,
-  DEFAULT_PROVIDER,
-  deactivateProvider,
-  describeActivationPlan,
-  docsUrlFor,
-  installCommandFor,
-  isProviderId,
-  permissionGuideFor,
-  planActivation,
-  applyActivation,
-  providerLabel,
-  readComputerUseState,
-  skillCommandFor,
-  type ComputerUseProviderId,
-  type ComputerUseState,
-} from "./computer-use-provider";
+  readAgentDesktopState,
+  readResidualWiring,
+  retireResidualWiring,
+  setAgentDesktopSkillEnabled,
+  type AgentDesktopState,
+} from "./agent-desktop";
+import { shellQuote } from "./provider-support";
 import {
   EGO_DOCS_URL,
   EGO_MANAGED_BY,
@@ -145,6 +135,7 @@ import {
   setEgoSkillEnabled,
   type EgoState,
 } from "./browser-use";
+
 import {
   AgentTranscriptReader,
   buildAgentTranscript,
@@ -166,6 +157,16 @@ import {
   TokenUsagePanel,
   TokenUsageStatusBar,
 } from "./token-usage-view";
+
+/**
+ * The Computer Use page owns one provider's skill. The marker keeps the Skills
+ * tab from offering a second switch; the page also refuses edits aimed at the
+ * name, even from a stale webview.
+ */
+const COMPUTER_USE_MANAGED_BY = "computer-use";
+const COMPUTER_USE_MANAGED_SKILLS: ReadonlySet<string> = new Set([
+  AGENT_DESKTOP_SKILL_NAME,
+]);
 
 const VIEW_ID = "claudeContextPanelView";
 const CUSTOMIZE_VIEW_ID = "claudeCustomizePanelView";
@@ -926,12 +927,7 @@ class ConfigEditor {
       );
       payload.mcp = mcpListing.servers.map((m) => {
         const tools = toolInventory.get(mcpToolServerKey(m.cliName));
-        const entry: McpEntry =
-          tools && tools.length ? { ...m, toolNames: tools } : m;
-        return entry.scope === "user" &&
-          COMPUTER_USE_MANAGED_MCP_SERVERS.has(entry.name)
-          ? { ...entry, managed: COMPUTER_USE_MANAGED_BY }
-          : entry;
+        return tools && tools.length ? { ...m, toolNames: tools } : m;
       });
       payload.mcpErrors = mcpListing.errors;
       counts.agents = this.countAgents(cwd, scope);
@@ -1355,10 +1351,6 @@ class ConfigEditor {
             fail("Unknown MCP scope.");
             return;
           }
-          if (COMPUTER_USE_MANAGED_MCP_SERVERS.has(name) && scope === "user") {
-            fail("That server is managed by the Computer Use settings page.");
-            return;
-          }
           const entry = this.findMcp(cwd, name, scope);
           if (!entry) {
             fail(`No MCP server named ${name} (${scope})`);
@@ -1405,10 +1397,6 @@ class ConfigEditor {
           const scope = mcpScopeOf(msg.mcpScope);
           if (!scope) {
             fail("Unknown MCP scope.");
-            return;
-          }
-          if (COMPUTER_USE_MANAGED_MCP_SERVERS.has(name) && scope === "user") {
-            fail("That server is managed by the Computer Use settings page.");
             return;
           }
           if (scope === "plugin") {
@@ -2812,29 +2800,29 @@ class PluginEditor {
 /**
  * The Computer Use settings page.
  *
- * A settings surface, not a data panel: one provider drives the desktop at a
- * time, and each provider reports three independent facts about itself —
- * whether its program is installed, whether it holds the macOS grants, and
- * whether it is wired into Claude Code. Every answer comes from the tool
- * itself (`--version`, `status`, `doctor --json`, the MCP entry, the skill
- * override), so the page can never disagree with what the agent will call.
+ * A settings surface, not a data panel. agent-desktop is the one provider the
+ * page manages — a skill plus a CLI, no MCP server — and every fact it shows
+ * comes from the tool itself (`agent-desktop status`/`version`, the skill on
+ * disk, the override Claude Code obeys), so the page can never disagree with
+ * what the agent will call. Its macOS grants belong to the app that launches
+ * the CLI, and the page says so rather than implying a helper holds them.
  *
- * The selection is a page-local view; the switch is the real change. Switching
- * shows one modal that names every file it touches, cleans up the other active
- * providers, and never uninstalls anything. Actions that wait on the user or
- * download something (installers, permission guides, the skill installer) are
- * handed to a terminal; nothing runs silently here.
+ * The page also knows about the two providers it used to manage. If Cua or
+ * Open Computer Use is still wired, the page says so and the one switch offers
+ * to retire that wiring — one modal naming each MCP entry and skill — so a
+ * machine that used the old page never ends up with two computer-use setups
+ * competing. Nothing is ever uninstalled: the old entries are ordinary MCP
+ * servers and skills again after the retirement.
  */
 class ComputerUseEditor {
   private static current: ComputerUseEditor | null = null;
 
-  private selected: ComputerUseProviderId = DEFAULT_PROVIDER;
   private pendingAgentDesktopSkill = false;
   private busy: string | null = null;
   private flash: { text: string; tone: "ok" | "error" } | null = null;
   private disposed = false;
   private flashTimer: NodeJS.Timeout | null = null;
-  /** Discards a state read whose selection was superseded mid-flight. */
+  /** Discards a state read that a newer one superseded. */
   private stateSeq = 0;
 
   static open(context: vscode.ExtensionContext): void {
@@ -2912,10 +2900,12 @@ class ComputerUseEditor {
       return;
     }
     const seq = ++this.stateSeq;
-    const selected = this.selected;
-    let state: ComputerUseState;
+    let state: AgentDesktopState;
+    let residual: ReturnType<typeof readResidualWiring>;
     try {
-      state = await readComputerUseState(this.workspaceCwd(), selected);
+      const cwd = this.workspaceCwd();
+      state = await readAgentDesktopState(cwd);
+      residual = readResidualWiring(cwd);
     } catch (e) {
       if (seq !== this.stateSeq) {
         return;
@@ -2930,19 +2920,22 @@ class ComputerUseEditor {
       return;
     }
     // The installer runs in a terminal the extension cannot watch; the first
-    // read that sees the files is the one that clears the notice. Presence is
-    // the right stop signal, not the Claude Code link: an install aimed at
-    // another agent still means this installer finished.
-    const agentInstalled = state.summaries["agent-desktop"].skill?.present;
-    if (agentInstalled) {
+    // read that sees the files is the one that clears the notice.
+    if (state.skill.present) {
       this.pendingAgentDesktopSkill = false;
     }
     void this.panel.webview.postMessage({
       type: "state",
       platform: state.platform,
-      selected: state.selected,
-      summaries: state.summaries,
-      detail: state.detail,
+      cli: state.cli,
+      skill: state.skill,
+      permissions: state.permissions,
+      supportedSurfaces: state.supportedSurfaces,
+      residual: {
+        present: residual.present,
+        labels: residual.labels,
+        changes: residual.changes,
+      },
       pending: { agentDesktopSkill: this.pendingAgentDesktopSkill },
       busy: this.busy,
       flash: this.flash,
@@ -2967,55 +2960,88 @@ class ComputerUseEditor {
     terminal.sendText(command, true);
   }
 
-  /** Turn a provider on: one modal when anything else changes, then apply. */
-  private async activate(rawId: unknown): Promise<void> {
-    if (!isProviderId(rawId) || this.busy) {
+  /**
+   * Turn Agent Desktop on, retiring any leftover old-provider wiring.
+   *
+   * The modal appears only when there is something to confirm (a retirement,
+   * an install, or both); the ordinary case — the skill is already on and
+   * nothing else is wired — just flips the override and says so.
+   */
+  private async activate(): Promise<void> {
+    if (this.busy) {
       return;
     }
-    const id = rawId;
-    // Lock before the read: a second click while the modal is open would
-    // otherwise plan against the same stale state and stack dialogs.
     this.busy = "activate";
-    this.selected = id;
     void this.pushState();
     try {
       const cwd = this.workspaceCwd();
-      // A shallow read: the plan needs wiring, not a daemon's full status, and
-      // the modal should not wait on Cua's slow `skills status`.
-      const state = await readComputerUseState(cwd, id, { detail: false });
-      const plan = planActivation(state.summaries, id);
-      if (plan.blockedReason) {
-        this.setFlash(plan.blockedReason, "error");
+      const state = await readAgentDesktopState(cwd, { detail: false });
+      const residual = readResidualWiring(cwd);
+      if (!state.cli) {
+        this.setFlash(
+          `Agent Desktop is not installed. Run "${AGENT_DESKTOP_INSTALL_COMMAND}" first.`,
+          "error",
+        );
         return;
       }
-      const needsConfirm = plan.cleanup.length > 0 || plan.runSkillInstall;
-      if (needsConfirm) {
-        const title =
-          plan.cleanup.length > 0
-            ? `Switch Computer Use to ${plan.targetLabel}?`
-            : `Enable ${plan.targetLabel}?`;
-        const confirmLabel = plan.runSkillInstall
-          ? plan.cleanup.length
-            ? "Switch and install"
-            : "Install and enable"
-          : plan.cleanup.length
-            ? "Switch"
-            : "Enable";
+      const runInstall = !state.skill.present;
+      if (residual.present || runInstall) {
+        const detail: string[] = [];
+        if (residual.present) {
+          detail.push(
+            "This will:",
+            ...residual.changes.map((c) => `   – ${c}`),
+            "",
+            "Nothing is uninstalled; their installs and skill files stay.",
+          );
+        }
+        if (runInstall) {
+          detail.push(
+            "",
+            "It will also install the agent-desktop skill by running, in a terminal:",
+            agentDesktopSkillCommand().command,
+          );
+        }
+        detail.push("", "The change takes effect in a new conversation.");
+        const confirmLabel = residual.present
+          ? runInstall
+            ? "Retire and install"
+            : "Retire and enable"
+          : "Install and enable";
         const approval = await vscode.window.showWarningMessage(
-          title,
-          { modal: true, detail: describeActivationPlan(plan) },
+          residual.present
+            ? "Turn on Agent Desktop and retire the old providers?"
+            : "Enable Agent Desktop?",
+          { modal: true, detail: detail.join("\n") },
           confirmLabel,
         );
         if (approval !== confirmLabel) {
           return;
         }
       }
-      const result = await applyActivation(cwd, plan);
-      if (result.terminal) {
-        this.runInTerminal(result.terminal.title, result.terminal.command);
-        this.pendingAgentDesktopSkill = true;
+      if (residual.present) {
+        const message = retireResidualWiring(cwd);
+        if (message) {
+          this.setFlash(message, "ok");
+        }
       }
-      this.setFlash(result.message, "ok");
+      setAgentDesktopSkillEnabled(cwd, true);
+      if (runInstall) {
+        const { command } = agentDesktopSkillCommand();
+        this.runInTerminal("Install agent-desktop skill", command);
+        this.pendingAgentDesktopSkill = true;
+        this.setFlash(
+          "Agent Desktop switched on. Its skill is installing in a terminal — press Refresh when it finishes.",
+          "ok",
+        );
+      } else {
+        this.setFlash(
+          residual.present
+            ? "Agent Desktop enabled. The old providers were switched off, not uninstalled."
+            : "Agent Desktop enabled — new sessions load the agent-desktop skill.",
+          "ok",
+        );
+      }
     } catch (e) {
       this.setFlash((e as Error).message, "error");
     } finally {
@@ -3024,14 +3050,17 @@ class ComputerUseEditor {
     }
   }
 
-  private deactivate(rawId: unknown): void {
-    if (!isProviderId(rawId) || this.busy) {
+  private deactivate(): void {
+    if (this.busy) {
       return;
     }
     this.busy = "deactivate";
     void this.pushState();
     try {
-      this.setFlash(deactivateProvider(this.workspaceCwd(), rawId), "ok");
+      this.setFlash(
+        setAgentDesktopSkillEnabled(this.workspaceCwd(), false),
+        "ok",
+      );
     } catch (e) {
       this.setFlash((e as Error).message, "error");
     } finally {
@@ -3040,18 +3069,14 @@ class ComputerUseEditor {
     }
   }
 
-  /** Run a provider's skill installer in a terminal, after one confirmation. */
-  private async installSkill(rawId: unknown): Promise<void> {
-    if (!isProviderId(rawId) || this.busy) {
+  /** Run the skill installer in a terminal, after one confirmation. */
+  private async installSkill(): Promise<void> {
+    if (this.busy) {
       return;
     }
-    const skill = skillCommandFor(rawId);
-    if (!skill) {
-      this.setFlash("Cua's skill pack installs with the driver, not here.", "error");
-      return;
-    }
+    const skill = agentDesktopSkillCommand();
     const approval = await vscode.window.showWarningMessage(
-      `Install the ${rawId} skill?`,
+      "Install the agent-desktop skill?",
       {
         modal: true,
         detail:
@@ -3063,10 +3088,8 @@ class ComputerUseEditor {
     if (approval !== "Install") {
       return;
     }
-    this.runInTerminal(`Install ${rawId} skill`, skill.command);
-    if (rawId === "agent-desktop") {
-      this.pendingAgentDesktopSkill = true;
-    }
+    this.runInTerminal("Install agent-desktop skill", skill.command);
+    this.pendingAgentDesktopSkill = true;
     this.setFlash(
       skill.resolved
         ? "Installer started in a terminal. Press Refresh when it finishes."
@@ -3075,25 +3098,22 @@ class ComputerUseEditor {
     );
   }
 
-  /** Install a provider's program. Only Cua has a scripted installer; the npm
-   *  packages are one command, still shown and run in a terminal. */
-  private async installProvider(rawId: unknown): Promise<void> {
-    if (!isProviderId(rawId) || this.busy) {
+  private async installCli(): Promise<void> {
+    if (this.busy) {
       return;
     }
-    const command = installCommandFor(rawId);
     const approval = await vscode.window.showWarningMessage(
-      `Install ${providerLabel(rawId)}?`,
+      "Install Agent Desktop?",
       {
         modal: true,
-        detail: `Runs this in a terminal:\n${command}\n\nNothing is started automatically afterwards; come back and switch it on when the installer finishes.`,
+        detail: `Runs this in a terminal:\n${AGENT_DESKTOP_INSTALL_COMMAND}\n\nCome back and switch it on when the installer finishes.`,
       },
       "Install",
     );
     if (approval !== "Install") {
       return;
     }
-    this.runInTerminal(`Install ${providerLabel(rawId)}`, command);
+    this.runInTerminal("Install Agent Desktop", AGENT_DESKTOP_INSTALL_COMMAND);
     this.setFlash(
       "Installer started in a terminal. Press Refresh when it finishes.",
       "ok",
@@ -3111,43 +3131,43 @@ class ComputerUseEditor {
           void this.pushState();
           break;
 
-        case "selectProvider": {
-          if (isProviderId(msg.id)) {
-            this.selected = msg.id;
-            void this.pushState();
-          }
-          break;
-        }
-
-        case "activateProvider":
-          await this.activate(msg.id);
+        case "activate":
+          await this.activate();
           break;
 
-        case "deactivateProvider":
-          this.deactivate(msg.id);
+        case "deactivate":
+          this.deactivate();
           break;
 
-        case "installProvider":
-          await this.installProvider(msg.id);
+        case "installCli":
+          await this.installCli();
           break;
 
         case "installSkill":
-          await this.installSkill(msg.id);
+          await this.installSkill();
           break;
 
         case "openPermissionGuide": {
-          if (!isProviderId(msg.id)) {
+          if (process.platform !== "darwin") {
+            this.setFlash(
+              "Accessibility grants are macOS-only; this system asks at run time.",
+              "error",
+            );
             return;
           }
-          const guide = permissionGuideFor(msg.id);
-          this.runInTerminal(guide.title, guide.command);
-          this.setFlash(guide.flash, "ok");
-          break;
-        }
-
-        case "openDocs": {
-          const url = isProviderId(msg.id) ? docsUrlFor(msg.id) : CUA_DOCS_URL;
-          await vscode.env.openExternal(vscode.Uri.parse(url));
+          const bin = findAgentDesktopCli();
+          if (!bin) {
+            this.setFlash("Agent Desktop is not installed yet.", "error");
+            return;
+          }
+          this.runInTerminal(
+            "Agent Desktop permissions",
+            `${shellQuote(bin)} permissions --guide`,
+          );
+          this.setFlash(
+            "Approve VS Code (the app that launches the CLI) in System Settings, then press Refresh.",
+            "ok",
+          );
           break;
         }
 
@@ -3160,23 +3180,11 @@ class ComputerUseEditor {
           break;
         }
 
-        case "updateSkill": {
-          if (msg.id !== undefined && msg.id !== "cua") {
-            this.setFlash("Only Cua's skill pack has an update command.", "error");
-            return;
-          }
-          this.busy = "skill";
-          void this.pushState();
-          try {
-            this.setFlash(await updateCuaSkill(), "ok");
-          } catch (e) {
-            this.setFlash((e as Error).message, "error");
-          } finally {
-            this.busy = null;
-            void this.pushState();
-          }
+        case "openDocs":
+          await vscode.env.openExternal(
+            vscode.Uri.parse(AGENT_DESKTOP_DOCS_URL),
+          );
           break;
-        }
 
         default:
           break;
@@ -3572,7 +3580,7 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
       </button>
       <button class="item" data-mode="computer-use">
         <span class="item-title">Computer Use</span>
-        <span class="item-desc">Choose how an agent drives desktop apps: Agent Desktop, Cua Driver or Open Computer Use</span>
+        <span class="item-desc">Let an agent drive desktop apps in the background with agent-desktop</span>
       </button>
       <button class="item" data-mode="browser-use">
         <span class="item-title">Browser Use</span>

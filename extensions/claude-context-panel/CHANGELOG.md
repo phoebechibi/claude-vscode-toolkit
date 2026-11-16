@@ -4,6 +4,24 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.1] - 2026-11-17
+
+### Changed
+
+- **The Computer Use page manages only agent-desktop.** Three providers side by
+  side read like a comparison chart; for a setup page it is one decision too
+  many, and the default is the only one most people need. The page keeps the
+  CLI, grant, skill and surface cards for agent-desktop, and Cua Driver and
+  Open Computer Use are no longer shown or managed there. Their entries are
+  ordinary MCP servers and skills again in the MCP and Skills tabs.
+- **The old wiring is retired once.** If a user-scope `cua-computer-use` or
+  `open-computer-use` entry, or one of their skills, is still wired, the page
+  says so and switching Computer Use on asks once: the MCP entries are removed
+  from `~/.claude.json` and the skill overrides are set to `"off"`. Nothing is
+  installed or removed from disk.
+- Installing the skill is disabled while the CLI is absent, so the page never
+  offers a guide whose first command would fail.
+
 ## [0.37.0] - 2026-11-17
 
 ### Added
