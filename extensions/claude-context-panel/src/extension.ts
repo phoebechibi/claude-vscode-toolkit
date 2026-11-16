@@ -2987,6 +2987,61 @@ class ComputerUseEditor {
   }
 
   /**
+   * Explain the switch before leaving the editor. Jumping straight to System
+   * Settings leaves the user in a list of app names with no statement of what
+   * to change or why VS Code is the row that matters.
+   */
+  private async guideToPane(
+    pane: "accessibility" | "screen-recording" | "automation",
+  ): Promise<void> {
+    const name =
+      pane === "screen-recording"
+        ? "Screen Recording"
+        : pane === "automation"
+          ? "Automation"
+          : "Accessibility";
+    if (pane === "automation") {
+      const approval = await vscode.window.showInformationMessage(
+        "Automation is granted per app",
+        {
+          modal: true,
+          detail:
+            "macOS asks for Automation the first time VS Code controls another app, so there is no switch to flip in advance.\n\n" +
+            "The pane lists which apps VS Code may already control. If it is missing there, let the agent drive an app once and approve the prompt.\n\n" +
+            "agent-desktop reports Automation as unknown until then; Accessibility and Screen Recording are the grants this page can open for you.",
+        },
+        "Open Settings",
+      );
+      if (approval === "Open Settings") {
+        await this.openSystemSettingsPane(pane);
+        this.setFlash(permissionPaneHint(pane), "ok");
+      }
+      return;
+    }
+    const extra =
+      pane === "screen-recording"
+        ? "\n\nmacOS may then ask you to quit and reopen VS Code for the grant to take effect."
+        : "";
+    const approval = await vscode.window.showWarningMessage(
+      `Grant ${name} to VS Code?`,
+      {
+        modal: true,
+        detail:
+          `macOS records this grant for the app that launches the CLI — Visual Studio Code.\n\n` +
+          `1. System Settings opens on Privacy & Security → ${name}.\n` +
+          `2. Find "Visual Studio Code" in the list and switch it on.\n` +
+          `3. Come back to this page and press Refresh.${extra}`,
+      },
+      "Open Settings",
+    );
+    if (approval !== "Open Settings") {
+      return;
+    }
+    await this.openSystemSettingsPane(pane);
+    this.setFlash(permissionPaneHint(pane), "ok");
+  }
+
+  /**
    * Turn Agent Desktop on, retiring any leftover old-provider wiring.
    *
    * The modal appears only when there is something to confirm (a retirement,
@@ -3193,8 +3248,7 @@ class ComputerUseEditor {
             msg.pane === "screen-recording" || msg.pane === "automation"
               ? msg.pane
               : "accessibility";
-          await this.openSystemSettingsPane(pane);
-          this.setFlash(permissionPaneHint(pane), "ok");
+          await this.guideToPane(pane);
           break;
         }
 
@@ -3216,14 +3270,21 @@ class ComputerUseEditor {
                 ? ("screen-recording" as const)
                 : null;
           if (!pane) {
-            this.setFlash(
-              "Accessibility and Screen Recording are already granted. Automation asks the first time the agent drives another app.",
-              "ok",
+            const answer = await vscode.window.showInformationMessage(
+              "Nothing to grant",
+              {
+                modal: true,
+                detail:
+                  "Accessibility and Screen Recording are both granted to VS Code, so agent-desktop has everything the page can open for it.\n\nAutomation is asked for the first time the agent drives another app; it is not a switch in advance.",
+              },
+              "Open Accessibility",
             );
+            if (answer === "Open Accessibility") {
+              await this.openSystemSettingsPane("accessibility");
+            }
             return;
           }
-          await this.openSystemSettingsPane(pane);
-          this.setFlash(permissionPaneHint(pane), "ok");
+          await this.guideToPane(pane);
           break;
         }
 

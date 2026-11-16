@@ -162,12 +162,12 @@ to run one. Every fact on the page comes from the tool itself: the binary's
 path and version, its `status` report (Accessibility, Screen Recording and
 Automation, with the note that macOS grants these to the app that *launches*
 the CLI — here, VS Code — not to a helper), and the skill on disk plus the
-override Claude Code obeys. A `Grant` or `Unknown` pill opens the matching
-pane in System Settings (the footer's permission link opens the first grant
-that still needs a switch), **Check** asks npm for the newest release with
-**Update** to install it, and installing the CLI and the skill, and updating,
-are each confirmed before anything runs; nothing is downloaded or granted
-silently. The `agent-desktop` skill stays listed read-only under a **Computer
+override Claude Code obeys. A `Grant` or `Unknown` pill shows the steps for
+that grant — find Visual Studio Code in the list, switch it on, press Refresh —
+and then opens the matching pane in System Settings; Automation is granted per
+app on first use, so its pill explains that instead of pretending to be a
+switch. **Check** asks npm for the newest release and **Update** installs it.
+Nothing is downloaded or granted silently. The `agent-desktop` skill stays listed read-only under a **Computer
 Use** group in the Skills tab, without a second switch.
 
 The **Browser Use** page is the same shape for

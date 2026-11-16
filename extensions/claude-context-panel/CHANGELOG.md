@@ -4,18 +4,39 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.2] - 2026-11-17
+
+### Changed
+
+- **A grant pill explains the switch before it jumps.** Opening System Settings
+  straight from a pill left the user in a list of app names with no statement
+  of what to change. Each pill now shows one modal first: it names the grant,
+  says macOS records it for *Visual Studio Code* (the app that launches the
+  CLI), and gives the three steps — find VS Code in the list, switch it on,
+  press Refresh — then opens the pane on **Open Settings**. Screen Recording
+  adds the quit-and-reopen note.
+- **Automation can no longer pretend to be a switch.** Its pill said `Unknown`
+  and did nothing. macOS grants Automation per app on first use, so the pill
+  now says `Unknown — open`, and clicking it explains that there is no advance
+  toggle — the pane only lists apps already allowed — instead of opening a
+  panel with nothing to do.
+- When both Accessibility and Screen Recording are already granted, the
+  footer's **open permission settings** says so in a modal rather than
+  opening a pane where nothing is wrong.
+
 ## [0.38.1] - 2026-11-17
+
+### Fixed
+
+- **A grant pill did nothing.** The `x-apple.systempreferences:` URL went
+  through `vscode.env.openExternal`, which hands it to LaunchServices, and
+  macOS opens nothing for that scheme from there. The pane now opens through
+  `/usr/bin/open`.
+
+## [0.38.0] - 2026-11-17
 
 ### Added
 
-- **A grant pill now opens the pane that grants it.** On macOS, clicking
-  `Grant` or `Unknown — open` on any of the three rows opens System Settings →
-  Privacy & Security on that exact pane (`Privacy_Accessibility`,
-  `Privacy_ScreenCapture`, `Privacy_Automation`), where the app that launches
-  the CLI — VS Code — is switched on. The URL goes through `/usr/bin/open`:
-  `vscode.env.openExternal` hands it to LaunchServices and nothing opens. The
-  footer carries the same action as **open permission settings**, aimed at the
-  first grant that still needs a switch.
 - **Check for updates, and Update.** The CLI row gains **Check**, which fetches
   the npm `latest` document (the page's only network request, and only when
   pressed) and turns the version pill into `v1.3.1 · latest` when nothing is
