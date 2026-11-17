@@ -164,9 +164,9 @@ Automation, with the note that macOS grants these to the app that *launches*
 the CLI — here, VS Code — not to a helper), and the skill on disk plus the
 override Claude Code obeys. A `Grant` or `Unknown` pill runs the CLI's own
 `permissions --guide`, which opens System Settings under a panel naming the app
-to add and walks the missing grants one at a time; Automation is granted per
-app on first use, so its pill explains that instead of pretending to be a
-switch. **Check** asks npm for the newest release and **Update** installs it.
+to add and walks the missing grants one at a time. Automation (Apple Events)
+is granted per app on first use, so it gets a row only when macOS actually
+refused it rather than a third pill that looks like a switch. **Check** asks npm for the newest release and **Update** installs it.
 Nothing is downloaded or granted silently. The `agent-desktop` skill stays listed read-only under a **Computer
 Use** group in the Skills tab, without a second switch.
 

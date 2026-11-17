@@ -384,22 +384,30 @@
         ),
       ),
     );
-    group.appendChild(
-      row(
-        "Automation",
-        "Drive other apps through Apple Events",
-        grantPill(state.permissions.automation, "automation", "Automation"),
-      ),
-    );
+    // Automation is not a switch: macOS grants it per source/target app pair,
+    // only after the app actually sends Apple Events, so it normally reads
+    // "unknown" and the pane has nothing in it yet. Show it only when the CLI
+    // reports a real refusal; otherwise the note below explains the absence.
+    if (state.permissions.automation === false) {
+      group.appendChild(
+        row(
+          "Automation",
+          "Apple Events to another app — macOS asks per app on first use",
+          grantPill(state.permissions.automation, "automation", "Automation"),
+        ),
+      );
+    }
     group.appendChild(
       el(
         "div",
         "card-note",
         "macOS grants these to the app that launches the CLI — here, VS " +
-          "Code. Grant and Unknown open agent-desktop's own guide; Automation " +
-          "is per app, so it has no switch to flip. agent-desktop has no " +
-          "helper of its own, so a terminal session shows the terminal's " +
-          "grants instead.",
+          "Code. Grant and Unknown open agent-desktop's own guide, which " +
+          "covers Accessibility and Screen Recording. Automation (Apple " +
+          "Events) is asked per app the first time the agent drives another " +
+          "app, and most sessions never need it. agent-desktop has no helper " +
+          "of its own, so a terminal session shows the terminal's grants " +
+          "instead.",
       ),
     );
     if (state.permissions.error) {

@@ -4,6 +4,19 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.4] - 2026-11-17
+
+### Changed
+
+- **The Automation row only appears when macOS actually refused it.** It read
+  `Per app` beside two real grants, which made it look like a third switch to
+  flip — and the pane behind it was usually empty. Automation (Apple Events)
+  is granted per source/target app pair the first time a process sends one,
+  so it reads `unknown` on almost every machine until then and the CLI's guide
+  deliberately skips it. A refusal is now the only case that gets a row, and
+  the card note says what Automation is, why it is usually absent, and that
+  other computer-use tools hide it for the same reason.
+
 ## [0.38.3] - 2026-11-17
 
 ### Changed

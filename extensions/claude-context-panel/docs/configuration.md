@@ -552,8 +552,9 @@ session.
   naming the app to add and advancing to the next missing grant; only when it
   reports `not_needed`, is already running, or cannot start does the page open
   the bare pane with the instructions written out. Automation is granted per
-  app on first use and the guide does not cover it, so its `Per app` pill says
-  there is no advance switch and the pane only lists apps already allowed. The
+  app on first use and the guide does not cover it, so the page shows its row
+  only when the CLI reports an actual refusal; otherwise the card note explains
+  why it is absent. The
   footer's **open permission
   settings** link does the same for the first grant that is not reported as
   granted, and says so when both are.
