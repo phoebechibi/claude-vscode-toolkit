@@ -120,6 +120,7 @@ import {
   isNewerVersion,
   readAgentDesktopState,
   readLatestAgentDesktopVersion,
+  startAgentDesktopPermissionGuide,
   setAgentDesktopSkillEnabled,
   type AgentDesktopState,
 } from "./agent-desktop";
@@ -2987,28 +2988,25 @@ class ComputerUseEditor {
   }
 
   /**
-   * Explain the switch before leaving the editor. Jumping straight to System
-   * Settings leaves the user in a list of app names with no statement of what
-   * to change or why VS Code is the row that matters.
+   * Run agent-desktop's own guide, which draws a floating panel over System
+   * Settings that names the app to add and walks the missing grants one at a
+   * time. It is the tool's own answer to this problem, so it goes first; the
+   * plain pane and a written explanation are only the fallback for a guide
+   * that is already running, not needed, or cannot start.
    */
   private async guideToPane(
     pane: "accessibility" | "screen-recording" | "automation",
   ): Promise<void> {
-    const name =
-      pane === "screen-recording"
-        ? "Screen Recording"
-        : pane === "automation"
-          ? "Automation"
-          : "Accessibility";
     if (pane === "automation") {
+      // The guide covers Accessibility and Screen Recording only.
       const approval = await vscode.window.showInformationMessage(
         "Automation is granted per app",
         {
           modal: true,
           detail:
-            "macOS asks for Automation the first time VS Code controls another app, so there is no switch to flip in advance.\n\n" +
-            "The pane lists which apps VS Code may already control. If it is missing there, let the agent drive an app once and approve the prompt.\n\n" +
-            "agent-desktop reports Automation as unknown until then; Accessibility and Screen Recording are the grants this page can open for you.",
+            "macOS asks for Automation the first time VS Code controls another app, so there is no switch to flip in advance — agent-desktop's own guide does not cover it either.\n\n" +
+            "The pane lists which apps VS Code may already control. If the app you want is missing there, let the agent drive it once and approve the prompt.\n\n" +
+            "Automation stays unknown until then; Accessibility and Screen Recording are the grants that can be fixed here.",
         },
         "Open Settings",
       );
@@ -3018,20 +3016,27 @@ class ComputerUseEditor {
       }
       return;
     }
-    const extra =
-      pane === "screen-recording"
-        ? "\n\nmacOS may then ask you to quit and reopen VS Code for the grant to take effect."
-        : "";
+    const result = await startAgentDesktopPermissionGuide();
+    if (result.state === "started" || result.state === "already_running") {
+      this.setFlash(
+        result.state === "started"
+          ? "agent-desktop's guide is open over System Settings — follow its panel, then press Refresh."
+          : "agent-desktop's guide is already open — follow its panel, then press Refresh.",
+        "ok",
+      );
+      return;
+    }
+    // not_needed, or the guide could not run: say what to do and open the pane.
+    const name = pane === "screen-recording" ? "Screen Recording" : "Accessibility";
+    const detail =
+      result.state === "not_needed"
+        ? `agent-desktop reports no missing grant it can walk you through, but ${name} still reads as not granted here.\n\n` +
+          `System Settings opens on Privacy & Security → ${name}. Find "Visual Studio Code" in the list and switch it on, then press Refresh.`
+        : `agent-desktop's guide could not start${result.error ? ` (${result.error})` : ""}.\n\n` +
+          `System Settings opens on Privacy & Security → ${name}. Find "Visual Studio Code" in the list and switch it on, then press Refresh.`;
     const approval = await vscode.window.showWarningMessage(
       `Grant ${name} to VS Code?`,
-      {
-        modal: true,
-        detail:
-          `macOS records this grant for the app that launches the CLI — Visual Studio Code.\n\n` +
-          `1. System Settings opens on Privacy & Security → ${name}.\n` +
-          `2. Find "Visual Studio Code" in the list and switch it on.\n` +
-          `3. Come back to this page and press Refresh.${extra}`,
-      },
+      { modal: true, detail },
       "Open Settings",
     );
     if (approval !== "Open Settings") {

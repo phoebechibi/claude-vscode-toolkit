@@ -342,10 +342,12 @@
       post({ type: "openPrivacySettings", pane: pane });
     };
     var title =
-      "Shows what to switch on, then opens System Settings → Privacy & Security → " +
-      label;
+      "Runs agent-desktop's own guide — a panel over System Settings naming the app to add";
     if (value === false) {
       return pill("Grant", "warn", open, title);
+    }
+    if (pane === "automation") {
+      return pill("Per app", "unknown", open, title);
     }
     return pill("Unknown — open", "unknown", open, title);
   }
@@ -394,9 +396,10 @@
         "div",
         "card-note",
         "macOS grants these to the app that launches the CLI — here, VS " +
-          "Code. A Grant or Unknown pill shows the steps, then opens that " +
-          "pane in System Settings; agent-desktop has no helper of its own, " +
-          "so a terminal session shows the terminal's grants instead.",
+          "Code. Grant and Unknown open agent-desktop's own guide; Automation " +
+          "is per app, so it has no switch to flip. agent-desktop has no " +
+          "helper of its own, so a terminal session shows the terminal's " +
+          "grants instead.",
       ),
     );
     if (state.permissions.error) {

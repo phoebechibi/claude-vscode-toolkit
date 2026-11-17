@@ -4,6 +4,22 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.3] - 2026-11-17
+
+### Changed
+
+- **A grant pill runs agent-desktop's own guide.** The CLI ships
+  `permissions --guide`, which opens System Settings under a floating panel
+  that names the app to add and moves to the next missing grant by itself — a
+  better guide than anything this page can draw, and one that stays in step
+  with the tool. `Grant` and `Unknown` now call it, and only fall back to
+  opening the bare pane (with the three steps written out) when it reports
+  `not_needed`, is already running, or cannot start.
+- **Automation's pill says `Per app`.** It said `Unknown — open` and implied a
+  switch that does not exist: macOS grants Automation per app on first use, and
+  the CLI's guide deliberately does not cover it. The pill now says what it is,
+  and clicking it explains that instead of opening a pane with nothing to do.
+
 ## [0.38.2] - 2026-11-17
 
 ### Changed

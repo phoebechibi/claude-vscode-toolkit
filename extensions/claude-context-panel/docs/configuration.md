@@ -547,11 +547,14 @@ session.
   with `Privacy_Accessibility`, `Privacy_ScreenCapture` or
   `Privacy_Automation`), through `/usr/bin/open` rather than
   `vscode.env.openExternal` — LaunchServices opens nothing for that scheme
-  through the webview's external-URL path. The pill opens a modal first that
-  names the grant and the row to look for ("Visual Studio Code"), with the
-  three steps; only **Open Settings** opens the pane. Automation is granted
-  per app on first use, so its modal says there is no advance switch and the
-  pane only lists apps already allowed. The footer's **open permission
+  through the webview's external-URL path. The pill first runs the CLI's own
+  `permissions --guide`, which draws a floating panel over System Settings
+  naming the app to add and advancing to the next missing grant; only when it
+  reports `not_needed`, is already running, or cannot start does the page open
+  the bare pane with the instructions written out. Automation is granted per
+  app on first use and the guide does not cover it, so its `Per app` pill says
+  there is no advance switch and the pane only lists apps already allowed. The
+  footer's **open permission
   settings** link does the same for the first grant that is not reported as
   granted, and says so when both are.
 - **Skill** — `agent-desktop` under `~/.claude/skills` (or

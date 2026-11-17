@@ -291,6 +291,46 @@ export async function readLatestAgentDesktopVersion(): Promise<string> {
   }
 }
 
+/** What `permissions --guide` reports, or that it could not be asked. */
+export type PermissionGuideState =
+  | "started"
+  | "already_running"
+  | "not_needed"
+  | "unavailable";
+
+/**
+ * Start agent-desktop's own permission guide. The CLI opens System Settings
+ * with a panel naming the app to add, and moves to the next missing grant by
+ * itself; the command returns at once, so the panel stays under the CLI's
+ * responsibility (the launching app, which is VS Code in the page).
+ */
+export async function startAgentDesktopPermissionGuide(): Promise<{
+  state: PermissionGuideState;
+  error: string;
+}> {
+  const bin = findAgentDesktopCli();
+  if (!bin) {
+    return { state: "unavailable", error: "Agent Desktop is not installed." };
+  }
+  try {
+    const d = dataOf(await runCli(bin, ["permissions", "--guide"], 20_000));
+    const guide = d?.guide;
+    if (
+      guide === "started" ||
+      guide === "already_running" ||
+      guide === "not_needed"
+    ) {
+      return { state: guide, error: "" };
+    }
+    return {
+      state: "unavailable",
+      error: "The guide did not report a state.",
+    };
+  } catch (e) {
+    return { state: "unavailable", error: (e as Error).message };
+  }
+}
+
 /** True when `latest` is a newer release than `current` (dotted numbers). */
 export function isNewerVersion(latest: string, current: string): boolean {
   const parts = (v: string): number[] =>
