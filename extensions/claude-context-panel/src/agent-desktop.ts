@@ -67,8 +67,6 @@ export interface AgentDesktopState {
   cli: AgentDesktopCli | null;
   skill: ManagedSkillState;
   permissions: AgentDesktopPermissions;
-  /** What the CLI says it can present: window, menu, menu-bar-extras, ... */
-  supportedSurfaces: string[];
   platform: NodeJS.Platform;
 }
 
@@ -134,18 +132,6 @@ async function versionOf(bin: string): Promise<string> {
   }
 }
 
-async function surfacesOf(bin: string): Promise<string[]> {
-  try {
-    const d = dataOf(await runCli(bin, ["status"], 20_000));
-    const s = d?.supported_surfaces;
-    return Array.isArray(s)
-      ? s.filter((x): x is string => typeof x === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
-
 export async function readAgentDesktopState(
   cwd: string,
   opts: { detail?: boolean } = {},
@@ -162,7 +148,6 @@ export async function readAgentDesktopState(
         automation: null,
         error: "",
       },
-      supportedSurfaces: [],
       platform: process.platform,
     };
   }
@@ -176,20 +161,17 @@ export async function readAgentDesktopState(
         automation: null,
         error: "",
       },
-      supportedSurfaces: [],
       platform: process.platform,
     };
   }
-  const [version, permissions, supportedSurfaces] = await Promise.all([
+  const [version, permissions] = await Promise.all([
     versionOf(bin),
     permissionsOf(bin),
-    surfacesOf(bin),
   ]);
   return {
     cli: { path: bin, version },
     skill,
     permissions,
-    supportedSurfaces,
     platform: process.platform,
   };
 }

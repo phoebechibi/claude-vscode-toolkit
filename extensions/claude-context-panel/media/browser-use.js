@@ -170,26 +170,15 @@
     var card = el("section", "card");
     var present = !!state.app || !!state.cli;
     var busy = state.busy === "enable" || state.busy === "disable";
-    var desc =
-      "Turning this on lets new Claude Code sessions load the ego-browser "
-      + "skill, which teaches the agent to drive ego lite through the "
-      + "ego-browser command.";
+    var desc = "On loads the ego-browser skill in new sessions.";
     if (!present) {
-      desc = "Install ego lite first — the skill has no browser to drive "
-        + "without it.";
+      desc = "Install ego lite first.";
     } else if (busy) {
       desc = state.busy === "enable" ? "Enabling…" : "Disabling…";
     } else if (state.skill.broken) {
-      desc =
-        "The skill link points at a directory that is gone. Finish ego lite's "
-        + "first-run onboarding to recreate it.";
+      desc = "Skill link is broken — finish ego lite's onboarding.";
     } else if (!state.skill.present) {
-      desc += " The skill is not in the skills directory yet; finishing ego "
-        + "lite's first-run onboarding creates it.";
-    } else if (state.skill.shared) {
-      desc += " This machine shares its skills directory with other agents, so "
-        + "the link itself stays either way — the switch writes Claude Code's "
-        + "own off setting.";
+      desc = "On loads the skill; ego lite's onboarding creates it.";
     }
     card.appendChild(
       row(
@@ -227,9 +216,7 @@
       group.appendChild(
         row(
           "ego lite",
-          "A desktop browser built for agents to drive, with your own logins "
-            + "and tabs. Download it from the repository, then finish its "
-            + "first-run onboarding.",
+          "Download it from the repository and finish its onboarding.",
           right,
         ),
       );
@@ -241,9 +228,8 @@
         row(
           "Browser",
           state.running
-            ? "Running — its browser services answer scripts."
-            : "Not running. ego-browser cannot reach a page until the app is "
-              + "open, though the CLI still installs and upgrades.",
+            ? "Running."
+            : "Open the app before a script can reach a page.",
           pill(
             state.running ? "Running" : "Stopped",
             state.running ? "ok" : "off",
@@ -267,8 +253,7 @@
           },
           {
             disabled: state.busy === "check",
-            title: "Runs ego-browser's embedded Node runtime and asks it to "
-              + "print a line — proves both halves answer",
+            title: "Runs the CLI's health check",
           },
         ),
       );
@@ -278,7 +263,7 @@
           function () {
             post({ type: "upgradeCli" });
           },
-          { title: "Runs \"ego-browser upgrade\" in a terminal" },
+          { title: "Runs ego-browser upgrade" },
         ),
       );
     } else {
@@ -291,7 +276,7 @@
           },
           {
             disabled: state.busy === "check",
-            title: "Looks again and asks the CLI to answer",
+            title: "Looks again and runs the health check",
           },
         ),
       );
@@ -301,9 +286,7 @@
         "ego-browser",
         state.cli
           ? state.cli.path
-          : "The command an agent runs. ego lite's onboarding puts it in "
-            + "~/.local/bin, which a VS Code started from the Dock often does "
-            + "not have on PATH.",
+          : "Not on PATH — ego lite's onboarding installs it to ~/.local/bin.",
         right,
         "path-row",
       ),
@@ -323,15 +306,7 @@
       ),
     );
     f.appendChild(el("span", "sep", "·"));
-    f.appendChild(
-      el(
-        "span",
-        "hint",
-        "Claude Code loads skills when a session starts; open a new "
-          + "conversation to see the change. A project's own skill setting "
-          + "can still override this user-level switch.",
-      ),
-    );
+    f.appendChild(el("span", "hint", "Takes effect in a new conversation."));
     return f;
   }
 
@@ -354,8 +329,7 @@
       el(
         "p",
         "subtitle",
-        "An agent browses in ego lite with the logins and tabs you already "
-          + "have, while you keep using the same browser.",
+        "Let an agent drive ego lite with your existing logins and tabs.",
       ),
     );
     var flash = flashBar();

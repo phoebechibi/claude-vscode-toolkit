@@ -2947,7 +2947,6 @@ class ComputerUseEditor {
       cli: state.cli,
       skill: state.skill,
       permissions: state.permissions,
-      supportedSurfaces: state.supportedSurfaces,
       latest: this.latest,
       pending: { agentDesktopSkill: this.pendingAgentDesktopSkill },
       busy: this.busy,

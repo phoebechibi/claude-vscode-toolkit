@@ -4,6 +4,18 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.5] - 2026-11-17
+
+### Changed
+
+- **The two settings pages say less.** Every description on both pages was
+  rewritten to its one useful sentence: the toggle says what it loads, the CLI
+  row says its path, and a broken skill says it is broken. Removed: the
+  paragraph explaining that no MCP server is written, the "57 commands cost no
+  context" aside, the shared-skills-directory explanation, the surfaces footer,
+  and the tooltips that restated what their button already said. The subtitle
+  is one line again.
+
 ## [0.38.4] - 2026-11-17
 
 ### Changed

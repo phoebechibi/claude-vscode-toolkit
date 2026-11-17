@@ -1,17 +1,13 @@
 /* Claude Cockpit — Computer Use settings page.
  *
- * One provider, three facts about it, each read by the tool itself:
+ * Three facts, each read from the tool itself: the CLI on disk, its grant
+ * report, and the skill Claude Code loads.
  *
- *   cli          agent-desktop on disk, its version, its own grant report
- *   skill        the agent-desktop skill Claude Code loads, plus its override
- *
- * The skill is not a card of its own: it has no independent switch (the
- * top toggle writes it) and every actionable state it can be in — missing,
- * switched off, for other agents only — already changes that toggle's label
- * and description. Its own card would only repeat the file path.
+ * The skill gets no card of its own — the top toggle writes it, and every
+ * state it can be in already changes that toggle's description.
  *
  * host -> webview : { type: "state", platform, cli, skill, permissions,
- *                     supportedSurfaces, latest, pending, busy, flash }
+ *                     latest, pending, busy, flash }
  *                   { type: "stateError", message }
  * webview -> host : { type: "ready" | "refresh" | "activate" | "deactivate" |
  *                     "installCli" | "checkUpdate" | "updateCli" |
@@ -35,7 +31,6 @@
       automation: null,
       error: "",
     },
-    supportedSurfaces: [],
     latest: null, // { version, error } — newest npm release, once checked
     pending: { agentDesktopSkill: false },
     busy: null,
@@ -65,9 +60,6 @@
       state.cli = msg.cli || null;
       state.skill = msg.skill || null;
       state.permissions = msg.permissions || state.permissions;
-      state.supportedSurfaces = Array.isArray(msg.supportedSurfaces)
-        ? msg.supportedSurfaces
-        : [];
       state.latest = msg.latest || null;
       state.pending = msg.pending || { agentDesktopSkill: false };
       state.busy = msg.busy || null;
@@ -190,35 +182,21 @@
     var pending = state.pending.agentDesktopSkill;
     var desc;
     if (!installed()) {
-      desc =
-        "Install Agent Desktop first — without the binary the skill has " +
-        "nothing to call.";
+      desc = "Install the CLI first.";
     } else if (busy) {
       desc = state.busy === "activate" ? "Enabling…" : "Disabling…";
     } else if (pending) {
-      desc =
-        "Its skill is installing in a terminal. Press Refresh when it finishes.";
+      desc = "Installing the skill — press Refresh when it finishes.";
     } else if (!s.present) {
-      desc =
-        "Turning this on installs the agent-desktop skill and loads it in " +
-        "new sessions. No MCP server is written.";
+      desc = "On installs the agent-desktop skill for new sessions.";
     } else if (s.broken) {
-      desc =
-        "The skill link points at a directory that is gone. Reinstall the " +
-        "skill to repair it.";
+      desc = "Skill link is broken — reinstall the skill.";
     } else if (!s.claudeLinked) {
-      desc =
-        "The skill is installed for other agents but not linked into Claude " +
-        "Code, so turning this on would load nothing until it is installed here.";
+      desc = "Installed for other agents, not linked into Claude Code.";
     } else if (s.enabled) {
-      desc =
-        "Enabled — new sessions load the agent-desktop skill, which teaches " +
-        "the snapshot/ref loop and runs the CLI. No MCP server, so its 57 " +
-        "commands cost no context until the skill uses one.";
+      desc = "On — new sessions load the agent-desktop skill.";
     } else {
-      desc =
-        "Installed but switched off for Claude Code. Turning it on clears " +
-        "the override; a project's own setting can still keep it off there.";
+      desc = "Off for Claude Code.";
     }
     card.appendChild(
       row(
@@ -282,7 +260,7 @@
             function () {
               post({ type: "updateCli" });
             },
-            { primary: true, title: "Runs npm install -g agent-desktop@latest in a terminal" },
+            { primary: true, title: "Runs npm install -g agent-desktop@latest" },
           ),
         );
       } else {
@@ -305,7 +283,7 @@
           function () {
             post({ type: "installCli" });
           },
-          { title: "Runs npm install -g agent-desktop in a terminal" },
+          { title: "Runs npm install -g agent-desktop" },
         ),
       );
     } else {
@@ -316,40 +294,37 @@
           function () {
             post({ type: "installCli" });
           },
-          { primary: true, title: "Runs npm install -g agent-desktop in a terminal" },
+          { primary: true, title: "Runs npm install -g agent-desktop" },
         ),
       );
     }
     var desc = state.cli
       ? state.cli.path
-      : "Install with npm install -g agent-desktop (or Homebrew), then press Refresh.";
+      : "Run npm install -g agent-desktop, then press Refresh.";
     if (state.busy === "checkUpdate") {
-      desc = "Checking npm for the newest release…";
+      desc = "Checking npm…";
     } else if (state.latest && state.latest.error && state.cli) {
-      desc = state.cli.path + " · update check failed (npm unreachable)";
+      desc = state.cli.path + " · update check failed";
     }
     card.appendChild(row("agent-desktop CLI", desc, right, "path-row"));
     return card;
   }
 
-  /** A grant pill: granted is a fact, anything else jumps to the pane that
-   *  owns it, where the app that launches the CLI is switched on. */
+  /** A grant pill: granted is a fact; anything else runs the CLI's guide. */
   function grantPill(value, pane, label) {
     if (value === true) {
-      return pill("Granted", "ok", null, "Read from agent-desktop itself");
+      return pill("Granted", "ok", null, "Reported by agent-desktop");
     }
     var open = function () {
       post({ type: "openPrivacySettings", pane: pane });
     };
-    var title =
-      "Runs agent-desktop's own guide — a panel over System Settings naming the app to add";
     if (value === false) {
-      return pill("Grant", "warn", open, title);
+      return pill("Grant", "warn", open, "Open agent-desktop's guide");
     }
     if (pane === "automation") {
-      return pill("Per app", "unknown", open, title);
+      return pill("Per app", "unknown", open, "macOS asks per app on first use");
     }
-    return pill("Unknown — open", "unknown", open, title);
+    return pill("Unknown", "unknown", open, "Open agent-desktop's guide");
   }
 
   function permissionsSection() {
@@ -358,8 +333,7 @@
       group.appendChild(
         row(
           "Permissions",
-          "Accessibility and Screen Recording are macOS grants. On this " +
-            "system the CLI asks the OS directly; there is nothing to grant here.",
+          "macOS only; this system asks the OS directly.",
           null,
           "muted-row",
         ),
@@ -401,13 +375,8 @@
       el(
         "div",
         "card-note",
-        "macOS grants these to the app that launches the CLI — here, VS " +
-          "Code. Grant and Unknown open agent-desktop's own guide, which " +
-          "covers Accessibility and Screen Recording. Automation (Apple " +
-          "Events) is asked per app the first time the agent drives another " +
-          "app, and most sessions never need it. agent-desktop has no helper " +
-          "of its own, so a terminal session shows the terminal's grants " +
-          "instead.",
+        "Grants belong to the app that launches the CLI, which is VS Code. " +
+          "Grant and Unknown open agent-desktop's guide.",
       ),
     );
     if (state.permissions.error) {
@@ -444,11 +413,7 @@
       el(
         "span",
         "hint",
-        "Claude Code reads skill settings when a session starts; open a new " +
-          "conversation to see the change." +
-          (state.supportedSurfaces.length
-            ? " Surfaces: " + state.supportedSurfaces.join(", ") + "."
-            : ""),
+        "Takes effect in a new conversation.",
       ),
     );
     return f;
@@ -471,9 +436,8 @@
       el(
         "p",
         "subtitle",
-        "An agent can click, type and read in apps you are not looking at — " +
-          "your pointer and focus stay yours. agent-desktop reads the " +
-          "accessibility tree and runs headless by default.",
+        "Background desktop automation with agent-desktop. Runs headless — " +
+          "your pointer and focus stay yours.",
       ),
     );
     var flash = flashBar();
