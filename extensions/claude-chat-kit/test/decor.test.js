@@ -135,8 +135,10 @@ check('another live session keeps its own turn',
 // ---- doctor ---------------------------------------------------------------
 const report = X.compatibilityReport();
 const text = report.lines.join('\n');
+// A bundle that has not been patched yet (fresh install, before the first
+// activation/reload) legitimately reports `none`; the format is what matters.
 check('the doctor reports the generation on disk',
-  /patch generation: gen\d+ \(this build writes gen\d+\)/.test(text),
+  /patch generation: (gen\d+( \+ gen\d+)*|none) \(this build writes gen\d+\)/.test(text),
   report.lines.filter((l) => l.startsWith('patch generation')).join(''));
 check('the doctor reports the backup state', /^backup: (pristine|missing|NOT pristine)/m.test(text),
   report.lines.filter((l) => l.startsWith('backup')).join(''));

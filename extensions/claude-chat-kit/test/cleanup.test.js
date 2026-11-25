@@ -30,11 +30,17 @@ function check(name, cond, extra) {
 }
 
 // -- 1. strip the bundle that is actually installed today (0.5-era patch) ---
-const LIVE_DIR = require('./helpers').liveExtension();
-if (!LIVE_DIR) throw new Error('no installed claude-code extension to test against');
-const live = fs.readFileSync(path.join(LIVE_DIR, 'webview/index.js'), 'utf8');
+const HELPERS = require('./helpers');
+const LIVE_DIR = HELPERS.liveExtension();
+if (!LIVE_DIR) {
+  console.log('SKIP no installed claude-code extension to test against');
+  process.exit(0);
+}
+const LIVE_W = path.join(LIVE_DIR, 'webview/index.js');
+const live = fs.readFileSync(LIVE_W, 'utf8');
+const livePatched = OUR.test(live);
+console.log('note   live bundle is ' + (livePatched ? 'patched' : 'pristine (not patched yet)'));
 const liveStripped = stripBundle(live);
-check('live has our markers before strip', OUR.test(live));
 check('live strips clean', !OUR.test(liveStripped),
   (liveStripped.match(/cc-cf-open|cc-cf-diffs|cc-changed-files-card|cc-chat-polish/g) || []).join(','));
 check('no bridge assignment survives the live strip',
@@ -42,8 +48,9 @@ check('no bridge assignment survives the live strip',
   (liveStripped.match(/window\.__cc[A-Za-z]+=/g) || []).join(',') || 'clean');
 check('live keeps ui-tweaks', liveStripped.includes('cc-session-tweaks-end') && liveStripped.includes('__ccStweaksOpts'));
 check('live stripped ends with newline', /\n$/.test(liveStripped), JSON.stringify(liveStripped.slice(-6)));
-check('live stripped parses', (() => { try { new Function(liveStripped); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
-fs.writeFileSync(require('./helpers').ART + '/live-stripped.js', liveStripped);
+const liveErr = HELPERS.parseError(liveStripped);
+check('live stripped parses', liveErr === null, liveErr || undefined);
+fs.writeFileSync(HELPERS.ART + '/live-stripped.js', liveStripped);
 
 // -- 2. build a full 0.6 patch, then strip it back -------------------------
 const src = fs.readFileSync(path.join(EXT, 'src/extension.ts'), 'utf8');
@@ -62,9 +69,21 @@ const REWIND = konst('REWIND_SNIPPET');
 const CH = konst('CHANNEL_SNIPPET') + konst('SESSION_SNIPPET');
 const GEN = konst('PATCH_GEN');
 const card = fs.readFileSync(path.join(EXT, 'media/card-renderer.js'), 'utf8').trim();
-const polish = fs.readFileSync(path.join(EXT, 'media/chat-polish.js'), 'utf8').trim();
+// Exactly what activation writes: the layer flag in front of the segment.
+const polish = 'window.__ccCfMarksOnly=0;\n' +
+  fs.readFileSync(path.join(EXT, 'media/chat-polish.js'), 'utf8').trim();
 
-let base = fs.readFileSync(path.join(LIVE_DIR, 'webview/index.js.ccbak'), 'utf8');
+// A fresh install has no backup yet (activation writes one when it patches);
+// the live file is then the pristine baseline itself. A live bundle that is
+// patched but has no backup leaves nothing to compare against, so skip.
+const LIVE_BAK = LIVE_W + '.ccbak';
+const base = fs.existsSync(LIVE_BAK)
+  ? fs.readFileSync(LIVE_BAK, 'utf8')
+  : (livePatched ? null : live);
+if (base === null) {
+  console.log('SKIP live bundle is patched but left no backup to compare against');
+  process.exit(0);
+}
 const pristine = base;
 let out = base;
 const rep = [
@@ -106,17 +125,28 @@ if (back !== expected) {
   while (i < Math.min(back.length, expected.length) && back[i] === expected[i]) i++;
   console.log('  first diff at', i, JSON.stringify(back.slice(Math.max(0, i - 100), i + 160)), '|', JSON.stringify(expected.slice(Math.max(0, i - 100), i + 160)));
 }
-check('built stripped parses', (() => { try { new Function(back); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
+const builtErr = HELPERS.parseError(back);
+check('built stripped parses', builtErr === null, builtErr || undefined);
 
 // -- 3. host -----------------------------------------------------------------
-const HOST = require('path').join(require('./helpers').liveExtension(), 'extension.js');
+const HOST = path.join(LIVE_DIR, 'extension.js');
 const HBACK = HOST + '.ccbak';
 const hbase = fs.readFileSync(fs.existsSync(HBACK) ? HBACK : HOST, 'utf8');
 const hlive = fs.readFileSync(HOST, 'utf8');
 check('host backup is pristine', !/cc-cf-host-/.test(hbase));
 if (/cc-cf-host-/.test(hlive)) {
-  check('live V1 host strips back to pristine', stripHost(hlive) === hbase,
-    stripHost(hlive).length + ' vs ' + hbase.length);
+  // ui-tweaks may own its own marker-delimited segment in the same host file;
+  // its bytes are not ours to remove. Compare with that segment dropped from
+  // both sides, and keep the tag strip (ccg) inside the comparison.
+  const HOST_FOREIGN = /\/\*cc-stw-host-start\*\/[\s\S]*?\/\*cc-stw-host-end\*\//g;
+  const hstripped = stripHost(hlive);
+  check('live host keeps the ui-tweaks segment',
+    hstripped.includes('/*cc-stw-host-start*/') === hlive.includes('/*cc-stw-host-start*/'));
+  check('live V1 host strips back to pristine',
+    hstripped.replace(HOST_FOREIGN, '') === hbase.replace(HOST_FOREIGN, ''),
+    hstripped.replace(HOST_FOREIGN, '').length + ' vs ' + hbase.replace(HOST_FOREIGN, '').length);
+  check('the script URI cache tag is gone after the strip',
+    !/query:"ccg=/.test(hstripped));
 }
 const HC = konst('HOST_CASE_INSERT');
 // The helper anchor's parameters differ per official build, so take whatever
@@ -150,7 +180,8 @@ if (HF) {
   check('host strip byte-exact (helpers before the minified function)',
     stripHost(hlegacy) === hbase, stripHost(hlegacy).length + ' vs ' + hbase.length);
 }
-check('host stripped parses', (() => { try { new Function(hback); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
+const hostErr = HELPERS.parseError(hback);
+check('host stripped parses', hostErr === null, hostErr || undefined);
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
 process.exit(fails ? 1 : 0);

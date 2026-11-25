@@ -2,8 +2,14 @@ const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 
-const EXT = require('./helpers').EXT;
-const LIVE = require('path').join(require('./helpers').liveExtension(), 'webview', 'index.js');
+const HELPERS = require('./helpers');
+const EXT = HELPERS.EXT;
+const LIVE_DIR = HELPERS.liveExtension();
+if (!LIVE_DIR) {
+  console.log('SKIP no installed claude-code extension to test against');
+  process.exit(0);
+}
+const LIVE = path.join(LIVE_DIR, 'webview', 'index.js');
 const PRISTINE = LIVE + '.ccbak';
 
 let fails = 0;
@@ -24,7 +30,7 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   MARKER_TPL_SEND, MARKER_TPL_SEND_END, MARKER_TPL_KICK, MARKER_TPL_KICK_END,
   MARKER_TPL_FN, MARKER_TPL_FN_END,
   ANCHOR_TPL_CALL_SHAPE, ANCHOR_TPL_KICK_SHAPE, tplCallReplace, tplKickInsert, TPL_FN,
-  applyRowCap, stripRowCap, ROWCAP_MARK
+  applyRowCap, stripRowCap, ROWCAP_MARK, parses
 };`;
 
 class EventEmitter {
@@ -81,10 +87,58 @@ check('stripping puts the official value back', restored === CAP_SAMPLE, restore
 
 check('the patch carries a generation marker', /^\/\*cc-changed-files-card-gen\d+\*\/$/.test(X.PATCH_GEN), X.PATCH_GEN);
 
-const onDisk = fs.readFileSync(LIVE, 'utf8');
-const pristine = fs.readFileSync(PRISTINE, 'utf8');
+const live = fs.readFileSync(LIVE, 'utf8');
+const livePatched = X.isPatched(live);
+// A fresh install has no backup until activation has patched the bundle once;
+// the live file is then the pristine baseline itself. Either way the suite
+// patches from the official bytes and requires the strip to land back on them.
+const pristine = fs.existsSync(PRISTINE)
+  ? fs.readFileSync(PRISTINE, 'utf8')
+  : (livePatched ? null : live);
+if (pristine === null) {
+  console.log('SKIP live bundle is patched but left no backup to compare against');
+  process.exit(0);
+}
+console.log('note   live bundle is ' + (livePatched ? 'patched' : 'pristine (not patched yet)'));
 
-check('live bundle is patched', X.isPatched(onDisk));
+const renderer = fs.readFileSync(path.join(EXT, 'media/card-renderer.js'), 'utf8').trim();
+/** What activation writes, in the order patchBundles writes it. */
+function patch(src) {
+  let out = src;
+  for (const [anchor, replacement] of [
+    [X.ANCHOR_A, X.REPLACE_A], [X.ANCHOR_B, X.REPLACE_B],
+  ]) {
+    const n = X.countOccurrences(out, anchor);
+    if (n === 1) out = out.replace(anchor, replacement);
+    else if (X.countOccurrences(pristine, anchor) > 0) check('anchor ' + anchor.slice(0, 26) + ' is unique', false, String(n));
+  }
+  // The two live insertion points, both matched by shape.
+  out = out.replace(/(?:async\s+)?requestInit\(\)\{/, (m) => m + X.D_INSERT);
+  const eHit = X.findSessionComponent(out);
+  if (eHit) out = out.slice(0, eHit.end) + X.SESSION_CAPTURE_BODY(eHit.caps[0]) + out.slice(eHit.end);
+  out = out.replace(X.ANCHOR_THINK, (m, block, dur) => {
+    const tail = '!==null?`Thought for ${Math.round(' + dur + '/1000)}s`:"Thinking"';
+    return m.endsWith(dur + tail) ? m.slice(0, m.length - (dur + tail).length) + X.THINK_REPLACE(dur, block) : m;
+  });
+  let tail = '';
+  if (!out.includes(X.CARD_OPEN)) tail += '\n;' + renderer;
+  if (!out.includes(X.PATCH_GEN)) tail += '\n;' + X.PATCH_GEN;
+  if (!out.includes(X.MARKER_THINK_FN)) tail += X.THINK_TAIL;
+  const foreign = out.indexOf(X.FOREIGN_TAIL);
+  if (tail) {
+    if (foreign >= 0) {
+      const cut = out.lastIndexOf('\n;', foreign);
+      const at = cut >= 0 ? cut : foreign;
+      out = out.slice(0, at) + tail + out.slice(at);
+    } else {
+      out = out.replace(/\s*$/, '') + tail + '\n';
+    }
+  }
+  return out;
+}
+
+const onDisk = livePatched ? live : patch(pristine);
+
 check('live bundle carries a generation marker',
   /\/\*cc-changed-files-card-gen\d+\*\//.test(onDisk),
   (onDisk.match(/\/\*cc-changed-files-card-gen\d+\*\//g) || []).join(','));
@@ -106,42 +160,16 @@ check('surgical strip leaves the anchors intact',
 check('strip lands on the pristine backup (nothing eaten)',
   stripped.trimEnd().startsWith(pristine.trimEnd()),
   JSON.stringify({ stripped: stripped.length, pristine: pristine.length }));
-check('only the foreign segment is left over',
-  X.countOccurrences(stripped, 'window.__ccStweaksOpts') >= 1 && stripped.length - pristine.trimEnd().length < 20000,
-  String(stripped.length - pristine.trimEnd().length));
+if (stripped.includes(X.FOREIGN_TAIL)) {
+  check('only the foreign segment is left over',
+    X.countOccurrences(stripped, 'window.__ccStweaksOpts') >= 1 && stripped.length - pristine.trimEnd().length < 20000,
+    String(stripped.length - pristine.trimEnd().length));
+} else {
+  console.log('note   the live bundle carries no ui-tweaks segment');
+}
 
 // --- re-patch with the new generation, as activation would -------------------
-let out = stripped;
-for (const [anchor, replacement] of [
-  [X.ANCHOR_A, X.REPLACE_A], [X.ANCHOR_B, X.REPLACE_B],
-]) {
-  const n = X.countOccurrences(out, anchor);
-  if (n === 1) out = out.replace(anchor, replacement);
-  else if (X.countOccurrences(pristine, anchor) > 0) check('anchor ' + anchor.slice(0, 26) + ' is unique', false, String(n));
-}
-// The two live insertion points, both matched by shape.
-out = out.replace(/(?:async\s+)?requestInit\(\)\{/, (m) => m + X.D_INSERT);
-const eHit = X.findSessionComponent(out);
-if (eHit) out = out.slice(0, eHit.end) + X.SESSION_CAPTURE_BODY(eHit.caps[0]) + out.slice(eHit.end);
-out = out.replace(X.ANCHOR_THINK, (m, block, dur) => {
-  const tail = '!==null?`Thought for ${Math.round(' + dur + '/1000)}s`:"Thinking"';
-  return m.endsWith(dur + tail) ? m.slice(0, m.length - (dur + tail).length) + X.THINK_REPLACE(dur, block) : m;
-});
-const renderer = fs.readFileSync(path.join(EXT, 'media/card-renderer.js'), 'utf8').trim();
-let tail = '';
-if (!out.includes(X.CARD_OPEN)) tail += '\n;' + renderer;
-if (!out.includes(X.PATCH_GEN)) tail += '\n;' + X.PATCH_GEN;
-if (!out.includes(X.MARKER_THINK_FN)) tail += X.THINK_TAIL;
-const foreign = out.indexOf(X.FOREIGN_TAIL);
-if (tail) {
-  if (foreign >= 0) {
-    const cut = out.lastIndexOf('\n;', foreign);
-    const at = cut >= 0 ? cut : foreign;
-    out = out.slice(0, at) + tail + out.slice(at);
-  } else {
-    out = out.replace(/\s*$/, '') + tail + '\n';
-  }
-}
+let out = patch(stripped);
 
 check('re-patched bundle carries the new generation', out.includes(X.PATCH_GEN));
 check('the thinking label falls back to the stored duration',
@@ -170,11 +198,17 @@ check('re-patched bundle embeds the current renderer',
 check('the rail is embedded exactly once',
   X.countOccurrences(out, 'function railStyles') === 1 && X.countOccurrences(out, 'data-ccf-tip') >= 2,
   String(X.countOccurrences(out, 'function railStyles')));
-check('our tail sits before the foreign segment',
-  out.indexOf('data-ccf-rail') < out.indexOf(X.FOREIGN_TAIL));
-let parses = true;
-try { new vm.Script(out); } catch (e) { parses = false; console.log('  syntax error: ' + e.message); }
-check('re-patched bundle parses', parses);
+if (out.includes(X.FOREIGN_TAIL)) {
+  check('our tail sits before the foreign segment',
+    out.indexOf('data-ccf-rail') < out.indexOf(X.FOREIGN_TAIL));
+}
+// The gate the installer uses, not a plain `vm.Script`: 2.1.332's bundle is an
+// ES module with `import.meta.url`, and the classic parser called that broken.
+// `parses` is read from the compiled extension so the suite tests the fix.
+const parseErr = HELPERS.parseError(out);
+check('re-patched bundle parses', parseErr === null, parseErr || undefined);
+const xParseErr = X.parses(out);
+check('the installer gate accepts the re-patched module bundle', xParseErr === true);
 
 const twice = X.unpatchSurgical(out);
 check('a re-patched bundle strips back to the same baseline', twice.trimEnd() === stripped.trimEnd(),
@@ -268,7 +302,9 @@ const tailLayout =
   '\n;/*cc-changed-files-card-gen55*/' +
   '\n;/*cc-think-fn*/THINKBODY/*cc-think-fn-end*/' +
   '\n;/*cc-tpl-fn*/TPLBODY/*cc-tpl-fn-end*/' +
-  '\n;/*cc-chat-polish-start*/POLISHBODY/*cc-chat-polish-end*/\n';
+  // Activation writes the layer flag in front of the polish segment, outside
+  // its markers; the strip has to take it too or the restore leaves it behind.
+  '\n;window.__ccCfMarksOnly=0;\n/*cc-chat-polish-start*/POLISHBODY/*cc-chat-polish-end*/\n';
 const tailStripped = X.unpatchSurgical(tailLayout);
 check('the appended tail strips back to the prefix byte-for-byte',
   tailStripped === 'PREFIX\n', JSON.stringify(tailStripped.slice(0, 80)));
@@ -293,6 +329,28 @@ check('the case block sits at the head of the dispatcher switch',
   swHead.slice(sw.at - 20, sw.at + 60));
 check('stripping the block restores the official text byte for byte',
   X.unpatchHost(swHead) === switchHost, JSON.stringify(X.unpatchHost(swHead).slice(0, 80)));
+
+// 2.1.332 opens the discriminant with the trust gate as a comma expression:
+// `switch(this.refuseHostRequest(e.request),e.request.type){`. The anchor must
+// still land on the case head, and the strip must not depend on the prefix.
+const switchHostGated =
+  'class A{async processRequest(e,t){switch(this.refuseHostRequest(e.request),e.request.type){case"init":{return 1}}}}';
+const swGated = X.findHostSwitch(switchHostGated);
+check('the gated comma-expression switch is found too',
+  !!swGated && swGated.local === 'e' &&
+    switchHostGated.slice(swGated.at, swGated.at + 10) === 'case"init"',
+  swGated && (swGated.local + ' @' + swGated.at));
+if (swGated) {
+  const gatedHead = switchHostGated.slice(0, swGated.at) + X.HOST_MARKER_CASE + X.HOST_CASE_VERSION +
+    X.hostCaseSnippet(swGated.local) + X.HOST_MARKER_CASE_END + switchHostGated.slice(swGated.at);
+  check('the case block lands after the gated discriminant',
+    gatedHead.includes('e.request.type){/*cc-cf-host-case*/' + X.HOST_CASE_VERSION + 'case"cc_review"'),
+    gatedHead.slice(swGated.at - 40, swGated.at + 40));
+  check('stripping the gated block restores the official text',
+    X.unpatchHost(gatedHead) === switchHostGated);
+}
+check('a switch on another request field is not the dispatcher',
+  X.findHostSwitch('switch(e.request.kind){case"x":{}}') === null);
 
 // ---- the record copy keeps the thinking duration -------------------------
 const normSite =

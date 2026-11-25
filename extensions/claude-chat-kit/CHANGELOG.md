@@ -1,3 +1,35 @@
+## [0.13.13] - 2026-11-25
+
+### Fixed
+
+- **Chat Kit installs into Claude Code 2.1.332 again.** That build loads its
+  webview as `<script type="module">` and the bundle now contains
+  `import.meta.url`. The syntax gate in front of every bundle write parses with
+  a classic script, which rejects that token as "outside a module", so every
+  patch of the build was rolled back: the chat worked, but the card, turn rail,
+  find and Chat Polish never appeared. The gate now masks `import.meta` before
+  parsing and retries inside an async body for top-level await; a real syntax
+  error still fails it.
+- **The review, history and template cases are inserted into 2.1.332's
+  dispatcher.** The host opens its switch with the trust gate as a comma
+  expression now — `switch(this.refuseHostRequest(e.request),e.request.type){`
+  — which no longer matched the switch anchor. The strict anchor accepts that
+  prefix and the loose fallback does too; a switch on any other request field
+  is still refused rather than guessed at.
+- **A full restore is byte-exact again.** The polish layer flag
+  (`window.__ccCfMarksOnly=…`) is written in front of the polish segment,
+  outside its markers, so both the extension's strip and the uninstall helper
+  left it behind after `Disable and Restore Everything` (and re-patching piled
+  up one copy per cycle). The helper's script-URI cache tag strip also still
+  expected the old `ccg=genNN` form and missed the package-version tag that
+  replaced it.
+- **The Doctor names the anchor the patch actually uses.** Its host dispatch
+  count came from the retired `case"open_file_diffs":` instead of the switch
+  the case block is inserted into.
+
+  Patch generation stays `gen77`: the payload is unchanged, so an install that
+  is already current is not forced to patch again.
+
 ## [0.13.12] - 2026-11-10
 
 ### Fixed

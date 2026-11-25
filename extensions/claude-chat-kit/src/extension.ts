@@ -477,11 +477,15 @@ const V1_ANCHOR = 'sendInput($,J,Z,X){/*cc-cf-open*/';
 // the method name the host calls itself and the `.request.type` it switches
 // on. The old anchor was `case"open_file_diffs":` — a protocol this project's
 // own notes already call dead, and one Anthropic can delete outright.
+// 2.1.332 starts the discriminant with the trust gate, as a comma expression:
+// `switch(this.refuseHostRequest(e.request),e.request.type){`. The optional
+// prefix accepts that without relaxing the rest: the discriminant must still
+// end in this request's `.request.type`, and anything else is not our switch.
 const HOST_SWITCH_SHAPE =
-  /(?:async\s+)?processRequest\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\)\{switch\(\1\.request\.type\)\{/;
+  /(?:async\s+)?processRequest\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\)\{switch\((?:[^;{}]{0,200}?,)?\1\.request\.type\)\{/;
 // The weaker form, used only if the method is ever renamed: still keyed on
 // `.request.type`, which no minifier renames.
-const HOST_SWITCH_SHAPE_LOOSE = /switch\(([A-Za-z_$][\w$]*)\.request\.type\)\{/;
+const HOST_SWITCH_SHAPE_LOOSE = /switch\((?:[^;{}]{0,200}?,)?([A-Za-z_$][\w$]*)\.request\.type\)\{/;
 /** Legacy: what 0.6–0.11.44 inserted before, kept for stripping old installs. */
 const HOST_CASE_INSERT = 'case"open_file_diffs":';
 const HOST_MARKER_CASE_END = "/*cc-cf-host-case-end*/";
@@ -1447,13 +1451,27 @@ function pruneTemps(file: string): void {
  * a half-written bundle takes the whole chat down, and the only clue would be
  * the next window failing to load. Parsing 6 MB costs ~0.3 s and only happens
  * on the activation that actually writes.
+ *
+ * 2.1.332 loads the webview as `<script type="module">` and its bundle carries
+ * `import.meta.url`, which a classic `vm.Script` rejects with "Cannot use
+ * 'import.meta' outside a module". That made every patch of that build look
+ * broken and roll back, so the check has to accept module-only syntax. The
+ * token is an ordinary expression, so masking it with an identifier keeps the
+ * parse just as strict; the async wrapper covers the one other module-only
+ * construct (top-level await) and a genuine syntax error still fails both.
  */
 function parses(code: string): boolean {
+  const script = code.replace(/\bimport\.meta\b/g, "globalThis");
   try {
-    new vm.Script(code);
+    new vm.Script(script);
     return true;
   } catch {
-    return false;
+    try {
+      new vm.Script("(async()=>{" + script + "\n})");
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -1575,6 +1593,14 @@ function unpatchSurgical(src: string): string {
   out = out.replace(/\/\*cc-cf-session\*\/try\{window\.__ccSession=[A-Za-z_$][\w$]*\}catch\(e\)\{\}/g, "");
   out = out.split(MARKER_E + LEGACY_E_BODY).join(LEGACY_E_ANCHOR);
   out = out.split(V1_ANCHOR).join('sendInput($,J,Z,X){');
+  // The polish layer flag is written in front of the polish segment, outside
+  // its markers ("window.__ccCfMarksOnly=0;\n/*cc-chat-polish-start*/"). The
+  // marker-delimited cut below would leave the assignment behind, so a restore
+  // never reached the pristine bytes and the flag piled up on every re-patch.
+  out = out.replace(
+    /window\.__ccCfMarksOnly=[01];\n(?=\/\*cc-chat-polish-start\*\/)/g,
+    "",
+  );
   for (const [open, close] of [
     [CARD_OPEN, CARD_CLOSE],
     [POLISH_OPEN, POLISH_CLOSE],
@@ -2299,7 +2325,10 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
         const hostBase = isHostPatched(hostSrc) ? unpatchHost(hostSrc) : hostSrc;
         hostMarkers = hostSrc.includes(HOST_MARKER_CASE) && hostSrc.includes(HOST_MARKER_FN);
         const hostAnchors = [
-          countOccurrences(hostBase, HOST_CASE_INSERT),
+          // The switch the patcher actually inserts before — not the legacy
+          // `case"open_file_diffs":` it once used, which can outlive the shape
+          // the case block needs.
+          findHostSwitch(hostBase) ? 1 : 0,
           (hostBase.match(ANCHOR_THINK_MS) || []).length,
           hostBase.includes(HOST_FN_TAIL) ? 1 : 0,
           hostBase.includes(HOST_MGR_ANCHOR) ? 1 : 0,

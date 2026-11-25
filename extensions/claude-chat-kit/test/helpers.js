@@ -30,6 +30,29 @@ function liveExtension() {
   return hits.length ? hits[hits.length - 1].p : null;
 }
 
+/**
+ * Why a bundle would not parse, or null when it does. Since 2.1.332 the
+ * webview is loaded as an ES module and its bundle carries `import.meta.url`,
+ * which `new Function` / `vm.Script` reject as "outside a module" — the same
+ * false negative that made the installer roll every patch of that build back.
+ * Mask the token and retry inside an async body (top-level await), exactly as
+ * the extension's own `parses()` gate does.
+ */
+function parseError(code) {
+  const script = code.replace(/\bimport\.meta\b/g, 'globalThis');
+  try {
+    new (require('vm').Script)(script);
+    return null;
+  } catch (e) {
+    try {
+      new (require('vm').Script)('(async()=>{' + script + '\n})');
+      return null;
+    } catch {
+      return e.message;
+    }
+  }
+}
+
 fs.mkdirSync(ART, { recursive: true });
 
-module.exports = { EXT, ART, liveExtension };
+module.exports = { EXT, ART, liveExtension, parseError };

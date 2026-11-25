@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 
-const { ART } = require('./helpers');
+const { ART, parseError } = require('./helpers');
 const ts = require('typescript');
 
 let fails = 0;
@@ -138,12 +138,12 @@ for (const b of builds) {
   check(`${b.name}: every binding was renamed (${web.renamed} web, ${host.renamed} host, ${ms}ms)`,
     web.renamed > 1000 && host.renamed > 1000);
 
-  let parses = true;
-  try { new vm.Script(web.out); new vm.Script(host.out); } catch (e) {
-    parses = false;
-    console.log('  ' + String(e && e.message).split('\n')[0]);
-  }
-  check(`${b.name}: the renamed bundles still parse`, parses);
+  // Module-shaped (2.1.332 has `import.meta.url`), so use the ESM-aware gate.
+  const webParse = parseError(web.out);
+  const hostParse = parseError(host.out);
+  if (webParse) console.log('  web: ' + webParse.split('\n')[0]);
+  if (hostParse) console.log('  host: ' + hostParse.split('\n')[0]);
+  check(`${b.name}: the renamed bundles still parse`, webParse === null && hostParse === null);
 
   // ---- the anchors the patch needs, measured on the renamed text --------
   check(`${b.name}: connection init anchor`,

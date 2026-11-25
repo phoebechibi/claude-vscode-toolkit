@@ -248,6 +248,13 @@ function stripBundle(src) {
     const to = next === '\n;' ? tailAt : out.charAt(tailAt) === '\n' ? tailAt + 1 : tailAt;
     out = out.slice(0, from >= 0 && from > at - 8 ? from : at) + out.slice(to);
   }
+  // The polish layer flag sits in front of the polish segment, outside its
+  // markers; without this the cut below leaves the assignment behind and the
+  // restored bundle is not byte-exact. (Same fix as the extension's strip.)
+  out = out.replace(
+    /window\.__ccCfMarksOnly=[01];\n(?=\/\*cc-chat-polish-start\*\/)/g,
+    '',
+  );
   // The template-tab inserts are marker-delimited blocks (0.11.47+), so the
   // cut does not depend on the names the patch captured. gen49–51 also wrote
   // a send() intercept this build no longer inserts; its pair strips those.
@@ -289,7 +296,10 @@ function stripHost(src) {
   out = out.split(HOST_CASE_END_MARK).join('');
   cut(HOST_CASE_MARKER, HOST_CASE_END);
   // The webview script URI cache tag (0.11.51+), ours for every generation.
-  out = out.replace(/\.with\(\{query:"ccg=gen\d+"\}\)/g, '');
+  // The tag carries the package version now (0.11.x wrote `ccg=genNN`), so
+  // match any value — a version-shaped tag is not a generation and the old
+  // regex left it behind, which made a full uninstall leave the host edited.
+  out = out.replace(/\.with\(\{query:"ccg=[^"]+"\}\)/g, '');
   // The template handoff's session-manager capture: an exact one-line splice
   // in front of a stable property-name anchor (0.11.47+).
   out = out
