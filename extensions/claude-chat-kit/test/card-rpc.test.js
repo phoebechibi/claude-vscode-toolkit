@@ -500,23 +500,57 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   // The bridge exists, so the hook writes cards instead of asking for a fence;
   // a fence here is the model imitating the old protocol from its history.
   const fakeFence = { version: 2, cwd: '/w', files: [{ p: 'old.js', s: 'modified', e: true }] };
-  const served = scenario();
-  served.window.__ccSessionId = 'sid-12345678';
-  served.window.__ccCards = () => Promise.resolve({ type: 'cc_cards_response', cards: [] });
-  // The fence arrives in a live answer, with the bridge already in place.
-  const holder = new Node('div');
-  const pre = new Node('pre');
-  const code = new Node('code', 'language-changed-files');
-  code.textContent = JSON.stringify(fakeFence);
-  pre.appendChild(code);
-  holder.appendChild(pre);
-  served.box.appendChild(holder);
-  served.cards.poll();
+  // The host's card for a turn mounts right after the message row; the fence
+  // copy inside that row is the model echoing the payload and goes away.
+  const sameTurn = scenario();
+  const turnRow = new Node('div');
+  turnRow.setAttribute('data-bookmark-uuid', 'aaaaaaaa-1111-2222-3333-444444444444');
+  sameTurn.box.appendChild(turnRow);
+  const stHolder = new Node('div');
+  const stPre = new Node('pre');
+  const stCode = new Node('code', 'language-changed-files');
+  stCode.textContent = JSON.stringify(fakeFence);
+  stPre.appendChild(stCode);
+  stHolder.appendChild(stPre);
+  turnRow.appendChild(stHolder);
+  sameTurn.window.__ccCards = () => Promise.resolve({
+    type: 'cc_cards_response', sid: 'sid-12345678',
+    cards: [{ ts: 7000, uuid: 'aaaaaaaa-1111-2222-3333-444444444444', payload: fakeFence }],
+  });
+  sameTurn.cards.poll();
   await tick();
-  served.cards.scan();
-  check('once the host serves cards, the fence is folded away',
-    pre.style.display === 'none' && !served.box.querySelector('[data-ccf-fence]'),
-    String(pre.style.display));
+  sameTurn.cards.scan();
+  check('the host card supersedes the fence for its own turn',
+    !!sameTurn.box.querySelector('[data-ccf-card-ts="7000"]') &&
+      !sameTurn.box.querySelector('[data-ccf-fence]') && stPre.style.display === 'none',
+    JSON.stringify({
+      card: !!sameTurn.box.querySelector('[data-ccf-card-ts="7000"]'),
+      fence: !!sameTurn.box.querySelector('[data-ccf-fence]'),
+      pre: stPre.style.display,
+    }));
+
+  // A served transcript can still hold a fence for a turn the hook never
+  // wrote to disk (delivered while the page had no capability claim). Opening
+  // that history must keep the card — it used to flash and then be dropped
+  // wholesale the moment the host answered.
+  const fenceOnly = scenario();
+  fenceOnly.window.__ccSessionId = 'sid-12345678';
+  fenceOnly.window.__ccCards = () => Promise.resolve({
+    type: 'cc_cards_response', sid: 'sid-12345678', cards: [],
+  });
+  const foHolder = new Node('div');
+  const foPre = new Node('pre');
+  const foCode = new Node('code', 'language-changed-files');
+  foCode.textContent = JSON.stringify(fakeFence);
+  foPre.appendChild(foCode);
+  foHolder.appendChild(foPre);
+  fenceOnly.box.appendChild(foHolder);
+  fenceOnly.cards.poll();
+  await tick();
+  fenceOnly.cards.scan();
+  check('a fence with no host card for its turn stays as the card',
+    !!fenceOnly.box.querySelector('[data-ccf-fence]') && foPre.style.display === 'none',
+    String(!!fenceOnly.box.querySelector('[data-ccf-fence]')));
 
   // The host answered, but could not name this page's session (`sid: null`).
   // That is not an answer about this transcript: the hook has no capability

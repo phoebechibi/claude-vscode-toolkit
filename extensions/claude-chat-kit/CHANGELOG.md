@@ -1,3 +1,19 @@
+## [0.13.15] - 2026-11-26
+
+### Fixed
+
+- **A card in an opened conversation no longer flashes and then vanishes.**
+  The renderer read the first `cc_cards` answer as "this transcript is served
+  by the host" and deleted every fence-derived card on screen. A history can
+  still hold fence-delivered cards for turns the hook never wrote to disk —
+  they were delivered while the page had no capability claim — so opening such
+  a conversation painted the card and the first poll wiped it. A fence is now
+  superseded only by the host's card for its own turn: the card mounted after
+  the fence's message row removes the in-row copy, and a fence that no card
+  covers stays exactly where it is.
+
+  Patch generation is `gen79`.
+
 ## [0.13.14] - 2026-11-26
 
 ### Fixed

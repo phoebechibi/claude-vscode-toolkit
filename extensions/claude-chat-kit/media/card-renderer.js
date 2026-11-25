@@ -594,13 +594,14 @@
     var canAsk = typeof window.__ccCards === "function";
     if (canAsk && !CARDS.probed) return;
 
-    // On a page the host serves cards to, the hook never sends a fence — so a
-    // fence in the transcript is the model imitating the old protocol from its
-    // own history: a stale file list (often the previous turn's) and sometimes
-    // nothing at all. Rendering it produced a second card beside the real one,
-    // or a "Changed files (0)" box. Fold it away; there is no content in it
-    // besides the payload the card already carries.
-    if (canAsk && CARDS.live) {
+    // A fence is only redundant when the card for its OWN turn is already on
+    // screen — then the real card sits right after the message row and this is
+    // the model echoing the payload from its own context. Fences from turns
+    // the hook delivered while the page had no capability claim are the only
+    // copy of those cards; hiding them (as this used to, wholesale, once the
+    // host answered at all) made an opened history flash a card and then lose
+    // it. The turn is identified by the message row the fence renders in.
+    if (canAsk && CARDS.live && fenceTurnHasCard(codeNode)) {
       pre.style.display = "none";
       return;
     }
@@ -615,18 +616,39 @@
       pre.style.display = "none";
       return;
     }
-    // Marked so the card can be withdrawn if the host turns out to serve cards
-    // after all (the first round trip is what tells us).
+    // Marked so the card can be withdrawn when the real card for this turn
+    // arrives (and re-rendered if React drops it).
     card.setAttribute("data-ccf-fence", "1");
     if (pre.parentNode) pre.parentNode.insertBefore(card, pre.nextSibling);
     pre.style.display = "none";
   }
 
-  // The host started answering card requests: whatever fence-derived cards are
-  // on screen were model echoes of the old protocol and must go.
-  function dropFenceCards() {
+  // Does this fence's turn already carry a card mounted by the host? Cards
+  // land directly after the message row (mountPayloadCard), so the row's next
+  // element is the place to look. The row is found by walking up to the
+  // bookmark marker rather than through a selector: `closest` is not part of
+  // the small DOM stub the suites use, and this is the same walk.
+  function fenceTurnHasCard(codeNode) {
+    var row = null;
     try {
-      var nodes = document.querySelectorAll("[data-ccf-fence]");
+      for (var n = codeNode; n && n.nodeType === 1; n = n.parentNode) {
+        if (n.getAttribute && n.getAttribute("data-bookmark-uuid")) {
+          row = n;
+          break;
+        }
+      }
+    } catch (e) {
+      row = null;
+    }
+    var next = row && row.nextElementSibling;
+    return !!(next && next.getAttribute && next.getAttribute("data-ccf-card-ts"));
+  }
+
+  // The host's card for a turn supersedes a fence-derived card for the same
+  // turn; take the fence copy out when the real one is placed.
+  function dropFenceCardsIn(row) {
+    try {
+      var nodes = row && row.querySelectorAll ? row.querySelectorAll("[data-ccf-fence]") : [];
       for (var i = 0; i < nodes.length; i++) {
         var n = nodes[i];
         if (n && n.parentNode) n.parentNode.removeChild(n);
@@ -695,6 +717,9 @@
       }
     }
     if (row && row.parentNode) {
+      // The authoritative card for this turn replaces any fence-derived copy
+      // of it that the history carried.
+      dropFenceCardsIn(row);
       row.parentNode.insertBefore(card, row.nextSibling);
       return;
     }
@@ -1025,10 +1050,11 @@
           // keeps the old behaviour.
           var named = res.sid === undefined ||
             (typeof res.sid === "string" && res.sid.length > 0);
-          if (named) {
-            if (!CARDS.live) dropFenceCards();
-            CARDS.live = true;
-          }
+          // No wholesale fence drop here: a served transcript can still hold
+          // fence-delivered cards for turns the hook never wrote to disk.
+          // `live` only says "a card on screen may supersede a fence"; the
+          // comparison is made per turn, in upgradeOne and mountPayloadCard.
+          if (named) CARDS.live = true;
         }
         var list = (res && res.cards) || [];
         var now2 = new Date().getTime();
