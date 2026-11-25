@@ -1018,8 +1018,17 @@
         // older host, whose base case answers something else).
         CARDS.probed = true;
         if (res && res.type === "cc_cards_response") {
-          if (!CARDS.live) dropFenceCards();
-          CARDS.live = true;
+          // `sid` is the session the host read the file for. Present but empty
+          // means the host could not name this page's session: the hook has
+          // no capability claim, so the next card arrives as a fence, and the
+          // fence must stay renderable. An older host omits the field and
+          // keeps the old behaviour.
+          var named = res.sid === undefined ||
+            (typeof res.sid === "string" && res.sid.length > 0);
+          if (named) {
+            if (!CARDS.live) dropFenceCards();
+            CARDS.live = true;
+          }
         }
         var list = (res && res.cards) || [];
         var now2 = new Date().getTime();

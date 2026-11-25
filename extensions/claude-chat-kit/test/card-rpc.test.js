@@ -518,6 +518,29 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     pre.style.display === 'none' && !served.box.querySelector('[data-ccf-fence]'),
     String(pre.style.display));
 
+  // The host answered, but could not name this page's session (`sid: null`).
+  // That is not an answer about this transcript: the hook has no capability
+  // claim for it and will deliver the next card as a fence, so the fence must
+  // render. Treating the empty list as "served" hid the only copy of the card.
+  const unnamed = scenario();
+  unnamed.window.__ccSessionId = undefined;
+  unnamed.window.__ccCards = () => Promise.resolve({
+    type: 'cc_cards_response', sid: null, cards: [],
+  });
+  const uHolder = new Node('div');
+  const uPre = new Node('pre');
+  const uCode = new Node('code', 'language-changed-files');
+  uCode.textContent = JSON.stringify(fakeFence);
+  uPre.appendChild(uCode);
+  uHolder.appendChild(uPre);
+  unnamed.box.appendChild(uHolder);
+  unnamed.cards.poll();
+  await tick();
+  unnamed.cards.scan();
+  check('a host that could not name the session keeps the fence as the card',
+    !!unnamed.box.querySelector('[data-ccf-fence]') && uPre.style.display === 'none',
+    String(!!unnamed.box.querySelector('[data-ccf-fence]')));
+
   // A page the host cannot serve keeps the legacy path: the fence is the card.
   const legacy = scenario({ fence: fakeFence });
   legacy.cards.scan();

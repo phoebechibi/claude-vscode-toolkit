@@ -30,7 +30,7 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   MARKER_TPL_SEND, MARKER_TPL_SEND_END, MARKER_TPL_KICK, MARKER_TPL_KICK_END,
   MARKER_TPL_FN, MARKER_TPL_FN_END,
   ANCHOR_TPL_CALL_SHAPE, ANCHOR_TPL_KICK_SHAPE, tplCallReplace, tplKickInsert, TPL_FN,
-  applyRowCap, stripRowCap, ROWCAP_MARK, parses
+  applyRowCap, stripRowCap, ROWCAP_MARK, parses, SESSION_SNIPPET
 };`;
 
 class EventEmitter {
@@ -351,6 +351,35 @@ if (swGated) {
 }
 check('a switch on another request field is not the dispatcher',
   X.findHostSwitch('switch(e.request.kind){case"x":{}}') === null);
+
+// ---- the page always names its session -----------------------------------
+// A tab restored from the sidebar can load its transcript before requestInit
+// installs the getSession wrapper, so the captured `window.__ccSessionId` can
+// stay unset. The session store's own `sessionId` signal is the authoritative
+// name, and without it the host cannot serve the page's cards at all.
+const sent = [];
+const transport = {
+  __ccGsHooked: 0,
+  getSession: () => Promise.resolve({ messages: [] }),
+  sendRequest: (req) => { sent.push(req); return Promise.resolve({}); },
+};
+const bridgeWindow = {};
+new Function('window', X.SESSION_SNIPPET).call(transport, bridgeWindow);
+check('the bridge installs a session resolver', typeof bridgeWindow.__ccSid === 'function');
+bridgeWindow.__ccSession = { sessionId: { value: 'store-session-1' } };
+bridgeWindow.__ccSessionId = 'captured-stale';
+bridgeWindow.__ccCards(0);
+check('a card request uses the session store id, not the stale copy',
+  sent[0] && sent[0].sessionId === 'store-session-1', JSON.stringify(sent[0]));
+bridgeWindow.__ccSession = undefined;
+bridgeWindow.__ccSessionId = 'captured-2';
+bridgeWindow.__ccCardCap();
+check('without a store the captured id is the fallback',
+  sent[1] && sent[1].sessionId === 'captured-2', JSON.stringify(sent[1]));
+bridgeWindow.__ccSessionId = undefined;
+bridgeWindow.__ccToolTimes(0);
+check('with neither, the request goes out unnamed and the host resolves the channel',
+  sent[2] && sent[2].sessionId === undefined, JSON.stringify(sent[2]));
 
 // ---- the record copy keeps the thinking duration -------------------------
 const normSite =

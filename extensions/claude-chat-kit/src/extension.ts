@@ -116,7 +116,7 @@ const THINK_MS_INSERT = (src: string) =>
  *  doctor can tell which generation a window is running. The webview's cache
  *  tag does NOT come from here: it follows the package version below, so a
  *  release cannot forget to refresh it. */
-const PATCH_GEN = "/*cc-changed-files-card-gen77*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen78*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
@@ -279,9 +279,21 @@ const SESSION_SNIPPET =
   // announced support, and the hook fell back to asking the model for the
   // fence. The session id is only a hint: the host resolves the session from
   // the request's own channel when it is missing.
-  'window.__ccCards=function(a){return _ccSelf.sendRequest({type:"cc_cards",sessionId:window.__ccSessionId,after:a||0});};' +
-  'window.__ccToolTimes=function(l){return _ccSelf.sendRequest({type:"cc_tool_times",sessionId:window.__ccSessionId,limit:l||0});};' +
-  'window.__ccCardCap=function(){try{return _ccSelf.sendRequest({type:"cc_cap",sessionId:window.__ccSessionId});}catch(e){return null;}};' +
+  //
+  // The authoritative id lives on the session store itself (`sessionId` is a
+  // signal, set when the store is built). `window.__ccSessionId` is only a
+  // copy written by the getSession wrapper below, and a tab restored from the
+  // sidebar can load its transcript before requestInit installs that wrapper —
+  // those pages then polled with no id at all, 2.1.332's dispatcher could not
+  // name the channel either, and the card was delivered to neither half (the
+  // hook stayed on the fence path while the page hid the fence as stale).
+  // Read the store first, fall back to the captured copy.
+  'window.__ccSid=function(){try{var s=window.__ccSession,v=s&&s.sessionId;' +
+  'if(v&&typeof v==="object"&&typeof v.value==="string"&&v.value)return v.value;' +
+  'if(typeof v==="string"&&v)return v;}catch(e){}return window.__ccSessionId;};' +
+  'window.__ccCards=function(a){return _ccSelf.sendRequest({type:"cc_cards",sessionId:window.__ccSid(),after:a||0});};' +
+  'window.__ccToolTimes=function(l){return _ccSelf.sendRequest({type:"cc_tool_times",sessionId:window.__ccSid(),limit:l||0});};' +
+  'window.__ccCardCap=function(){try{return _ccSelf.sendRequest({type:"cc_cap",sessionId:window.__ccSid()});}catch(e){return null;}};' +
   // The splice can only be checked from inside the page: two seconds after a
   // load, report what the view's own message list ended up holding. Without
   // this every answer about "why is it empty" is a guess about minified code.
@@ -490,7 +502,7 @@ const HOST_SWITCH_SHAPE_LOOSE = /switch\((?:[^;{}]{0,200}?,)?([A-Za-z_$][\w$]*)\
 const HOST_CASE_INSERT = 'case"open_file_diffs":';
 const HOST_MARKER_CASE_END = "/*cc-cf-host-case-end*/";
 /** Bumped when the case bodies change, so an old install is re-patched once. */
-const HOST_CASE_VERSION = "/*cc-cf-host-case-v12*/";
+const HOST_CASE_VERSION = "/*cc-cf-host-case-v13*/";
 // Returns how many diffs were actually opened: `openFileDiffs` silently does
 // nothing when every entry is unchanged, and the card turns that into
 // "open the file instead" rather than a click that appears to do nothing.
@@ -545,7 +557,12 @@ const HOST_CASE_SNIPPET =
   // seconds, and one line per poll filled the log in minutes.
   'if(cr.cards.length!==ccCardLogN){ccCardLogN=cr.cards.length;' +
   'if(cr.cards.length)ccLog("cards "+cr.cards.length+" sid "+String(sid5||"").slice(0,8));}' +
-  'return Object.assign({type:"cc_cards_response"},cr);}' +
+  // `sid` names the session the file was read for, or null when the host
+  // could not name this page at all. The page uses it to tell "this session
+  // has no cards" (fences are stale echoes, fold them away) from "I do not
+  // know which session you are" (the hook is on the fence path, so the fence
+  // IS the card). Without the distinction an unnamed page hid its own card.
+  'return Object.assign({type:"cc_cards_response",sid:typeof sid5==="string"&&sid5?sid5:null},cr);}' +
   // Sent by the page once it is running. The hook only stops asking the model
   // for the fence while this exists, so an old webview or a turned-off
   // renderer keeps the echo path instead of silently losing the card.

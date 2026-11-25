@@ -1,3 +1,22 @@
+## [0.13.14] - 2026-11-26
+
+### Fixed
+
+- **The changed-files card is no longer lost between the two delivery
+  paths.** A tab restored from the sidebar can load its transcript before
+  `requestInit` installs the `getSession` wrapper, so `window.__ccSessionId`
+  stayed unset. Such a page polled `cc_cards` with no session name, 2.1.332's
+  dispatcher could not name its channel either, and the host answered "no
+  cards" — which the page read as "this transcript is served, fences are
+  stale" and folded away. Meanwhile the hook, seeing no capability claim for
+  the session, sent the next card as a model-echoed fence. Both halves threw
+  the card away. The bridges now read the session id from the session store's
+  own `sessionId` signal (falling back to the captured copy), and the host
+  names the session in every `cc_cards` answer: only an answer that names the
+  page's session suppresses fences, so an unnamed page keeps the fence card.
+
+  Patch generation is `gen78`; host case `v13`.
+
 ## [0.13.13] - 2026-11-25
 
 ### Fixed
