@@ -323,12 +323,16 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const fileA = { p: 'a.js', s: 'written', e: true, add: 10, del: 0 };
   const fileB = { p: 'b.js', s: 'modified', e: true, add: 1, del: 2 };
   const cardsOf = (ts, uuid, files) => ({ ts, uuid, payload: { version: 2, cwd: '/w', files } });
+  // Live cards are written now, while the page is watching; a snapshot from
+  // before the page opened is history and mounts at once (tested below).
+  const T1 = Date.now();
+  const T2 = T1 + 1;
 
   const merged = scenario();
   merged.window.__ccfCardMerge = true;
   merged.window.__ccSession = runView;
   merged.window.__ccCards = () => Promise.resolve({
-    cards: [cardsOf(5000, 'a-run-1', [fileA]), cardsOf(6000, 'a-run-2', [fileB])],
+    cards: [cardsOf(T1, 'a-run-1', [fileA]), cardsOf(T2, 'a-run-2', [fileB])],
   });
   // The second row is the run's final turn; the merged card belongs under it.
   merged.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-2');
@@ -342,14 +346,14 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   merged.cards.state.at = 0;
   merged.cards.poll();
   await tick();
-  const mergedCard = merged.box.querySelector('[data-ccf-card-ts="6000"]');
+  const mergedCard = merged.box.querySelector('[data-ccf-card-ts="' + T2 + '"]');
   check('the run settles into one card under its final turn',
     !!mergedCard && merged.box.children.indexOf(mergedCard) === 2,
     String(mergedCard && merged.box.children.indexOf(mergedCard)));
   check('the merged card carries no leftover per-turn cards',
-    !merged.box.querySelector('[data-ccf-card-ts="5000"]') &&
-      merged.box.querySelectorAll('[data-ccf-card-ts="6000"]').length === 1,
-    String(merged.box.querySelectorAll('[data-ccf-card-ts="6000"]').length));
+    !merged.box.querySelector('[data-ccf-card-ts="' + T1 + '"]') &&
+      merged.box.querySelectorAll('[data-ccf-card-ts="' + T2 + '"]').length === 1,
+    String(merged.box.querySelectorAll('[data-ccf-card-ts="' + T2 + '"]').length));
   const mergedText = mergedCard.textContent || '';
   check('the merged card sums the per-turn counts',
     mergedText.includes('+11') && mergedText.includes('-2') &&
@@ -363,7 +367,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   busyRun.window.__ccSession = Object.assign({}, runView, {
     runningAgentCallIds: () => new Set(['agent-1']),
   });
-  busyRun.window.__ccCards = () => Promise.resolve({ cards: [cardsOf(5000, 'a-run-1', [fileA])] });
+  busyRun.window.__ccCards = () => Promise.resolve({ cards: [cardsOf(T1, 'a-run-1', [fileA])] });
   busyRun.cards.poll();
   await tick();
   check('a working background subagent keeps the card held',
@@ -391,12 +395,12 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     busy: { value: true },
     runningAgentCallIds: () => new Set(),
   };
-  closedRun.window.__ccCards = () => Promise.resolve({ cards: [cardsOf(5000, 'a-run-1', [fileA])] });
+  closedRun.window.__ccCards = () => Promise.resolve({ cards: [cardsOf(T1, 'a-run-1', [fileA])] });
   closedRun.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-1');
   closedRun.cards.poll();
   await tick();
   check('a new prompt flushes the run it closed',
-    !closedRun.cards.hold.list().length && !!closedRun.box.querySelector('[data-ccf-card-ts="5000"]'),
+    !closedRun.cards.hold.list().length && !!closedRun.box.querySelector('[data-ccf-card-ts="' + T1 + '"]'),
     String(closedRun.cards.hold.list().length));
 
   // Cards from two different runs (a prompt between them) never merge.
@@ -417,7 +421,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   twoRuns.box.children[0].setAttribute('data-bookmark-uuid', 'a-run-1');
   twoRuns.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-2');
   twoRuns.window.__ccCards = () => Promise.resolve({
-    cards: [cardsOf(5000, 'a-run-1', [fileA]), cardsOf(6000, 'a-run-2', [fileB])],
+    cards: [cardsOf(T1, 'a-run-1', [fileA]), cardsOf(T2, 'a-run-2', [fileB])],
   });
   twoRuns.cards.poll();
   await tick();
@@ -428,8 +432,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   twoRuns.cards.poll();
   await tick();
   check('cards from separate runs stay separate',
-    !!twoRuns.box.querySelector('[data-ccf-card-ts="5000"]') &&
-      !!twoRuns.box.querySelector('[data-ccf-card-ts="6000"]'),
+    !!twoRuns.box.querySelector('[data-ccf-card-ts="' + T1 + '"]') &&
+      !!twoRuns.box.querySelector('[data-ccf-card-ts="' + T2 + '"]'),
     String(twoRuns.box.querySelectorAll('[data-ccf-card-ts]').length));
 
   // The history splice inserts transcript records (`.message.content`) into the
@@ -451,7 +455,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   spliced.box.children[0].setAttribute('data-bookmark-uuid', 'a-run-1');
   spliced.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-2');
   spliced.window.__ccCards = () => Promise.resolve({
-    cards: [cardsOf(5000, 'a-run-1', [fileA]), cardsOf(6000, 'a-run-2', [fileB])],
+    cards: [cardsOf(T1, 'a-run-1', [fileA]), cardsOf(T2, 'a-run-2', [fileB])],
   });
   spliced.cards.poll();
   await tick();
@@ -460,8 +464,8 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   spliced.cards.poll();
   await tick();
   check('a spliced record row is a prompt boundary too',
-    !!(spliced.box.querySelector('[data-ccf-card-ts="5000"]') &&
-      spliced.box.querySelector('[data-ccf-card-ts="6000"]')),
+    !!(spliced.box.querySelector('[data-ccf-card-ts="' + T1 + '"]') &&
+      spliced.box.querySelector('[data-ccf-card-ts="' + T2 + '"]')),
     String(spliced.box.querySelectorAll('[data-ccf-card-ts]').length));
 
   // A synthesized user row (an interrupt notice) is not a prompt: the run keeps
@@ -483,7 +487,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   };
   interrupted.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-2');
   interrupted.window.__ccCards = () => Promise.resolve({
-    cards: [cardsOf(5000, 'a-run-1', [fileA]), cardsOf(6000, 'a-run-2', [fileB])],
+    cards: [cardsOf(T1, 'a-run-1', [fileA]), cardsOf(T2, 'a-run-2', [fileB])],
   });
   interrupted.cards.poll();
   await tick();
@@ -492,9 +496,26 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   interrupted.cards.poll();
   await tick();
   check('a synthesized row does not split the run',
-    !interrupted.box.querySelector('[data-ccf-card-ts="5000"]') &&
-      !!interrupted.box.querySelector('[data-ccf-card-ts="6000"]'),
+    !interrupted.box.querySelector('[data-ccf-card-ts="' + T1 + '"]') &&
+      !!interrupted.box.querySelector('[data-ccf-card-ts="' + T2 + '"]'),
     String(interrupted.box.querySelectorAll('[data-ccf-card-ts]').length));
+
+  // ---- opening a conversation must not wait out the merge window ----------
+  // The fetched cards were written before this page started, so the runs they
+  // belong to are over. Holding them for the settle window made a card show up
+  // several seconds after the conversation was already on screen.
+  const replay = scenario();
+  replay.window.__ccfCardMerge = true;
+  replay.window.__ccSession = runView;
+  const OLD_TS = Date.now() - 60 * 60 * 1000;
+  replay.window.__ccCards = () => Promise.resolve({
+    cards: [cardsOf(OLD_TS, 'a-run-1', [fileA])],
+  });
+  replay.cards.poll();
+  await tick();
+  check('a card written before the page opened mounts on the first answer',
+    !!replay.box.querySelector('[data-ccf-card-ts="' + OLD_TS + '"]'),
+    String(replay.cards.hold.list().length));
 
   // ---- a fence in the transcript is model noise on a served page ----------
   // The bridge exists, so the hook writes cards instead of asking for a fence;

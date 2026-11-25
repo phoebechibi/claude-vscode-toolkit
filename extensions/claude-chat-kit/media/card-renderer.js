@@ -752,6 +752,11 @@
   // background subagent; short enough that the card lands with the answer
   // instead of trailing it by a noticeable pause.
   var SETTLE_MS = 4000;
+  // When this page's renderer started. A card written before it is part of a
+  // conversation that was already over when the tab opened, not a run this
+  // page is watching settle — mounting it at once is the point of opening
+  // the conversation.
+  var BOOT = new Date().getTime();
 
   function heldHas(ts) {
     for (var i = 0; i < HELD.length; i++) if (HELD[i].ts === ts) return true;
@@ -1091,10 +1096,17 @@
           return;
         }
         if (busy) return;
-        // Cards already older than the window (a page opened into a settled
-        // run) need no further waiting; a fresh card keeps the hold alive.
         var newest = HELD[HELD.length - 1];
-        var touch = Math.max(HELD_AT, BUSY_AT, (newest && newest.ts) || 0);
+        // A snapshot written before this page opened belongs to a run that is
+        // already over: mount it now instead of making an opened conversation
+        // wait out the merge window. Everything else keeps the hold alive, so
+        // a Stop that may still be resumed by a background subagent lands as
+        // one card under the final turn.
+        if (newest && newest.ts < BOOT) {
+          flushHeld(true);
+          return;
+        }
+        var touch = Math.max(HELD_AT, BUSY_AT);
         if (now2 - touch < SETTLE_MS) return;
         flushHeld(true);
       },

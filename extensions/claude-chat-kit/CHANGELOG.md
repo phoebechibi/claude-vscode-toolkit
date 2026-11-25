@@ -1,3 +1,19 @@
+## [0.13.16] - 2026-11-26
+
+### Fixed
+
+- **Opening a conversation shows its cards at once.** The merge window that
+  folds a split run into one card was applied to cards that were written
+  before the page even opened, so a card from history waited out the four
+  seconds meant for a Stop that a background subagent might still resume —
+  which read as "the card takes several seconds to show up". A card whose
+  timestamp predates the page is history: its run is already over, and it now
+  mounts on the first answer. Cards written while the page is watching keep
+  the settle window, so a run that stops more than once still becomes one
+  card.
+
+  Patch generation is `gen80`.
+
 ## [0.13.15] - 2026-11-26
 
 ### Fixed

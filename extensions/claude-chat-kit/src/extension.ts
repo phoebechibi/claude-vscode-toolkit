@@ -116,7 +116,7 @@ const THINK_MS_INSERT = (src: string) =>
  *  doctor can tell which generation a window is running. The webview's cache
  *  tag does NOT come from here: it follows the package version below, so a
  *  release cannot forget to refresh it. */
-const PATCH_GEN = "/*cc-changed-files-card-gen79*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen80*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
