@@ -253,8 +253,9 @@ minimap names the row under the cursor as you hover it. A dropdown at the top pi
 between the workspace's recent sessions — newest conversation first, by the
 time the conversation itself last moved rather than by the file's timestamp —
 and the panel opens on the session whose Claude tab is in front; when no Claude
-tab is open it opens the newest one, and when there is no way to tell which tab
-you are looking at it shows the old conversation rather than guessing. The open
+tab is open it opens the newest one. Only a front tab with no session yet (a
+blank one) or one from another workspace leaves the panel empty — and it says
+which of the two it is. The open
 session is followed live: a poll reads only the bytes the transcript appended,
 so a running turn grows in place.
 
