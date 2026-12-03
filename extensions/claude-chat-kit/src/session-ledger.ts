@@ -83,6 +83,13 @@ export interface SessionSummary {
   size: number;
   /** First `summary` record, else the first human prompt, else the id head. */
   title: string;
+  /**
+   * Newest `timestamp` any record in the file carries, which is when the
+   * conversation itself last moved. The file's mtime is not that: a resumed
+   * old session and cost/title bookkeeping write the tail without a
+   * timestamp, so files touched today can hold days-old conversations.
+   */
+  lastTs: number;
 }
 
 // ---- caps ------------------------------------------------------------------
@@ -90,6 +97,8 @@ export interface SessionSummary {
 /** Rows kept in memory; older rows are dropped from the front. */
 export const ROW_CAP = 2000;
 export const PREVIEW_CAP = 200;
+/** Bytes read from a transcript's tail when hunting for its newest timestamp. */
+const TAIL_CAP = 128 * 1024;
 /** Longest detail body sent to the panel for one row. */
 export const DETAIL_CAP = 256_000;
 const ARG_CAP = 120;
@@ -159,7 +168,14 @@ function peekTitle(file: string, id: string): string {
   return id.slice(0, 8);
 }
 
-/** The workspace's sessions, newest first. */
+/**
+ * The workspace's sessions, most recently active first.
+ *
+ * "Active" is the newest timestamp inside the transcript, not the file mtime:
+ * resuming an old session and the cost/title bookkeeping rewrite the tail
+ * (records with no timestamp), so several old transcripts can carry today's
+ * mtime while holding nothing newer than days ago.
+ */
 export function listSessions(cwd: string, limit = 40): SessionSummary[] {
   const dir = projectDirFor(cwd);
   let names: string[] = [];
@@ -180,14 +196,158 @@ export function listSessions(cwd: string, limit = 40): SessionSummary[] {
     }
     if (!st.isFile()) continue;
     const id = name.slice(0, -6);
-    out.push({ id, file, mtime: st.mtimeMs, size: st.size, title: "" });
+    out.push({
+      id,
+      file,
+      mtime: st.mtimeMs,
+      size: st.size,
+      title: "",
+      lastTs: peekLastTs(file) ?? st.mtimeMs,
+    });
   }
-  out.sort((a, b) => b.mtime - a.mtime);
+  out.sort((a, b) => b.lastTs - a.lastTs || b.mtime - a.mtime);
   const kept = out.slice(0, Math.max(1, limit));
   for (const s of kept) {
     s.title = peekTitle(s.file, s.id);
   }
   return kept;
+}
+
+/**
+ * Newest `timestamp` in a transcript, from its tail only.
+ *
+ * Records are appended chronologically, so the last timestamped record is the
+ * latest one; the 128 KiB window covers the untimestamped bookkeeping
+ * (`cost-state`, `ai-title`, `last-prompt`) that a resume or a cost tick can
+ * stack past the real end of a conversation. Null when the tail holds none.
+ */
+function peekLastTs(file: string): number | null {
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(file);
+  } catch {
+    return null;
+  }
+  const len = Math.min(st.size, TAIL_CAP);
+  const start = st.size - len;
+  let tail: string;
+  try {
+    const fd = fs.openSync(file, "r");
+    try {
+      const buf = Buffer.alloc(len);
+      const read = fs.readSync(fd, buf, 0, len, start);
+      tail = buf.toString("utf8", 0, read);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+  const lines = tail.split("\n");
+  // A tail read from mid-file starts inside a record; drop that first line.
+  if (start > 0) lines.shift();
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line.trim()) continue;
+    let o: any;
+    try {
+      o = JSON.parse(line);
+    } catch {
+      // A torn last line (a write in flight) is skipped; earlier ones still count.
+      continue;
+    }
+    if (typeof o?.timestamp === "string") {
+      const ms = Date.parse(o.timestamp);
+      if (Number.isFinite(ms)) return ms;
+    }
+  }
+  return null;
+}
+
+// ---- the tab the user is looking at ----------------------------------------
+
+/**
+ * Subset of the official extension's session manager (captured as
+ * `globalThis.__ccTplMgr` by the host patch) covering what a resolver needs.
+ */
+export interface ActiveSessionSource {
+  /** `sessionPanels: Map<sessionId, panel comms>`; a panel is one Claude tab. */
+  sessionPanels: Map<string, unknown>;
+  /**
+   * Session id of the panel that most recently reported itself active. Stale
+   * once that panel is gone, so it only means anything together with a panel.
+   */
+  activeSessionId?: unknown;
+}
+
+/** What `tabGroups` says about the Claude tabs, joined to the manager's map. */
+export interface OpenClaudeTabs {
+  /** Claude editor tabs open in the window, as `tabGroups` counts them. */
+  tabCount: number;
+  /** Session ids of the manager's tracked panels (one per registered tab). */
+  ids: string[];
+  /**
+   * True when the manager tracks exactly as many panels as there are tabs, so
+   * a tab without an id is impossible. A fresh tab registers late; until it
+   * does, nothing here can tell which session is on screen.
+   */
+  exact: boolean;
+  /** False when no session manager was captured (the host patch is absent). */
+  known: boolean;
+}
+
+/**
+ * Bridge the window's Claude tabs to session ids.
+ *
+ * `TabInputWebview` carries only a viewType, so the ids come from the
+ * manager's `sessionPanels` map (one entry per open tab, keyed by session id).
+ * A count mismatch means a tab is not registered yet and `exact` is false; an
+ * absent manager leaves `known` false and everything else empty.
+ */
+export function openClaudeTabs(
+  tabGroups: { all: ReadonlyArray<{ tabs: ReadonlyArray<{ input?: unknown }> }> },
+  mgr: ActiveSessionSource | undefined,
+): OpenClaudeTabs {
+  let tabCount = 0;
+  for (const group of tabGroups.all) {
+    for (const tab of group.tabs) {
+      const input = tab.input as { viewType?: unknown } | undefined;
+      if (typeof input?.viewType === "string" && input.viewType.includes("claudeVSCodePanel")) {
+        tabCount++;
+      }
+    }
+  }
+  if (!mgr || !(mgr.sessionPanels instanceof Map)) {
+    return { tabCount, ids: [], exact: false, known: false };
+  }
+  const ids = [...mgr.sessionPanels.keys()];
+  return { tabCount, ids, exact: tabCount > 0 && ids.length === tabCount, known: true };
+}
+
+/**
+ * The session the Trajectory panel should open on.
+ *
+ * Without a captured manager there is no view of the tabs, and without a
+ * Claude tab open there is nothing to match, so the newest session answers
+ * both — what this panel did before it could ask. Otherwise `activeSessionId`
+ * — the manager's own record of the active panel — wins whenever it still
+ * names a registered tab that holds a transcript, and a single open tab
+ * answers itself. Anything else (two tabs with no active record, or a
+ * brand-new tab the manager has not registered yet) answers `null`: opening
+ * the newest session there would show a different conversation as if it were
+ * the one on screen.
+ */
+export function pickActiveSession(
+  sessions: SessionSummary[],
+  tabs: OpenClaudeTabs,
+  activeId: string | null,
+): string | null {
+  if (!sessions.length) return null;
+  if (!tabs.known || !tabs.tabCount) return sessions[0].id;
+  if (!tabs.exact) return null;
+  const known = tabs.ids.filter((id) => sessions.some((s) => s.id === id));
+  if (activeId && known.includes(activeId)) return activeId;
+  return known.length === 1 ? known[0] : null;
 }
 
 // ---- projection ------------------------------------------------------------

@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as vscode from "vscode";
 import {
+  ActiveSessionSource,
   LedgerDelta,
   LedgerRow,
   LedgerTotals,
@@ -10,6 +11,8 @@ import {
   SubagentRun,
   listSessions,
   listSubagents,
+  openClaudeTabs,
+  pickActiveSession,
   projectDirFor,
   readRowDetail,
 } from "./session-ledger";
@@ -92,7 +95,15 @@ export function openTrajectoryPanel(
   const key = folder.uri.fsPath;
   const existing = live.get(key);
   if (existing) {
+    // Re-running the command is "show me the session I am looking at": the
+    // focused Claude tab may have changed since the panel opened, and the
+    // panel holds whatever was active then. A subagent drill-down is left
+    // alone — it is a deliberate place the user navigated to.
     void existing.panel.reveal();
+    if (existing.stack.length <= 1) {
+      void reloadSession(existing, null);
+      void postSessions(existing);
+    }
     return;
   }
 
@@ -192,11 +203,30 @@ function top(state: Live): Source {
   return state.stack[state.stack.length - 1];
 }
 
-/** Switch to a session file (or the newest when id is null); resets the stack. */
+/**
+ * The Claude session on screen right now, as a session id.
+ *
+ * The official extension's session manager (captured as `globalThis.__ccTplMgr`
+ * by the host patch, the same reference Copy Session ID reads) keeps one
+ * entry per open Claude tab and the id of the panel that last reported itself
+ * active. A Claude tab that is open but not yet known to the manager answers
+ * `null` — `pickActiveSession` treats that as "show nothing" rather than
+ * opening an older conversation in its place. When the manager was never
+ * captured (patch not applied yet), the transcript list decides on its own.
+ */
+function activeSessionId(sessions: SessionSummary[]): string | null {
+  const mgr = (globalThis as { __ccTplMgr?: ActiveSessionSource }).__ccTplMgr;
+  const tabs = openClaudeTabs(vscode.window.tabGroups, mgr);
+  const active = typeof mgr?.activeSessionId === "string" ? mgr.activeSessionId : null;
+  return pickActiveSession(sessions, tabs, active);
+}
+
+/** Switch to a session file (or the session the user is looking at); resets the stack. */
 async function reloadSession(state: Live, id: string | null): Promise<void> {
   if (state.disposed) return;
   const sessions = listSessions(state.cwd);
-  const pick = id ? sessions.find((s) => s.id === id) : sessions[0];
+  const wanted = id ?? activeSessionId(sessions);
+  const pick = wanted ? sessions.find((s) => s.id === wanted) : undefined;
   if (!pick) {
     state.stack = [];
     state.ledger = null;

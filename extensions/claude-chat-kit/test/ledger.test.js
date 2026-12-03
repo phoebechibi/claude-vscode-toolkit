@@ -186,11 +186,47 @@ function feed(lines) {
   const oldest = path.join(projectDir, 'aaaaaaaa-0000-0000-0000-000000000003.jsonl');
   fs.writeFileSync(oldest, human('oldest prompt', '2026-08-01T10:00:00Z') + '\n');
   fs.utimesSync(oldest, new Date(Date.now() - 120000), new Date(Date.now() - 120000));
-  const list = L.listSessions('/Users/someone/project');
+  let list = L.listSessions('/Users/someone/project');
   check('sessions listed newest first', list.length === 3 && list[0].id.endsWith('0001'));
   check('title from the summary record', list[1].title === 'Older one');
   check('title from the first prompt when no summary', list[2].title === 'oldest prompt');
+  check('active sort reads the last timestamped record', list[0].lastTs === Date.parse('2026-10-01T11:00:07Z'), String(list[0].lastTs));
+
+  // A resumed session and a cost tick rewrite the tail: the file mtime is
+  // today but the conversation itself stopped in May, so it must not sort
+  // above the session that is actually moving today.
+  fs.appendFileSync(older, [
+    rec({ type: 'cost-state', totalCostUSD: 9, sessionId: 'aaaaaaaa-0000-0000-0000-000000000002' }),
+    rec({ type: 'ai-title', title: 'Older one' }),
+  ].join('\n') + '\n');
+  fs.utimesSync(older, new Date(), new Date());
+  list = L.listSessions('/Users/someone/project');
+  check('touched-but-stale session keeps its place', list[1].id.endsWith('0002'), list.map((s) => s.id.slice(0, 4)).join(','));
+  check('stale session reports the conversation time', list[1].lastTs === Date.parse('2026-09-01T10:00:00Z'));
+
+  // No timestamp at all anywhere: the mtime is the only signal left.
+  const untimed = path.join(projectDir, 'aaaaaaaa-0000-0000-0000-000000000004.jsonl');
+  fs.writeFileSync(untimed, rec({ type: 'last-prompt', sessionId: 'x' }) + '\n');
+  list = L.listSessions('/Users/someone/project');
+  check('a transcript with no timestamps falls back to mtime', list[0].id.endsWith('0004') && list[0].lastTs > 0);
+  fs.unlinkSync(untimed);
   check('unknown workspace lists nothing', L.listSessions('/Users/nobody/nowhere').length === 0);
+
+  // ---- which session is on screen ------------------------------------------
+  const summaries = [
+    { id: 's-new', file: '', mtime: 3, size: 0, title: '', lastTs: 3 },
+    { id: 's-old', file: '', mtime: 1, size: 0, title: '', lastTs: 1 },
+  ];
+  const tabsOf = (n) => ({ all: [{ tabs: Array.from({ length: n }, () => ({ input: { viewType: 'mainThreadWebview-claudeVSCodePanel' } })) }] });
+  const mgr = (ids, active) => ({ sessionPanels: new Map(ids.map((id) => [id, {}])), activeSessionId: active });
+  check('no manager captured: newest answers', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), undefined), null) === 's-new');
+  check('no Claude tab open: newest answers', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(0), mgr(['s-old'], 's-old')), 's-old') === 's-new');
+  check('the active tab wins over the newest', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(2), mgr(['s-old', 's-new'], 's-old')), 's-old') === 's-old');
+  check('one open tab answers itself', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), mgr(['s-old'], undefined)), null) === 's-old');
+  check('two tabs and no active record: no guess', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(2), mgr(['s-old', 's-new'], undefined)), null) === null);
+  check('a tab still registering: no guess', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(2), mgr(['s-old'], 's-old')), 's-old') === null);
+  check('an active id with no transcript here is ignored', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), mgr(['s-elsewhere'], 's-elsewhere')), 's-elsewhere') === null);
+  check('unknown workspace and a tab open: nothing', L.pickActiveSession([], L.openClaudeTabs(tabsOf(1), mgr(['s-old'], 's-old')), 's-old') === null);
 
   // ---- subagent transcripts ------------------------------------------------
   const sid = 'aaaaaaaa-0000-0000-0000-000000000001';

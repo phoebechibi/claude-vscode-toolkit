@@ -230,7 +230,7 @@ copies the focused session's id.
 
 The `$(git-commit)` button in an editor's title bar — also in the editor
 right-click menu, in the Claude panel's right-click menu, and as **Chat Kit:
-Open Session History** — opens a split panel that lays the workspace's Claude
+Open Session Trajectory** — opens a split panel that lays the workspace's Claude
 Code transcripts out as a ledger, one line per event: your prompts, the
 responses with their token counts and stream duration, one line per tool call
 with its result (failures in red), and the harness-injected context between
@@ -250,9 +250,13 @@ in the pane on the right: **Overview** (a meta table plus a body preview),
 the thinking folded above it, and **Raw** — the JSONL record exactly as
 stored. The tab set follows the row kind, Esc closes the pane, and the
 minimap names the row under the cursor as you hover it. A dropdown at the top picks
-between the workspace's recent sessions, and the open session is followed
-live: a poll reads only the bytes the transcript appended, so a running turn
-grows in place.
+between the workspace's recent sessions — newest conversation first, by the
+time the conversation itself last moved rather than by the file's timestamp —
+and the panel opens on the session whose Claude tab is in front; when no Claude
+tab is open it opens the newest one, and when there is no way to tell which tab
+you are looking at it shows the old conversation rather than guessing. The open
+session is followed live: a poll reads only the bytes the transcript appended,
+so a running turn grows in place.
 
 A tool call that spawned Task subagents lists them in its detail — labelled
 by the prompt each was handed — and opening one stacks its transcript on top
