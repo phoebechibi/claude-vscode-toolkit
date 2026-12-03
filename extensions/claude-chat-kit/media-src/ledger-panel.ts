@@ -92,7 +92,7 @@ type InMsg =
       depth: number;
       parentLabel: string | null;
     }
-  | { type: "reset"; rows: LedgerRow[]; totals: Totals; truncated: boolean; totalRows: number; label: string }
+  | { type: "reset"; rows: LedgerRow[]; totals: Totals; truncated: boolean; totalRows: number; label: string; note?: string }
   | { type: "delta"; from: number; rows: LedgerRow[]; totals: Totals }
   | { type: "subagents"; list: SubagentRun[] }
   | { type: "detail"; byteStart: number; byteEnd: number; detail: RowDetail }
@@ -1296,7 +1296,9 @@ window.addEventListener("message", (ev: MessageEvent<InMsg>) => {
     totals = msg.totals;
     truncated = msg.truncated;
     totalRows = msg.totalRows;
-    if (!msg.totalRows && !sessions.length) {
+    if (msg.note) {
+      emptyState(msg.note);
+    } else if (!msg.totalRows && !sessions.length) {
       emptyState("No Claude Code sessions found for this workspace", `Looked in ${dir}`);
     } else if (!msg.totalRows) {
       emptyState(

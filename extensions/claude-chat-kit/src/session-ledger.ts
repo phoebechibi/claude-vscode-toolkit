@@ -271,25 +271,35 @@ function peekLastTs(file: string): number | null {
  * `globalThis.__ccTplMgr` by the host patch) covering what a resolver needs.
  */
 export interface ActiveSessionSource {
-  /** `sessionPanels: Map<sessionId, panel comms>`; a panel is one Claude tab. */
+  /**
+   * `sessionPanels: Map<sessionId, WebviewPanel>`; one entry per Claude editor
+   * tab the manager has bound to a session.
+   */
   sessionPanels: Map<string, unknown>;
   /**
-   * Session id of the panel that most recently reported itself active. Stale
-   * once that panel is gone, so it only means anything together with a panel.
+   * Session id of the panel that most recently reported itself active. A
+   * blank tab never reports one, so this can lag the tab actually in front.
    */
   activeSessionId?: unknown;
 }
 
-/** What `tabGroups` says about the Claude tabs, joined to the manager's map. */
+/** What the window says about the Claude tabs, joined to the manager's map. */
 export interface OpenClaudeTabs {
   /** Claude editor tabs open in the window, as `tabGroups` counts them. */
   tabCount: number;
-  /** Session ids of the manager's tracked panels (one per registered tab). */
+  /** Session ids of the manager's bound session panels. */
   ids: string[];
   /**
-   * True when the manager tracks exactly as many panels as there are tabs, so
-   * a tab without an id is impossible. A fresh tab registers late; until it
-   * does, nothing here can tell which session is on screen.
+   * Session ids whose panel reports itself visible — i.e. the Claude tab in
+   * front. Empty when none is on screen; more than one in a split view.
+   */
+  visibleIds: string[];
+  /** True when the focused tab of the active group is a Claude webview. */
+  activeIsClaudeTab: boolean;
+  /**
+   * True when the manager has a panel for every open Claude tab, so no tab
+   * is unbound. A tab registers late (a brand-new one, or one still
+   * restoring); until it does, no id here can name what is on screen.
    */
   exact: boolean;
   /** False when no session manager was captured (the host patch is absent). */
@@ -300,42 +310,63 @@ export interface OpenClaudeTabs {
  * Bridge the window's Claude tabs to session ids.
  *
  * `TabInputWebview` carries only a viewType, so the ids come from the
- * manager's `sessionPanels` map (one entry per open tab, keyed by session id).
- * A count mismatch means a tab is not registered yet and `exact` is false; an
- * absent manager leaves `known` false and everything else empty.
+ * manager's `sessionPanels` map, whose values are the editor panels; the
+ * panel's own `visible` flag is what a tab switch updates, which makes it the
+ * one signal that follows the tab in front without any title matching.
  */
 export function openClaudeTabs(
-  tabGroups: { all: ReadonlyArray<{ tabs: ReadonlyArray<{ input?: unknown }> }> },
+  tabGroups: {
+    all: ReadonlyArray<{
+      isActive?: boolean;
+      activeTab?: { input?: unknown };
+      tabs: ReadonlyArray<{ input?: unknown }>;
+    }>;
+  },
   mgr: ActiveSessionSource | undefined,
 ): OpenClaudeTabs {
   let tabCount = 0;
+  let activeIsClaudeTab = false;
   for (const group of tabGroups.all) {
+    const active = group.isActive === true;
     for (const tab of group.tabs) {
       const input = tab.input as { viewType?: unknown } | undefined;
-      if (typeof input?.viewType === "string" && input.viewType.includes("claudeVSCodePanel")) {
-        tabCount++;
-      }
+      const isClaude =
+        typeof input?.viewType === "string" && input.viewType.includes("claudeVSCodePanel");
+      if (isClaude) tabCount++;
+      if (isClaude && active && group.activeTab === tab) activeIsClaudeTab = true;
     }
   }
   if (!mgr || !(mgr.sessionPanels instanceof Map)) {
-    return { tabCount, ids: [], exact: false, known: false };
+    return { tabCount, ids: [], visibleIds: [], activeIsClaudeTab, exact: false, known: false };
   }
-  const ids = [...mgr.sessionPanels.keys()];
-  return { tabCount, ids, exact: tabCount > 0 && ids.length === tabCount, known: true };
+  const ids: string[] = [];
+  const visibleIds: string[] = [];
+  for (const [sid, panel] of mgr.sessionPanels) {
+    ids.push(sid);
+    if (panel && (panel as { visible?: unknown }).visible === true) {
+      visibleIds.push(sid);
+    }
+  }
+  return {
+    tabCount,
+    ids,
+    visibleIds,
+    activeIsClaudeTab,
+    exact: tabCount > 0 && ids.length === tabCount,
+    known: true,
+  };
 }
 
 /**
  * The session the Trajectory panel should open on.
  *
- * Without a captured manager there is no view of the tabs, and without a
- * Claude tab open there is nothing to match, so the newest session answers
- * both — what this panel did before it could ask. Otherwise `activeSessionId`
- * — the manager's own record of the active panel — wins whenever it still
- * names a registered tab that holds a transcript, and a single open tab
- * answers itself. Anything else (two tabs with no active record, or a
- * brand-new tab the manager has not registered yet) answers `null`: opening
- * the newest session there would show a different conversation as if it were
- * the one on screen.
+ * The panel's own `visible` flag names the tab in front exactly — that is
+ * the first answer. Classic `activeSessionId` and a lone bound tab cover the
+ * cases where nothing is visible (focus elsewhere, a split view). When the
+ * focused tab is a Claude webview that has no session panel yet — a blank
+ * new tab, or one whose binding the manager has not restored — the answer is
+ * `null`: opening the newest transcript there would show a different
+ * conversation as if it were the one on screen.
  */
 export function pickActiveSession(
   sessions: SessionSummary[],
@@ -343,11 +374,24 @@ export function pickActiveSession(
   activeId: string | null,
 ): string | null {
   if (!sessions.length) return null;
+  const has = (id: string | null | undefined): id is string =>
+    !!id && sessions.some((s) => s.id === id);
+  // No captured manager, or no Claude tab open at all: newest, as before.
   if (!tabs.known || !tabs.tabCount) return sessions[0].id;
-  if (!tabs.exact) return null;
-  const known = tabs.ids.filter((id) => sessions.some((s) => s.id === id));
-  if (activeId && known.includes(activeId)) return activeId;
-  return known.length === 1 ? known[0] : null;
+  // The panel that reported itself visible is the tab in front. A visible
+  // panel with no transcript here (a session opened in another workspace)
+  // still names the conversation, so it answers even then — the caller shows
+  // it as belonging elsewhere rather than substituting a different session.
+  if (tabs.visibleIds.length === 1) return tabs.visibleIds[0];
+  if (tabs.visibleIds.length === 0) {
+    // Nothing visible: focus is elsewhere or the window is in a split view.
+    if (has(activeId)) return activeId;
+    if (tabs.exact && tabs.ids.length === 1 && has(tabs.ids[0])) return tabs.ids[0];
+    return null;
+  }
+  // A split view with several visible panels: the manager's active id picks
+  // one. A Claude tab in front with no bound panel answers nothing.
+  return has(activeId) ? activeId : null;
 }
 
 // ---- projection ------------------------------------------------------------

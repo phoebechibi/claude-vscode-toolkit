@@ -213,20 +213,55 @@ function feed(lines) {
   check('unknown workspace lists nothing', L.listSessions('/Users/nobody/nowhere').length === 0);
 
   // ---- which session is on screen ------------------------------------------
+  // The real window this was reported from: five Claude tabs, one of them a
+  // blank "Claude Code" tab the manager never bound, and the tab in front is
+  // a real session. A count match is impossible there; the panel's `visible`
+  // flag is what has to decide.
   const summaries = [
     { id: 's-new', file: '', mtime: 3, size: 0, title: '', lastTs: 3 },
     { id: 's-old', file: '', mtime: 1, size: 0, title: '', lastTs: 1 },
   ];
-  const tabsOf = (n) => ({ all: [{ tabs: Array.from({ length: n }, () => ({ input: { viewType: 'mainThreadWebview-claudeVSCodePanel' } })) }] });
-  const mgr = (ids, active) => ({ sessionPanels: new Map(ids.map((id) => [id, {}])), activeSessionId: active });
-  check('no manager captured: newest answers', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), undefined), null) === 's-new');
-  check('no Claude tab open: newest answers', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(0), mgr(['s-old'], 's-old')), 's-old') === 's-new');
-  check('the active tab wins over the newest', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(2), mgr(['s-old', 's-new'], 's-old')), 's-old') === 's-old');
-  check('one open tab answers itself', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), mgr(['s-old'], undefined)), null) === 's-old');
-  check('two tabs and no active record: no guess', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(2), mgr(['s-old', 's-new'], undefined)), null) === null);
-  check('a tab still registering: no guess', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(2), mgr(['s-old'], 's-old')), 's-old') === null);
-  check('an active id with no transcript here is ignored', L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), mgr(['s-elsewhere'], 's-elsewhere')), 's-elsewhere') === null);
-  check('unknown workspace and a tab open: nothing', L.pickActiveSession([], L.openClaudeTabs(tabsOf(1), mgr(['s-old'], 's-old')), 's-old') === null);
+  const panel = (visible) => ({ visible });
+  const tabsOf = (n, opts = {}) => ({
+    all: [{
+      isActive: opts.activeGroup !== false,
+      tabs: Array.from({ length: n }, () => ({ input: { viewType: 'mainThreadWebview-claudeVSCodePanel' } })),
+    }],
+  });
+  // Wire activeTab into a group the same way vscode.window.tabGroups does.
+  const wireActive = (groups) => {
+    for (const g of groups.all) g.activeTab = g.tabs[g.tabs.length - 1];
+    return groups;
+  };
+  const mgr = (ids, active, visible) =>
+    ({ sessionPanels: new Map(ids.map((id) => [id, panel(visible === id)])), activeSessionId: active });
+
+  check('no manager captured: newest answers',
+    L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), undefined), null) === 's-new');
+  check('no Claude tab open: newest answers',
+    L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(0), mgr(['s-old'], 's-old', 's-old')), 's-old') === 's-new');
+  check('the visible panel wins, whatever tab count says',
+    L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(5), mgr(['s-new', 's-old'], 's-new', 's-old')), 's-new') === 's-old');
+  check('a blank Claude tab in front: the visible session still answers',
+    L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(5), mgr(['s-old'], 's-old', 's-old')), 's-old') === 's-old');
+  check('nothing visible, focus elsewhere: the manager active id answers',
+    L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(2), mgr(['s-old', 's-new'], 's-old')), 's-old') === 's-old');
+  check('nothing visible and one bound tab: it answers',
+    L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), mgr(['s-old'], undefined)), null) === 's-old');
+  check('two bound tabs, none visible, no active record: no guess',
+    L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(2), mgr(['s-old', 's-new'], undefined)), null) === null);
+  check('a blank Claude tab in front with nothing visible: no guess',
+    L.pickActiveSession(summaries, L.openClaudeTabs(wireActive(tabsOf(2)), mgr(['s-old'], undefined)), null) === null);
+  check('a visible panel with no transcript here still names that session',
+    L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), mgr(['s-elsewhere'], 's-elsewhere', 's-elsewhere')), 's-elsewhere') === 's-elsewhere');
+  check('an active id with no transcript here is ignored when nothing is visible',
+    L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), mgr(['s-elsewhere'], 's-elsewhere')), 's-elsewhere') === null);
+  check('unknown workspace and a tab open: nothing',
+    L.pickActiveSession([], L.openClaudeTabs(tabsOf(1), mgr(['s-old'], 's-old', 's-old')), 's-old') === null);
+  check('activeIsClaudeTab sees the focused webview',
+    L.openClaudeTabs(wireActive(tabsOf(2)), undefined).activeIsClaudeTab === true);
+  check('activeIsClaudeTab is false when focus is elsewhere',
+    L.openClaudeTabs({ all: [{ isActive: true, activeTab: { input: { viewType: 'default' } }, tabs: [{ input: { viewType: 'mainThreadWebview-claudeVSCodePanel' } }] }] }, undefined).activeIsClaudeTab === false);
 
   // ---- subagent transcripts ------------------------------------------------
   const sid = 'aaaaaaaa-0000-0000-0000-000000000001';

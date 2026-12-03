@@ -50,6 +50,8 @@ type OutMsg =
       truncated: boolean;
       totalRows: number;
       label: string;
+      /** Replaces the computed empty-state text when set. */
+      note?: string;
     }
   | { type: "delta"; from: number; rows: LedgerRow[]; totals: LedgerTotals }
   | { type: "subagents"; list: SubagentRun[] }
@@ -204,34 +206,61 @@ function top(state: Live): Source {
 }
 
 /**
- * The Claude session on screen right now, as a session id.
+ * The Claude session on screen right now, as a session id, plus the note the
+ * panel shows when there is none.
  *
  * The official extension's session manager (captured as `globalThis.__ccTplMgr`
  * by the host patch, the same reference Copy Session ID reads) keeps one
- * entry per open Claude tab and the id of the panel that last reported itself
- * active. A Claude tab that is open but not yet known to the manager answers
- * `null` — `pickActiveSession` treats that as "show nothing" rather than
- * opening an older conversation in its place. When the manager was never
- * captured (patch not applied yet), the transcript list decides on its own.
+ * `sessionPanels` entry per bound Claude tab; the panel's own `visible` flag
+ * follows the tab in front. A Claude tab that is in front but not bound — a
+ * blank "Claude Code" tab, which only binds once its conversation has a
+ * session — answers `null`: opening the newest transcript there would show a
+ * different conversation as if it were the one on screen. When the manager
+ * was never captured (patch not applied yet), the transcript list decides.
  */
-function activeSessionId(sessions: SessionSummary[]): string | null {
+function activeSessionId(sessions: SessionSummary[]): { id: string | null; note?: string } {
   const mgr = (globalThis as { __ccTplMgr?: ActiveSessionSource }).__ccTplMgr;
   const tabs = openClaudeTabs(vscode.window.tabGroups, mgr);
   const active = typeof mgr?.activeSessionId === "string" ? mgr.activeSessionId : null;
-  return pickActiveSession(sessions, tabs, active);
+  const id = pickActiveSession(sessions, tabs, active);
+  if (id && !sessions.some((s) => s.id === id)) {
+    // The panel in front names a session, but this workspace holds no
+    // transcript for it (opened in another folder).
+    return { id, note: "The Claude tab in front belongs to another workspace. Pick a session above." };
+  }
+  if (id || !sessions.length) return { id };
+  if (tabs.activeIsClaudeTab) {
+    return {
+      id,
+      note: "The Claude tab in front has no session yet. Send it a prompt, then reload.",
+    };
+  }
+  if (tabs.tabCount) {
+    return { id, note: "Cannot tell which Claude tab is in front. Pick one in the list above." };
+  }
+  return { id };
 }
 
 /** Switch to a session file (or the session the user is looking at); resets the stack. */
 async function reloadSession(state: Live, id: string | null): Promise<void> {
   if (state.disposed) return;
   const sessions = listSessions(state.cwd);
-  const wanted = id ?? activeSessionId(sessions);
+  const picked = id ? { id } : activeSessionId(sessions);
+  const wanted = picked.id;
   const pick = wanted ? sessions.find((s) => s.id === wanted) : undefined;
   if (!pick) {
     state.stack = [];
     state.ledger = null;
     state.subagents = [];
-    post(state, { type: "reset", rows: [], totals: emptyTotals(), truncated: false, totalRows: 0, label: "" });
+    post(state, {
+      type: "reset",
+      rows: [],
+      totals: emptyTotals(),
+      truncated: false,
+      totalRows: 0,
+      label: "",
+      note: sessions.length ? picked.note : undefined,
+    });
     return;
   }
   state.stack = [{ file: pick.file, label: pick.title, id: pick.id }];

@@ -1,3 +1,22 @@
+## [0.13.18] - 2026-12-03
+
+### Fixed
+
+- **The Trajectory panel opens on the session you are looking at, including
+  when a blank Claude tab is open.** The first cut of this fix counted the
+  bound session panels against the open Claude tabs and refused to guess when
+  the numbers differed; a blank "Claude Code" tab is never bound, so with one
+  open the panel always showed "This transcript has no rows yet". The default
+  now reads the panel that reports itself visible — the tab actually in
+  front — and falls back to the manager's active session id, then to the one
+  bound tab. Only a Claude tab in front with no bound session (a blank tab)
+  shows an empty panel, and it says why instead of claiming the transcript is
+  empty; a tab belonging to another workspace says that too.
+
+  The session dropdown now orders by the newest record in each transcript
+  (the conversation's own clock) instead of the file's mtime, so a touched
+  old session no longer sorts above the one that is actually moving.
+
 ## [0.13.17] - 2026-12-03
 
 ### Fixed
@@ -7,15 +26,11 @@
   the conversation on screen: a resumed old session and the CLI's cost/title
   bookkeeping rewrite the tail of a file without adding a timestamp, so
   several old transcripts can carry today's mtime while holding nothing new.
-  The default is now the session whose Claude tab is in front, read from the
+  The default is the session whose Claude tab is in front, read from the
   official session manager the same way Copy Session ID reads it; no Claude
-  tab open falls back to the newest conversation, and a tab the manager has
-  not registered yet shows nothing rather than someone else's conversation.
-  Re-running the command while the panel is open re-follows the active tab.
+  tab open falls back to the newest conversation. Re-running the command
+  while the panel is open re-follows the active tab.
 
-  The session dropdown now orders by the newest record in each transcript
-  (the conversation's own clock) instead of the file's mtime, so a touched
-  old session no longer sorts above the one that is actually moving.
 
 ## [0.13.16] - 2026-11-26
 
