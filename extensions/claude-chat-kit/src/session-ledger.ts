@@ -310,9 +310,11 @@ export interface OpenClaudeTabs {
  * Bridge the window's Claude tabs to session ids.
  *
  * `TabInputWebview` carries only a viewType, so the ids come from the
- * manager's `sessionPanels` map, whose values are the editor panels; the
- * panel's own `visible` flag is what a tab switch updates, which makes it the
- * one signal that follows the tab in front without any title matching.
+ * manager's `sessionPanels` map, whose values are the per-panel comms objects;
+ * `isVisible()` reads the WebviewPanel's `visible` flag, which a tab switch
+ * updates, making it the one signal that follows the tab in front without any
+ * title matching. A plain WebviewPanel value (an older or future build) has
+ * `visible` directly and is read the same way.
  */
 export function openClaudeTabs(
   tabGroups: {
@@ -343,9 +345,7 @@ export function openClaudeTabs(
   const visibleIds: string[] = [];
   for (const [sid, panel] of mgr.sessionPanels) {
     ids.push(sid);
-    if (panel && (panel as { visible?: unknown }).visible === true) {
-      visibleIds.push(sid);
-    }
+    if (panelVisible(panel)) visibleIds.push(sid);
   }
   return {
     tabCount,
@@ -355,6 +355,18 @@ export function openClaudeTabs(
     exact: tabCount > 0 && ids.length === tabCount,
     known: true,
   };
+}
+
+/** True when a `sessionPanels` value reports its panel visible. */
+function panelVisible(panel: unknown): boolean {
+  if (!panel || typeof panel !== "object") return false;
+  const p = panel as { isVisible?: unknown; visible?: unknown };
+  try {
+    if (typeof p.isVisible === "function") return (p.isVisible as () => unknown)() === true;
+  } catch {
+    /* fall through to the plain field */
+  }
+  return p.visible === true;
 }
 
 /**
@@ -383,15 +395,18 @@ export function pickActiveSession(
   // still names the conversation, so it answers even then — the caller shows
   // it as belonging elsewhere rather than substituting a different session.
   if (tabs.visibleIds.length === 1) return tabs.visibleIds[0];
-  if (tabs.visibleIds.length === 0) {
-    // Nothing visible: focus is elsewhere or the window is in a split view.
-    if (has(activeId)) return activeId;
-    if (tabs.exact && tabs.ids.length === 1 && has(tabs.ids[0])) return tabs.ids[0];
-    return null;
+  if (tabs.visibleIds.length > 1) {
+    // A split view with several visible panels: the manager's active id picks
+    // one, and only if that session has a transcript here.
+    return has(activeId) ? activeId : null;
   }
-  // A split view with several visible panels: the manager's active id picks
-  // one. A Claude tab in front with no bound panel answers nothing.
-  return has(activeId) ? activeId : null;
+  // Nothing visible. A Claude webview in front with no bound panel is a
+  // blank tab: `activeSessionId` still names the panel from before the
+  // switch, so trusting it would show a different conversation.
+  if (tabs.activeIsClaudeTab) return null;
+  if (has(activeId)) return activeId;
+  if (tabs.exact && tabs.ids.length === 1 && has(tabs.ids[0])) return tabs.ids[0];
+  return null;
 }
 
 // ---- projection ------------------------------------------------------------

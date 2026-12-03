@@ -213,15 +213,14 @@ function feed(lines) {
   check('unknown workspace lists nothing', L.listSessions('/Users/nobody/nowhere').length === 0);
 
   // ---- which session is on screen ------------------------------------------
-  // The real window this was reported from: five Claude tabs, one of them a
-  // blank "Claude Code" tab the manager never bound, and the tab in front is
-  // a real session. A count match is impossible there; the panel's `visible`
-  // flag is what has to decide.
+  // Shape as the official 2.1.332 manager keeps it: `sessionPanels` maps a
+  // session id to a per-panel comms object whose `isVisible()` reads the
+  // WebviewPanel's `visible`. A panel object itself has no `visible` field.
   const summaries = [
     { id: 's-new', file: '', mtime: 3, size: 0, title: '', lastTs: 3 },
     { id: 's-old', file: '', mtime: 1, size: 0, title: '', lastTs: 1 },
   ];
-  const panel = (visible) => ({ visible });
+  const comms = (visible) => ({ isVisible: () => visible, reveal: () => {} });
   const tabsOf = (n, opts = {}) => ({
     all: [{
       isActive: opts.activeGroup !== false,
@@ -234,7 +233,7 @@ function feed(lines) {
     return groups;
   };
   const mgr = (ids, active, visible) =>
-    ({ sessionPanels: new Map(ids.map((id) => [id, panel(visible === id)])), activeSessionId: active });
+    ({ sessionPanels: new Map(ids.map((id) => [id, comms(visible === id)])), activeSessionId: active });
 
   check('no manager captured: newest answers',
     L.pickActiveSession(summaries, L.openClaudeTabs(tabsOf(1), undefined), null) === 's-new');
@@ -260,6 +259,10 @@ function feed(lines) {
     L.pickActiveSession([], L.openClaudeTabs(tabsOf(1), mgr(['s-old'], 's-old', 's-old')), 's-old') === null);
   check('activeIsClaudeTab sees the focused webview',
     L.openClaudeTabs(wireActive(tabsOf(2)), undefined).activeIsClaudeTab === true);
+  check('a plain WebviewPanel value is read by its visible field',
+    L.openClaudeTabs(tabsOf(1), { sessionPanels: new Map([['s-old', { visible: true }]]) }).visibleIds[0] === 's-old');
+  check('a panel that throws in isVisible() is not visible',
+    L.openClaudeTabs(tabsOf(1), { sessionPanels: new Map([['s-old', { isVisible() { throw new Error('x'); } }]]) }).visibleIds.length === 0);
   check('activeIsClaudeTab is false when focus is elsewhere',
     L.openClaudeTabs({ all: [{ isActive: true, activeTab: { input: { viewType: 'default' } }, tabs: [{ input: { viewType: 'mainThreadWebview-claudeVSCodePanel' } }] }] }, undefined).activeIsClaudeTab === false);
 

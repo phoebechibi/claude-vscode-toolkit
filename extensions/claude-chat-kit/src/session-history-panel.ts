@@ -229,6 +229,9 @@ function activeSessionId(sessions: SessionSummary[]): { id: string | null; note?
     return { id, note: "The Claude tab in front belongs to another workspace. Pick a session above." };
   }
   if (id || !sessions.length) return { id };
+  if (tabs.visibleIds.length > 1) {
+    return { id, note: "Several Claude tabs are visible and none is marked active. Pick a session above." };
+  }
   if (tabs.activeIsClaudeTab) {
     return {
       id,

@@ -7,11 +7,13 @@
   bound session panels against the open Claude tabs and refused to guess when
   the numbers differed; a blank "Claude Code" tab is never bound, so with one
   open the panel always showed "This transcript has no rows yet". The default
-  now reads the panel that reports itself visible — the tab actually in
+  now asks each bound panel whether it is visible — the tab actually in
   front — and falls back to the manager's active session id, then to the one
   bound tab. Only a Claude tab in front with no bound session (a blank tab)
   shows an empty panel, and it says why instead of claiming the transcript is
-  empty; a tab belonging to another workspace says that too.
+  empty; a tab belonging to another workspace says that too. `sessionPanels`
+  holds the manager's per-panel comms object, whose `isVisible()` is read
+  (with a plain panel's `visible` field as the fallback), not a panel.
 
   The session dropdown now orders by the newest record in each transcript
   (the conversation's own clock) instead of the file's mtime, so a touched
