@@ -416,7 +416,7 @@ export class TabTracker {
       } catch {
         continue;
       }
-      const root = grid?.editorpart?.state?.serializedGrid?.root;
+      const root = editorGridRoot(grid);
       if (!root) {
         continue;
       }
@@ -752,6 +752,22 @@ function sleepMs(ms: number): void {
       /* spin */
     }
   }
+}
+
+/**
+ * The root of VS Code's serialized editor grid.
+ *
+ * The memento's outer value is a flat map whose ONLY key is the literal string
+ * `"editorpart.state"` (a dot in the key, not a nested object). Dot-path access
+ * (`grid.editorpart.state`) therefore never matched, so every tab lookup fell
+ * through to title matching — and since every fresh session is titled "Claude
+ * Code", that fallback usually failed and the panel guessed. Both shapes are
+ * accepted so an older or newer VS Code that nests the object still works.
+ */
+function editorGridRoot(grid: any): any {
+  const flat = grid?.["editorpart.state"];
+  const nested = grid?.editorpart?.state;
+  return flat?.serializedGrid?.root ?? nested?.serializedGrid?.root ?? null;
 }
 
 function fileExists(p: string): boolean {

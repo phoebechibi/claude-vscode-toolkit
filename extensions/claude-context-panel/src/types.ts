@@ -689,4 +689,15 @@ export interface ParseState {
   mcpCallIds: Map<string, string>;
   pendingBodies: string[];
   countedToolUseIds: Set<string>;
+  /**
+   * The latest `ai-title` record's title, when Claude Code generated one.
+   *
+   * This is the name the official extension puts on the tab and the session
+   * list — the CLI writes `{"type":"ai-title","aiTitle":"…"}` into the
+   * transcript and regenerates it as the conversation evolves. The live session
+   * record's own `name` is only a derived slug (`<project>-<2 hex>`, e.g.
+   * `claude-vscode-toolkit-3c`), which reads as a bare identifier in the panel
+   * header. Prefer this whenever it exists.
+   */
+  aiTitle: string | null;
 }

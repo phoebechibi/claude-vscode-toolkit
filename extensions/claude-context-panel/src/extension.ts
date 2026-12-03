@@ -15,6 +15,7 @@ import {
   newParseState,
   parseIncremental,
   sessionsForCwd,
+  transcriptTitle,
   pidAlive,
 } from "./scanner";
 import { emptySubagentScan, SubagentUsageReader } from "./subagent-usage";
@@ -4254,6 +4255,8 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
   private processTreePid: number | undefined;
   private processTreeAt = 0;
   private refreshInFlight = false;
+  /** Set when a refresh is requested while one is already running. */
+  private refreshQueued = false;
   private lastReason = "";
   /** Last session rendered; kept while focus is on a non-Claude tab. */
   private stickySessionId: string | null = null;
@@ -4389,16 +4392,26 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
 
   /** Force a refresh now. */
   async refresh(): Promise<void> {
+    // A refresh already running cannot be cancelled, but its result would be
+    // stale the moment it lands: a tab switch or a transcript write arrived
+    // while it was working. Dropping the request (the old behaviour) meant the
+    // panel showed the previous session until the next timer tick — up to five
+    // seconds when idle, which is exactly the "switching is very slow" symptom.
+    // Queue one follow-up run instead, so a burst of events costs one extra pass.
     if (this.refreshInFlight) {
+      this.refreshQueued = true;
       return;
     }
     this.refreshInFlight = true;
     try {
-      const snapshot = await this.buildSnapshot();
-      if (snapshot) {
-        this.lastSnapshot = snapshot;
-        this.post({ type: "snapshot", payload: snapshot });
-      }
+      do {
+        this.refreshQueued = false;
+        const snapshot = await this.buildSnapshot();
+        if (snapshot) {
+          this.lastSnapshot = snapshot;
+          this.post({ type: "snapshot", payload: snapshot });
+        }
+      } while (this.refreshQueued);
     } catch (e) {
       // A single failed rebuild (e.g. a locked sqlite db during a window
       // switch) must not wipe a populated panel to an error box; the next tick
@@ -4422,6 +4435,27 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       .knownTabs;
     const live = sessionsForCwd(cwd);
 
+    // The picker's labels are for a human, in the same order as the header:
+    // a real tab title (the user may have renamed the session), else the
+    // CLI's generated title from the transcript — which names even a fresh
+    // tab that still reads "Claude Code" — else a name the user chose. The
+    // live record's `name` is a derived slug and only stands in when nothing
+    // better exists, so no choice in the list reads as an identifier.
+    const titleOf = (sessionId: string): string | null => {
+      const tab = tabs.find((t) => t.sessionId === sessionId)?.title;
+      if (tab && tab !== "Claude Code") {
+        return tab;
+      }
+      const rec = live.find((s) => s.sessionId === sessionId);
+      // The record's cwd, not the workspace's: a live session may belong to
+      // another project, and its transcript is under that project's dir.
+      const own = transcriptTitle(sessionId, rec?.cwd ?? cwd);
+      if (own) {
+        return own;
+      }
+      return rec?.name && rec.nameSource !== "derived" ? rec.name : null;
+    };
+
     const items: Array<vscode.QuickPickItem & { sessionId: string }> = [];
     const seen = new Set<string>();
     for (const t of tabs) {
@@ -4430,7 +4464,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       }
       seen.add(t.sessionId);
       items.push({
-        label: t.title || t.sessionId,
+        label: titleOf(t.sessionId) ?? t.sessionId.slice(0, 8),
         description: "open tab",
         sessionId: t.sessionId,
       });
@@ -4441,7 +4475,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       }
       seen.add(s.sessionId);
       items.push({
-        label: s.name ? `${s.name} (${s.status})` : s.sessionId,
+        label: `${titleOf(s.sessionId) ?? s.sessionId.slice(0, 8)} (${s.status})`,
         description: `${s.status} · ${path.basename(s.cwd)}`,
         sessionId: s.sessionId,
       });
@@ -4468,7 +4502,9 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       this.log("unpinned; following active tab");
     } else {
       this.pinnedSessionId = pick.sessionId;
-      this.pinnedTitle = pick.label;
+      // The label carries the picker's own decoration ("(busy)", a status
+      // description); the header should show the bare name it resolved to.
+      this.pinnedTitle = titleOf(pick.sessionId) ?? undefined;
       this.log(`pinned to ${pick.sessionId}`);
       // A pinned session may live under a different cwd than the workspace.
       const rec = live.find((s) => s.sessionId === pick.sessionId);
@@ -4675,7 +4711,9 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       status = rec?.status === "busy" ? "busy" : "idle";
       // Show the real session name when we have it; "pinned session" as a label
       // told the user nothing about which conversation they were looking at.
-      title = rec?.name ?? this.pinnedTitle ?? "pinned session";
+      // A derived slug is not a name: it reads as a bare identifier.
+      const recName = rec?.name && rec.nameSource !== "derived" ? rec.name : undefined;
+      title = recName ?? this.pinnedTitle ?? "pinned session";
       this.lastReason = "pinned by user";
       // Say so out loud: a pin that looks like normal tracking is confusing,
       // and the user needs to know a tab switch will not change the panel.
@@ -4770,7 +4808,8 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
             `Sidebar points at ${res.sessionId.slice(0, 8)} but it has no transcript; showing the running session ${busy.sessionId.slice(0, 8)} instead.`,
           );
           sessionId = busy.sessionId;
-          title = busy.name ?? busy.sessionId;
+          // No title here: the record's name is a derived slug. The display
+          // title prefers the transcript's own generated title instead.
           source = "process";
           this.lastReason = "following the running session over a stale sidebar selection";
         }
@@ -4794,7 +4833,6 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
             `Tab points at ${sessionId.slice(0, 8)} but it has no transcript; showing the active session ${busy.sessionId.slice(0, 8)} instead.`,
           );
           sessionId = busy.sessionId;
-          title = busy.name ?? busy.sessionId;
           source = "process";
           this.lastReason = "following the running session instead of an empty one";
         }
@@ -4810,7 +4848,7 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         const pick = busy ?? live[0];
         if (pick) {
           sessionId = pick.sessionId;
-          title = pick.name ?? pick.sessionId;
+          title = pick.name && pick.nameSource !== "derived" ? pick.name : "";
           status = busy ? "busy" : "idle";
           source = "process";
           if (!busy && live.length) {
@@ -4836,7 +4874,12 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       // disk is enough.
       if (rec || findTranscript(sessionId, cwd)) {
         this.stickySessionId = sessionId;
-        this.stickyTitle = title || rec?.name || sessionId;
+        // Never anchor on the derived slug: it reads as an identifier, and a
+        // refresh that briefly loses the tab title would then show it for the
+        // rest of the session. Leave the title empty and let the display title
+        // fall through to the transcript's ai-title, or the short id.
+        this.stickyTitle =
+          title || (rec?.nameSource === "derived" ? undefined : rec?.name);
       }
     }
 
@@ -4910,11 +4953,31 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       }
     }
 
+    // The header title, most human first:
+    //   1. the CLI's generated title from the transcript (what the official
+    //      tab and session list show);
+    //   2. the tab's own persisted title, when the tracker could name one;
+    //   3. the live record's name — but ONLY when the user chose it. That
+    //      field is otherwise a derived slug (`<project>-<2 hex>`), which is
+    //      the bare identifier the header used to show for a running session;
+    //   4. the short session id, so the panel never renders an empty name.
+    const tabTitle = title && title !== "active session" ? title : "";
+    const liveName = live.find((s) => s.sessionId === sessionId);
+    const recordName =
+      liveName?.name && liveName.nameSource !== "derived"
+        ? liveName.name
+        : this.pinnedTitle;
+    const displayTitle =
+      this.state?.aiTitle ||
+      tabTitle ||
+      (source === "manual" ? recordName : undefined) ||
+      sessionId.slice(0, 8);
+
     const info = describeSession(
       sessionId,
       cwd,
       transcript,
-      title || sessionId,
+      displayTitle,
       status,
       source,
     );

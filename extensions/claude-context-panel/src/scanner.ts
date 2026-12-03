@@ -62,11 +62,134 @@ export function findTranscript(sessionId: string, cwd?: string): string | null {
   return null;
 }
 
+/** Per-file title cache, invalidated by file identity (size + mtime). */
+const titleCache = new Map<string, { size: number; mtimeMs: number; title: string | null }>();
+
+/** How much of a transcript's tail to read while hunting for `ai-title`. */
+const TITLE_SCAN_BYTES = 1 << 20;
+
+/**
+ * The CLI's generated title for a session, read straight from its transcript.
+ *
+ * Used where the incremental parser is not already running for that session
+ * (picker labels, header fallbacks). It does NOT parse the transcript: the
+ * `ai-title` record is appended near the live edge, so the last one is found by
+ * reading the tail backwards, which keeps multi-megabyte histories untouched.
+ * The cached entry is keyed by size + mtime, so reopening the picker is free.
+ */
+export function transcriptTitle(sessionId: string, cwd?: string): string | null {
+  const file = findTranscript(sessionId, cwd);
+  if (!file) {
+    return null;
+  }
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(file);
+  } catch {
+    return null;
+  }
+  const cached = titleCache.get(file);
+  if (cached && cached.size === st.size && cached.mtimeMs === st.mtimeMs) {
+    return cached.title;
+  }
+  let title: string | null = null;
+  try {
+    title = readTitleFromTail(file, st.size);
+  } catch {
+    title = null;
+  }
+  titleCache.set(file, { size: st.size, mtimeMs: st.mtimeMs, title });
+  return title;
+}
+
+function readTitleFromTail(file: string, size: number): string | null {
+  if (size === 0) {
+    return null;
+  }
+  // The last `ai-title` is normally within a few hundred KB of EOF — titles are
+  // regenerated as a conversation evolves — but a transcript that was compacted
+  // or abandoned early can carry its title far behind. Widen the window when
+  // the first pass finds nothing (4 MB is still one read), then fall back to
+  // the head: a short session that never renamed keeps its only title there.
+  for (const window of [TITLE_SCAN_BYTES, 4 * TITLE_SCAN_BYTES]) {
+    const title = scanTailForTitle(file, size, Math.min(size, window));
+    if (title) {
+      return title;
+    }
+  }
+  return scanHeadForTitle(file, size);
+}
+
+function scanHeadForTitle(file: string, size: number): string | null {
+  const length = Math.min(size, TITLE_SCAN_BYTES);
+  const buf = Buffer.alloc(length);
+  const fd = fs.openSync(file, "r");
+  try {
+    fs.readSync(fd, buf, 0, length, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  // Forward scan: of several titles in the head, the last is the newest. A
+  // later rename would already have been found in the tail.
+  let title: string | null = null;
+  for (const line of buf.toString("utf8").split("\n")) {
+    if (!line.includes('"ai-title"')) {
+      continue;
+    }
+    try {
+      const d = JSON.parse(line);
+      if (d?.type === "ai-title" && typeof d.aiTitle === "string" && d.aiTitle.trim()) {
+        title = d.aiTitle.trim();
+      }
+    } catch {
+      // The window can end mid-line; skips only that one.
+    }
+  }
+  return title;
+}
+
+function scanTailForTitle(file: string, size: number, length: number): string | null {
+  const start = size - length;
+  const buf = Buffer.alloc(length);
+  const fd = fs.openSync(file, "r");
+  try {
+    fs.readSync(fd, buf, 0, length, start);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const text = buf.toString("utf8");
+  // Scan backwards: the CLI renames a session as the conversation evolves, so
+  // the last record is the current title. Matching the quoted marker rather
+  // than parsing every line keeps a 1 MB tail to a couple of indexOf passes.
+  const marker = '"ai-title"';
+  for (let at = text.lastIndexOf(marker); at >= 0; at = text.lastIndexOf(marker, at - 1)) {
+    const lineStart = text.lastIndexOf("\n", at) + 1;
+    const lineEnd = text.indexOf("\n", at);
+    const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
+    try {
+      const d = JSON.parse(line);
+      if (d?.type === "ai-title" && typeof d.aiTitle === "string" && d.aiTitle.trim()) {
+        return d.aiTitle.trim();
+      }
+    } catch {
+      // A partially-written last line or a tail that starts mid-record; the
+      // next marker towards the head of the file is the best remaining answer.
+    }
+  }
+  return null;
+}
+
 export interface SessionRecord {
   sessionId: string;
   cwd: string;
   status: string;
   name?: string;
+  /**
+   * How `name` came to be. `derived` is the CLI's own slug
+   * (`<project>-<2 hex>`), not something a human would recognise as a title;
+   * the panel must not print it in the header.
+   */
+  nameSource?: string;
   updatedAt: number;
   /** OS pid of the running CLI, when the record names one. */
   pid?: number;
@@ -99,6 +222,7 @@ export function readSessionRecords(): SessionRecord[] {
           cwd: d.cwd,
           status: typeof d.status === "string" ? d.status : "unknown",
           name: typeof d.name === "string" ? d.name : undefined,
+          nameSource: typeof d.nameSource === "string" ? d.nameSource : undefined,
           updatedAt: typeof d.updatedAt === "number" ? d.updatedAt : 0,
           pid: typeof d.pid === "number" ? d.pid : undefined,
           kind: typeof d.kind === "string" ? d.kind : undefined,
@@ -196,6 +320,7 @@ export function newParseState(transcriptPath: string): ParseState {
     mcpCallIds: new Map(),
     pendingBodies: [],
     countedToolUseIds: new Set(),
+    aiTitle: null,
   };
 }
 
@@ -283,6 +408,7 @@ export function parseIncremental(state: ParseState): void {
       state.mcpCallIds.clear();
       state.pendingBodies = [];
       state.countedToolUseIds.clear();
+      state.aiTitle = null;
     }
     if (size === state.byteOffset) {
       return;
@@ -326,6 +452,17 @@ function ingestRecord(state: ParseState, d: any): void {
       state.firstTs = ts;
     }
     state.lastTs = ts;
+  }
+
+  // The CLI's own generated session title. It is renamed as the conversation
+  // evolves, so the last record wins; the panel header shows it in preference
+  // to the derived slug in the live session record.
+  if (d?.type === "ai-title") {
+    const t = typeof d.aiTitle === "string" ? d.aiTitle.trim() : "";
+    if (t) {
+      state.aiTitle = t;
+    }
+    return;
   }
 
   // The API request record is written when the call is sent. Paired with the

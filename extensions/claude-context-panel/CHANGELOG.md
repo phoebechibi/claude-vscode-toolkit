@@ -4,6 +4,27 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.6] - 2026-12-03
+
+### Fixed
+
+- **Switching sessions reacts at once.** A tab change that arrived while a
+  refresh was already running was dropped, so the panel kept showing the
+  previous session until the next poll — up to five seconds when the panel sat
+  idle. That refresh request is now queued and the panel re-renders as soon as
+  the in-flight pass ends. The direct tab→session binding also reads VS Code's
+  editor memento again: its root was being looked up as a nested object, while
+  the memento stores it under the flat key `editorpart.state`, so every tab
+  lookup silently fell back to title matching (and to guessing, since every
+  fresh tab is titled "Claude Code").
+- **The header shows the session's real title.** It printed the live record's
+  `name`, which Claude Code derives as a slug (`claude-vscode-toolkit-3c`) —
+  the identifier the header used to show. The panel now reads the CLI's
+  generated `ai-title` from the transcript — the same name the official tab
+  shows — and never prints a derived slug as a title. The session picker uses
+  the same rule, so its rows read as conversation titles too, with the short
+  id only when a session has no title anywhere.
+
 ## [0.38.5] - 2026-11-17
 
 ### Changed

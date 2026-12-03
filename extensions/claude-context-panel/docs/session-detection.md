@@ -25,3 +25,18 @@ says so and asks you to pick one. Use the list button in the panel's title bar
 (*Select Session Manually*) to pin a session manually; pinning disables
 auto-following until you choose "Follow active tab again".
 
+## The session name in the header
+
+The header shows, in order: the CLI's generated title from the transcript's
+last `ai-title` record — the same name the official tab and session list use —
+then the tab title, then a name you chose for the session. The live session
+record's own `name` is skipped unless `nameSource` says a human set it, because
+it is otherwise a derived slug (`<project>-<2 hex>`, e.g.
+`claude-vscode-toolkit-3c`) that reads as a bare identifier. With none of those
+available the header falls back to the short session id.
+
+The picker labels use the same rules (a real tab title first, since it may be a
+rename you chose), and a session with no title anywhere falls back to its short
+id.
+
+

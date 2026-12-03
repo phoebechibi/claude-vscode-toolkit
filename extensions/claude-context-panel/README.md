@@ -87,7 +87,9 @@ bar (*Select Session Manually*) to pin a session; while pinned, switching tabs
 does not change the panel, and the picker offers "Follow active tab again". Two
 tabs both titled "Claude Code" are distinguished by each tab's persisted
 `state.sessionID`, not by title alone. If several tabs remain ambiguous the
-panel says so and asks you to pick one. Details:
+panel says so and asks you to pick one. The header names the session with the
+CLI's own generated title, the same one the official tab shows; the live
+record's slug (`<project>-<2 hex>`) is never printed as a name. Details:
 [session-detection.md](docs/session-detection.md).
 
 ### Performance
@@ -98,7 +100,9 @@ no new bytes is sub-millisecond. Subagent transcripts use one incremental cursor
 per file. The webview skips a repaint when nothing visible changed and defers
 one while the pointer is over the panel. Refreshes are also event-driven — tab
 changes and transcript writes trigger an immediate update — so the polling
-interval is only a fallback.
+interval is only a fallback. A tab change that arrives while a refresh is
+already running is queued and re-rendered as soon as that pass ends, rather
+than being dropped until the next poll.
 
 ### The editors
 
