@@ -82,14 +82,18 @@ of an invented number. Nothing is uploaded.
 ### Which session it shows
 
 In priority order: the active tab, the official sidebar's selection, then the
-busiest live session for the current workspace. Use the list button in the title
-bar (*Select Session Manually*) to pin a session; while pinned, switching tabs
-does not change the panel, and the picker offers "Follow active tab again". Two
-tabs both titled "Claude Code" are distinguished by each tab's persisted
-`state.sessionID`, not by title alone. If several tabs remain ambiguous the
-panel says so and asks you to pick one. The header names the session with the
-CLI's own generated title, the same one the official tab shows; the live
-record's slug (`<project>-<2 hex>`) is never printed as a name. Details:
+busiest live session for the current workspace — headless runs (`claude -p`,
+SDK callers) are skipped, since they have no tab behind them. Use the list
+button in the title bar (*Select Session Manually*) to pin a session; while
+pinned, switching tabs does not change the panel, and the picker offers
+"Follow active tab again". Two tabs both titled "Claude Code" are
+distinguished by each tab's persisted `state.sessionID`, not by title alone.
+If several tabs remain ambiguous the panel says so and asks you to pick one.
+When VS Code keeps an abandoned second storage directory for the same folder
+(a copied profile, a retargeted folder), the one written most recently is
+read. The header names the session with the CLI's own generated title, the
+same one the official tab shows; the live record's slug (`<project>-<2 hex>`)
+is never printed as a name. Details:
 [session-detection.md](docs/session-detection.md).
 
 ### Performance

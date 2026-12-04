@@ -4,6 +4,28 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.7] - 2026-12-04
+
+### Fixed
+
+- **A workspace with an abandoned storage directory no longer breaks tab
+  following.** VS Code keeps more than one `workspaceStorage` directory for the
+  same folder when a folder is retargeted or a profile is copied; the left-over
+  `state.vscdb` still lists the old tabs and old session ids. The panel picked
+  whichever directory the filesystem happened to return first, so in
+  `hk_stock` it read a copy last written in November: today's tabs had no
+  binding there, resolution failed, and the panel auto-switched to the busy
+  session in that workspace — a headless `claude -p` analysis run — and when
+  that ended showed its transcript, headed by a bare session id. The
+  most-recently-written directory now wins, and a session listed in both
+  databases is not counted twice (which had also manufactured false
+  ambiguity).
+- **Headless runs never take the panel.** A `claude -p` or SDK run
+  (`entrypoint: "sdk-cli"`) can be the busiest thing in a workspace while it
+  works, but it has no tab behind it. The busy/live fallbacks now skip it, so
+  the panel follows the conversation on screen instead of jumping to the job
+  and then to its id-headed transcript.
+
 ## [0.38.6] - 2026-12-03
 
 ### Fixed

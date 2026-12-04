@@ -25,6 +25,21 @@ says so and asks you to pick one. Use the list button in the panel's title bar
 (*Select Session Manually*) to pin a session manually; pinning disables
 auto-following until you choose "Follow active tab again".
 
+VS Code can keep **two storage directories for one workspace folder** — an
+abandoned copy survives a retargeted folder or a copied profile, with its own
+stale `state.vscdb` inside. The panel reads the most recently written one; an
+abandoned duplicate lists last week's tabs and last week's session ids, so a
+tab opened today has no binding there. That used to send resolution down to
+"the busy session" after every tab switch, which in a workspace running
+headless `claude -p` jobs meant the panel showed that run instead of the tab
+on screen.
+
+Headless runs are skipped by the busy/live fallbacks entirely: `claude -p` and
+SDK callers record `entrypoint: "sdk-cli"` and can be the busiest session in a
+workspace while they work, but they have no tab behind them and are never what
+the user is looking at. An interactive terminal `claude` (`entrypoint: "cli"`)
+is still a real conversation and stays followable.
+
 ## The session name in the header
 
 The header shows, in order: the CLI's generated title from the transcript's

@@ -190,6 +190,17 @@ export interface SessionRecord {
    * the panel must not print it in the header.
    */
   nameSource?: string;
+  /**
+   * True for a headless run: `claude -p`, or an SDK caller that records
+   * `entrypoint: "sdk-cli"` in its transcript and live record.
+   *
+   * Such a run can be "busy" and the newest thing in the workspace, but it has
+   * no editor tab behind it — it is a job the user launched, not the
+   * conversation they are looking at — so it must never win the busy/live
+   * fallbacks that follow the tab on screen. An interactive terminal `claude`
+   * (`entrypoint: "cli"`) is a real conversation and stays followable.
+   */
+  headless?: boolean;
   updatedAt: number;
   /** OS pid of the running CLI, when the record names one. */
   pid?: number;
@@ -223,6 +234,9 @@ export function readSessionRecords(): SessionRecord[] {
           status: typeof d.status === "string" ? d.status : "unknown",
           name: typeof d.name === "string" ? d.name : undefined,
           nameSource: typeof d.nameSource === "string" ? d.nameSource : undefined,
+          // `sdk-cli` is what `claude -p` and SDK callers record; these spawn
+          // as child processes of a tab's session, so they can be busiest.
+          headless: typeof d.entrypoint === "string" && d.entrypoint === "sdk-cli",
           updatedAt: typeof d.updatedAt === "number" ? d.updatedAt : 0,
           pid: typeof d.pid === "number" ? d.pid : undefined,
           kind: typeof d.kind === "string" ? d.kind : undefined,

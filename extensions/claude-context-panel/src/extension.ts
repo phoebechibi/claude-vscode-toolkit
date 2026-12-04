@@ -4676,9 +4676,14 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
     let held = false;
     const warnings: string[] = [];
 
-    // Live sessions for this workspace, newest activity first.
+    // Live sessions for this workspace, newest activity first. A headless run
+    // (`claude -p`, an SDK caller) writes a live record too, and while it works
+    // it is "busy". It has no tab, so it must never win the busy/live fallbacks
+    // below: those exist to follow the conversation on screen. In hk_stock the
+    // panel kept jumping to the `claude -p` analyst run and, when it ended,
+    // settled on its transcript — whose header bore a bare session id.
     const live = sessionsForCwd(cwd);
-    const busy = live.find((s) => s.status === "busy");
+    const busy = live.find((s) => s.status === "busy" && !s.headless);
 
     // A pin survives restarts of the panel but not of the window, so a stale
     // pin is only reachable within one window's lifetime. Still, a pinned
@@ -4844,8 +4849,10 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       // a blank "New session" tab. If a live session does exist, follow it.
       // A stale persisted tab id is handled the same way: the tab it names is
       // gone, so follow what is actually running rather than showing nothing.
+      // Headless runs are excluded from the pick: a `claude -p` job in this
+      // workspace is not a conversation the user can switch to.
       if (!sessionId && (res.activeClaudeUnknown || staleDirectTab)) {
-        const pick = busy ?? live[0];
+        const pick = busy ?? live.find((s) => !s.headless) ?? live[0];
         if (pick) {
           sessionId = pick.sessionId;
           title = pick.name && pick.nameSource !== "derived" ? pick.name : "";

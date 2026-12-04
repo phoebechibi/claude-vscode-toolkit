@@ -53,7 +53,7 @@ Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即�
 
 ### 显示哪个会话
 
-优先级依次为：当前激活的标签页、官方侧边栏的选中项，然后是当前工作区中活动最频繁的实时会话。用标题栏的列表按钮（*Select Session Manually*）可固定某个会话；固定期间切换标签页不会改变面板内容，选择器中提供“Follow active tab again”选项。两个都叫“Claude Code”的标签页靠各自持久化的 `state.sessionID` 区分，而不是只看标题。如果多个标签页仍然无法判定，面板会提示并请你手动选择一个。标题使用 CLI 自己生成的会话标题——与官方标签页显示的是同一个；实时记录里的 slug（`<project>-<2 hex>`）不会被当作名称显示。详情见 [session-detection.md](docs/session-detection.md)。
+优先级依次为：当前激活的标签页、官方侧边栏的选中项，然后是当前工作区中活动最频繁的实时会话——`claude -p`、SDK 调用等无头运行会被跳过，因为它们背后没有标签页。用标题栏的列表按钮（*Select Session Manually*）可固定某个会话；固定期间切换标签页不会改变面板内容，选择器中提供“Follow active tab again”选项。两个都叫“Claude Code”的标签页靠各自持久化的 `state.sessionID` 区分，而不是只看标题。如果多个标签页仍然无法判定，面板会提示并请你手动选择一个。当 VS Code 为同一文件夹保留了一份废弃的存储目录时（复制配置或文件夹改指向），面板读取最近写入的那一份。标题使用 CLI 自己生成的会话标题——与官方标签页显示的是同一个；实时记录里的 slug（`<project>-<2 hex>`）不会被当作名称显示。详情见 [session-detection.md](docs/session-detection.md)。
 
 ### 性能
 

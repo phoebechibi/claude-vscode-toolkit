@@ -124,8 +124,19 @@ export class TabTracker {
   readonly onDidChange = this.changeEmitter.event;
 
   private disposables: vscode.Disposable[] = [];
-  /** folder uri -> its state.vscdb path */
-  private workspaceDbCache: Map<string, string> | null = null;
+  /**
+   * folder uri -> its state.vscdb paths, most recently written first.
+   *
+   * A folder can have MORE than one storage directory: VS Code leaves the old
+   * one behind when the folder is retargeted or a profile is copied, and the
+   * abandoned db keeps Claude's old tab list and old session bindings forever.
+   * Reading whichever directory readdir happened to return first meant the
+   * panel could read last week's database while the window was using this
+   * week's: the focused tab was unresolvable in it and the panel fell over to
+   * the busy session — in hk_stock, a `claude -p` run — instead of the tab on
+   * screen. The newest mtime is the live one.
+   */
+  private workspaceDbCache: Map<string, string[]> | null = null;
   private dbCacheBuiltAt = 0;
   /** Set when a sqlite read failed for a non-lock reason, so we back off. */
   private sqliteBroken = false;
@@ -348,15 +359,17 @@ export class TabTracker {
    * State.vscdb paths that belong to the given workspace folder. Falls back to
    * every db when no folder matches (e.g. a multi-root .code-workspace whose
    * storage key is the workspace file, not a folder), so resolution never gets
-   * stricter than the data supports.
+   * stricter than the data supports. One db per folder: when a folder has a
+   * leftover duplicate storage directory (see `workspaceDbCache`), only the
+   * most recently written one is used.
    */
   private dbPathsForCwd(cwd: string): string[] {
     // Builds/refreshes the folder->path cache as a side effect.
     const all = this.getWorkspaceDbPaths();
     const matched: string[] = [];
-    for (const [folder, p] of this.workspaceDbCache ?? []) {
-      if (folder && sameFsPath(folder, cwd)) {
-        matched.push(p);
+    for (const [folder, paths] of this.workspaceDbCache ?? []) {
+      if (folder && sameFsPath(folder, cwd) && paths.length) {
+        matched.push(paths[0]);
       }
     }
     return matched.length ? matched : all;
@@ -365,6 +378,11 @@ export class TabTracker {
   /** Read `panelTabSessions` from the given workspace storage db paths. */
   private async readPanelTabs(dbPaths?: string[]): Promise<PanelTabEntry[]> {
     const entries: PanelTabEntry[] = [];
+    // The same session can be listed in more than one db of a duplicated
+    // folder. Searches read the newest db first, so its entry — the current
+    // one — wins and the abandoned copy cannot add a duplicate (which would
+    // turn a clean title match into a false "ambiguous" one).
+    const seen = new Set<string>();
     for (const dbPath of dbPaths ?? this.getWorkspaceDbPaths()) {
       const value = this.readDbValue(dbPath, PANEL_TAB_KEY);
       if (!value) {
@@ -376,7 +394,8 @@ export class TabTracker {
           ? parsed.panelTabSessions
           : [];
         for (const t of tabs) {
-          if (t && typeof t.sessionId === "string") {
+          if (t && typeof t.sessionId === "string" && !seen.has(t.sessionId)) {
+            seen.add(t.sessionId);
             entries.push({
               sessionId: t.sessionId,
               title: typeof t.title === "string" ? t.title : undefined,
@@ -529,29 +548,33 @@ export class TabTracker {
    * The directory names are opaque hashes, so we scan the root and map each db
    * back to the workspace folder named in its sibling `workspace.json`.
    * Cached briefly because this runs on every refresh.
+   *
+   * Searches that cannot name a folder (the no-`cwd` fallback) read every
+   * match, most recently written first; `dbPathsForCwd` narrows a known
+   * folder to its newest db only.
    */
   private getWorkspaceDbPaths(): string[] {
     const now = Date.now();
     // A module that cannot be loaded at all is sticky for the process, so it
     // is never retried and never reaches the backoff below.
     if (this.sqliteUnavailable) {
-      return this.workspaceDbCache ? [...this.workspaceDbCache.values()] : [];
+      return this.cachedDbPaths();
     }
     // A hard sqlite failure backs off briefly so a broken reader does not
     // throw on every refresh; transient SQLITE_BUSY never reaches this flag
     // (readDbValue retries and serves the last good value instead).
     if (this.sqliteBroken && now - this.sqliteBrokenAt < 2_000) {
-      return this.workspaceDbCache ? [...this.workspaceDbCache.values()] : [];
+      return this.cachedDbPaths();
     }
     if (this.sqliteBroken) {
       this.sqliteBroken = false;
       this.log("retrying sqlite after backoff");
     }
     if (this.workspaceDbCache && now - this.dbCacheBuiltAt < 10_000) {
-      return [...this.workspaceDbCache.values()];
+      return this.cachedDbPaths();
     }
 
-    const cache = new Map<string, string>();
+    const seen = new Map<string, Array<{ path: string; mtime: number }>>();
     const root = this.workspaceStorageRoot();
     if (root) {
       let dirs: string[] = [];
@@ -565,12 +588,42 @@ export class TabTracker {
         if (!fileExists(dbPath)) {
           continue;
         }
-        cache.set(this.readWorkspaceFolder(path.join(root, dir)) ?? dir, dbPath);
+        const folder = this.readWorkspaceFolder(path.join(root, dir)) ?? dir;
+        const list = seen.get(folder) ?? [];
+        // mtime, not readdir order: an abandoned duplicate can sort anywhere.
+        let mtime = 0;
+        try {
+          mtime = fs.statSync(dbPath).mtimeMs;
+        } catch {
+          /* keep 0, which sorts last */
+        }
+        list.push({ path: dbPath, mtime });
+        seen.set(folder, list);
       }
+    }
+    const cache = new Map<string, string[]>();
+    for (const [folder, list] of seen) {
+      list.sort((a, b) => b.mtime - a.mtime);
+      cache.set(
+        folder,
+        list.map((e) => e.path),
+      );
     }
     this.workspaceDbCache = cache;
     this.dbCacheBuiltAt = now;
-    return [...cache.values()];
+    return this.cachedDbPaths();
+  }
+
+  /** All cached db paths, newest per folder first, flattened. */
+  private cachedDbPaths(): string[] {
+    if (!this.workspaceDbCache) {
+      return [];
+    }
+    const out: string[] = [];
+    for (const list of this.workspaceDbCache.values()) {
+      out.push(...list);
+    }
+    return out;
   }
 
   private readWorkspaceFolder(dir: string): string | null {
