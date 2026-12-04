@@ -1,7 +1,12 @@
 import * as fs from "fs";
 import * as path from "path";
 import { claudeHome } from "./scanner";
-import { claudeJsonPath, enumeratePlugins, readProjectMcpApproval } from "./estimate";
+import {
+  claudeJsonPath,
+  claudeProjectKey,
+  enumeratePlugins,
+  readProjectMcpApproval,
+} from "./estimate";
 import { readJsonFile, readJsonForWrite, writeJsonAtomic } from "./json-file";
 
 /**
@@ -11,7 +16,10 @@ import { readJsonFile, readJsonForWrite, writeJsonAtomic } from "./json-file";
  * scopes the agents/skills tabs edit:
  *
  *   user    ~/.claude.json   top-level `mcpServers`
- *   local   ~/.claude.json   `projects["<cwd>"].mcpServers` (private to a project)
+ *   local   ~/.claude.json   `projects["<project key>"].mcpServers` (private to
+ *                            a project; the key is the CLI's canonical one — the
+ *                            git root, or the main checkout for a worktree — not
+ *                            necessarily the folder path, see `claudeProjectKey`)
  *   project <cwd>/.mcp.json  `mcpServers` (checked in, needs approval)
  *
  * The panel's User/Project selector decides which of these are VISIBLE and
@@ -25,6 +33,18 @@ import { readJsonFile, readJsonForWrite, writeJsonAtomic } from "./json-file";
  *     writes);
  *   - `.mcp.json` servers are approved/rejected by `enabledMcpjsonServers` /
  *     `disabledMcpjsonServers` in `.claude/settings.local.json`.
+ *
+ * GLOBAL OFF is a fourth, panel-owned shape because Claude Code has none:
+ * `deniedMcpServers` exists but is absolute — an allowlist, a project opt-in
+ * or a per-project copy cannot override it (verified against CLI 2.1.325), so
+ * it cannot express "off by default, on where I choose". Instead the panel
+ * parks a user server's definition under `mcpServersOff` in ~/.claude.json —
+ * a key the CLI ignores and preserves verbatim — and a project that wants it
+ * copies the parked definition into its own local record, exactly the entry
+ * `claude mcp add -s local` writes. So: no project inherits the parked
+ * server, any project can still switch it on individually, and nothing is
+ * deleted. The User tier's own toggle is the global one; Project and Local
+ * keep the per-project toggles above.
  *
  * Everything is filesystem-only, and every write re-reads the file first so a
  * panel edit cannot erase keys another Claude Code process just wrote.
@@ -79,6 +99,15 @@ export interface McpEntry {
   /** Effective for THIS project, which is what Claude Code loads. */
   enabled: boolean;
   /**
+   * A user-scope server whose definition lives under `mcpServersOff` in
+   * ~/.claude.json: it is off everywhere by default, and any project can
+   * still copy it into its own local record. Present on the parked row
+   * itself and on a project's local copy when this project switches a
+   * globally-off server back on, so the card can tell that this project is
+   * the exception rather than the rule.
+   */
+  parkedGlobally?: boolean;
+  /**
    * Other projects' records that disable this server, by absolute path.
    * A toggle writes the current project's record only — `/mcp disable` has
    * no global form — so an "enabled" row is not a global state; the card
@@ -96,6 +125,14 @@ export interface McpEntry {
   unsupportedType?: string;
   /** Plugin servers are read-only; their files live in the plugin cache. */
   plugin?: string;
+  /**
+   * Other projects' local copies of this parked server, by absolute path,
+   * vetoing the global off for them. Shown on the User-tier parked row so a
+   * global switch does not read as "off everywhere" when some projects
+   * copied it back on. Only counts users that still load — a project copy
+   * that is itself disabled does not.
+   */
+  parkedInProjects?: string[];
   /**
    * The name `claude mcp login/logout/get` uses. Plugin servers are namespaced
    * (`plugin:<plugin>:<server>`); everything else uses the server name.
@@ -138,39 +175,122 @@ function stringArray(v: unknown): string[] {
 /**
  * The project's own record in ~/.claude.json.
  *
- * Keys are absolute paths but may differ in trailing slash or `..` segments,
- * so compare resolved paths rather than raw strings.
+ * Keys are absolute paths that may differ in trailing slash, `..` segments or
+ * symlinks, so compare against both the CLI-canonical key and the literal
+ * folder path. The canonical entry wins when both exist: it is the one Claude
+ * Code reads, and the literal one may be a record an older panel version wrote
+ * where the CLI never looks.
  */
 function projectRecord(data: any, cwd: string): any | null {
   const projects = data?.projects;
   if (!projects || typeof projects !== "object") {
     return null;
   }
-  const target = path.resolve(cwd);
-  for (const [key, value] of Object.entries(projects)) {
-    try {
-      if (path.resolve(key) === target) {
-        return value;
+  const targets = [claudeProjectKey(cwd), path.resolve(cwd)];
+  for (const target of targets) {
+    for (const [key, value] of Object.entries(projects)) {
+      try {
+        if (path.resolve(key) === target) {
+          return value;
+        }
+      } catch {
+        /* not a path */
       }
-    } catch {
-      /* not a path */
     }
   }
   return null;
 }
 
-/** Same as `projectRecord`, creating the entry when the caller is writing. */
+/**
+ * Same as `projectRecord`, creating the record when the caller is writing.
+ *
+ * New records always go under the CLI-canonical key. A record keyed by the
+ * literal folder path is only reused when that IS the canonical key (a plain
+ * top-level folder); otherwise writing there would land where the CLI never
+ * looks, which is exactly the bug this key exists to avoid.
+ */
 function projectRecordForWrite(data: any, cwd: string): any {
-  const existing = projectRecord(data, cwd);
-  if (existing) {
-    return existing;
-  }
+  const key = claudeProjectKey(cwd);
   if (!data.projects || typeof data.projects !== "object") {
     data.projects = {};
   }
-  const key = path.resolve(cwd);
-  data.projects[key] = {};
-  return data.projects[key];
+  if (data.projects[key] && typeof data.projects[key] === "object") {
+    return data.projects[key];
+  }
+  if (key === path.resolve(cwd)) {
+    const existing = projectRecord(data, cwd);
+    if (existing) {
+      return existing;
+    }
+  }
+  const record: any = {};
+  data.projects[key] = record;
+  return record;
+}
+
+/**
+ * The key parked user servers live under in ~/.claude.json.
+ *
+ * Claude Code reads only `mcpServers` (and per-project `mcpServers`), so any
+ * other top-level key is carried along by every CLI write and never loaded —
+ * checked against 2.1.325 by adding and removing servers with the key present.
+ * Parking under a *separate* map rather than inside `mcpServers` is what makes
+ * the server vanish for every project: an entry in `mcpServers` with a
+ * `disabled` flag would still be visible to `/mcp` and copied by every
+ * project's record resolution.
+ */
+const PARKED_KEY = "mcpServersOff";
+
+/** The parked map in ~/.claude.json, or null when nothing is parked. */
+function parkedServers(cj: any): Record<string, McpServerConfig> | null {
+  const map = cj?.[PARKED_KEY];
+  return map && typeof map === "object" && !Array.isArray(map) ? map : null;
+}
+
+/**
+ * Which other projects copied a parked server into their local record and
+ * still load it, by absolute path.
+ *
+ * A local copy is the one way a project can opt back into a globally-off
+ * server (`claude mcp add -s local` does the same), so the User row must
+ * count them: "off everywhere" would otherwise hide that some projects
+ * deliberately switched it on.
+ */
+function parkedInProjects(
+  cj: any,
+  cwd: string,
+  parkedName: string,
+): string[] {
+  const out: string[] = [];
+  const here = [path.resolve(cwd), claudeProjectKey(cwd)];
+  const projects = cj?.projects;
+  if (!projects || typeof projects !== "object") {
+    return out;
+  }
+  for (const [key, value] of Object.entries(
+    projects as Record<string, { mcpServers?: unknown; disabledMcpServers?: unknown }>,
+  )) {
+    try {
+      if (here.includes(path.resolve(key))) {
+        continue;
+      }
+    } catch {
+      /* not a path */
+    }
+    const servers = value?.mcpServers;
+    if (!servers || typeof servers !== "object") {
+      continue;
+    }
+    if (!Object.prototype.hasOwnProperty.call(servers, parkedName)) {
+      continue;
+    }
+    // A copy that this project disables is not an opt-in.
+    if (stringArray(value?.disabledMcpServers).includes(parkedName)) {
+      continue;
+    }
+    out.push(key);
+  }
+  return out;
 }
 
 function transportOf(cfg: any): {
@@ -287,12 +407,12 @@ function disabledElsewhere(cj: any, cwd: string): Map<string, string[]> {
   if (!projects || typeof projects !== "object") {
     return out;
   }
-  const here = path.resolve(cwd);
+  const here = [path.resolve(cwd), claudeProjectKey(cwd)];
   for (const [key, value] of Object.entries(
     projects as Record<string, { disabledMcpServers?: unknown }>,
   )) {
     try {
-      if (path.resolve(key) === here) {
+      if (here.includes(path.resolve(key))) {
         continue;
       }
     } catch {
@@ -451,6 +571,45 @@ export function listMcpServers(cwd: string, scope: McpViewScope): McpListing {
     }
   }
 
+  // Parked user servers: global-off rows. They are shown on the User tier so
+  // the global switch can be undone there (and deleted), and on Project/Local
+  // so this project can opt back in — the row is the same definition, just
+  // copied into this project's record instead of the user store.
+  const parked = parkedServers(cj);
+  if (parked) {
+    for (const [name, cfg] of Object.entries(parked)) {
+      // A name defined in `mcpServers` shadows a parked entry of the same
+      // name from the CLI's point of view (the parked copy is never read), so
+      // listing both would offer two switches for one server.
+      if (userServers && typeof userServers === "object" &&
+          Object.prototype.hasOwnProperty.call(userServers, name)) {
+        continue;
+      }
+      // A project's own opt-in copy is listed by the local-store branch
+      // below with the usual per-project toggle; listing the parked row as
+      // well would give that server two switches. The exception is the `all`
+      // lookup: edit and delete find rows by (name, scope), and a user-scope
+      // parked row must stay findable even where this project copied it on.
+      const hasCopy =
+        scope !== "all" &&
+        record?.mcpServers && typeof record.mcpServers === "object" &&
+        Object.prototype.hasOwnProperty.call(record.mcpServers, name);
+      if (scope === "user" || all || !hasCopy) {
+        // Off everywhere. The User tier lists it so the global switch can be
+        // undone; a project's cascade lists it too, because the project can
+        // opt back in from its own view: enabling copies the parked
+        // definition into this project's record.
+        const entry = makeEntry(name, cfg, "user", false, cjPath, undefined);
+        entry.parkedGlobally = true;
+        const backIn = parkedInProjects(cj, cwd, name);
+        if (backIn.length) {
+          entry.parkedInProjects = backIn;
+        }
+        servers.push(entry);
+      }
+    }
+  }
+
   if (all || inherited) {
     const approval = readProjectMcpApproval(cwd, cj);
     errors.push(...approval.errors);
@@ -569,8 +728,17 @@ function existingConfig(
     return cfg && typeof cfg === "object" ? cfg : null;
   }
   const d = readJsonForWrite(claudeJsonPath());
-  const container =
-    scope === "user" ? d : projectRecord(d, cwd);
+  if (scope === "user") {
+    const live = d?.mcpServers?.[name];
+    if (live && typeof live === "object") {
+      return live;
+    }
+    // A parked row is still editable on the User tier; its definition is what
+    // the edit form starts from.
+    const parked = parkedServers(d)?.[name];
+    return parked && typeof parked === "object" ? parked : null;
+  }
+  const container = projectRecord(d, cwd);
   const cfg = container?.mcpServers?.[name];
   return cfg && typeof cfg === "object" ? cfg : null;
 }
@@ -689,6 +857,19 @@ export function saveMcpServer(
       container.mcpServers = {};
     }
     container.mcpServers[input.name] = cfg;
+    // Editing a parked server's details gives it a live definition again, so
+    // the parked copy must go or the next global-off would overwrite the
+    // edit with the stale one. Editing a project's copy leaves the user
+    // store's parked entry alone.
+    if (input.scope === "user") {
+      const parked = parkedServers(d);
+      if (parked && Object.prototype.hasOwnProperty.call(parked, input.name)) {
+        delete parked[input.name];
+        if (!Object.keys(parked).length) {
+          delete d[PARKED_KEY];
+        }
+      }
+    }
   });
   return p;
 }
@@ -753,6 +934,18 @@ export function deleteMcpServer(
     if (container?.mcpServers && typeof container.mcpServers === "object") {
       delete container.mcpServers[name];
     }
+    if (scope === "user") {
+      // Deleting the User-tier row deletes the parked definition too — that
+      // is the only row it appears as, and leaving it behind would make the
+      // delete look half-done. Per-project copies are left to their projects.
+      const parked = parkedServers(d);
+      if (parked) {
+        delete parked[name];
+        if (!Object.keys(parked).length) {
+          delete d[PARKED_KEY];
+        }
+      }
+    }
     // A stale disable entry would silently hide a future server with the same
     // name, so remove it with the server.
     const rec = projectRecord(d, cwd);
@@ -771,6 +964,8 @@ export function deleteMcpServer(
  * scope: Claude Code's `/mcp disable` writes `disabledMcpServers` into the
  * project's ~/.claude.json record, and there is no global disable key. A
  * `.mcp.json` server uses the approval lists in settings.local.json instead.
+ * A globally-off (parked) server is opted back into by copying it into this
+ * project's record; that happens in `setMcpEnabled` above.
  */
 export function setMcpEnabled(
   cwd: string,
@@ -801,13 +996,104 @@ export function setMcpEnabled(
   updateClaudeJson((d) => {
     const rec = projectRecordForWrite(d, cwd);
     const list = stringArray(rec.disabledMcpServers).filter((n) => n !== key);
-    if (!enabled) {
+    if (enabled) {
+      // Opting back into a parked (globally-off) server is a LOCAL COPY, not a
+      // toggle: the user store no longer defines it, so splitting the disable
+      // list alone would leave this project without a definition. Copying the
+      // parked entry is exactly what `claude mcp add -s local` writes.
+      const parked = parkedServers(d)?.[name];
+      const copy = rec.mcpServers?.[name];
+      // A copy is only for a parked server this project does not have yet;
+      // a server still defined at user scope is not global-off at all.
+      if (parked && !copy) {
+        if (!rec.mcpServers || typeof rec.mcpServers !== "object") {
+          rec.mcpServers = {};
+        }
+        rec.mcpServers[name] = { ...parked };
+      }
+    } else if (parkedServers(d)?.[name] && rec.mcpServers?.[name]) {
+      // Switching this project's opt-in off removes the copy: the project
+      // falls back to the global off, and no dead definition is left behind.
+      // A separate disabled entry would be redundant — nothing defines the
+      // server here once the copy is gone.
+      delete rec.mcpServers[name];
+      if (!Object.keys(rec.mcpServers).length) {
+        delete rec.mcpServers;
+      }
+    } else {
       list.push(key);
     }
     if (list.length) {
       rec.disabledMcpServers = list;
     } else {
       delete rec.disabledMcpServers;
+    }
+  });
+}
+
+/**
+ * Switch a user-scope server off (or back on) in every project.
+ *
+ * Off MOVES the definition from `mcpServers` to `mcpServersOff` in
+ * ~/.claude.json — nothing is deleted, so the server, its env and headers,
+ * survive the switch. Turning it back on moves it to `mcpServers` again.
+ * `deniedMcpServers` would be closer to a CLI-native "off everywhere", but it
+ * is absolute (see the header comment), so projects could never opt back in.
+ *
+ * The projects' own local copies are left alone: each one is a project's
+ * deliberate opt-in and only that project can decide to give it up. The User
+ * row counts those copies so the global switch never claims "off everywhere"
+ * while a project still runs it.
+ *
+ * Plugin servers are refused: they have no user definition to park, are
+ * reloaded by the plugin on every session, and a plugin's own disable is
+ * `enabledPlugins`.
+ */
+export function setMcpGlobalOff(
+  name: string,
+  scope: McpScope,
+  off: boolean,
+): void {
+  if (scope !== "user") {
+    throw new Error(
+      "Only user-scope servers can be switched off in every project; a plugin server is switched off by disabling its plugin.",
+    );
+  }
+  updateClaudeJson((d) => {
+    if (!off) {
+      const parked = parkedServers(d);
+      const cfg = parked?.[name];
+      if (!cfg) {
+        throw new Error(`${name} is not parked; there is nothing to switch back on.`);
+      }
+      if (!d.mcpServers || typeof d.mcpServers !== "object") {
+        d.mcpServers = {};
+      }
+      if (Object.prototype.hasOwnProperty.call(d.mcpServers, name)) {
+        throw new Error(
+          `${name} is already defined at user scope; restore the parked copy manually or delete the other definition first.`,
+        );
+      }
+      d.mcpServers[name] = cfg;
+      delete parked![name];
+      if (parked && !Object.keys(parked).length) {
+        delete d[PARKED_KEY];
+      }
+      return;
+    }
+
+    const userServers = d.mcpServers;
+    const cfg = userServers?.[name];
+    if (!cfg || typeof cfg !== "object") {
+      throw new Error(`${name} is not defined at user scope.`);
+    }
+    if (!d[PARKED_KEY] || typeof d[PARKED_KEY] !== "object" || Array.isArray(d[PARKED_KEY])) {
+      d[PARKED_KEY] = {};
+    }
+    d[PARKED_KEY][name] = cfg;
+    delete userServers[name];
+    if (!Object.keys(userServers).length) {
+      delete d.mcpServers;
     }
   });
 }

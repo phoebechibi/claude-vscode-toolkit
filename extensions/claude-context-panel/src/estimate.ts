@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { execFileSync } from "child_process";
 import type { CategoryEstimate, ContextSources, SourceUsageCount } from "./types";
 import { claudeHome } from "./scanner";
 import { pickPluginRecord, recordScope } from "./plugin-config";
@@ -553,20 +554,79 @@ export function claudeJsonPath(): string {
     : path.join(os.homedir(), ".claude.json");
 }
 
-/** The project's record inside ~/.claude.json, matching resolved paths. */
+const GIT = process.platform === "win32" ? "git" : "/usr/bin/git";
+const projectKeyCache = new Map<string, string>();
+
+/**
+ * The project key Claude Code files this workspace's record under.
+ *
+ * Kept here (imported by mcp-config) because the record lookup below needs the
+ * same answer: the CLI keys `projects[...]` by the directory's realpath and,
+ * inside a checkout, by the git root — for a linked worktree, by the MAIN
+ * checkout's root, which `--show-toplevel` does not report. A record written
+ * under the literal folder path is therefore ignored by the CLI whenever the
+ * folder is a repository subdirectory, a worktree, or reached through a
+ * symlink. Verified against CLI 2.1.325.
+ */
+export function claudeProjectKey(cwd: string): string {
+  let dir: string;
+  try {
+    dir = fs.realpathSync(cwd);
+  } catch {
+    return path.resolve(cwd);
+  }
+  const cached = projectKeyCache.get(dir);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const key = gitProjectKey(dir);
+  // The key only changes if the folder becomes (or stops being) a checkout
+  // mid-session; the panel reuses one workspace, so a per-process memo keeps
+  // the synchronous `git rev-parse` off every listing refresh.
+  projectKeyCache.set(dir, key);
+  return key;
+}
+
+function gitProjectKey(dir: string): string {
+  try {
+    const out = execFileSync(
+      GIT,
+      ["rev-parse", "--absolute-git-dir", "--git-common-dir", "--show-toplevel"],
+      { cwd: dir, encoding: "utf8", timeout: 1500, stdio: ["ignore", "pipe", "ignore"] },
+    ).trim().split("\n");
+    const [gitDir, commonDir, top] = out;
+    if (!gitDir || !commonDir || !top) {
+      return dir;
+    }
+    const common = path.resolve(dir, commonDir);
+    // A linked worktree's git dir is `<common>/worktrees/<name>`; a regular
+    // checkout's is the common dir itself or a `.git` file pointing at it.
+    if (path.resolve(dir, gitDir).startsWith(path.join(common, "worktrees") + path.sep)) {
+      return path.dirname(common);
+    }
+    return path.resolve(dir, top);
+  } catch {
+    /* not a git repository, or git is unavailable */
+    return dir;
+  }
+}
+
+/** The project's record inside ~/.claude.json, the CLI-canonical key first. */
 function projectRecord(data: any, cwd: string): any | null {
   const projects = data?.projects;
   if (!projects || typeof projects !== "object") {
     return null;
   }
-  const target = path.resolve(cwd);
-  for (const [key, value] of Object.entries(projects)) {
-    try {
-      if (path.resolve(key) === target) {
-        return value;
+  const targets = [claudeProjectKey(cwd), path.resolve(cwd)];
+  for (const target of targets) {
+    for (const [key, value] of Object.entries(projects)) {
+      try {
+        if (path.resolve(key) === target) {
+          return value;
+        }
+      } catch {
+        /* not a path */
       }
-    } catch {
-      /* not a path */
     }
   }
   return null;
@@ -690,6 +750,21 @@ export function enumerateMcpServers(cwd?: string): {
     for (const name of Object.keys(userServers)) {
       defined.add(name);
       resolved.set(name, !disabled.has(name));
+    }
+  }
+
+  // Parked user servers (`mcpServersOff`, see mcp-config) are defined but not
+  // active: off in every project until one copies them into its local record,
+  // which the local-store branch below already counts.
+  const parked = cj?.mcpServersOff;
+  if (parked && typeof parked === "object" && !Array.isArray(parked)) {
+    for (const name of Object.keys(parked)) {
+      if (userServers && typeof userServers === "object" &&
+          Object.prototype.hasOwnProperty.call(userServers, name)) {
+        continue;
+      }
+      defined.add(name);
+      resolved.set(name, false);
     }
   }
 

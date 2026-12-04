@@ -127,12 +127,24 @@ names in a small list, one per line. The list comes from the definitions
 Claude Code recorded in the most recent transcript, because MCP tools are
 discovered over the protocol and are not stored in the server's config file. Rows that belong to another tier stay editable in the Project and
 Local views: the form's Scope field is fixed to the tier that owns the file,
-so saving or deleting writes there rather than into the view's store. The MCP
-enable toggle is per project — it writes
-this project's `disabledMcpServers` in `~/.claude.json`, the same key
-`/mcp disable` writes, because user-scope servers have no global off switch;
-a card shows *off in N projects* when other projects keep the server
-disabled. Remote MCP servers Claude Code can authenticate with OAuth get an
+so saving or deleting writes there rather than into the view's store. MCP
+has two kinds of switch. A project's rows (Project and Local tiers) toggle
+per project — they write this project's `disabledMcpServers` in
+`~/.claude.json`, the same key `/mcp disable` writes, and a card shows *off
+in N projects* when other projects keep the server disabled. The User tier's
+own row's switch is the global one: switching it off moves the definition
+from `mcpServers` to `mcpServersOff` in `~/.claude.json`, a key Claude Code
+ignores, so every project stops loading it while nothing is deleted — its
+environment, headers and OAuth setup are kept, and switching it back on
+restores it. A project that needs the server anyway can switch it on from its
+own Project or Local view: that copies the parked definition into the
+project's private record (the entry `claude mcp add -s local` writes), so it
+runs in that project and in no other, and the card says *on in this project
+only* (or *off everywhere*, with the projects that opted back in named). Those
+per-project records are filed under the key Claude Code itself uses — the
+folder's git root, or the main checkout for a linked worktree — so a project
+opened at a repository subfolder or a worktree gets the same switches as one
+opened at the root. Remote MCP servers Claude Code can authenticate with OAuth get an
 **Auth** button on their card; once the CLI holds a credential it becomes
 **Clear auth**. Both run the CLI in a background terminal
 (`claude mcp login/logout <server>`), followed by `claude mcp get`, so the

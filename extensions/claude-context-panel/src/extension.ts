@@ -24,6 +24,7 @@ import {
   buildContextSources,
   buildSourceUsage,
   claudeJsonPath,
+  claudeProjectKey,
   enumerateMcpServers,
   enumeratePluginSkills,
   enumeratePlugins,
@@ -52,6 +53,7 @@ import {
   listMcpServers,
   saveMcpServer,
   setMcpEnabled,
+  setMcpGlobalOff,
   type McpAuthState,
   type McpEntry,
   type McpScope,
@@ -989,7 +991,7 @@ class ConfigEditor {
         }
         return tier === "project"
           ? path.join(cwd, ".mcp.json")
-          : `~/.claude.json → projects["${cwd}"].mcpServers`;
+          : `~/.claude.json → projects["${claudeProjectKey(cwd)}"].mcpServers`;
       }
       if (this.mode === "commands") {
         return tier === "project"
@@ -1357,9 +1359,23 @@ class ConfigEditor {
             fail(`No MCP server named ${name} (${scope})`);
             return;
           }
-          setMcpEnabled(cwd, name, scope, msg.enabled !== false, entry.plugin);
+          // The User tier's own switch is the global one. A parked row there
+          // is off everywhere, so its switch restores the definition; the
+          // same server on a project's row stays project-scoped.
+          const isGlobal = entry.scope === "user" && this.scope === "user";
+          try {
+            if (isGlobal) {
+              setMcpGlobalOff(name, scope, msg.enabled === false);
+            } else {
+              setMcpEnabled(cwd, name, scope, msg.enabled !== false, entry.plugin);
+            }
+          } catch (e) {
+            fail(String(e instanceof Error ? e.message : e));
+            this.pushState();
+            return;
+          }
           this.log(
-            `${msg.enabled === false ? "disabled" : "enabled"} MCP server ${name} (${scope}, this project)`,
+            `${msg.enabled === false ? "disabled" : "enabled"} MCP server ${name} (${scope}, ${isGlobal ? "every project" : "this project"})`,
           );
           this.pushState();
           break;

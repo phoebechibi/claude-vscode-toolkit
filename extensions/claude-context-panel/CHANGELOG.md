@@ -4,6 +4,43 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.8] - 2026-12-05
+
+### Added
+
+- **Switch a user-scope MCP server off, in every project, without deleting
+  it.** The User tier's own row's switch now moves the definition from
+  `mcpServers` to `mcpServersOff` in `~/.claude.json` — a key Claude Code
+  ignores, so no project loads it — and switching it back moves it home.
+  Nothing is lost: env vars, headers and OAuth setup stay in the parked copy.
+  Before this every tier's toggle was per project (`/mcp disable`'s key), so
+  the row read as off while a new project or another project still loaded it,
+  and there was no switch that could turn it off everywhere.
+
+### Changed
+
+- **A project can still opt back in to a globally-off server.** Its Project
+  or Local card lists the parked server; switching it on copies the parked
+  definition into that project's private record (the entry
+  `claude mcp add -s local` writes), so the server runs there and nowhere
+  else. The card reads *on in this project only*, and the User-tier row names
+  the projects that opted back in instead of claiming *off everywhere*.
+- Turning a project's opt-in off again removes its copy, so the project falls
+  back to the global off rather than keeping a disabled definition around.
+- The MCP tab's count, the Context sources card's defined/active split and
+  the delete path all treat parked servers as defined but inactive; deleting
+  a parked server deletes the parked copy.
+
+### Fixed
+
+- **Per-project MCP state is filed under the key Claude Code actually reads.**
+  The CLI keys `~/.claude.json`'s `projects[...]` by the realpath and by the
+  git root — and for a linked worktree, by the MAIN checkout's root, not the
+  worktree's — so toggling or opting in from a repository subfolder, a
+  worktree or a symlinked path wrote a record the CLI never looked at, and the
+  switch looked dead. Those three layouts now resolve to the CLI's own key,
+  and a record written under the old literal path is no longer read.
+
 ## [0.38.7] - 2026-12-04
 
 ### Fixed

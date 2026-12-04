@@ -1627,6 +1627,28 @@
       titleRow.appendChild(oc);
     }
 
+    if (m.parkedGlobally) {
+      var parkedChip = el(
+        "span",
+        "chip" + (m.enabled ? " origin-project" : " warn"),
+        m.enabled ? "on in this project only" : "off everywhere",
+      );
+      if (m.enabled) {
+        parkedChip.title =
+          "This project copied the globally-off definition into its own local record, so it loads here while staying off in every other project.";
+      } else if (m.scope === "user") {
+        parkedChip.title =
+          "Off in every project: the definition is parked under mcpServersOff in ~/.claude.json (Claude Code ignores that key). Nothing is lost — the switch restores it, and any project can copy it back on for itself." +
+          (Array.isArray(m.parkedInProjects) && m.parkedInProjects.length
+            ? " Still on in " + m.parkedInProjects.map(function (p) { return p.split("/").pop() || p; }).join(", ") + "."
+            : "");
+      } else {
+        parkedChip.title =
+          "Off in every project by default. This toggle switches it on for this project only, by copying the definition from ~/.claude.json's mcpServersOff into this project's local record.";
+      }
+      titleRow.appendChild(parkedChip);
+    }
+
     if (m.typeMissing) {
       var missing = el("span", "chip warn", "missing type");
       missing.title =
@@ -1761,9 +1783,24 @@
       controls.appendChild(authBtn);
     }
 
+    // The User tier is Claude Code's global store, so its own row's switch
+    // means "every project": a parked server of that scope is the global-off
+    // one, and its switch restores the definition (the host moves it back
+    // from ~/.claude.json's mcpServersOff). Every other row keeps the
+    // per-project switch `/mcp disable` writes.
+    var globalMode = state.scope === "user" && m.scope === "user" && !!m.parkedGlobally;
     var off = !m.enabled;
     var toggle = el("button", "toggle" + (off ? "" : " on"));
-    if (m.scope === "project") {
+    if (globalMode) {
+      toggle.title =
+        (off ? "Off" : "On") +
+        " in every project — click to switch " +
+        m.name +
+        (off
+          ? " back on everywhere"
+          : " off everywhere (kept in ~/.claude.json, restorable from this row)") +
+        ". A project can still switch it on for itself from its Project or Local view.";
+    } else if (m.scope === "project") {
       toggle.title =
         (off ? "Not approved" : "Approved") +
         " — click to " +
@@ -1771,6 +1808,14 @@
         " " +
         m.name +
         " for this project (.claude/settings.local.json)";
+    } else if (m.parkedGlobally && off) {
+      toggle.title =
+        "Off in every project. Click to switch it on in this project only: copies the " +
+        "parked definition (~/.claude.json's mcpServersOff) into this project's local record, " +
+        "the entry `claude mcp add -s local` writes. Other projects stay off.";
+    } else if (m.parkedGlobally) {
+      toggle.title =
+        "On in this project only (copied from the globally-off definition) — click to switch it off here again.";
     } else {
       toggle.title =
         (off ? "Disabled" : "Enabled") +
@@ -4011,10 +4056,10 @@
         renderNotes(
           [
             state.scope === "project"
-              ? "Project tier shows every server this project can load: your user servers, the repository's .mcp.json, this project's private servers and plugins. Toggling a user server writes disabledMcpServers for this project only; approving a .mcp.json server writes enabledMcpjsonServers / disabledMcpjsonServers to .claude/settings.local.json."
+              ? "Project tier shows every server this project can load: your user servers, the repository's .mcp.json, this project's private servers and plugins. Toggling a user server writes disabledMcpServers for this project only; approving a .mcp.json server writes enabledMcpjsonServers / disabledMcpjsonServers to .claude/settings.local.json. A server switched off everywhere on the User tier is listed here as well: switching it on copies its parked definition into this project's record, so it runs here and nowhere else."
               : state.scope === "local"
-                ? "Local tier shows the same cascade. Servers defined here live in this project's private record inside ~/.claude.json and are not shared with other projects; toggles write disabledMcpServers, like /mcp disable."
-                : "User tier shows servers stored in ~/.claude.json and available in every project. Enable/disable is still per project: toggles write disabledMcpServers to this project's entry, like /mcp disable.",
+                ? "Local tier shows the same cascade. Servers defined here live in this project's private record inside ~/.claude.json and are not shared with other projects; toggles write disabledMcpServers, like /mcp disable. A server switched off everywhere on the User tier is listed here as well: switching it on copies its parked definition into this project's record, so it runs here and nowhere else."
+                : "User tier shows servers stored in ~/.claude.json and available in every project. Its own row's switch is the global one: off moves the definition to mcpServersOff in ~/.claude.json (Claude Code ignores that key, so every project stops loading it), on moves it back. A project can still switch it on for itself from its Project or Local view. Other rows keep the per-project switch.",
             "MCP servers are read at session start; changes apply to new sessions. Environment and header values are never listed — only their names. Plugin servers are read-only here.",
             "Same-named servers resolve local → project → user, and the whole entry is replaced, not merged: Claude loads only the highest-precedence one. Plugin servers are namespaced as plugin:<plugin>:<server>, so they never collide with those.",
           ],
