@@ -37,7 +37,7 @@ In **Timeline** mode, sessions are grouped by calendar date with these buckets, 
 
 Grouping is based on a calendar-day comparison (not a 24-hour division), so a session labelled "10h" at 09:00 is correctly placed in Yesterday. Within a bucket, sessions are ordered strictly newest-first. The panel's own group headers are hidden in Timeline, and any section the user had collapsed is expanded automatically so its sessions are not lost; those sections are re-collapsed when switching back to Group.
 
-The layout changes are done with attributes, CSS `order` and pseudo-elements only — no session row is inserted, removed or physically moved, which keeps React's reconciliation for the panel intact.
+The layout changes are done with attributes, CSS `order`, CSS `display:contents` and pseudo-elements only — no session row is inserted, removed or physically moved, which keeps React's reconciliation for the panel intact. Newer Claude Code builds wrap each session group in its own element (older builds only repeated the group's header), and CSS `order` sorts inside one parent only; in Timeline the wrapper is therefore taken out of the layout (`display:contents`) so every session joins one global date order, and it gets its box back in Group.
 
 ### Pinned Account & usage bar
 
@@ -206,12 +206,12 @@ What it relies on:
 - The official extension id `anthropic.claude-code`, resolved through `vscode.extensions.getExtension`, and the `webview/index.js` inside its extension path.
 - The webview bundle exposing `window.IS_SESSION_LIST_ONLY` on every page — `true` on the session-list page, false elsewhere. The payload tags each page it runs on with which panel it hosts, and the only rule keyed on that tag, the separate-background remap, matches the session-list page; any other page, the conversation panel included, is untouched.
 - The conversation panel's webview view type `claudeVSCodePanel`, which is how the open-session-tab cap recognises session tabs. The tab API reports it with the main process's `mainThreadWebview-` handle prefix; both spellings are accepted. If the type changes, the watcher sees no session tabs and the cap stops applying — without touching anything else. **UI Tweaks: Check Compatibility** prints the view types it actually sees, so this names itself rather than failing silently.
-- The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`, `sectionHeader_`, `sectionLabel_`, `sectionToggle_`, `sectionChevron_`, `accountUsageBody_`.
+- The host's CSS-module class **prefixes** (the hashed suffixes change every build): `sessionItem_`, `sessionName_`, `sessionTime_`, `headerRow_`, `sessionsBody_`, `searchRow_`, `searchRowActions_`, `searchRowTail_`, `searchToggleButton_`, `searchInput_`, `statusFilterMenuButton_`, `groupHeader_`, `groupSection_`, `sectionHeader_`, `sectionLabel_`, `sectionToggle_`, `sectionChevron_`, `accountUsageBody_`, and the `[data-folder]` box around ungrouped and archived rows.
 - The panel section labels `Account & usage` and `Session manager`, matched by visible text: they place the pinned Account & usage bar and hide the Session manager header. If the copy changes, the panel keeps its original layout.
 - The host's `[data-status-dot]` marker for real status lights.
 - The host's placeholder tab title `Claude Code` for a conversation that has no session yet, which is how New session recognises an empty tab worth reusing. If the copy changes, a new tab simply stays open.
 - The host's panel factory: the method `async createPanel(` (the name of a class method, which minification keeps) and its first two parameters (session id, first prompt) read through `arguments`, plus the `panelComms` registry and each panel's `title`/`reveal()`. When that anchor is missing or appears more than once, the snippet is skipped and New session behaves as shipped.
-- Group headers labelled `title="Expand …"` / `title="Collapse …"`, which are clicked programmatically to reveal collapsed sections in Timeline mode.
+- Group headers that report their collapse state: `title="Expand …"` / `title="Collapse …"` in the classic look, `aria-expanded` in the newer look. They are clicked programmatically to reveal collapsed sections in Timeline mode; a header publishing neither is left alone.
 - The host's relative time labels (`Now`, `5m`, `2h`, `3d`, `2mo`, `1y`) for date bucketing.
 - The host's own filter, active-only, search and new-group buttons, which the toolbar mirrors click rather than replace.
 

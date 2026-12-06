@@ -2,7 +2,7 @@
   "name": "claude-ui-tweaks",
   "displayName": "Claude UI Tweaks",
   "description": "Claude Code UI tweaks: a full-width Search button, a Group/Timeline session switch, aligned session rows, a cap on open session tabs, reuse of an open empty session tab, and optional flat workbench borders (VS Code native UI only).",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -76,7 +76,7 @@
         "claudeUiTweaks.modeSwitcher": {
           "type": "boolean",
           "default": true,
-          "description": "Add a Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date (Today, Yesterday, 3 days ago, Last week, This month, Last month, Older). A reload is required after changing this."
+          "description": "Add a Group/Timeline segmented control above the session list, with the existing filter and active buttons beside it (and new-group in Group mode). In Timeline mode sessions are grouped by date (Today, Yesterday, 3 days ago, Last week, This month, Last month, Older), across the panel's own groups. A reload is required after changing this."
         },
         "claudeUiTweaks.defaultMode": {
           "type": "string",

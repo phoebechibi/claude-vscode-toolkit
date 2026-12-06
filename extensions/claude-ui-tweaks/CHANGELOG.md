@@ -5,6 +5,26 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.3] - 2026-12-06
+
+### Fixed
+
+- Timeline stopped merging the panel's groups. Claude Code 2.1.337 wraps each
+  user group in its own element (`div.groupSection_`, and a `[data-folder]`
+  box around ungrouped and archived rows), where earlier builds only repeated
+  the group's header and every row was a direct child of the list. CSS
+  `order` sorts inside one parent only, so a session was ordered correctly
+  against its own group's sessions but whole groups stayed stacked in their
+  own order: a month-old session that happened to be the newest row of the
+  first group sat at the very top, and no date label appeared above it. In
+  Timeline the group wrappers are now taken out of the layout with
+  `display:contents`, so every session joins one global date order; Group
+  gives the wrappers their box back.
+- Collapsed sections were not expanded in the newer look, which stopped
+  writing `title="Expand …"` on group headers. The rescue now also reads
+  `aria-expanded="false"`, and remembers the section by its position in the
+  list so it can be folded again on the way back to Group.
+
 ## [0.8.2] - 2026-11-14
 
 ### Fixed

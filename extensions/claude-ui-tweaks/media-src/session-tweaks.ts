@@ -48,6 +48,12 @@
   var SEARCH_INPUT = '[class*="searchInput_"]';
   var STATUS_FILTER_BUTTON = '[class*="statusFilterMenuButton_"]';
   var GROUP_HEADER = '[class*="groupHeader_"]';
+  // The host's own per-group wrapper around the header and its rows (and the
+  // `[data-folder]` box the ungrouped and archived rows sit in). Every row
+  // used to be a direct child of the list; newer builds wrap each user group,
+  // so the visual `order` below would only sort inside one group.
+  var GROUP_SECTION = '[class*="groupSection_"]';
+  var FOLDER = "[data-folder]";
   // The panel's own section chrome, above the session list.
   var SECTION_HEADER = '[class*="sectionHeader_"]';
   var SECTION_LABEL = '[class*="sectionLabel_"]';
@@ -121,18 +127,108 @@
    * any section the host has collapsed (its rows are absent from the DOM) must
    * be expanded. The headers are display:none in Timeline, but a programmatic
    * .click() still fires the host's React toggle.
+   *
+   * Two collapse signals, because the newer look stopped writing titles:
+   *   - `title="Expand …"` names the group (the classic look), so the same
+   *     group can be collapsed again on the way back to Group;
+   *   - `aria-expanded="false"` is the structural state every build so far
+   *     publishes. Its key is the header's position in the whole list (a
+   *     header has no siblings of its own in the newer look — it sits alone
+   *     in its group box — so a sibling index would be the same for every
+   *     group). The name is tried first, and only where it is unique.
    */
   function expandCollapsedSections(): void {
     if (mode !== "timeline") return;
     var headers = document.querySelectorAll(GROUP_HEADER);
     for (var i = 0; i < headers.length; i++) {
       var el = headers[i];
+      // Already expanded: the sync pass that revealed its rows comes straight
+      // back here, and the 1.5s interval may land on a header whose state
+      // React has not rewritten yet. Clicking it again would re-collapse it.
+      if (el.getAttribute("aria-expanded") === "true") continue;
       var title = el.getAttribute("title") || "";
       if (title.indexOf(EXPAND_PREFIX) === 0) {
         expandedByUs[title.slice(EXPAND_PREFIX.length)] = true;
         (el as HTMLElement).click();
+        continue;
+      }
+      // A header that publishes neither signal is a build this rescue does not
+      // understand; clicking it on a guess could fold a group whose rows the
+      // list needs. Leave it out instead.
+      if (el.getAttribute("aria-expanded") !== "false") continue;
+      var name = headerText(el);
+      expandedByUs[
+        name && countNamed(headers, name) === 1 ? name : "section-" + i
+      ] = true;
+      (el as HTMLElement).click();
+    }
+  }
+
+  /**
+   * The header's own visible name: text-bearing leaf children only, with the
+   * session count (the group's last child) dropped. A group named `2` would
+   * otherwise be remembered as `22`. The name is an identity, not display
+   * copy, so a wrong guess only costs a section that stays folded.
+   */
+  function headerText(el: Element): string {
+    var name = "";
+    var kids = (el as HTMLElement).children;
+    for (var i = 0; i < kids.length; i++) {
+      var child = kids[i];
+      if (i === kids.length - 1 && child.children.length === 0) continue;
+      if (child.children.length > 0) continue;
+      name += child.textContent || "";
+    }
+    return name.trim();
+  }
+
+  function countNamed(headers: NodeListOf<Element>, name: string): number {
+    var n = 0;
+    for (var i = 0; i < headers.length; i++) {
+      if (headerText(headers[i]) === name) n++;
+    }
+    return n;
+  }
+
+  /**
+   * Click a header that is expanded, so its section folds again. Matched by
+   * title first (unambiguous), then by a name no other group shares, then by
+   * the position the header held in the whole list.
+   */
+  function collapseHeader(want: string, key: string): boolean {
+    var headers = document.querySelectorAll(GROUP_HEADER);
+    var at = -1;
+    if (key.indexOf("section-") === 0) {
+      at = parseInt(key.slice("section-".length), 10);
+      if (isNaN(at)) at = -1;
+    }
+    var byName: Element | null = null;
+    var named = 0;
+    for (var i = 0; i < headers.length; i++) {
+      var el = headers[i];
+      // Only an expanded header folds; clicking a collapsed one would open it.
+      if (el.getAttribute("aria-expanded") === "false") continue;
+      if ((el.getAttribute("title") || "") === want) {
+        (el as HTMLElement).click();
+        return true;
+      }
+      if (at < 0 && headerText(el) === key) {
+        byName = el;
+        named++;
       }
     }
+    if (byName && named === 1) {
+      (byName as HTMLElement).click();
+      return true;
+    }
+    if (at >= 0 && at < headers.length) {
+      var el2 = headers[at];
+      if (el2.getAttribute("aria-expanded") !== "false") {
+        (el2 as HTMLElement).click();
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Re-collapse exactly the sections we auto-expanded, after returning to Group. */
@@ -140,14 +236,7 @@
     var names = Object.keys(expandedByUs);
     for (var i = 0; i < names.length; i++) {
       delete expandedByUs[names[i]];
-      var want = COLLAPSE_PREFIX + names[i];
-      var headers = document.querySelectorAll(GROUP_HEADER);
-      for (var j = 0; j < headers.length; j++) {
-        if ((headers[j].getAttribute("title") || "") === want) {
-          (headers[j] as HTMLElement).click();
-          break;
-        }
-      }
+      collapseHeader(COLLAPSE_PREFIX + names[i], names[i]);
     }
   }
 
@@ -694,13 +783,23 @@
    *
    * Timeline mode must present ONE global date timeline even though the host
    * renders sessions grouped by the user's own groups, so the same date label
-   * would otherwise repeat once per host group. Because every row is a flat
-   * flex child of `.sessionsList_`, we sort them with the CSS `order`
-   * property: a purely visual reorder that leaves the DOM tree (and thus
-   * React's insertBefore/removeChild bookkeeping) exactly where it was — this
-   * is the safe alternative to physically moving rows, which crashed the
+   * would otherwise repeat once per host group. Rows are sorted with the CSS
+   * `order` property: a purely visual reorder that leaves the DOM tree (and
+   * thus React's insertBefore/removeChild bookkeeping) exactly where it was —
+   * this is the safe alternative to physically moving rows, which crashed the
    * panel. Equal order values fall back to DOM order, preserving each
    * session's sequence within a bucket.
+   *
+   * `order` only sorts rows that share a parent, so the host's own group
+   * wrapper must be taken out of the layout first: newer builds wrap each
+   * user group (`div.groupSection_`) and the ungrouped/archived rows
+   * (`div[data-folder]`), where the old build wrapped nothing (React
+   * fragments) and every row was a direct child of the list. `display:contents`
+   * on the wrapper removes its box while keeping its children — and the
+   * wrapper itself — where they are, so the rows become flex items of the
+   * list, which is what the global date merge sorts. Nothing is inserted,
+   * removed or moved, so the React rule at the top of this file still holds.
+   * The wrappers are restored to `display:""` when leaving Timeline.
    *
    * Within a bucket rows are ordered strictly newest-first (bucket index ×
    * 100000 + age in minutes, inverted). A shared per-bucket `order` would let
@@ -716,7 +815,39 @@
    */
   var BUCKET_STRIDE = 100000;
 
+  /**
+   * Flatten the host's group wrappers (Timeline) or give them their box back
+   * (Group). Wrappers found under the list but NOT annotated last time are
+   * swept too, so a build that one day drops the class prefix cannot leave an
+   * already-flattened element behind with no way to restore it.
+   */
+  var flattened: HTMLElement[] = [];
+
+  function flattenSections(): void {
+    var wrappers: HTMLElement[] = [];
+    var found = document.querySelectorAll(GROUP_SECTION);
+    for (var i = 0; i < found.length; i++) {
+      wrappers.push(found[i] as HTMLElement);
+    }
+    var folders = document.querySelectorAll(FOLDER);
+    for (var j = 0; j < folders.length; j++) {
+      wrappers.push(folders[j] as HTMLElement);
+    }
+    for (var f = 0; f < flattened.length; f++) {
+      if (wrappers.indexOf(flattened[f]) === -1) wrappers.push(flattened[f]);
+    }
+    flattened = mode === "timeline" ? wrappers : [];
+    for (var w = 0; w < wrappers.length; w++) {
+      if (mode === "timeline") wrappers[w].style.display = "contents";
+      else wrappers[w].style.display = "";
+    }
+  }
+
   function annotateRows(): void {
+    // Before the rows are read: a group wrapper that still owns a box would
+    // stop the rows it holds from joining the one global order below.
+    flattenSections();
+
     var all = document.querySelectorAll(SESSION_ITEM);
     var rows: { el: HTMLElement; bucket: string; age: number }[] = [];
 

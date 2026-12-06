@@ -37,7 +37,7 @@
 
 分组依据是日历日比较（而不是按 24 小时切分），因此在 09:00 显示为“10h”的会话会被正确地归入“昨天”。在同一分组内，会话严格按最新优先排序。Timeline 模式下会隐藏面板自带的分组标题，用户之前折叠过的任何区块都会自动展开，以免其中的会话丢失；切回 Group 模式时会重新折叠这些区块。
 
-布局变更仅通过属性、CSS `order` 和伪元素完成——不会插入、删除或实际移动任何会话行，从而保持面板的 React 协调过程完好。
+布局变更仅通过属性、CSS `order`、CSS `display:contents` 和伪元素完成——不会插入、删除或实际移动任何会话行，从而保持面板的 React 协调过程完好。较新的 Claude Code 构建会把每个会话分组包进自己的元素中（旧构建只重复分组标题），而 CSS `order` 只在同一个父元素内排序；因此 Timeline 模式下这个包裹元素会被移出布局（`display:contents`），让所有会话进入同一个全局日期顺序，切回 Group 时再恢复它的盒子。
 
 ### 固定在底部的 Account & usage 栏
 
@@ -186,12 +186,12 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - 官方扩展 id `anthropic.claude-code`（通过 `vscode.extensions.getExtension` 解析）及其扩展路径中的 `webview/index.js`。
 - webview bundle 在每个页面上暴露 `window.IS_SESSION_LIST_ONLY`——会话列表页面上为 `true`，其他页面为 false。载荷会在它运行的每个页面上打上所承载面板的标记，唯一基于该标记的规则（拆分底色的重映射）只匹配会话列表页面；其他任何页面（包括聊天面板）都不受影响。
 - 会话面板的 webview view type `claudeVSCodePanel`，打开的会话标签页上限据此识别会话标签页。标签页 API 会以主进程的 `mainThreadWebview-` 句柄前缀报告它，两种写法都接受。如果该类型发生变化，监视器就看不到会话标签页，上限随之不再生效——不会影响其他任何东西。**UI Tweaks: Check Compatibility** 会打印实际看到的 view type，因此这种变化会自己暴露，而不是静默失效。
-- 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`、`sectionHeader_`、`sectionLabel_`、`sectionToggle_`、`sectionChevron_`、`accountUsageBody_`。
+- 宿主的 CSS 模块类名**前缀**（哈希后缀每次构建都会变化）：`sessionItem_`、`sessionName_`、`sessionTime_`、`headerRow_`、`sessionsBody_`、`searchRow_`、`searchRowActions_`、`searchRowTail_`、`searchToggleButton_`、`searchInput_`、`statusFilterMenuButton_`、`groupHeader_`、`groupSection_`、`sectionHeader_`、`sectionLabel_`、`sectionToggle_`、`sectionChevron_`、`accountUsageBody_`，以及包住未分组和已归档会话行的 `[data-folder]` 盒子。
 - 面板区块标签 `Account & usage` 和 `Session manager`，按可见文本匹配：它们决定固定在底部的 Account & usage 栏的位置，并用于隐藏 Session manager 标题。文案变化时，面板保持原始布局。
 - 宿主用于真实状态灯的 `[data-status-dot]` 标记。
 - 宿主为尚无会话的对话使用的占位标签页标题 `Claude Code`，New session 靠它识别值得复用的空白标签页。文案变化时，新标签页保持打开。
 - 宿主的 panel factory：`async createPanel(` 这个方法（类方法名，压缩不会改名）、它的前两个参数（session id、首条 prompt，通过 `arguments` 读取），以及 `panelComms` 注册表和每个面板的 `title`/`reveal()`。当锚点缺失或出现多次时，宿主补丁会被跳过，New session 保持官方原样。
-- 标记为 `title="Expand …"` / `title="Collapse …"` 的分组标题，在 Timeline 模式下会以程序方式点击它们来展开折叠的区块。
+- 会报告自身折叠状态的分组标题：经典外观下是 `title="Expand …"` / `title="Collapse …"`，较新外观下是 `aria-expanded`。Timeline 模式下会以程序方式点击它们来展开折叠的区块；两者都不报告的标题保持不动。
 - 宿主使用的相对时间标签（`Now`、`5m`、`2h`、`3d`、`2mo`、`1y`），用于日期分桶。
 - 宿主自带的筛选、仅活跃、搜索和新建分组按钮；工具栏只是镜像点击，而不是替换它们。
 
