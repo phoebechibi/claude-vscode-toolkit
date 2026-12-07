@@ -1,3 +1,19 @@
+## [0.13.19] - 2026-12-07
+
+### Fixed
+
+- **"Edit & rewind this turn" is back in the prompt menu.** The entry was
+  injected by matching the official menu's English label, *Fork conversation
+  from here*; Claude Code 2.1.337 renamed that entry to *Fork session from
+  here*, so the match found nothing and every prompt menu silently lost the
+  entry. It is now placed by the menu's own markup — an open `popupOption_`
+  menu inside a transcript row — and the official label is read only to prefer
+  the fork entry, so the next rename keeps the entry instead of dropping it.
+  The tests ship with the renamed label and cover the old wording, a further
+  rename, and the full three-entry menu.
+
+  Patch generation is `gen81`.
+
 ## [0.13.18] - 2026-12-03
 
 ### Fixed

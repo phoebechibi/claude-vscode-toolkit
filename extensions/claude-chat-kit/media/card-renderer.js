@@ -2838,7 +2838,7 @@
   }
 
   // ---- edit & rewind this turn -------------------------------------------
-  // The official "Fork conversation from here" branches into a new session.
+  // The official fork entry branches into a new session.
   // This one stays put: the transcript of THIS session is cut back to the
   // reply before the prompt, the CLI is stopped so the view's relaunch resumes
   // from the shortened file, and the prompt is handed back as a draft. Files
@@ -2846,7 +2846,12 @@
   var REWIND_KEY = "ccf.rewindDraft";
   var REWIND_LABEL = "Edit & rewind this turn";
   var REWIND = { toast: null, timer: 0, busy: false };
-  var FORK_LABEL = "Fork conversation from here";
+  // The entry is anchored on the menu's own markup, not on the official
+  // label: 2.1.337 renamed "Fork conversation from here" to "Fork session
+  // from here", and the old exact-string match then found nothing — the entry
+  // disappeared from every prompt menu. Labels are read only to prefer the
+  // fork option; the first option is the fallback if the wording changes
+  // again.
 
   function toast(text) {
     if (!document || !document.body) return;
@@ -3178,33 +3183,22 @@
 
   // The official menu is the natural home for this: same place as Fork, same
   // styling, and nothing is added to the transcript when it is closed.
-  function syncRewindMenu() {
-    if (window.__ccfRewind === false) return;
-    var labels;
-    try {
-      labels = document.querySelectorAll('[class*="optionText_"]');
-    } catch (e) {
-      return;
-    }
-    var fork = null;
-    for (var i = 0; i < labels.length; i++) {
-      var t = String(labels[i].textContent || "").replace(/\s+/g, " ").trim();
-      if (t === FORK_LABEL) {
-        fork = labels[i];
-        break;
-      }
-    }
-    if (!fork) return;
-    var option = fork.parentElement;
-    var popup = option && option.parentElement;
-    if (!popup || popup.getAttribute("data-ccf-rewind") === "1") return;
+  //
+  // The entry is found by the menu's own markup — an open popup holding
+  // `popupOption_`/`optionText_` buttons inside a prompt row — not by the fork
+  // label's English text. 2.1.337 renamed "Fork conversation from here" to
+  // "Fork session from here", and the exact-label match then found nothing,
+  // which silently removed the entry from every menu. The label is still read
+  // to prefer the fork option when the official build reorders its entries,
+  // but a menu whose wording changes again keeps the entry regardless: the
+  // first option is the fallback.
+  function injectRewindOption(popup, option, row) {
     if (typeof option.cloneNode !== "function") return;
-    var row = popup.closest ? popup.closest("[data-transcript-message]") : null;
-    if (!row) return;
     var item = option.cloneNode(true);
     var label = item.querySelector ? item.querySelector('[class*="optionText_"]') : null;
     if (!label) return;
     label.textContent = REWIND_LABEL;
+    item.setAttribute("data-ccf-rewind-item", "1");
     item.addEventListener("click", function (ev) {
       if (ev) {
         if (ev.preventDefault) ev.preventDefault();
@@ -3214,6 +3208,58 @@
     });
     popup.setAttribute("data-ccf-rewind", "1");
     popup.insertBefore(item, option);
+  }
+
+  function syncRewindMenu() {
+    if (window.__ccfRewind === false) return;
+    var options;
+    try {
+      options = document.querySelectorAll('[class*="popupOption_"]');
+    } catch (e) {
+      return;
+    }
+    var popups = [];
+    var rows = [];
+    var i;
+    for (i = 0; i < options.length; i++) {
+      var popup = options[i].parentElement;
+      if (!popup) continue;
+      // The entry is a clone of an official option, so it carries
+      // `popupOption_` too: look for it, not just for the popup's flag. React
+      // can rebuild the children while the popup element itself persists, and
+      // a flag-only guard would then block the entry for the rest of the open.
+      var injected = null;
+      try {
+        injected = popup.querySelector ? popup.querySelector('[data-ccf-rewind-item]') : null;
+      } catch (e2) {
+        injected = null;
+      }
+      if (injected || popup.getAttribute("data-ccf-rewind") === "1") continue;
+      // Only a prompt's message menu: the composer's popups use another
+      // module and have no transcript row above them.
+      var row = popup.closest ? popup.closest("[data-transcript-message]") : null;
+      if (!row || popups.indexOf(popup) >= 0) continue;
+      popups.push(popup);
+      rows.push(row);
+    }
+    for (i = 0; i < popups.length; i++) {
+      var kids = popups[i].children || [];
+      var first = null;
+      var fork = null;
+      for (var k = 0; k < kids.length; k++) {
+        var child = kids[k];
+        if (!child || String(child.className || "").indexOf("popupOption_") < 0) continue;
+        if (!first) first = child;
+        var text = String(child.textContent || "").replace(/\s+/g, " ").trim();
+        if (/\bFork\b/.test(text)) {
+          fork = child;
+          break;
+        }
+      }
+      var option = fork || first;
+      if (!option) continue;
+      injectRewindOption(popups[i], option, rows[i]);
+    }
   }
 
   // ---- prompt bubble ------------------------------------------------------

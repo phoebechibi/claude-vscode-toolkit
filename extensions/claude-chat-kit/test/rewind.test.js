@@ -151,11 +151,25 @@ function transcript(opts) {
   user.setAttribute('data-transcript-message', '1');
   const actions = new Elem('div', 'container_abc');
   const popup = new Elem('div', 'popup_abc');
+  // The official build renamed the entry in 2.1.337; the fixture follows the
+  // bundle it ships against. `forkLabel: null` covers a menu with no fork
+  // option at all, and other strings cover wording that changes again.
   const fork = new Elem('button', 'popupOption_abc');
-  const forkText = new Elem('span', 'optionText_abc');
-  forkText.textContent = 'Fork conversation from here';
-  fork.appendChild(forkText);
-  popup.appendChild(fork);
+  if (o.forkLabel !== null) {
+    const forkText = new Elem('span', 'optionText_abc');
+    forkText.textContent = o.forkLabel || 'Fork session from here';
+    fork.appendChild(forkText);
+    popup.appendChild(fork);
+  }
+  if (o.extraOptions) {
+    for (const label of o.extraOptions) {
+      const extra = new Elem('button', 'popupOption_abc');
+      const extraText = new Elem('span', 'optionText_abc');
+      extraText.textContent = label;
+      extra.appendChild(extraText);
+      popup.appendChild(extra);
+    }
+  }
   actions.appendChild(popup);
   user.appendChild(actions);
   const prompt = new Elem('div', 'userMessage_abc');
@@ -237,11 +251,11 @@ function transcript(opts) {
     store.set('ccf.rewindDraft', JSON.stringify(o.draft));
   }
   vm.runInContext(code, sandbox);
-  return { body, box, user, popup, forkText, composer, store, calls, document, window };
+  return { body, box, user, popup, composer, store, calls, document, window };
 }
 
 const ours = (ctx) => ctx.popup.children.find((c) => String(c.textContent).indexOf('Edit & rewind') === 0);
-const labelOf = (node) => (node ? node.children[0].textContent : '');
+const labelOf = (node) => (node && node.children[0] ? node.children[0].textContent : '');
 
 (async () => {
   // ---- the menu gains one entry -------------------------------------------
@@ -251,6 +265,43 @@ const labelOf = (node) => (node ? node.children[0].textContent : '');
     ctx.popup.children.map(labelOf).join(' | '));
   check('the injected entry keeps the official look',
     ours(ctx).className === 'popupOption_abc', ours(ctx).className);
+  check('the entry is the first option, above the official fork',
+    labelOf(ctx.popup.children[0]) === 'Edit & rewind this turn', labelOf(ctx.popup.children[0]));
+  check('the official entry keeps the label the current bundle ships',
+    labelOf(ctx.popup.children[1]) === 'Fork session from here', labelOf(ctx.popup.children[1]));
+
+  // The old label (worth keeping: a build may still ship it) must also work.
+  ctx = transcript({ forkLabel: 'Fork conversation from here' });
+  check('the old official label still finds its menu',
+    ctx.popup.children.length === 2 && labelOf(ours(ctx)) === 'Edit & rewind this turn',
+    ctx.popup.children.map(labelOf).join(' | '));
+
+  // A wording change must not remove the entry again: a menu whose fork
+  // option is no longer spelled with "Fork" still gets it, above the first
+  // official option.
+  ctx = transcript({ forkLabel: 'Branch this conversation' });
+  check('a renamed official option still gets the entry above it',
+    ctx.popup.children.length === 2 && labelOf(ctx.popup.children[0]) === 'Edit & rewind this turn' &&
+      labelOf(ctx.popup.children[1]) === 'Branch this conversation',
+    ctx.popup.children.map(labelOf).join(' | '));
+
+  // The real 2.1.337 menu has three entries; ours goes above the fork one (the
+  // first), and the other official entries stay below.
+  ctx = transcript({ extraOptions: ['Rewind code to here', 'Fork session and rewind code'] });
+  check('the full official menu gains one entry, above its fork',
+    ctx.popup.children.length === 4 &&
+      labelOf(ctx.popup.children[0]) === 'Edit & rewind this turn' &&
+      labelOf(ctx.popup.children[1]) === 'Fork session from here',
+    ctx.popup.children.map(labelOf).join(' | '));
+
+  // A menu with no fork entry at all (only the official rewind options) still
+  // gets the entry, above the first option.
+  ctx = transcript({ forkLabel: null, extraOptions: ['Rewind code to here'] });
+  check('a menu with no fork entry still gets the entry',
+    ctx.popup.children.length === 2 &&
+      labelOf(ctx.popup.children[0]) === 'Edit & rewind this turn' &&
+      labelOf(ctx.popup.children[1]) === 'Rewind code to here',
+    ctx.popup.children.map(labelOf).join(' | '));
 
   // ---- clicking asks before it does anything ------------------------------
   const dialogOf = (c) => c.body.children.find((n) => n.getAttribute('data-ccf-confirm') === '1');

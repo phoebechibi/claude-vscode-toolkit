@@ -130,8 +130,7 @@ live for a moment after the pointer leaves so it can actually be clicked. Copy t
 text only — the official *Show more* control and attachment chips are not part
 of it — and confirms on the button itself. Expand lifts the cap so the whole
 prompt is readable; a prompt that already fits keeps the slot empty. The `↰`
-menu keeps its *Fork conversation from here* / rewind entries and opens below
-the footer.
+menu keeps its fork / rewind entries and opens below the footer.
 
 Those actions used to live in a 20px circle pinned to the bubble's top-right
 corner. The circle hung outside the bubble's box, and the rule that skips
@@ -142,10 +141,14 @@ rule now, so the circle — and the menu it opens — is whole again.
 ### Edit & rewind this turn
 
 Hover or focus a prompt, open its `↰` message actions under the bubble and
-choose **Edit & rewind this turn** (above the official *Fork conversation from
-here*). It asks once, then cuts the session transcript back to the reply
-before that prompt, stops and relaunches the CLI from the shortened file,
-reloads the view, and puts the prompt back in the composer as a draft.
+choose **Edit & rewind this turn** (above the official fork entry). It asks
+once, then cuts the session transcript back to the reply before that prompt,
+stops and relaunches the CLI from the shortened file, reloads the view, and
+puts the prompt back in the composer as a draft.
+
+The entry is placed by the menu's own structure, not by the official wording,
+so a rename on Anthropic's side (2.1.337 renamed *Fork conversation from here*
+to *Fork session from here*) does not remove it again.
 
 The removed turns are saved beside the transcript
 (`<session>.jsonl.rewound-<timestamp>`) first; appending that file back restores

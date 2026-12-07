@@ -195,6 +195,11 @@ check('the thinking patch round-trips to the stripped baseline',
   JSON.stringify(X.unpatchSurgical(out).length - stripped.trimEnd().length));
 check('re-patched bundle embeds the current renderer',
   out.includes('data-ccf-rail') && out.includes('ccf-rail-pulse') && out.includes('scaleX('));
+// The rewind entry is anchored on structure; a future rename of the official
+// option must not take it out of the patched bundle again.
+check('re-patched bundle places the rewind entry by structure',
+  out.includes('injectRewindOption') && out.includes('popupOption_') &&
+  !out.includes('var FORK_LABEL'), String(out.includes('var FORK_LABEL')));
 check('the rail is embedded exactly once',
   X.countOccurrences(out, 'function railStyles') === 1 && X.countOccurrences(out, 'data-ccf-tip') >= 2,
   String(X.countOccurrences(out, 'function railStyles')));
