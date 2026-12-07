@@ -54,15 +54,26 @@ export interface ActiveSessionResolution {
   /**
    * True when the focused tab IS a Claude webview, but its title could not be
    * matched to a persisted session yet (a brand-new conversation whose tab
-   * state has not been written). This is the ONLY state where falling through
-   * to the busy/most-recent live session is correct: the user is positively
-   * looking at Claude, just at one the memento does not know yet.
+   * state has not been written, or a tab Claude is renaming before the memento
+   * catches up).
+   *
+   * The caller must NOT fall through to an arbitrary live session here: that
+   * showed the previous conversation (or a busier one) on a blank tab. A
+   * rename is recognisable because the tab's new title equals that session's
+   * generated `ai-title`; anything else is a new conversation and belongs on
+   * the empty state.
    *
    * The third state — no active tab at all (focus transitioning between
    * windows) — must NOT be treated as this: doing so made the panel jump to
    * live[0] for one tick when a window was closing, which flashed the view.
    */
   activeClaudeUnknown: boolean;
+  /**
+   * The focused Claude tab's label, when one is focused. Lets the caller
+   * recognise a tab Claude is mid-rename (its label equals the conversation's
+   * generated title) without re-reading `vscode.window.tabGroups`.
+   */
+  activeTabTitle?: string | null;
   /**
    * True when `sessionId` came from the official sidebar memento fallback, not
    * from the focused Claude tab. This is a WEAK signal: while a window opens or
@@ -303,6 +314,7 @@ export class TabTracker {
         knownTabs,
         activeTabIsOther: false,
         activeClaudeUnknown: true,
+        activeTabTitle: title,
         fromSidebar: false,
         activeIsClaude: true,
         fromTabState: false,

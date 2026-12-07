@@ -40,6 +40,24 @@ workspace while they work, but they have no tab behind them and are never what
 the user is looking at. An interactive terminal `claude` (`entrypoint: "cli"`)
 is still a real conversation and stays followable.
 
+## A blank tab is an empty panel
+
+A focused Claude tab whose session cannot be identified is treated as a
+**blank conversation**, and the panel clears. It does not fall through to the
+busy or most-recent live session — doing so showed the previous conversation
+on every freshly opened "New session" tab. The snapshot carries
+`emptyConfirmed` in that state, so the webview clears on the first refresh
+instead of holding the previous frame for a second tick (the one-tick hold
+remains for transient focus gaps, such as a window opening or closing).
+
+The single exception is a **rename in flight**: Claude updates a tab's label
+from the conversation's generated title before persisting the tab → session
+binding, so for a moment the label names a real session that nothing else
+identifies. When the label equals exactly one live session's transcript
+`ai-title` (and is not the default "Claude Code"), that session is shown
+instead of an empty panel. A tab titled "Claude Code" is never matched this
+way, since that title is every fresh tab's default.
+
 ## The session name in the header
 
 The header shows, in order: the CLI's generated title from the transcript's

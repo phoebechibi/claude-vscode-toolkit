@@ -584,6 +584,15 @@ export interface PanelSnapshot {
   warnings: string[];
   /** How the session was located, e.g. `active tab "foo"`. */
   reason: string;
+  /**
+   * True when this empty snapshot is a deliberate answer, not a transient
+   * resolution gap: the focused tab IS a Claude webview with no session behind
+   * it (a blank "New session" tab), so the panel must clear at once. Without
+   * this the webview holds the previous frame for one more poll — up to five
+   * idle seconds — which read as "switching to a blank tab keeps the old
+   * conversation".
+   */
+  emptyConfirmed?: boolean;
   /** Wall-clock ms when this snapshot was built. */
   builtAt: number;
 }

@@ -4859,26 +4859,47 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         }
       }
 
-      // A focused Claude tab with no persisted identity is a brand-new
-      // conversation. Usually it has no transcript/live record yet, so this
-      // pick is empty and the panel renders the no-session state — correct for
-      // a blank "New session" tab. If a live session does exist, follow it.
-      // A stale persisted tab id is handled the same way: the tab it names is
-      // gone, so follow what is actually running rather than showing nothing.
-      // Headless runs are excluded from the pick: a `claude -p` job in this
-      // workspace is not a conversation the user can switch to.
+      // A focused Claude tab with no persisted identity is either a brand-new
+      // conversation or a tab Claude is still renaming. It must NOT fall back
+      // to an arbitrary live session: that is what showed the previous
+      // conversation on a blank "New session" tab. An empty panel is the
+      // correct answer for a new conversation. A stale persisted tab id is
+      // treated the same way — its tab is gone, so an empty panel beats
+      // guessing at what is running.
+      //
+      // The one identifiable case is a rename in flight: the tab's label is
+      // the session's generated title (or its truncated form — VS Code shows
+      // long labels with a trailing "…"), so the panel can name that session
+      // rather than sit empty while the memento catches up.
       if (!sessionId && (res.activeClaudeUnknown || staleDirectTab)) {
-        const pick = busy ?? live.find((s) => !s.headless) ?? live[0];
-        if (pick) {
-          sessionId = pick.sessionId;
-          title = pick.name && pick.nameSource !== "derived" ? pick.name : "";
-          status = busy ? "busy" : "idle";
-          source = "process";
-          if (!busy && live.length) {
-            warnings.push(
-              "No active Claude tab; showing the most recent session for this workspace.",
-            );
-          }
+        // "Claude Code" is every fresh tab's title and therefore never a
+        // rename; only a real, distinct label can identify a session.
+        const label = res.activeTabTitle ?? "";
+        const truncated = label.endsWith("…") || label.endsWith("...");
+        const prefix = truncated ? label.replace(/(…|\.\.\.)$/, "") : label;
+        const byLabel =
+          !!label && label !== "Claude Code"
+            ? live.filter((s) => {
+                if (s.headless) {
+                  return false;
+                }
+                const own = transcriptTitle(s.sessionId, s.cwd);
+                if (!own) {
+                  return false;
+                }
+                return truncated
+                  ? own.startsWith(prefix)
+                  : own === label;
+              })
+            : [];
+        // More than one candidate means the truncated label cannot identify
+        // the session; an empty panel is better than the wrong conversation.
+        const renamedNow = byLabel.length === 1 ? byLabel[0] : undefined;
+        if (renamedNow) {
+          sessionId = renamedNow.sessionId;
+          title = transcriptTitle(renamedNow.sessionId, renamedNow.cwd) ?? label;
+          source = "tab";
+          this.lastReason = `active Claude tab "${title}" (rename in flight)`;
         }
       }
     }
@@ -4946,6 +4967,12 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
         // warnings (ambiguity, a dropped pin) still travel.
         warnings,
         reason: this.lastReason,
+        // A focused Claude tab with no session behind it is a settled empty
+        // answer — a blank "New session" tab. The webview may clear at once
+        // instead of holding the previous conversation for another tick. An
+        // empty snapshot with no Claude tab focused is a transient gap (window
+        // opening/closing, focus moving), and keeps the two-tick rule.
+        emptyConfirmed: activeIsClaude || staleDirectTab,
         builtAt: Date.now(),
       };
     }

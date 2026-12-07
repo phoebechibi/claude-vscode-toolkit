@@ -152,8 +152,13 @@
         lastPayload && lastPayload.session && lastPayload.session.sessionId
       );
       if (!hasSession && hadSession) {
+        // A confirmed empty — the focused tab is a blank Claude session — is
+        // what the user just switched to, so clear immediately. An unconfirmed
+        // empty is a focus transition (a window opening or closing), which can
+        // resolve nothing for one tick and then recover; holding the frame
+        // through it is what stopped the flicker.
         emptyStreak++;
-        if (emptyStreak < 2) {
+        if (!p.emptyConfirmed && emptyStreak < 2) {
           return; // hold the previous frame for one tick
         }
       } else {
@@ -1027,11 +1032,17 @@
     // tooltips on the field they qualify rather than stacked as banners.
 
     if (!hasSession) {
+      // A confirmed empty means the focused tab IS a blank Claude session:
+      // telling the user to "open a Claude tab" would be wrong. The others
+      // are the transient states (no Claude tab focused yet, or a window
+      // transition), where opening one is exactly the fix.
       app.appendChild(
         el(
           "div",
           "empty",
-          "No Claude Code session detected. Open a Claude tab, or use the pick button to choose one.",
+          p && p.emptyConfirmed
+            ? "This is a new conversation. Send a message and its usage appears here."
+            : "No Claude Code session detected. Open a Claude tab, or use the pick button to choose one.",
         ),
       );
       return;

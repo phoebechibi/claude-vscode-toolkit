@@ -4,6 +4,21 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.9] - 2026-12-07
+
+### Fixed
+
+- **Switching to a blank session empties the panel.** A focused "New session"
+  tab has no session id anywhere yet, and the panel's fallback treated that as
+  "tracker blindness" and picked a live session — usually the very conversation
+  you had just left. It now shows the new-conversation state and clears at
+  once: the snapshot carries `emptyConfirmed`, so the webview no longer holds
+  the previous frame for one more poll (up to five idle seconds). The one-tick
+  hold still applies to a genuinely transient gap, such as a window opening or
+  closing. The one exception is a rename in flight — a label that matches a
+  live session's generated title exactly — which is still followed rather than
+  shown empty.
+
 ## [0.38.8] - 2026-12-05
 
 ### Added
