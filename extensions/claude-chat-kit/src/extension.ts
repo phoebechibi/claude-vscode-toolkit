@@ -124,7 +124,7 @@ const THINK_MS_INSERT = (src: string) =>
  *  doctor can tell which generation a window is running. The webview's cache
  *  tag does NOT come from here: it follows the package version below, so a
  *  release cannot forget to refresh it. */
-const PATCH_GEN = "/*cc-changed-files-card-gen82*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen83*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
@@ -912,7 +912,11 @@ const HOST_FN = [
   'for(i=0;i<names.length;i++){var f=path.join(base,names[i],id+".jsonl");try{if(fs.statSync(f).isFile()){file=f;break;}}catch(e){}}',
   "if(!file){out.ready=true;return out;}",
   "var st;try{st=fs.statSync(file);}catch(e){return out;}",
-  "out.ready=true;if(st.size<=5242880)return out;",
+  // A resolvable session is ready even if its size turns out small.
+  "out.ready=true;",
+  // No size gate here either: the same 2.1.332 break that hides the pre-compaction
+  // half from the view (see ccSessionHistory) hides it from the painted window,
+  // so a small session's older turns are searchable here and nowhere else.
   "var needle=q.toLowerCase(),rows=0,atBd=0,pastBd=false,total=0,hits=[],cs,th2,hay;",
   'var B_CB_STR=String.fromCharCode(34)+"compact_boundary"+String.fromCharCode(34),',
   'B_USR_STR=String.fromCharCode(34)+"type"+String.fromCharCode(34)+":"+String.fromCharCode(34)+"user"+String.fromCharCode(34),',
@@ -971,10 +975,15 @@ const HOST_FN = [
   // A resolvable session is a "ready" answer even if the read below fails.
   "out.ready=true;",
   "var st;try{st=fs.statSync(file);}catch(e){return out;}",
-  // Same 5 MB line the official reader draws: below it the whole transcript is
-  // already handed to the view, so there is nothing to recover and nothing to
-  // read. Above it the view only ever gets the post-compaction tail.
-  "if(st.size<=5242880){out.ready=true;return out;}",
+  // Below the official 5 MB line the view used to be handed the whole
+  // transcript, and the size was taken as proof there was nothing to recover.
+  // Claude Code 2.1.332 broke that: the compact_boundary record carries
+  // parentUuid:null, so the view's walk back from the newest message ends at
+  // the boundary and paints only the post-compaction tail — in a 4.6 MB
+  // session, 12 prompts and 500 rows were invisible. Read the pre-boundary
+  // half regardless of size; the splice drops records the view already has
+  // (matched by uuid), so a session that really was complete reaches the page
+  // as an empty answer and the page treats it as "nothing to restore".
   "if(!(page>0))page=1;if(page>40)page=40;",
   "var ckey=file+String.fromCharCode(35)+page;",
   "var cached=ccHistCache[ckey];if(cached&&cached.m===st.mtimeMs&&cached.s===st.size)return cached.r;",

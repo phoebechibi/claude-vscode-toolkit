@@ -155,7 +155,28 @@ fs.writeFileSync(file, lines.join('\n'));
      rec({ type: 'assistant', message: { content: 'only answer' } })].join('\n'));
   const p = await ccSessionHistory(plain);
   check('no boundary, nothing to restore', p.boundary === null && p.ready === true);
-  check('a small transcript is not parsed at all (native view already has it)', p.boundary === null && p.records.length === 0);
+  check('no compaction boundary means no records', p.boundary === null && p.records.length === 0);
+
+  // ---- a small session that WAS compacted still restores -------------------
+  // The size used to stand in for "the view already has it", but 2.1.332's
+  // compact_boundary carries parentUuid:null and the view's walk back ends
+  // there, so a sub-5 MB session can lose its whole pre-compaction half. The
+  // reader must not take size as proof; the splice dedupes by uuid instead.
+  const small = 'ffffffff-0000-1111-2222-333333333333';
+  fs.writeFileSync(path.join(projectDir, small + '.jsonl'), [
+    rec({ type: 'user', uuid: 's-1', origin: { kind: 'human' }, message: { content: 'small first question' } }),
+    rec({ type: 'assistant', uuid: 's-2', message: { content: [{ type: 'text', text: 'small first answer' }] } }),
+    rec({ type: 'system', subtype: 'compact_boundary', uuid: 's-bd', parentUuid: null, message: { content: 'Conversation compacted' } }),
+    rec({ type: 'user', isCompactSummary: true, message: { content: 'summary' } }),
+    rec({ type: 'user', origin: { kind: 'human' }, message: { content: [{ type: 'text', text: 'after compaction' }] } }),
+  ].join('\n'));
+  const sm = await ccSessionHistory(small);
+  check('a small compacted session still returns its lost half',
+    sm.boundary !== null && sm.boundary.count > 0 && sm.records.length > 0,
+    JSON.stringify({ boundary: sm.boundary, records: sm.records.length }));
+  check('it is the pre-boundary prompt that comes back',
+    allText(sm).includes('small first question') && !allText(sm).includes('after compaction'),
+    JSON.stringify(allText(sm).slice(0, 80)));
 
   // ---- several compactions: rows are shared out per segment ----------------
   const multi = 'cccccccc-dddd-eeee-ffff-000000000000';

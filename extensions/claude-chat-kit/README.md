@@ -56,8 +56,10 @@ becoming a second card.
 ### Restored history across compactions
 
 A long session used to reopen with only the turns after its last compaction.
-The webview patch reads the missing turns back from the session's transcript and
-splices them in front of the messages the host returned, so React paints them as
+The webview patch reads the missing turns back from the session's transcript
+whatever the transcript's size — Claude Code 2.1.332 ends its own backward walk
+at the compaction boundary, so a session under 5 MB loses its older half too —
+and splices them in front of the messages the host returned, so React paints them as
 ordinary messages with their own bubbles, timestamps and scroll positions. Turns
 the view already has are matched by uuid and never added twice.
 

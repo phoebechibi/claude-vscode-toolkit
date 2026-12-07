@@ -1,3 +1,23 @@
+## [0.13.21] - 2026-12-08
+
+### Fixed
+
+- **A session under 5 MB gets its pre-compaction half back too.** The reader
+  returned early below the official 5 MB line, on the assumption that the
+  view had already been handed the whole transcript. Claude Code 2.1.332
+  broke that: the `compact_boundary` record carries `parentUuid:null`, so the
+  view's walk back from the newest message stops at the boundary and paints
+  only the post-compaction tail. A 4.6 MB session (12 prompts, 500-odd rows)
+  reopened as the 55 tail rows and one "Compacted" line, with no prompt rows
+  to draw the rail and no bar to load more. The pre-boundary half is now read
+  at any size; the splice still matches by uuid, so a session that really was
+  complete comes back as an empty page and nothing is inserted.
+
+  Whole-transcript search lost the same gate: a small session's older turns
+  are searchable again.
+
+Patch generation is `gen83`.
+
 ## [0.13.20] - 2026-12-08
 
 ### Fixed
