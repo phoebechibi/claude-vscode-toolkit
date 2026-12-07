@@ -219,9 +219,12 @@ function stripBundle(src) {
     out = out.slice(0, from >= 0 && from > at - 8 ? from : at) + out.slice(to);
   }
   out = out.replace(/\/\*cc-think\*\/ccThinkAlt\([A-Za-z_$][\w$]*\)/g, '"Thinking"');
+  // Current form carries this build's own label expression in a comment after
+  // the call; put it back verbatim. Older forms have no comment, so the
+  // original label is rebuilt from the names they used.
   out = out.replace(
-    /\/\*cc-think\*\/ccThinkLabel\(([A-Za-z_$][\w$]*),[A-Za-z_$][\w$]*\)/g,
-    (_m, d) => d + '!==null?`Thought for ${Math.round(' + d + '/1000)}s`' + ':"Thinking"',
+    /\/\*cc-think\*\/ccThinkLabel\(([A-Za-z_$][\w$]*),[A-Za-z_$][\w$]*\)(?:\/\*cc-think-off:([\s\S]*?)\*\/)?/g,
+    (_m, d, official) => official ?? (d + '!==null?`Thought for ${Math.round(' + d + '/1000)}s`' + ':"Thinking"'),
   );
   // Catch-all for a bridge this list does not spell out (the set grows every
   // release, and a marker-less line is invisible to the checks above).
@@ -233,8 +236,8 @@ function stripBundle(src) {
   // The composer call-site wrap (0.11.50+) rewrites one official expression in
   // place; put the original text back whatever the build called its locals.
   out = out.replace(
-    /await \(await ccTplAsk\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\)\?void 0:([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},\{inlinePastes:([A-Za-z_$][\w$]*)\}\)/g,
-    'await $1.send($2,$3,$4,{kind:"human"},{inlinePastes:$5})',
+    /await \(await ccTplAsk\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\)\?void 0:([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},(\{inlinePastes:[A-Za-z_$][\w$]*[^{}]*\})\)/g,
+    'await $1.send($2,$3,$4,{kind:"human"},$5)',
   );
   // ccTplAsk: an appended block at end of file (0.11.50+), separator included.
   for (;;) {

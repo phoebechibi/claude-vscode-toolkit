@@ -277,6 +277,12 @@ const bodyOf = (block) => block.children[1];
   check('the offer is centred, not flush left',
     earlier.style.alignSelf === 'center' && /auto/.test(String(earlier.style.margin)),
     JSON.stringify({ alignSelf: earlier.style.alignSelf, margin: earlier.style.margin }));
+  // The reader opens a long session at the bottom; a bar in flow at the top of
+  // the transcript is thousands of pixels above the viewport. It must stick to
+  // the top of the scroller, or the offer reads as missing.
+  check('the offer sticks to the top of the scroller while the reader is away from it',
+    earlier.style.position === 'sticky' && earlier.style.top,
+    JSON.stringify({ position: earlier.style.position, top: earlier.style.top }));
   earlier.dispatch('click');
   check('clicking it asks for the next page', ctx.window.__ccHistPage === 2, String(ctx.window.__ccHistPage));
   check('and reloads the session transcript', loaded === 1, String(loaded));

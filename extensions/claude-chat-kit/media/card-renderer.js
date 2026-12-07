@@ -1399,6 +1399,14 @@
       transition: "opacity .15s ease, border-color .15s ease",
       color: "var(--app-secondary-foreground,#8b949e)",
       border: "1px dashed var(--app-input-border,rgba(128,128,128,.35))",
+      // It sits at the top of the scroll content, but the reader opens at the
+      // bottom of a long transcript — there the bar was thousands of pixels
+      // above the viewport and read as missing. Sticking it to the top of the
+      // scroller keeps the offer on screen until the transcript reaches it.
+      position: "sticky",
+      top: "6px",
+      zIndex: "4",
+      background: "var(--app-primary-background,var(--vscode-editor-background,#1f1f1f))",
     });
     bar.setAttribute(EARLIER_ATTR, "1");
     bar.__ccfPage = Number(window.__ccHistPage) || 1;
@@ -1581,7 +1589,6 @@
     box.insertBefore(earlierBar(), box.firstChild);
     return true;
   }
-
   function mountHistory() {
     var res = HIST.data;
     if (!res || !res.records || !res.records.length) return false;

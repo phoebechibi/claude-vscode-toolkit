@@ -1,3 +1,39 @@
+## [0.13.20] - 2026-12-08
+
+### Fixed
+
+- **"Load earlier conversation" shows up again.** The bar was inserted as the
+  first child of the transcript, so it sat above every message: opening a long
+  session lands at the bottom, thousands of pixels below it, and the offer read
+  as missing even when the splice had succeeded. The bar now sticks to the top
+  of the scroller (`position:sticky`) and stays on screen until the transcript
+  reaches it. The rail's dashed "more above" tick follows the same flag, so the
+  two offers agree.
+
+- **The thinking header keeps its duration on resumed sessions.**
+  Claude Code 2.1.337 rewrote the label as a nested ternary
+  (`w()?`Thought for …`:`…``), so the anchor no longer matched, the patch
+  silently skipped and every restored thought read a bare "Thinking". The
+  anchor now captures whatever duration expression the build writes and keeps
+  it as a comment beside the call, so a strip restores that build's exact
+  bytes.
+
+- **The template-tab handoff recognises the composer's send call again.**
+  2.1.337 added fields after `inlinePastes` (`canEdit`, `fromCompactButton`,
+  `atPress`) and renamed the first argument; the anchor required the exact old
+  tail and matched nothing. The options object is now captured whole and passed
+  through untouched.
+
+- **The session transcript is read with the callback 2.1.337 added.**
+  `getSession` gained a third argument (the saved-so-far callback used to draw
+  rows before the read finishes). The wrapper forwarded only two, so the early
+  draw callback was dropped; it is passed through now.
+
+The two stale test fixtures that assumed the deleted `open_file_diffs`
+protocol now require it only where the pristine bundle still carries it.
+
+Patch generation is `gen82`.
+
 ## [0.13.19] - 2026-12-07
 
 ### Fixed

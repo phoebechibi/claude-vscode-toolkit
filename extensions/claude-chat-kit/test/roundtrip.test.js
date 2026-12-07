@@ -116,10 +116,8 @@ function patch(src) {
   out = out.replace(/(?:async\s+)?requestInit\(\)\{/, (m) => m + X.D_INSERT);
   const eHit = X.findSessionComponent(out);
   if (eHit) out = out.slice(0, eHit.end) + X.SESSION_CAPTURE_BODY(eHit.caps[0]) + out.slice(eHit.end);
-  out = out.replace(X.ANCHOR_THINK, (m, block, dur) => {
-    const tail = '!==null?`Thought for ${Math.round(' + dur + '/1000)}s`:"Thinking"';
-    return m.endsWith(dur + tail) ? m.slice(0, m.length - (dur + tail).length) + X.THINK_REPLACE(dur, block) : m;
-  });
+  out = out.replace(X.ANCHOR_THINK, (m, block, dur, official) =>
+    m.slice(0, m.length - official.length) + X.THINK_REPLACE(dur, block, official));
   let tail = '';
   if (!out.includes(X.CARD_OPEN)) tail += '\n;' + renderer;
   if (!out.includes(X.PATCH_GEN)) tail += '\n;' + X.PATCH_GEN;
@@ -261,8 +259,10 @@ check('and the next activation sees it as current',
 const callLine = 'await $.send(K1,B,k1,{kind:"human"},{inlinePastes:Y1}),N1()';
 const callHit = X.ANCHOR_TPL_CALL_SHAPE.exec(callLine);
 check('the tpl-call anchor matches its shape',
-  !!callHit && callHit.slice(1).join(',') === '$,K1,B,k1,Y1', callHit && callHit[0]);
-const callWrapped = callHit ? X.tplCallReplace(callHit[1], callHit[2], callHit[3], callHit[4], callHit[5]) : '';
+  !!callHit && callHit.slice(1).join(',') === '$,K1,B,k1,{inlinePastes:Y1},Y1', callHit && callHit[0]);
+const callWrapped = callHit
+  ? X.tplCallReplace(callHit[1], callHit[2], callHit[3], callHit[4], callHit[5], callHit[6])
+  : '';
 check('the wrapped call parses inside the handler', (() => {
   try {
     new Function('$', 'K1', 'B', 'k1', 'Y1', 'N1', 'ccTplAsk',
@@ -272,8 +272,8 @@ check('the wrapped call parses inside the handler', (() => {
 })());
 check('stripping the wrap restores the official call', (() => {
   const restored = ('x;(async()=>{' + callWrapped + '})')
-    .replace(/await \(await ccTplAsk\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\)\?void 0:([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},\{inlinePastes:([A-Za-z_$][\w$]*)\}\)/g,
-      'await $1.send($2,$3,$4,{kind:"human"},{inlinePastes:$5})');
+    .replace(/await \(await ccTplAsk\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\)\?void 0:([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},(\{inlinePastes:[A-Za-z_$][\w$]*[^{}]*\})\)/g,
+      'await $1.send($2,$3,$4,{kind:"human"},$5)');
   return restored === 'x;(async()=>{await $.send(K1,B,k1,{kind:"human"},{inlinePastes:Y1})})';
 })());
 check('the ccTplAsk helper parses and is marker-delimited', (() => {

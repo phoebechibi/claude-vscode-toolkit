@@ -92,14 +92,22 @@ const THINK_FN =
   'return "Thought for "+(ms<1000?ms+"ms":Math.round(d/1000)+"s");}' +
   '}catch(e){}return "Thinking";}';
 // Anchored on the label's own copy plus the component's prop names, never on
-// the minified locals: `Q` and `X8` are renamed every few releases.
+// the minified locals: `Q` and `X8` are renamed every few releases. The
+// official duration expression is captured whole — 2.1.337 wraps it in an
+// extra `w()?…:…` branch — and carried in a comment next to the call, so the
+// strip restores this build's exact bytes without knowing its wording. The
+// comment is never evaluated: a webview's CSP forbids eval, and there is
+// nothing to evaluate — the expression is only for the strip.
 const ANCHOR_THINK =
-  /\{thinkingBlock:([A-Za-z_$][\w$]*),[^{}]{0,300}?durationMillis:([A-Za-z_$][\w$]*)[^{}]{0,200}?\}\)\{[\s\S]{0,600}?\2!==null\?`Thought for \$\{Math\.round\(\2\/1000\)\}s`:"Thinking"/;
+  /\{thinkingBlock:([A-Za-z_$][\w$]*),[^{}]{0,300}?durationMillis:([A-Za-z_$][\w$]*)[^{}]{0,200}?\}\)\{[\s\S]{0,700}?(\2!==null\?[\s\S]{0,400}?:"Thinking")/;
 const THINK_FALLBACK = ':"Thinking"';
 const THINK_EXPR = (dur: string) =>
   dur + "!==null?`Thought for ${Math.round(" + dur + "/1000)}s`" + THINK_FALLBACK;
-const THINK_REPLACE = (dur: string, block: string) =>
-  MARKER_THINK + "ccThinkLabel(" + dur + "," + block + ")";
+const THINK_OFF_OPEN = "/*cc-think-off:";
+const THINK_OFF_CLOSE = "*/";
+const THINK_REPLACE = (dur: string, block: string, official: string): string =>
+  MARKER_THINK + "ccThinkLabel(" + dur + "," + block + ")" +
+  THINK_OFF_OPEN + official + THINK_OFF_CLOSE;
 const THINK_TAIL =
   "\n;" + MARKER_THINK_FN + "\n;" + THINK_FN + "\n;" + MARKER_THINK_FN_END;
 // The host forwards a normalised copy of each transcript record to the view,
@@ -116,7 +124,7 @@ const THINK_MS_INSERT = (src: string) =>
  *  doctor can tell which generation a window is running. The webview's cache
  *  tag does NOT come from here: it follows the package version below, so a
  *  release cannot forget to refresh it. */
-const PATCH_GEN = "/*cc-changed-files-card-gen81*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen82*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
@@ -306,7 +314,7 @@ const SESSION_SNIPPET =
   'info.state=window.__ccHistState;info.extra=window.__ccRowExtra;info.view=n;' +
   'try{_ccSelf.sendRequest({type:"cc_hist_report",data:info});}catch(e){}' +
   '},2500);}catch(e){}};' +
-  'this.getSession=function(sid,purpose){var p=_ccGs(sid,purpose);' +
+  'this.getSession=function(sid,purpose,saved){var p=_ccGs(sid,purpose,saved);' +
   // Remembered for the bridges above, which may already have run without one
   // (the first poll after a prompt is what names the session).
   'if(sid)window.__ccSessionId=sid;' +
@@ -414,17 +422,21 @@ const MARKER_TPL_FN = "/*cc-tpl-fn*/";
 const MARKER_TPL_FN_END = "/*cc-tpl-fn-end*/";
 // The intercept lives at the one place that cannot be misidentified: the
 // composer submit handler's own send call (`await $.send(text, attachments,
-// ideContextFlag, {kind:"human"}, {inlinePastes}),scroll()`), anchored by the
-// two literal argument objects. Earlier attempts hooked the store's send()
+// ideContextFlag, {kind:"human"}, {inlinePastes, …}),scroll()`), anchored by
+// the two literal argument objects. Earlier attempts hooked the store's send()
 // pipeline by body shape — the only method matching it is the right pipeline,
 // but nothing proved the composer reaches it, and a silent miss looks exactly
 // like a refused handoff. Here the match is the call itself; whatever object
 // owns it, this line is what a typed prompt executes.
+// 2.1.337 renamed the first argument and added fields after `inlinePastes`
+// (`canEdit`, `fromCompactButton`, `atPress`), so the options object is
+// captured whole and passed through untouched; the paste value is kept as its
+// own capture because that is what ccTplAsk inspects.
 const ANCHOR_TPL_CALL_SHAPE =
-  /await ([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},\{inlinePastes:([A-Za-z_$][\w$]*)\}\)/;
-const tplCallReplace = (r: string, t: string, a: string, q: string, p: string): string =>
+  /await ([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},(\{inlinePastes:([A-Za-z_$][\w$]*)[^{}]*\})\)/;
+const tplCallReplace = (r: string, t: string, a: string, q: string, opts: string, p: string): string =>
   "await (await ccTplAsk(" + r + "," + t + "," + a + "," + p + "))?void 0:" +
-  r + ".send(" + t + "," + a + "," + q + ',{kind:"human"},{inlinePastes:' + p + "})";
+  r + ".send(" + t + "," + a + "," + q + ',{kind:"human"},' + opts + ")";
 // The spawned tab's initialPrompt: the official view parks it in a preact
 // effect that copies it into the composer and clears the signal. Matched by
 // that statement's shape; 80ms later, if the session is still empty, the
@@ -1576,10 +1588,12 @@ function unpatchSurgical(src: string): string {
     out = (from >= 0 && from > at - 8 ? out.slice(0, from) : out.slice(0, at)) + out.slice(to);
   }
   // The call-site wrap rewrites one official expression in place; put the
-  // original text back regardless of the names the build had used.
+  // original text back regardless of the names the build had used. The
+  // options object is reattached as the literal text it was, captured whole
+  // so a build that adds fields to it still strips byte for byte.
   out = out.replace(
-    /await \(await ccTplAsk\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\)\?void 0:([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},\{inlinePastes:([A-Za-z_$][\w$]*)\}\)/g,
-    "await $1.send($2,$3,$4,{kind:\"human\"},{inlinePastes:$5})",
+    /await \(await ccTplAsk\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*\)\)\?void 0:([A-Za-z_$][\w$]*)\.send\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*),\{kind:"human"\},(\{inlinePastes:[A-Za-z_$][\w$]*[^{}]*\})\)/g,
+    "await $1.send($2,$3,$4,{kind:\"human\"},$5)",
   );
   // Every generation, current and future, not just the ones this build knows.
   out = out.replace(/\n;\/\*cc-changed-files-card-gen\d+\*\//g, "");
@@ -1600,9 +1614,12 @@ function unpatchSurgical(src: string): string {
   }
   // 0.11.43 replaced only the fallback; 0.11.45 replaced the whole label.
   out = out.replace(/\/\*cc-think\*\/ccThinkAlt\([A-Za-z_$][\w$]*\)/g, '"Thinking"');
+  // Current form: the call plus a comment holding this build's own label
+  // expression. Put that expression back verbatim; a build old enough to have
+  // no comment gets the two-argument form rebuilt from the names it had.
   out = out.replace(
-    /\/\*cc-think\*\/ccThinkLabel\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\)/g,
-    (_m, dur: string) => THINK_EXPR(dur),
+    /\/\*cc-think\*\/ccThinkLabel\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\)(?:\/\*cc-think-off:([\s\S]*?)\*\/)?/g,
+    (_m, dur: string, _b: string, official?: string) => official ?? THINK_EXPR(dur),
   );
   out = out.split(REPLACE_E).join(ANCHOR_E);
   // The shape-matched form (0.11.40 on): the marker plus the capture body,
@@ -1895,8 +1912,8 @@ function patchBundles(
         `webview anchor ${MARKER_TPL_KICK} ${(out.match(/initialPrompt\.value=void 0/g) || []).length}× in ${name}`,
       );
     }
-    const callHit = applyShapeOnce(out, ANCHOR_TPL_CALL_SHAPE, (_m, r, t, a, q, p) =>
-      tplCallReplace(r, t, a, q, p));
+    const callHit = applyShapeOnce(out, ANCHOR_TPL_CALL_SHAPE, (_m, r, t, a, q, opts, p) =>
+      tplCallReplace(r, t, a, q, opts, p));
     if (callHit) {
       out = callHit;
     } else {
@@ -1906,12 +1923,8 @@ function patchBundles(
           `${(out.match(/\.send\([A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,[A-Za-z_$][\w$]*,\{kind:"human"\},\{inlinePastes:/g) || []).length}× in ${name}`,
       );
     }
-    const tHit = applyShapeOnce(out, ANCHOR_THINK, (m, block, dur) => {
-      const tail = "!==null?`Thought for ${Math.round(" + dur + "/1000)}s`" + THINK_FALLBACK;
-      return m.endsWith(dur + tail)
-        ? m.slice(0, m.length - (dur + tail).length) + THINK_REPLACE(dur, block)
-        : m;
-    });
+    const tHit = applyShapeOnce(out, ANCHOR_THINK, (m, block, dur, official) =>
+      m.slice(0, m.length - official.length) + THINK_REPLACE(dur, block, official));
     if (tHit) {
       out = tHit;
       anchorHit = true;

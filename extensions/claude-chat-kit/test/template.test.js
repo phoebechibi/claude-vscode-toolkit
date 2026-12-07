@@ -240,10 +240,11 @@ async function runDelegate(vscodeStub, request) {
   const callMatch = X.ANCHOR_TPL_CALL_SHAPE.exec(
     'await $.send(K1,B,k1,{kind:"human"},{inlinePastes:Y1}),N1()',
   );
-  check('the call anchor captures store, text, attachments, flag and pastes',
-    !!callMatch && callMatch.slice(1).join(',') === '$,K1,B,k1,Y1', callMatch && callMatch[0]);
+  check('the call anchor captures store, text, attachments, options and pastes',
+    !!callMatch && callMatch.slice(1).join(',') === '$,K1,B,k1,{inlinePastes:Y1},Y1',
+    callMatch && callMatch[0]);
   const replaced = callMatch
-    ? X.tplCallReplace(callMatch[1], callMatch[2], callMatch[3], callMatch[4], callMatch[5])
+    ? X.tplCallReplace(callMatch[1], callMatch[2], callMatch[3], callMatch[4], callMatch[5], callMatch[6])
     : '';
   check('the call-site wrap parses inside the async handler', (() => {
     try {

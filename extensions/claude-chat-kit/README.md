@@ -67,9 +67,11 @@ compaction summary itself is folded into a single
 `Compacted summary · Nk characters, written by Claude Code — show it` line, so
 thousands of words written by Claude are not painted as a prompt you typed.
 
-History arrives a page at a time: a **Load earlier conversation** bar above the
-transcript asks for the next page, and each click doubles the detail until the
-row cap is reached. `claudeChatKit.historyRows` raises the view's own row cap
+History arrives a page at a time: a **Load earlier conversation** bar asks for
+the next page, and each click doubles the detail until the row cap is reached.
+The bar sits above the transcript but sticks to the top of the scroller, so it
+is on screen when a session opens at the bottom; it disappears once the
+transcript has everything. `claudeChatKit.historyRows` raises the view's own row cap
 (default 1200, 600 leaves the official limit alone). If rows are still missing,
 a collapsed **Earlier conversation · N messages before compaction** block lists
 what remains and hides itself once the view has everything.

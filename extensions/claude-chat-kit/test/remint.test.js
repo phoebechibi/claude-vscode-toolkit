@@ -154,8 +154,13 @@ for (const b of builds) {
   check(`${b.name}: dispatcher switch`, X.findHostSwitch(host.out) !== null);
   check(`${b.name}: record copy anchor`,
     count(host.out, X.ANCHOR_THINK_MS) === 2, count(host.out, X.ANCHOR_THINK_MS) + '×');
-  check(`${b.name}: host dispatch protocol still present`,
-    host.out.split(X.HOST_CASE_INSERT).length - 1 === 1);
+  // The legacy insertion point disappeared in 2.1.337 (`open_file_diffs` is
+  // gone), so only require it where the pristine build still carries it; the
+  // dispatcher itself is the real requirement, checked above.
+  if (count(hostSrc, X.HOST_CASE_INSERT) === 1) {
+    check(`${b.name}: host dispatch protocol still present`,
+      host.out.split(X.HOST_CASE_INSERT).length - 1 === 1);
+  }
   // The template-tab anchors ride on property names and body shapes, which
   // the rename pass leaves alone — on a renamed build they must still be
   // exactly-one, since applyShapeOnce refuses ambiguity.

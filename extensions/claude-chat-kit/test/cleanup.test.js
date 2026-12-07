@@ -161,9 +161,16 @@ const HFN = konst('HOST_FN');
 // as one block at the end of the file.
 const MGR = konst('HOST_MGR_ANCHOR') + konst('HOST_MARKER_MGR') +
   'try{globalThis.__ccTplMgr=this;}catch(e){}';
-const hpatched = (hbase.replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC)
-  .replace('claudeTabs(){', MGR) +
-  '\n;' + konst('HOST_MARKER_FN') + HFN + '\n;' + konst('HOST_MARKER_FN_END') + '\n');
+// A build without the legacy `case"open_file_diffs":` anchor (2.1.337 deleted
+// that protocol) has no place to put the old-form case block: the current
+// installation inserts it at the head of the dispatcher switch, which this
+// suite's synthetic splice below cannot reproduce. Require the legacy shape
+// only where the pristine bundle still offers it.
+const hpatched = (HC && hbase.includes(HC)
+  ? hbase.replace(HC, konst('HOST_MARKER_CASE') + konst('HOST_CASE_SNIPPET') + HC)
+  : hbase
+).replace('claudeTabs(){', MGR) +
+  '\n;' + konst('HOST_MARKER_FN') + HFN + '\n;' + konst('HOST_MARKER_FN_END') + '\n';
 // An install from before 0.11.40 put the helpers in front of the minified
 // function instead; that shape must still be stripped exactly.
 const hlegacy = HF && hbase
@@ -171,9 +178,11 @@ const hlegacy = HF && hbase
   .replace('claudeTabs(){', MGR)
   .replace(HF, konst('HOST_MARKER_FN') + HFN + HF);
 // start, end and the case marker: the tail is a delimited block.
-check('host patched markers', (hpatched.match(/cc-cf-host-/g) || []).length === 4,
-  (hpatched.match(/cc-cf-host-/g) || []).length + '');
-check('host case returns opened count', hpatched.includes('opened:n'));
+if (hbase.includes(HC)) {
+  check('host patched markers', (hpatched.match(/cc-cf-host-/g) || []).length === 4,
+    (hpatched.match(/cc-cf-host-/g) || []).length + '');
+  check('host case returns opened count', hpatched.includes('opened:n'));
+}
 const hback = stripHost(hpatched);
 check('host strip byte-exact (helpers at EOF)', hback === hbase, hback.length + ' vs ' + hbase.length);
 if (HF) {
