@@ -962,6 +962,7 @@ function dressFoldRow(row: HTMLElement, headerIndex: number): void {
       row.dataset.ccLine = "1";
       queueRowLine(row);
     }
+    if (!row.dataset.ccTool) probeMiss(row);
     return;
   }
   // A thinking-only fold keeps the host's own label. Rewriting it to the
@@ -1276,34 +1277,42 @@ function scan(): void {
 // the few rows in front of the reader. One line per fold row near the viewport,
 // at most once every few seconds: mark present? clipped by the row? measured?
 const PROBE_FILE = "cc_probe";
+// Rows the scan dressed and that still came out with no glyph. The boot timer
+// can miss a restore that happens a minute later, so the failing rows queue
+// themselves and one report goes out shortly after the scan settles.
+const probeMissed: HTMLElement[] = [];
+function probeMiss(row: HTMLElement): void {
+  if (probeMissed.length >= 3 || probeMissed.indexOf(row) >= 0) return;
+  probeMissed.push(row);
+  setTimeout(probeOnce, 400);
+}
+function probeRow(row: HTMLElement): string {
+  const r = row.getBoundingClientRect();
+  const mark = row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null;
+  const label = row.querySelector("label");
+  let info =
+    "row=" + r.top.toFixed(1) + "/" + r.height.toFixed(1) +
+    " labTop=" + (label ? label.getBoundingClientRect().top.toFixed(1) : "?") +
+    " label=" + JSON.stringify((label && label.textContent || "").slice(0, 24)) +
+    " cls=" + String(row.className).slice(0, 80) +
+    " tool=" + (row.dataset && row.dataset.ccTool || "-");
+  if (!mark) return info + " NO-MARK";
+  const m = mark.getBoundingClientRect();
+  const cs = window.getComputedStyle(mark);
+  info +=
+    " mark=" + m.top.toFixed(1) + "/" + m.height.toFixed(1) + "x" + m.width.toFixed(1) +
+    " cssTop=" + cs.top + " op=" + cs.opacity + " vis=" + cs.visibility +
+    " disp=" + cs.display;
+  if (m.height < 1 || m.width < 1) info += " CLIPPED";
+  return info;
+}
 function probeOnce(): void {
   try {
-    const rows = collect(
-      document,
-      '[data-testid="focus-fold-row"],[class*="collapsibleToolCallsHeader_"]',
-    ) as HTMLElement[];
     const out: string[] = [];
-    for (let i = 0; i < rows.length && out.length < 3; i++) {
-      const row = rows[i];
-      const r = row.getBoundingClientRect();
-      if (!(r.height > 0)) continue;
-      if (r.bottom < -200 || r.top > window.innerHeight + 200) continue;
-      const mark = row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null;
-      const label = row.querySelector("label");
-      let info = "no-mark";
-      if (mark) {
-        const m = mark.getBoundingClientRect();
-        const cs = window.getComputedStyle(mark);
-        const l = label ? label.getBoundingClientRect() : null;
-        info =
-          "m=" + m.top.toFixed(1) + "/" + m.height.toFixed(1) +
-          " row=" + r.top.toFixed(1) + "/" + r.height.toFixed(1) +
-          " lab=" + (l ? l.top.toFixed(1) : "?") +
-          " top=" + cs.top + " op=" + cs.opacity + " vis=" + cs.visibility +
-          " tool=" + (row.dataset.ccTool || "-");
-        if (m.height < 1) info += " CLIPPED";
-      }
-      out.push(info);
+    for (let i = 0; i < probeMissed.length; i++) {
+      const row = probeMissed[i];
+      if (!row.isConnected) continue;
+      out.push(probeRow(row));
     }
     if (!out.length) return;
     const conn = (window as unknown as {

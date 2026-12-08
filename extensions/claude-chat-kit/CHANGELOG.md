@@ -1,3 +1,14 @@
+## [0.13.27] - 2026-12-08
+
+### Fixed
+
+- **The probe now reports the rows that actually failed.** A fold row the
+  scan could not name (no family) queues itself and sends its geometry and
+  computed style to the host log, instead of the timer sampling arbitrary
+  rows in front of the reader.
+
+Patch generation is `gen89`.
+
 ## [0.13.26] - 2026-12-08
 
 ### Fixed
