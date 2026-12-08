@@ -1,3 +1,15 @@
+## [0.13.25] - 2026-12-08
+
+### Fixed
+
+- **Fold-row glyphs no longer vanish.** 0.13.24 centred an unmeasured fold
+  row's glyph with a percentage top; while a row's height is still unresolved
+  (content-visibility skip right after a replay) that resolved to a negative
+  offset and the row's paint containment clipped the glyph completely. The
+  fallback is a fixed 5px, the same offset a measurement pins on these rows.
+
+Patch generation is `gen87`.
+
 ## [0.13.24] - 2026-12-08
 
 ### Fixed
