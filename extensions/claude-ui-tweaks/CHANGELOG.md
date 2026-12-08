@@ -5,6 +5,21 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.5] - 2026-12-08
+
+### Fixed
+
+- Timeline pushed the whole session column 28px to the right. The host
+  indents a row only when a group header precedes it
+  (`.groupHeader~.sessionItem`), so its title lines up under the group's
+  name. Timeline hides those headers but leaves them in the DOM, so the
+  sibling rule kept applying: every grouped row sat 28px in from the list
+  edge with nothing at its left, while rows inside a `[data-folder]` box
+  (which has no header sibling) kept the plain 8px edge. That orphaned
+  indent is now cancelled in Timeline, and the date label starts at the
+  title column (8px row edge + 8px status light + 8px gap) instead of
+  hanging further left.
+
 ## [0.8.4] - 2026-12-08
 
 ### Fixed

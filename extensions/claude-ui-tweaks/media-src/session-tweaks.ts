@@ -602,16 +602,26 @@
       scope + SESSION_ITEM + "[data-stw-first][data-stw-lead]{margin-top:30px;}"
     );
 
+    // The host indents a row by 28px only when a group header precedes it
+    // (`.groupHeader~.sessionItem`), so its title lines up under the group's
+    // name. Timeline hides those headers but leaves them in the DOM, so the
+    // sibling rule keeps applying: every grouped row floats 28px right of the
+    // list edge with nothing at its left, while a row inside a `[data-folder]`
+    // box (no header sibling) keeps the plain 8px edge — the two kinds of row
+    // disagree, and the whole column reads as pushed right. Cancel exactly
+    // that rule here; the date label is the heading now.
+    r.push(
+      scope + GROUP_HEADER + "~" + SESSION_ITEM +
+        "{padding-left:8px !important;}"
+    );
+
     // Label box, lifted 8px off its first row for the requested breathing
-    // room (bottom:calc(100% + 8px)). It starts where the session title
-    // starts — the row's 28px content indent — not at the row's outer edge
-    // (a bare 8px left the label hanging left of the whole list). The host's
-    // own group headers put their text at 8px; a date label is a section
-    // heading for the rows below it, so it follows the titles instead.
+    // room (bottom:calc(100% + 8px)). Its left edge is the title column:
+    // the row's 8px edge, its 8px status light and the 8px gap after it.
     // content is filled per bucket below.
     r.push(
       scope + SESSION_ITEM + "[data-stw-first]::before{" +
-        "position:absolute;left:28px;right:8px;bottom:calc(100% + 8px);height:22px;" +
+        "position:absolute;left:24px;right:8px;bottom:calc(100% + 8px);height:22px;" +
         "display:flex;align-items:center;box-sizing:border-box;" +
         "color:" + muted + ";font-size:1.05em;font-weight:600;letter-spacing:.01em;" +
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" +
