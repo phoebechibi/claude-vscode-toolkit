@@ -171,7 +171,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 写入的文件：
 
 - 同一个 `webview/index.js` 文件。扩展会在文件最末尾追加 `window.__ccStweaksOpts={…};` 以及一个由 `/*cc-session-tweaks-start*/` 和 `/*cc-session-tweaks-end*/` 界定的 IIFE。当功能被禁用或设置发生变化时，它只移除末尾的这一段。
-- 官方扩展的 `extension.js`，仅用于 New session 复用：一段由 `/*cc-stw-host-start*/` 和 `/*cc-stw-host-end*/` 界定的语句，插在宿主 panel factory 的开头。移除时只剪掉这一块；文件里其他补丁的文本除插入点外不会被读取或改写。
+- 官方扩展的 `extension.js`，仅用于 New session 复用：一段由 `/*cc-stw-host-start*/` 和 `/*cc-stw-host-end*/` 界定的语句，插在宿主 panel factory 的开头。移除时只剪掉这一块；文件里其他补丁的文本除插入点外不会被读取或改写。紧随其后还有一个独立顶层语句块 `/*cc-stw-guard*/` … `/*cc-stw-guard-end*/`：每次窗口启动时检查本扩展是否仍被启用；若已被禁用或卸载（VS Code 的 Disable 不会调用扩展的 `deactivate()`），它会移除三段内容——webview、host 与 workbench 样式表——并重算样式表校验和。禁用扩展后界面能在下一个窗口恢复，靠的就是它。
 - 你的用户（`global`）设置：当 `claudeUiTweaks.workbenchLayout` 开启时写入 `workbench.sideBar.location` 和当前构建中 secondary 侧边栏的位置键；当你运行 **UI Tweaks: Disable and Restore Everything** 时写入 `claudeUiTweaks.enabled: false`。
 - 一个诊断临时文件：New session 片段会在 `os.tmpdir()/claude-ui-tweaks-host.log` 为每次 New session 形状的打开追加一行（实参形状与它看到的面板标题），让静默失效自己现形。除上述路径外不写任何其他位置。
 

@@ -28,12 +28,168 @@
 export const HOST_OPEN = "/*cc-stw-host-start*/";
 export const HOST_CLOSE = "/*cc-stw-host-end*/";
 /** Bumped whenever the snippet changes, so a stale block is rewritten. */
-export const HOST_GEN = "/*cc-stw-host-v4*/";
+export const HOST_GEN = "/*cc-stw-host-v5*/";
 
 /**
- * The host's panel factory. `async createPanel(` appears exactly once in every
- * build so far (the other occurrences are call sites, without `async`).
+ * The disable guard.
+ *
+ * VS Code never calls `deactivate()` when an extension is disabled or
+ * uninstalled: the module keeps running until the window shuts down, and the
+ * next window starts without it. The webview patch, the host snippet and the
+ * workbench stylesheet would then outlive the extension that owns them.
+ *
+ * The guard is a top-level block appended to the official host bundle — the
+ * one place that runs on every window start, whatever the user opens — and it
+ * finds this extension gone from the registry, then undoes all three by their
+ * own markers before offering a reload. Marker cuts only, so no other
+ * patcher's text is touched. The workbench checksum is recomputed with the
+ * same hash `workbench/patch.ts` writes; without that, removing the block
+ * makes VS Code report a corrupt installation.
  */
+export const GUARD_OPEN = "/*cc-stw-guard*/";
+export const GUARD_CLOSE = "/*cc-stw-guard-end*/";
+
+/**
+ * The guard body, written once as a real function so `tsc` and the test suite
+ * check it as code instead of as a hand-balanced string. It is embedded with
+ * `toString()` and invoked with the real `vscode` module; everything it uses
+ * (`require`, `__dirname`, `setTimeout`) exists in the official host bundle.
+ */
+function ccStwGuard(vscode: any): void {
+  const g = globalThis as any;
+  if (g.__ccStwGuard) return;
+  g.__ccStwGuard = 1;
+  const ext = vscode && vscode.extensions && vscode.extensions.getExtension;
+  if (!ext || ext.call(vscode.extensions, "phoebechibi.claude-ui-tweaks")) return;
+  setTimeout(() => {
+    const fs = require("fs");
+    const path = require("path");
+    const crypto = require("crypto");
+    const logFile = path.join(require("os").tmpdir(), "claude-ui-tweaks-selfheal.log");
+    let done = "";
+    let count = 0;
+    const rewrite = (file: string, marker: string, fn: (s: string) => string): void => {
+      try {
+        const src = fs.readFileSync(file, "utf8");
+        if (src.indexOf(marker) < 0) return;
+        const out = fn(src);
+        if (out !== src) {
+          fs.writeFileSync(file, out);
+          count++;
+          done += " " + marker;
+        }
+      } catch {
+        /* not ours to fix */
+      }
+    };
+    const cut = (src: string, open: string, close: string): string => {
+      const a = src.indexOf(open);
+      if (a < 0) return src;
+      const b = src.indexOf(close, a + open.length);
+      if (b < 0) return src;
+      const from = src.charAt(a - 1) === "\n" ? a - 1 : a;
+      const end = b + close.length;
+      const to = src.charAt(end) === "\n" ? end + 1 : end;
+      return src.slice(0, from) + src.slice(to);
+    };
+    // Markers are spelled by concatenation: a literal copy inside the guard
+    // would make the patched file look like it carries two blocks of ours.
+    const M = (name: string) => "/" + "*cc-" + name + "*" + "/";
+    const cutWebview = (src: string): string => {
+      const a = src.indexOf(M("session-tweaks-start"));
+      if (a < 0) return src;
+      let from = src.lastIndexOf("\n;", a);
+      if (from < 0 || a - from > 400) from = src.lastIndexOf("\n", a);
+      if (from < 0) from = a;
+      const b = src.indexOf(M("session-tweaks-end"), a);
+      if (b < 0) return src;
+      const end = b + M("session-tweaks-end").length;
+      const to = src.charAt(end) === "\n" ? end + 1 : end;
+      return src.slice(0, from) + src.slice(to);
+    };
+    // Every anthropic.claude-code-* install beside this one, not just the
+    // build this window runs: an official update leaves the previous version
+    // on disk, and a downgrade would start the still-patched copy.
+    const dirs = [__dirname];
+    try {
+      const parent = path.dirname(__dirname);
+      for (const name of fs.readdirSync(parent)) {
+        if (name.startsWith("anthropic.claude-code-") && name !== path.basename(__dirname)) {
+          dirs.push(path.join(parent, name));
+        }
+      }
+    } catch {
+      /* parent unreadable: the running build is still restored */
+    }
+    for (const dir of dirs) {
+      rewrite(path.join(dir, "webview", "index.js"), M("session-tweaks-start"), cutWebview);
+      rewrite(path.join(dir, "extension.js"), M("stw-host-start"), (src) =>
+        cut(src, M("stw-host-start"), M("stw-host-end")));
+    }
+    try {
+      const root = vscode.env && vscode.env.appRoot;
+      if (root) {
+        const css = path.join(root, "out", "vs", "workbench", "workbench.desktop.main.css");
+        const product = path.join(root, "product.json");
+        const key = "vs/workbench/workbench.desktop.main.css";
+        rewrite(css, M("flat-secondary-border-start"), (src) =>
+          cut(src, M("flat-secondary-border-start"), M("flat-secondary-border-end")));
+        let raw = fs.readFileSync(product, "utf8");
+        const sum = crypto
+          .createHash("sha256")
+          .update(fs.readFileSync(css))
+          .digest("base64")
+          .replace(/=+$/, "");
+        const at = raw.indexOf(key);
+        if (at >= 0) {
+          const colon = raw.indexOf(":", at + key.length);
+          const q = String.fromCharCode(34);
+          const q1 = colon > 0 ? raw.indexOf(q, colon + 1) : -1;
+          const q2 = q1 > 0 ? raw.indexOf(q, q1 + 1) : -1;
+          if (q2 > q1) {
+            raw = raw.slice(0, q1 + 1) + sum + raw.slice(q2);
+            fs.writeFileSync(product, raw);
+            done += " product.json checksum";
+          }
+        }
+      }
+    } catch {
+      /* a read-only install restores what it can */
+    }
+    try {
+      fs.appendFileSync(
+        logFile,
+        new Date().toISOString() +
+          " ui-tweaks disabled; restored:" + (done || " nothing") + "\n",
+      );
+    } catch {
+      /* logging is best effort */
+    }
+    if (count > 0) {
+      try {
+        void vscode.window
+          .showInformationMessage(
+            "UI Tweaks is disabled: the original chat has been restored. Reload the window to apply it.",
+            "Reload Window",
+          )
+          .then((pick: string | undefined) => {
+            if (pick === "Reload Window") {
+              void vscode.commands.executeCommand("workbench.action.reloadWindow");
+            }
+          });
+      } catch {
+        /* prompt is a nicety */
+      }
+    }
+  }, 1200);
+}
+
+export function guardSnippet(): string {
+  // `toString()` of a self-contained function: checked by tsc and executed by
+  // the suite, so the embedded text cannot drift from anything importable.
+  return GUARD_OPEN + "(" + ccStwGuard.toString() + ')(require("vscode"));' + GUARD_CLOSE;
+}
+
 export const HOST_ANCHOR = "async createPanel(";
 
 /** The host's placeholder title for a conversation that has no session yet. */
@@ -118,7 +274,12 @@ export function hostSnippet(): string {
 }
 
 export function isHostPatched(src: string): boolean {
-  return src.includes(HOST_OPEN) || src.includes(HOST_CLOSE);
+  return (
+    src.includes(HOST_OPEN) ||
+    src.includes(HOST_CLOSE) ||
+    src.includes(GUARD_OPEN) ||
+    src.includes(GUARD_CLOSE)
+  );
 }
 
 /** Remove every segment of ours; every other patcher's text stays put. */
@@ -131,8 +292,19 @@ export function stripHost(src: string): string {
     if (end < 0) break;
     out = out.slice(0, at) + out.slice(end + HOST_CLOSE.length);
   }
+  // The guard is a separate top-level block appended at end of file, so it is
+  // cut by its own markers — with the "\n;" separator it was appended with.
+  for (;;) {
+    const at = out.indexOf(GUARD_OPEN);
+    if (at < 0) break;
+    const end = out.indexOf(GUARD_CLOSE, at + GUARD_OPEN.length);
+    if (end < 0) break;
+    const from = out.lastIndexOf("\n;", at);
+    const to = end + GUARD_CLOSE.length;
+    out = (from >= 0 && from > at - 6 ? out.slice(0, from) : out.slice(0, at)) + out.slice(to);
+  }
   // A close marker without its open (a hand-edited install) is still ours.
-  return out.split(HOST_CLOSE).join("");
+  return out.split(HOST_CLOSE).join("").split(GUARD_CLOSE).join("");
 }
 
 export type HostPatchStatus =
@@ -156,7 +328,11 @@ export interface HostPatchResult {
  * stripped before the new one goes in.
  */
 export function patchHostText(src: string): HostPatchResult {
-  if (src.includes(hostSnippet())) return { status: "current", text: src };
+  // The guard is a separate top-level statement after our method-body block;
+  // both are written with the same "\n;" separator the strip takes back, so
+  // stripHost(patched) === original byte for byte.
+  const wanted = hostSnippet() + "\n;" + guardSnippet();
+  if (src.includes(wanted)) return { status: "current", text: src };
 
   const base = stripHost(src);
   const at = base.indexOf(HOST_ANCHOR);
@@ -168,7 +344,7 @@ export function patchHostText(src: string): HostPatchResult {
   if (body < 0) return { status: "body-missing", text: base };
   return {
     status: "patched",
-    text: base.slice(0, body) + hostSnippet() + base.slice(body),
+    text: base.slice(0, body) + wanted + base.slice(body),
   };
 }
 

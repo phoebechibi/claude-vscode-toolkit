@@ -5,6 +5,24 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.7] - 2026-12-08
+
+### Fixed
+
+- **Disabling the extension now restores the interface.** VS Code's Disable
+  button never calls an extension's `deactivate()`, so the webview segment,
+  the New-session host snippet and the workbench stylesheet all outlived the
+  extension that owned them. A guard block appended to the official host
+  bundle (`/*cc-stw-guard*/` … `/*cc-stw-guard-end*/`) now checks once per
+  window start whether this extension is still enabled; when it is gone it
+  cuts all three segments by their own markers and recomputes the workbench
+  stylesheet checksum, then offers a reload. Uninstall is covered the same
+  way. The guard is written as a real function and embedded through
+  `toString()`, so the type checker validates the text that ends up in the
+  host file.
+
+Host snippet generation is `v5`.
+
 ## [0.8.6] - 2026-12-08
 
 ### Fixed

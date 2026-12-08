@@ -225,3 +225,82 @@ function run(panels, args, groups) {
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
 process.exit(fails ? 1 : 0);
+
+// ---- the disable guard ----------------------------------------------------
+// VS Code never calls deactivate() on Disable, so the host snippet carries a
+// guard that finds this extension gone and cuts our three segments by marker.
+{
+  const { GUARD_OPEN, GUARD_CLOSE, guardSnippet } = require('./.artifacts/host.js');
+  check('the guard is appended as its own top-level block',
+    (() => {
+      const t = patchHostText(HOST).text;
+      return t.split(GUARD_OPEN).length === 2 &&
+        t.split(GUARD_CLOSE).length === 2 &&
+        t.indexOf(GUARD_OPEN) > t.indexOf(HOST_CLOSE);
+    })());
+  check('strip takes the guard with it', !stripHost(patchHostText(HOST).text).includes('cc-stw-guard'));
+  check('the guard text parses', (() => { try { new vm.Script(guardSnippet()); return true; } catch (e) { console.log('  ' + e.message); return false; } })());
+
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stw-guard-'));
+  const claude = path.join(root, 'claude');
+  fs.mkdirSync(path.join(claude, 'webview'), { recursive: true });
+  fs.writeFileSync(path.join(claude, 'webview', 'index.js'),
+    'var b=1;\n;window.__ccStweaksOpts={};\n/*cc-session-tweaks-start*/x\n/*cc-session-tweaks-end*/\n');
+  fs.writeFileSync(path.join(claude, 'extension.js'),
+    'class M{async createPanel(e){/*cc-stw-host-start*/snip/*cc-stw-host-end*/}}\n;/*cc-stw-guard*/g/*cc-stw-guard-end*/');
+  const app = path.join(root, 'app');
+  fs.mkdirSync(path.join(app, 'out', 'vs', 'workbench'), { recursive: true });
+  fs.writeFileSync(path.join(app, 'out', 'vs', 'workbench', 'workbench.desktop.main.css'),
+    'a{}\n/*cc-flat-secondary-border-start*/b{}\n/*cc-flat-secondary-border-end*/\n');
+  fs.writeFileSync(path.join(app, 'product.json'), JSON.stringify({
+    checksums: { 'vs/workbench/workbench.desktop.main.css': 'old' },
+  }));
+
+  const run = (getExtension) => {
+    const vscode = {
+      extensions: { getExtension },
+      env: { appRoot: app },
+      window: { showInformationMessage: () => ({ then() {} }) },
+      commands: { executeCommand: () => {} },
+    };
+    const sandbox = {
+      require: (id) => {
+        if (id === 'vscode') return vscode;
+        if (id === 'fs') return fs;
+        if (id === 'path') return path;
+        if (id === 'os') return os;
+        if (id === 'crypto') return require('crypto');
+        return require(id);
+      },
+      __dirname: claude,
+      setTimeout: (fn) => fn(),
+      Date,
+      console,
+      globalThis: null,
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(guardSnippet(), sandbox);
+  };
+
+  run(() => ({ id: 'phoebechibi.claude-ui-tweaks' }));
+  check('an enabled extension leaves every file alone',
+    fs.readFileSync(path.join(claude, 'webview', 'index.js'), 'utf8').includes('cc-session-tweaks-start'));
+
+  run(() => undefined);
+  const wv = fs.readFileSync(path.join(claude, 'webview', 'index.js'), 'utf8');
+  check('the webview segment and its prelude are gone',
+    !wv.includes('cc-session-tweaks') && !wv.includes('__ccStweaksOpts'), JSON.stringify(wv));
+  const host = fs.readFileSync(path.join(claude, 'extension.js'), 'utf8');
+  check('the host snippet is gone', !host.includes('cc-stw-host'));
+  const css = fs.readFileSync(path.join(app, 'out', 'vs', 'workbench', 'workbench.desktop.main.css'), 'utf8');
+  check('the workbench block is gone', css === 'a{}\n');
+  const prod = JSON.parse(fs.readFileSync(path.join(app, 'product.json'), 'utf8'));
+  const sum = require('crypto').createHash('sha256').update(css).digest('base64').replace(/=+$/, '');
+  check('the checksum matches the restored stylesheet',
+    prod.checksums['vs/workbench/workbench.desktop.main.css'] === sum);
+  check('another extension\'s text is untouched', host.includes('class M{async createPanel(e){}'));
+  fs.rmSync(root, { recursive: true, force: true });
+}
