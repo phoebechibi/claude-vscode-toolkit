@@ -1,304 +1,241 @@
-import { execFile, execFileSync } from "child_process";
-import * as fs from "fs";
+import * as https from "node:https";
 import * as os from "os";
 import * as path from "path";
-import { claudeHomeDir, clearSkillOverride, setSkillOverride } from "./config";
+import {
+  clearSkillOverride,
+  setSkillOverride,
+  type Source,
+} from "./config";
+import {
+  findExecutable,
+  readManagedSkill,
+  runCli,
+  skillsAddCommand,
+} from "./provider-support";
 
 /**
- * Reading and writing the state of ego lite — the browser whose page the agent
- * drives from a script, with the user's own logins and tabs.
+ * Reading and writing the state of agent-browser — the native Rust CLI from
+ * Vercel Labs that gives an agent a browser it drives one command at a time.
  *
  * Three facts, each read from a different place, and they fail independently:
  *
- *   app      the desktop app, in the two places its installer puts it
- *   cli      the `ego-browser` command on PATH, plus what its embedded Node
- *            runtime answers
- *   skill    the `ego-browser` skill, which the app symlinks into every agent's
- *            skills directory and Claude Code loads at session start
+ *   cli      the `agent-browser` command, plus the version line it prints
+ *   browser  the Chrome `agent-browser doctor --json` reports it will drive
+ *   skill    the `agent-browser` skill, installed from its own repo by the
+ *            skills.sh installer, and the override Claude Code obeys
+ *   sessions whether any live session exists, asked of the CLI's own list
  *
- * There is no MCP server and no TCC grant here, so the page must not pretend
- * there is: the only real switch is the skill, and this module writes it the
- * way Claude Code reads it — a `skillOverrides` entry in user settings — so
- * turning it off survives an app upgrade and does not depend on a symlink this
- * extension does not own.
+ * There is no desktop app and no OS grant here, so the page must not pretend
+ * there is: the real switch is the skill, and the page writes it the way
+ * Claude Code reads it — a `skillOverrides` entry in user settings.
+ *
+ * This module owned the ego lite page before the 0.39 rewrite. ego lite had
+ * a desktop app to point at; agent-browser does not — it downloads Chrome for
+ * Testing (or attaches to a running Chrome over CDP), and every fact about
+ * that browser comes from the CLI itself rather than a bundle on disk.
  */
 
-/** The skill name Claude Code and the app's symlink both use. */
-export const EGO_SKILL_NAME = "ego-browser";
+/** The skill name Claude Code and the skills.sh installer both use. */
+export const AGENT_BROWSER_SKILL_NAME = "agent-browser";
 
 /** The activity-bar page that owns the skill's switch. */
-export const EGO_MANAGED_BY = "browser-use";
+export const AGENT_BROWSER_MANAGED_BY = "browser-use";
 
-export const EGO_REPO_URL = "https://github.com/citrolabs/ego-lite";
+export const AGENT_BROWSER_REPO_URL =
+  "https://github.com/vercel-labs/agent-browser";
 
-export interface EgoApp {
-  /** Absolute path to `ego lite.app`. */
-  path: string;
-  /** The bundle's version, from its Info.plist; "" when it has none. */
+export const AGENT_BROWSER_DOCS_URL = "https://agent-browser.dev";
+
+/** The install the docs list first; the binary is a native per-platform
+ *  package, so a global install links it on the first run. */
+export const AGENT_BROWSER_INSTALL_COMMAND = "npm install -g agent-browser";
+
+/** Chrome for Testing downloads on the first `install`, after the package. */
+export const AGENT_BROWSER_BROWSER_INSTALL_COMMAND = "agent-browser install";
+
+export const AGENT_BROWSER_UPDATE_COMMAND =
+  "npm install -g agent-browser@latest";
+
+/** The skills.sh repo the installer reads. */
+const SKILLS_REPO = "https://github.com/vercel-labs/agent-browser";
+
+/** One installed browser, as `agent-browser doctor --json` reports it. */
+export interface BrowserBinary {
+  /** "Google Chrome", "Chrome for Testing", or whatever product it found. */
+  name: string;
   version: string;
 }
 
-export interface EgoCli {
-  /** Absolute path to the `ego-browser` executable. */
+export interface AgentBrowserCli {
+  /** Absolute path to the `agent-browser` executable. */
   path: string;
-  /** The first line of `--version`, e.g. "ego-browser 0.6.3.17". */
+  /** The version the CLI prints, e.g. "0.45.0"; "" when it answered nothing. */
   version: string;
 }
 
 /**
- * The skill's state on disk. `present` is about the link; `enabled` is the
+ * The skill's state on disk. `present` is about the files; `enabled` is the
  * user-level override, which is what the agent actually obeys. `shared` says
- * whether the link lives in a directory other agents read too — on this
- * machine `~/.claude/skills` is a symlink to `~/.agents/skills`, so the switch
- * is not Claude-only and the page must say so.
+ * whether the skill directory is read by agents other than Claude Code — on
+ * this machine `~/.claude/skills` is a symlink to `~/.agents/skills`, so the
+ * switch is not Claude-only and the page must say so.
  */
-export interface EgoSkill {
+export interface AgentBrowserSkill {
   present: boolean;
+  /** The copy under Claude Code's own skills root resolves. */
+  claudeLinked: boolean;
   enabled: boolean;
-  /** The link's real target, resolved; "" when the link is missing. */
+  /** The resolved skill directory, "" when missing. */
   target: string;
   /** True when the skill directory is shared with other agents. */
   shared: boolean;
-  /** True when the link resolves to a directory that is gone. */
+  /** True when the entry exists but its target is gone. */
   broken: boolean;
 }
 
-export interface EgoState {
-  /** The desktop app; null when it is not on disk. */
-  app: EgoApp | null;
+export interface AgentBrowserState {
   /** The command an agent runs; null when it is not on PATH. */
-  cli: EgoCli | null;
-  /** The app process, so the page can say whether scripts can reach a page.
-   *  Null where this platform's process table is not read. */
-  running: boolean | null;
-  skill: EgoSkill;
+  cli: AgentBrowserCli | null;
+  /** The browser the CLI found, null before `agent-browser install`. */
+  browser: BrowserBinary | null;
+  /** Active sessions, from the CLI's own list. Null when it could not be
+   *  asked, so the page can leave the row out instead of claiming "stopped". */
+  sessions: string[] | null;
+  skill: AgentBrowserSkill;
   platform: NodeJS.Platform;
 }
 
-function isExecutable(p: string): boolean {
-  try {
-    fs.accessSync(p, fs.constants.X_OK);
-    return fs.statSync(p).isFile();
-  } catch {
-    return false;
-  }
+/**
+ * The executable, in the order it lands.
+ *
+ * A global npm install writes it into the Node bin directory — on this machine
+ * `~/.nvm/versions/node/<version>/bin`, which a GUI-launched VS Code often does
+ * not see — so the usual roots are probed explicitly before PATH, the same way
+ * the Computer Use page finds its provider CLI.
+ */
+export function findAgentBrowserCli(): string | null {
+  return findExecutable("agent-browser", [
+    path.join(os.homedir(), ".local", "bin"),
+    path.join(os.homedir(), ".npm-global", "bin"),
+  ]);
+}
+
+/** `agent-browser --version` prints e.g. "agent-browser 0.45.0". The page
+ *  shows the number, not the product name. */
+async function cliVersionOf(bin: string): Promise<string> {
+  const out = await runCli(bin, ["--version"], 10_000).catch(() => "");
+  const first =
+    out
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)[0] ?? "";
+  return first.replace(/^agent-browser\s+/i, "");
 }
 
 /**
- * The installed app, in the order its installer creates it.
+ * The browser the CLI will drive, from `doctor`'s JSON report.
  *
- * `/Applications` is where the installer puts it; `~/Applications` is its own
- * fallback and also where a per-user install lands. Windows is listed by the
- * installer's own path, but the page is honest about the CLI being the part
- * that matters there.
+ * `doctor` probes Chrome for Testing first and then the system Chrome; the
+ * document is the CLI's own answer, so the page reports it rather than
+ * re-implementing the probe. `--offline --quick` keeps the read under a
+ * second: no registry check and no launch test.
  */
-export function findEgoApp(): string | null {
-  const candidates: string[] = [];
-  if (process.platform === "darwin") {
-    candidates.push(
-      path.join("/Applications", "ego lite.app"),
-      path.join(os.homedir(), "Applications", "ego lite.app"),
-    );
-  } else if (process.platform === "win32") {
-    const local = process.env.LOCALAPPDATA;
-    if (local) {
-      candidates.push(path.join(local, "Programs", "ego lite", "ego lite.exe"));
-    }
+async function browserOf(bin: string): Promise<BrowserBinary | null> {
+  let out: string;
+  try {
+    out = await runCli(bin, ["doctor", "--offline", "--quick", "--json"], 20_000);
+  } catch {
+    return null;
   }
-  for (const p of candidates) {
-    try {
-      if (fs.existsSync(p)) {
-        return p;
-      }
-    } catch {
-      /* unreadable candidate */
-    }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(out.trim());
+  } catch {
+    return null;
   }
-  return null;
-}
-
-/** `ego-browser` on PATH. The app's onboarding puts it in `~/.local/bin`, which
- *  a GUI-launched VS Code often does not have — so that directory is probed
- *  explicitly rather than trusting `PATH`. */
-export function findEgoCli(): string | null {
-  const exe = process.platform === "win32" ? "ego-browser.exe" : "ego-browser";
-  const home = os.homedir();
-  const candidates = [
-    path.join(home, ".local", "bin", exe),
-    path.join(home, ".ego", "bin", exe),
-  ];
-  for (const p of candidates) {
-    if (isExecutable(p)) {
-      return p;
-    }
+  const checks = (doc as { checks?: unknown })?.checks;
+  if (!Array.isArray(checks)) {
+    return null;
   }
-  const dirs = (process.env.PATH ?? "").split(path.delimiter);
-  for (const dir of dirs) {
-    if (!dir) {
+  for (const c of checks as Array<Record<string, unknown>>) {
+    if (String(c?.id ?? "") !== "chrome.installed" || String(c?.status) !== "pass") {
       continue;
     }
-    const p = path.join(dir, exe);
-    if (isExecutable(p)) {
-      return p;
+    // e.g. "Google Chrome 154.0.8037.58 at /Applications/Google Chrome.app/…"
+    const m = /^(.+?)\s+(\S+)\s+at\s+\//.exec(String(c?.message ?? ""));
+    if (m) {
+      return { name: m[1].trim(), version: m[2] };
     }
   }
   return null;
 }
 
-/** Run the CLI with a hard timeout; resolves with stdout, rejects with a
- *  message safe to show. */
-function run(bin: string, args: string[], timeoutMs: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      bin,
-      args,
-      { encoding: "utf8", timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        if (error) {
-          const detail = String(stderr || stdout || "").trim();
-          reject(new Error(detail || error.message));
-          return;
-        }
-        // `--version` writes to stderr, `skills` and `nodejs` to stdout;
-        // callers only care that they got the text, not which stream carried
-        // it. On failure the message above already prefers stderr.
-        resolve(String(stdout) + String(stderr));
-      },
-    );
-  });
-}
-
-/** Version from the bundle's Info.plist, which needs no launch and no CLI. */
-function bundleVersion(appPath: string): string {
-  if (process.platform !== "darwin") {
-    return "";
-  }
-  const plist = path.join(appPath, "Contents", "Info.plist");
+/** Active sessions, from the CLI's own list. Null when it could not be asked. */
+async function sessionsOf(bin: string): Promise<string[] | null> {
+  let out: string;
   try {
-    const xml = fs.readFileSync(plist, "utf8");
-    const m =
-      /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(
-        xml,
-      );
-    return m ? m[1].trim() : "";
-  } catch {
-    return "";
-  }
-}
-
-/** `ego-browser --version` prints the CLI, Chromium and embedded Node versions
- *  on three indented lines; the first line is the one worth showing. */
-async function cliVersionOf(bin: string): Promise<string> {
-  const out = await run(bin, ["--version"], 10_000);
-  const first = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0];
-  return first ?? "";
-}
-
-/** Whether the app's main process is up. Asked of the process table rather
- *  than the CLI: a missing CLI must not read as a stopped browser. `null` on a
- *  platform whose process table this module does not read, so the page can
- *  leave the row out instead of claiming "stopped". */
-function appRunning(app: string | null): boolean | null {
-  if (process.platform !== "darwin" || !app) {
-    return null;
-  }
-  const main = path.join(app, "Contents", "MacOS", "ego lite");
-  try {
-    const ps = execFileSync(
-      "/bin/ps",
-      ["-axo", "comm="],
-      { encoding: "utf8", timeout: 5_000, maxBuffer: 8 * 1024 * 1024 },
-    ) as string;
-    return ps
-      .split(/\r?\n/)
-      .some((line) => line.trim() === main);
+    out = await runCli(bin, ["session", "list", "--json"], 10_000);
   } catch {
     return null;
   }
+  let doc: unknown;
+  try {
+    doc = JSON.parse(out.trim());
+  } catch {
+    return null;
+  }
+  const list = (doc as { data?: { sessions?: unknown } })?.data?.sessions;
+  if (!Array.isArray(list)) {
+    return null;
+  }
+  return list.map((s) => String(s)).sort();
+}
+
+/** The skill's state, read through the same helper the Computer Use page uses
+ *  so the two pages can never disagree about what "installed" means. */
+function skillState(cwd: string): AgentBrowserSkill {
+  const s = readManagedSkill(cwd, AGENT_BROWSER_SKILL_NAME);
+  return {
+    present: s.present,
+    claudeLinked: s.claudeLinked,
+    enabled: s.enabled,
+    target: s.target,
+    shared: s.shared,
+    broken: s.broken,
+  };
 }
 
 /**
- * Whether a skill directory is shared with agents other than Claude Code.
+ * Read the whole state.
  *
- * `~/.claude/skills` is a symlink to `~/.agents/skills` on a machine whose
- * skills were unified, and both roots are read by this panel for the same
- * reason. Writing the override into user settings is Claude-only either way,
- * but the *link* is not, and the page has to say which one the switch touches.
+ * `detail: false` skips the session list — the Skills tab needs only the skill
+ * state — while the Browser page asks for the full read.
  */
-function skillIsShared(): boolean {
-  const claudeSkills = path.join(claudeHomeDir(), "skills");
-  try {
-    const real = fs.realpathSync(claudeSkills);
-    let agents = path.join(os.homedir(), ".agents", "skills");
-    try {
-      agents = fs.realpathSync(agents);
-    } catch {
-      /* keep the literal path */
-    }
-    return real === agents;
-  } catch {
-    return false;
-  }
-}
-
-function skillState(): EgoSkill {
-  const link = path.join(claudeHomeDir(), "skills", EGO_SKILL_NAME);
-  let present = false;
-  let broken = false;
-  let target = "";
-  try {
-    const st = fs.lstatSync(link);
-    present = st.isSymbolicLink() || st.isDirectory();
-    if (st.isSymbolicLink()) {
-      try {
-        target = fs.realpathSync(link);
-      } catch {
-        broken = true;
-        target = fs.readlinkSync(link);
-      }
-    } else {
-      target = fs.realpathSync(link);
-    }
-  } catch {
-    present = false;
-  }
-  // The override is read from the same settings file the Skills tab writes, so
-  // the page and the tab can never disagree about what "on" means.
-  const enabled = readEgoSkillEnabled();
-  return { present, enabled, target, shared: skillIsShared(), broken };
-}
-
-/** True unless user settings say `off`. Unknown files read as enabled, which
- *  is what Claude Code does with no override. */
-function readEgoSkillEnabled(): boolean {
-  const file = path.join(claudeHomeDir(), "settings.json");
-  try {
-    const d = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      skillOverrides?: Record<string, unknown>;
+export async function readAgentBrowserState(
+  cwd: string,
+  opts: { detail?: boolean } = {},
+): Promise<AgentBrowserState> {
+  const binPath = findAgentBrowserCli();
+  const skill = skillState(cwd);
+  if (!binPath) {
+    return {
+      cli: null,
+      browser: null,
+      sessions: null,
+      skill,
+      platform: process.platform,
     };
-    return d?.skillOverrides?.[EGO_SKILL_NAME] !== "off";
-  } catch {
-    return true;
   }
-}
-
-export async function readEgoState(): Promise<EgoState> {
-  const appPath = findEgoApp();
-  const cliPath = findEgoCli();
-  const app: EgoApp | null = appPath
-    ? { path: appPath, version: bundleVersion(appPath) }
-    : null;
-  const cli: EgoCli | null = cliPath
-    ? {
-        path: cliPath,
-        version: await cliVersionOf(cliPath).catch(() => ""),
-      }
-    : null;
+  const [version, browser, sessions] = await Promise.all([
+    cliVersionOf(binPath),
+    browserOf(binPath),
+    opts.detail === false ? Promise.resolve(null) : sessionsOf(binPath),
+  ]);
   return {
-    app,
-    cli,
-    running: appRunning(appPath),
-    skill: skillState(),
+    cli: { path: binPath, version },
+    browser,
+    sessions,
+    skill,
     platform: process.platform,
   };
 }
@@ -306,36 +243,95 @@ export async function readEgoState(): Promise<EgoState> {
 /**
  * Turn the skill on or off the way Claude Code reads it.
  *
- * The override, not the link, is the switch. Removing the link would take the
- * skill away from every other agent that shares the directory, and the app
- * would simply recreate it on its next launch — so the page writes user
- * settings and leaves the file where the app put it. A stale override outranks
- * the app's own upgrade, which is exactly what makes the switch survive one.
+ * The override, not the files, is the switch. The skill directory is shared
+ * with every other agent that reads it, and the skills.sh installer can
+ * recreate it — so the page writes user settings and leaves the files where
+ * they were. A stale override outranks the installer, which is exactly what
+ * makes the switch survive an update.
  */
-export function setEgoSkillEnabled(cwd: string, enabled: boolean): string {
+export function setAgentBrowserSkillEnabled(
+  cwd: string,
+  enabled: boolean,
+  source: Source = "user",
+): string {
   if (enabled) {
-    clearSkillOverride(cwd, "user", EGO_SKILL_NAME);
+    clearSkillOverride(cwd, source, AGENT_BROWSER_SKILL_NAME);
     return (
-      "Browser Use enabled — new sessions load the ego-browser skill. " +
+      "Browser Use enabled — new sessions load the agent-browser skill. " +
       "A project's own skill setting can still keep it off there."
     );
   }
-  setSkillOverride(cwd, "user", EGO_SKILL_NAME, "off");
+  setSkillOverride(cwd, source, AGENT_BROWSER_SKILL_NAME, "off");
   return (
     "Browser Use disabled for Claude Code — new sessions will not load the " +
-    "ego-browser skill."
+    "agent-browser skill. The CLI and its browser stay installed."
   );
 }
 
-/** What the CLI needs before its first script: a one-line health check that
- *  proves the embedded Node runtime and the browser service both answer. */
-export async function checkEgoCli(): Promise<string> {
-  const bin = findEgoCli();
+/** The skill installer, for the terminal. Same installer as Computer Use. */
+export function agentBrowserSkillCommand(): {
+  command: string;
+  resolved: boolean;
+} {
+  return skillsAddCommand(SKILLS_REPO, AGENT_BROWSER_SKILL_NAME);
+}
+
+/** What the CLI needs before its first command: the version line it prints,
+ *  and the fact that a browser is installed at all. */
+export async function checkAgentBrowserCli(): Promise<string> {
+  const bin = findAgentBrowserCli();
   if (!bin) {
     throw new Error(
-      "ego-browser is not on PATH. Finish ego lite's first-run onboarding, or add ~/.local/bin to PATH.",
+      "agent-browser is not on PATH. Run npm install -g agent-browser, then press Check.",
     );
   }
-  await run(bin, ["nodejs", "-e", "console.log('ego-browser ready')"], 30_000);
-  return "ego-browser answered its health check.";
+  const [version, browser] = await Promise.all([
+    cliVersionOf(bin),
+    browserOf(bin),
+  ]);
+  if (!browser) {
+    return (
+      "agent-browser answered, but no browser is installed. " +
+      "Run agent-browser install."
+    );
+  }
+  return `${version ? `agent-browser ${version}` : "agent-browser"} answered; ${
+    browser.name
+  } ${browser.version} is installed.`;
+}
+
+/** The newest published version on npm, or "" when the registry cannot be
+ *  reached. Read-only and cheap, so an explicit Check is the only fetch. */
+export async function readLatestAgentBrowserVersion(): Promise<string> {
+  return new Promise((resolve) => {
+    const req = https.get(
+      "https://registry.npmjs.org/agent-browser/latest",
+      { headers: { accept: "application/json" } },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status < 200 || status >= 300) {
+          res.resume();
+          resolve("");
+          return;
+        }
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          body += chunk;
+        });
+        res.on("end", () => {
+          try {
+            const data = JSON.parse(body) as { version?: unknown } | null;
+            resolve(typeof data?.version === "string" ? data.version : "");
+          } catch {
+            resolve("");
+          }
+        });
+      },
+    );
+    req.setTimeout(6000, () => {
+      req.destroy(new Error("timeout"));
+    });
+    req.on("error", () => resolve(""));
+  });
 }

@@ -576,45 +576,44 @@ refuses a toggle, edit or delete aimed at that name even from a stale webview.
 
 ## Browser Use page
 
-A settings page for [ego lite](https://github.com/citrolabs/ego-lite), a desktop
-browser the agent drives from a script. It deliberately has one fewer card than
-Computer Use, because the subject has one fewer thing to wire: there is no MCP
-server and no OS grant. The facts it reports are:
+A settings page for
+[agent-browser](https://github.com/vercel-labs/agent-browser), the native
+Rust CLI (Vercel Labs, Apache-2.0) that gives an agent a browser it drives one
+command at a time. It deliberately has one fewer card than Computer Use,
+because the subject has one fewer thing to wire: there is no MCP server and no
+OS grant, and no desktop app either. The facts it reports are:
 
-- **App** — `ego lite.app` at `/Applications`, falling back to
-  `~/Applications`. The version comes from the bundle's `Info.plist`, so it is
-  read without launching anything. The **Browser** row says whether the app's
-  main process is up, because the CLI can install and upgrade with the app
-  closed while no script can reach a page.
-- **CLI** — `ego-browser`, looked up in `~/.local/bin` first and then on
-  `PATH`. That first path matters: the app's onboarding puts the command there,
-  and a VS Code launched from the Dock often does not inherit it. The version is
-  the first line of `ego-browser --version` (which the CLI writes to stderr).
-  **Check** runs the embedded Node runtime and asks it to print a line, which is
-  the one check that proves both halves answer; **Upgrade** hands
-  `ego-browser upgrade` to a terminal.
-- **Skill** — `~/.claude/skills/ego-browser`, which the app symlinks to its own
-  bundled copy (through `~/.local/share/ego/ego-skills`, itself a link into the
-  versioned framework directory). Unlike Computer Use the skill gets no card of
-  its own: the switch's description already changes when it is missing, broken,
-  shared with other agents or switched off, so a card would only restate the
-  path. The page still resolves the link and reports a broken one as broken
-  rather than missing, and says when the skills directory is shared with other
-  agents — on a machine whose `~/.claude/skills` is a symlink to
-  `~/.agents/skills`, the link is not Claude-only.
+- **CLI** — `agent-browser`, looked up in the Node bin directories
+  (`~/.nvm/versions/node/<version>/bin` on a machine installed through nvm),
+  then `~/.local/bin` and `PATH`. The version is the first line of
+  `agent-browser --version`, with the product name stripped. **Check** asks npm
+  for the newest release and **Update** runs
+  `npm install -g agent-browser@latest`; **Install** runs
+  `npm install -g agent-browser`.
+- **Browser** — `agent-browser doctor --offline --quick --json`, which probes
+  Chrome for Testing (what `agent-browser install` downloads) and then the
+  system Chrome. The row shows whichever one `doctor` reports, and a **Download**
+  button appears when none is installed. **Sessions** is the CLI's own
+  `session list`: live session names, or "None".
+- **Skill** — `agent-browser` in `~/.claude/skills` (or `~/.agents/skills` on
+  this machine, whose `~/.claude/skills` is a symlink to it), installed by the
+  skills.sh installer. Unlike Computer Use the skill gets no card of its own:
+  the switch's description already changes when it is missing, unlinked, shared
+  with other agents or switched off, so a card would only restate the path.
+  **Install skill** runs the installer in a terminal when the skill is missing.
 
-The **Enable Browser Use** switch writes `skillOverrides["ego-browser"]` in user
-settings, not the link. Removing the link would take the skill away from every
-other agent that reads the shared directory, and the app recreates it on its
-next launch; the override is what Claude Code actually obeys and outranks the
-app's own upgrade. Turning it off writes `"off"`; turning it on clears the
+The **Enable Browser Use** switch writes `skillOverrides["agent-browser"]` in
+user settings, not the skill files. Removing the files would take the skill
+away from every other agent that reads the shared directory, and the skills.sh
+installer recreates them; the override is what Claude Code actually obeys and
+outranks the installer. Turning it off writes `"off"`; turning it on clears the
 entry, restoring the normal default.
 
 The skill is listed read-only under a **Browser Use** group in the Skills tab,
 and the host refuses a toggle or delete aimed at its name even from a stale
 webview — the same rule as Computer Use. Nothing on the page downloads or
-executes anything silently: the only shell-outs are the card's own **Check**,
-and the **Upgrade** it hands to a terminal.
+executes anything silently: installs, updates and the skill installer all go
+through a modal confirmation and then a terminal.
 
 ## Settings
 

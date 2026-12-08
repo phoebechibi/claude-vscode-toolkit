@@ -193,20 +193,24 @@ Nothing is downloaded or granted silently. The `agent-desktop` skill stays liste
 Use** group in the Skills tab, without a second switch.
 
 The **Browser Use** page is the same shape for
-[ego lite](https://github.com/citrolabs/ego-lite), a desktop browser an agent
-drives through the `ego-browser` command with the logins and tabs you already
-have. It reports two independent things: the app on disk (path and bundle
-version, plus whether its main process is up), and the `ego-browser` CLI (path
-and the version its embedded runtime prints). The switch writes Claude Code's
-own `skillOverrides` entry rather than touching the app's symlink: that link is
-shared with every other agent on the machine and the app recreates it on
-launch, so removing it would be both wider than Claude Code and undone by the
-next upgrade. The toggle's description says when the skills directory is
-shared, the app row opens the app, and **Check** / **Upgrade** run the CLI's
-health check and upgrade; nothing is downloaded or granted silently. Its skill
-is listed read-only under a **Browser Use** group in the Skills tab, without a
-switch. There is no MCP server and no OS permission to report, and the page
-says so by omission rather than inventing a second switch.
+[agent-browser](https://github.com/vercel-labs/agent-browser), a native CLI
+(Vercel Labs, Apache-2.0) that gives an agent a browser it drives one command
+at a time — an accessibility snapshot in, a `@e1` ref back. It reports the
+`agent-browser` CLI (path and version), the browser `agent-browser doctor`
+says it will drive (Chrome for Testing its own `install` downloads, or the
+system Chrome it finds), and the live sessions its own `session list` names.
+There is no desktop app: **Install** runs `npm install -g agent-browser`, and
+**Download** runs `agent-browser install`. The switch writes Claude Code's own
+`skillOverrides` entry rather than touching the skill files: the directory is
+shared with every other agent on the machine and the skills.sh installer can
+recreate it, so removing it would be both wider than Claude Code and undone by
+the next install. The toggle's description says when the skills directory is
+shared, **Check** asks npm for the newest release and **Update** installs it,
+and **Install skill** hands the skills.sh installer to a terminal; nothing is
+downloaded silently. Its skill is listed read-only under a **Browser Use**
+group in the Skills tab, without a switch. There is no MCP server and no OS
+permission to report, and the page says so by omission rather than inventing a
+second switch.
 
 | Entry | Command |
 |---|---|

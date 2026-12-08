@@ -1,24 +1,28 @@
 /* Claude Cockpit — Browser Use settings page.
  *
- * Three facts about ego lite, each read from a different place:
- *   app      the desktop app on disk, version from its bundle
- *   cli      `ego-browser` on PATH and what its embedded Node runtime answers
- *   skill    the skill Claude Code loads, and the user override that switches it
+ * Facts about agent-browser, each read from the tool itself:
+ *   cli       `agent-browser` on PATH and the version line it prints
+ *   browser   the Chrome `agent-browser doctor` reports it will drive
+ *   sessions  the live sessions its own `session list` names
+ *   skill     the skill Claude Code loads, and the override that switches it
  *
- * There is no MCP server and no OS grant here, so the page has no second
+ * There is no desktop app and no MCP server here, so the page has no second
  * switch to offer: the only real one is the skill, and it is written to
- * settings rather than to the symlink the app owns.
+ * settings rather than to the skill files, which are shared with other agents.
  *
  * The skill has no card of its own. It is not independently switchable, and
- * the one toggle's copy already says when it is missing or shared; a card
- * would only restate the path. The shared-directory fact is likewise one
- * clause in that description rather than a row and a link.
+ * the one toggle's copy already says when it is missing, unlinked or shared;
+ * a card would only restate the path.
  *
- * host -> webview : { type: "state", platform, app, cli, running,
- *                     skill, busy, flash }
+ * host -> webview : { type: "state", platform, cli, browser, sessions,
+ *                     skill, latest, pending, busy, flash }
  *                   { type: "stateError", message }
- * webview -> host : { type: "ready" | "refresh" | "setEnabled" | "openApp" |
- *                     "checkCli" | "upgradeCli" | "openRepo" }
+ * webview -> host : { type: "ready" | "refresh" | "setEnabled" | "installSkill" |
+ *                     "installCli" | "checkCli" | "checkUpdate" | "updateCli" |
+ *                     "installBrowser" | "openDocs" | "openSessionTerminal" }
+ *
+ * The page never infers "enabled" from a pill: `skill.enabled` is the override
+ * Claude Code obeys, and the host owns every write.
  */
 (function () {
   "use strict";
@@ -26,17 +30,20 @@
   var app = document.getElementById("app");
   var state = {
     platform: "",
-    app: null, // { path, version }
     cli: null, // { path, version }
-    running: null, // true | false | null (not read on this platform)
+    browser: null, // { name, version }
+    sessions: null, // [name] | null (not read / could not be asked)
     skill: {
       present: false,
+      claudeLinked: false,
       enabled: true,
       target: "",
       shared: false,
       broken: false,
     },
-    busy: null, // "enable" | "disable" | "check"
+    latest: null, // { version, error } — newest npm release, once checked
+    pending: { skill: false },
+    busy: null, // "enable" | "disable" | "check" | "checkUpdate" | ...
     flash: null, // { text, tone: "ok" | "error" }
   };
 
@@ -60,11 +67,12 @@
     }
     if (msg.type === "state") {
       state.platform = msg.platform || "";
-      state.app = msg.app || null;
       state.cli = msg.cli || null;
-      state.running =
-        msg.running === true ? true : msg.running === false ? false : null;
+      state.browser = msg.browser || null;
+      state.sessions = Array.isArray(msg.sessions) ? msg.sessions : null;
       state.skill = msg.skill || state.skill;
+      state.latest = msg.latest || null;
+      state.pending = msg.pending || { skill: false };
       state.busy = msg.busy || null;
       state.flash = msg.flash || null;
       render();
@@ -89,7 +97,7 @@
     return n;
   }
 
-  // ---------- rows ----------
+  // ---------- controls ----------
 
   /** A card row: text on the left, one control on the right. */
   function row(title, desc, control, extraClass) {
@@ -116,8 +124,7 @@
     if (title) {
       p.title = title;
     }
-    var dot = el("span", "dot");
-    p.appendChild(dot);
+    p.appendChild(el("span", "dot"));
     p.appendChild(el("span", null, text));
     return p;
   }
@@ -129,7 +136,7 @@
     if (opts && opts.title) {
       b.title = opts.title;
     }
-    b.disabled = !!(opts && opts.disabled);
+    b.disabled = !!(opts && opts.disabled) || !!state.busy;
     b.addEventListener("click", onClick);
     return b;
   }
@@ -154,7 +161,7 @@
     if (title) {
       b.title = title;
     }
-    b.disabled = !!disabled;
+    b.disabled = !!disabled || !!state.busy;
     b.addEventListener("click", function () {
       if (b.disabled) {
         return;
@@ -164,133 +171,188 @@
     return b;
   }
 
+  /** True when the npm `latest` version is newer than what is installed. */
+  function updateAvailable() {
+    if (!state.latest || !state.latest.version || !state.cli || !state.cli.version) {
+      return false;
+    }
+    var parts = function (v) {
+      return String(v)
+        .replace(/^v/i, "")
+        .split("-")[0]
+        .split(".")
+        .map(function (n) {
+          return parseInt(n, 10) || 0;
+        });
+    };
+    var a = parts(state.latest.version);
+    var b = parts(state.cli.version);
+    for (var i = 0; i < Math.max(a.length, b.length); i += 1) {
+      var x = a[i] || 0;
+      var y = b[i] || 0;
+      if (x !== y) {
+        return x > y;
+      }
+    }
+    return false;
+  }
+
+  function skillOn() {
+    return !!(state.skill.present && state.skill.enabled && state.skill.claudeLinked);
+  }
+
   // ---------- sections ----------
 
   function enableSection() {
     var card = el("section", "card");
-    var present = !!state.app || !!state.cli;
     var busy = state.busy === "enable" || state.busy === "disable";
-    var desc = "On loads the ego-browser skill in new sessions.";
-    if (!present) {
-      desc = "Install ego lite first.";
+    var s = state.skill;
+    var desc;
+    if (!state.cli) {
+      desc = "Install agent-browser first.";
     } else if (busy) {
       desc = state.busy === "enable" ? "Enabling…" : "Disabling…";
-    } else if (state.skill.broken) {
-      desc = "Skill link is broken — finish ego lite's onboarding.";
-    } else if (!state.skill.present) {
-      desc = "On loads the skill; ego lite's onboarding creates it.";
+    } else if (state.pending.skill) {
+      desc = "Installing the skill — press Refresh when it finishes.";
+    } else if (s.broken) {
+      desc = "Skill entry is broken — reinstall the skill.";
+    } else if (!s.present) {
+      desc = "On installs the agent-browser skill for new sessions.";
+    } else if (!s.claudeLinked) {
+      desc = "Installed for other agents, not linked into Claude Code.";
+    } else if (s.enabled) {
+      desc =
+        "On — new sessions load the agent-browser skill." +
+        (s.shared ? " The skills directory is shared with other agents." : "");
+    } else {
+      desc = "Off for Claude Code.";
     }
-    card.appendChild(
-      row(
-        "Enable Browser Use",
-        desc,
-        toggle(
-          state.skill.enabled,
-          !present || !state.skill.present || state.skill.broken || busy,
-          "Enable Browser Use",
+    var right = el("div", "row-actions");
+    right.appendChild(toggle(skillOn(), !state.cli || busy, "Enable Browser Use"));
+    if (state.cli && !s.present) {
+      right.appendChild(
+        button(
+          "Install skill",
+          function () {
+            post({ type: "installSkill" });
+          },
+          { title: "Runs the skills.sh installer in a terminal" },
         ),
-      ),
-    );
+      );
+    }
+    card.appendChild(row("Enable Browser Use", desc, right));
     return card;
   }
 
-  function appSection() {
-    var group = el("section", "card group");
-    var right = el("div", "row-actions");
-    if (state.app) {
-      right.appendChild(
-        pill(state.app.version ? "v" + state.app.version : "Installed", "ok"),
-      );
-      right.appendChild(
-        button(
-          "Open",
-          function () {
-            post({ type: "openApp" });
-          },
-          { title: "Brings ego lite to the front" },
-        ),
-      );
-      group.appendChild(row("ego lite", state.app.path, right, "path-row"));
-    } else {
-      right.appendChild(pill("Not installed", "off"));
-      group.appendChild(
-        row(
-          "ego lite",
-          "Download it from the repository and finish its onboarding.",
-          right,
-        ),
-      );
-    }
-    // Only a platform whose process table this page reads gets a truth claim;
-    // elsewhere the row is left out rather than showing a false "Stopped".
-    if (state.running !== null) {
-      group.appendChild(
-        row(
-          "Browser",
-          state.running
-            ? "Running."
-            : "Open the app before a script can reach a page.",
-          pill(
-            state.running ? "Running" : "Stopped",
-            state.running ? "ok" : "off",
-          ),
-        ),
-      );
-    }
-    return group;
-  }
-
   function cliSection() {
-    var group = el("section", "card group");
+    var card = el("section", "card");
     var right = el("div", "row-actions");
     if (state.cli) {
-      right.appendChild(pill(state.cli.version || "On PATH", "ok"));
-      right.appendChild(
-        button(
-          "Check",
-          function () {
-            post({ type: "checkCli" });
-          },
-          {
-            disabled: state.busy === "check",
-            title: "Runs the CLI's health check",
-          },
-        ),
-      );
-      right.appendChild(
-        button(
-          "Upgrade",
-          function () {
-            post({ type: "upgradeCli" });
-          },
-          { title: "Runs ego-browser upgrade" },
-        ),
-      );
+      if (state.cli.version) {
+        var checked = state.latest && !state.latest.error;
+        right.appendChild(
+          pill(
+            "v" + state.cli.version + (checked && !updateAvailable() ? " · latest" : ""),
+            updateAvailable() ? "warn" : "ok",
+            null,
+            updateAvailable()
+              ? "npm has " + state.latest.version + " — press Update"
+              : "Installed version",
+          ),
+        );
+      }
+      if (updateAvailable()) {
+        right.appendChild(
+          button(
+            "Update",
+            function () {
+              post({ type: "updateCli" });
+            },
+            { primary: true, title: "Runs npm install -g agent-browser@latest" },
+          ),
+        );
+      } else {
+        right.appendChild(
+          button(
+            "Check",
+            function () {
+              post({ type: "checkUpdate" });
+            },
+            { title: "Asks npm for the newest release", disabled: state.busy === "checkUpdate" },
+          ),
+        );
+      }
     } else {
       right.appendChild(pill("Not on PATH", "warn"));
       right.appendChild(
         button(
-          "Check",
+          "Install",
           function () {
-            post({ type: "checkCli" });
+            post({ type: "installCli" });
           },
-          {
-            disabled: state.busy === "check",
-            title: "Looks again and runs the health check",
-          },
+          { primary: true, title: "Runs npm install -g agent-browser" },
         ),
       );
     }
-    group.appendChild(
-      row(
-        "ego-browser",
-        state.cli
-          ? state.cli.path
-          : "Not on PATH — ego lite's onboarding installs it to ~/.local/bin.",
-        right,
-        "path-row",
-      ),
-    );
+    var desc = state.cli ? state.cli.path : "Run npm install -g agent-browser, then press Refresh.";
+    if (state.busy === "checkUpdate") {
+      desc = "Checking npm…";
+    } else if (state.latest && state.latest.error && state.cli) {
+      desc = state.cli.path + " · update check failed";
+    }
+    card.appendChild(row("agent-browser CLI", desc, right, "path-row"));
+    return card;
+  }
+
+  function browserSection() {
+    var group = el("section", "card group");
+    var right = el("div", "row-actions");
+    if (state.browser) {
+      right.appendChild(
+        pill(state.browser.version || "Installed", "ok", null, state.browser.name),
+      );
+      group.appendChild(
+        row(
+          state.browser.name,
+          "The browser agent-browser drives.",
+          right,
+        ),
+      );
+    } else {
+      right.appendChild(pill("Not installed", "off"));
+      if (state.cli) {
+        right.appendChild(
+          button(
+            "Download",
+            function () {
+              post({ type: "installBrowser" });
+            },
+            { title: "Runs agent-browser install" },
+          ),
+        );
+      }
+      group.appendChild(
+        row(
+          "Browser",
+          "agent-browser install downloads Chrome for Testing; an existing Chrome is also used.",
+          right,
+        ),
+      );
+    }
+    // Only a platform whose session list was readable gets a truth claim;
+    // elsewhere the row is left out rather than showing a false "None".
+    if (state.sessions !== null) {
+      var live = state.sessions.length;
+      group.appendChild(
+        row(
+          "Sessions",
+          live
+            ? state.sessions.join(", ")
+            : "No live session — a page appears when an agent opens one.",
+          pill(live ? live + " live" : "None", live ? "ok" : "off"),
+        ),
+      );
+    }
     return group;
   }
 
@@ -298,11 +360,11 @@
     var f = el("div", "footer");
     f.appendChild(
       link(
-        "ego lite repository",
+        "agent-browser docs",
         function () {
-          post({ type: "openRepo" });
+          post({ type: "openDocs" });
         },
-        "https://github.com/citrolabs/ego-lite",
+        "https://agent-browser.dev",
       ),
     );
     f.appendChild(el("span", "sep", "·"));
@@ -314,9 +376,7 @@
     if (!state.flash) {
       return null;
     }
-    var f = el("div", "flash " + (state.flash.tone || ""));
-    f.textContent = state.flash.text;
-    return f;
+    return el("div", "flash " + (state.flash.tone || ""), state.flash.text);
   }
 
   // ---------- render ----------
@@ -326,19 +386,15 @@
     app.textContent = "";
     app.appendChild(el("h1", "title", "Browser Use"));
     app.appendChild(
-      el(
-        "p",
-        "subtitle",
-        "Let an agent drive ego lite with your existing logins and tabs.",
-      ),
+      el("p", "subtitle", "Let an agent drive a browser with agent-browser."),
     );
     var flash = flashBar();
     if (flash) {
       app.appendChild(flash);
     }
     app.appendChild(enableSection());
-    app.appendChild(appSection());
     app.appendChild(cliSection());
+    app.appendChild(browserSection());
     app.appendChild(footer());
     window.scrollTo(0, scroll);
   }

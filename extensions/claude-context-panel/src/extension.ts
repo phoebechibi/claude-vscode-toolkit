@@ -128,15 +128,19 @@ import {
   type AgentDesktopState,
 } from "./agent-desktop";
 import {
-  EGO_MANAGED_BY,
-  EGO_REPO_URL,
-  EGO_SKILL_NAME,
-  checkEgoCli,
-  findEgoApp,
-  findEgoCli,
-  readEgoState,
-  setEgoSkillEnabled,
-  type EgoState,
+  AGENT_BROWSER_BROWSER_INSTALL_COMMAND,
+  AGENT_BROWSER_DOCS_URL,
+  AGENT_BROWSER_INSTALL_COMMAND,
+  AGENT_BROWSER_MANAGED_BY,
+  AGENT_BROWSER_UPDATE_COMMAND,
+  AGENT_BROWSER_SKILL_NAME,
+  agentBrowserSkillCommand,
+  checkAgentBrowserCli,
+  findAgentBrowserCli,
+  readAgentBrowserState,
+  readLatestAgentBrowserVersion,
+  setAgentBrowserSkillEnabled,
+  type AgentBrowserState,
 } from "./browser-use";
 
 import {
@@ -907,8 +911,8 @@ class ConfigEditor {
         if (s.installScope === "user" && COMPUTER_USE_MANAGED_SKILLS.has(s.name)) {
           s.managed = COMPUTER_USE_MANAGED_BY;
         }
-        if (s.installScope === "user" && s.name === EGO_SKILL_NAME) {
-          s.managed = EGO_MANAGED_BY;
+        if (s.installScope === "user" && s.name === AGENT_BROWSER_SKILL_NAME) {
+          s.managed = AGENT_BROWSER_MANAGED_BY;
         }
       }
       payload.skills = skills;
@@ -1199,9 +1203,9 @@ class ConfigEditor {
             fail("That skill is managed by the Computer Use settings page.");
             return;
           }
-          // ego-browser's switch lives on the Browser Use page, which also
-          // knows whether the app and the CLI are present.
-          if (name === EGO_SKILL_NAME) {
+          // agent-browser's switch lives on the Browser Use page, which also
+          // knows whether the CLI and its browser are present.
+          if (name === AGENT_BROWSER_SKILL_NAME) {
             fail("That skill is managed by the Browser Use settings page.");
             return;
           }
@@ -1220,7 +1224,7 @@ class ConfigEditor {
             fail("That skill is managed by the Computer Use settings page.");
             return;
           }
-          if (name === EGO_SKILL_NAME) {
+          if (name === AGENT_BROWSER_SKILL_NAME) {
             fail("That skill is managed by the Browser Use settings page.");
             return;
           }
@@ -1237,7 +1241,7 @@ class ConfigEditor {
             fail("That skill is managed by the Computer Use settings page.");
             return;
           }
-          if (name === EGO_SKILL_NAME) {
+          if (name === AGENT_BROWSER_SKILL_NAME) {
             fail("That skill is managed by the Browser Use settings page.");
             return;
           }
@@ -3327,15 +3331,21 @@ class ComputerUseEditor {
  * The Browser Use settings page.
  *
  * A sibling of the Computer Use page with the same shape — install, configure,
- * one switch — but a different subject: ego lite is a browser the agent drives
- * from a script, and it has no MCP server and no OS grant to report. The three
- * facts it does have are the app on disk, the `ego-browser` CLI and the skill
- * Claude Code loads.
+ * one switch — but a different subject: agent-browser is a native CLI that gives
+ * the agent a browser it drives one command at a time, and it has no MCP server
+ * and no OS grant to report. The facts it does have are the CLI on PATH, the
+ * browser `agent-browser doctor` says it will drive, the live sessions it lists,
+ * and the skill Claude Code loads.
+ *
+ * There is no desktop app to open: agent-browser downloads Chrome for Testing
+ * on `agent-browser install`, or attaches to a running Chrome over CDP. The
+ * page says so rather than offering an "Open app" button that has nothing to
+ * open.
  *
  * The switch writes a `skillOverrides` entry in user settings rather than
- * touching the symlink the app owns: the link is shared with every other agent
- * on the machine and is recreated by the app anyway, while the override is
- * what this session's agent actually obeys.
+ * touching the skill files: the directory is shared with every other agent on
+ * the machine and the installer can recreate it, while the override is what
+ * this session's agent actually obeys.
  */
 class BrowserUseEditor {
   private static current: BrowserUseEditor | null = null;
@@ -3344,6 +3354,10 @@ class BrowserUseEditor {
   private flash: { text: string; tone: "ok" | "error" } | null = null;
   private disposed = false;
   private flashTimer: NodeJS.Timeout | null = null;
+  /** The npm `latest` answer, remembered for the row after a Check. */
+  private latest: { version: string; error: "" | "unreachable" } | null = null;
+  /** The skill install was handed to a terminal this page cannot watch. */
+  private pendingSkill = false;
 
   static open(context: vscode.ExtensionContext): void {
     const existing = BrowserUseEditor.current;
@@ -3415,13 +3429,19 @@ class BrowserUseEditor {
     );
   }
 
+  private runInTerminal(title: string, command: string): void {
+    const terminal = vscode.window.createTerminal({ name: title });
+    terminal.show();
+    terminal.sendText(command, true);
+  }
+
   private async pushState(): Promise<void> {
     if (this.disposed) {
       return;
     }
-    let state: EgoState;
+    let state: AgentBrowserState;
     try {
-      state = await readEgoState();
+      state = await readAgentBrowserState(this.workspaceCwd());
     } catch (e) {
       void this.panel.webview.postMessage({
         type: "stateError",
@@ -3432,13 +3452,20 @@ class BrowserUseEditor {
     if (this.disposed) {
       return;
     }
+    // The installer runs in a terminal the extension cannot watch; the first
+    // read that sees the skill is the one that clears the notice.
+    if (state.skill.present && state.skill.claudeLinked) {
+      this.pendingSkill = false;
+    }
     void this.panel.webview.postMessage({
       type: "state",
       platform: state.platform,
-      app: state.app,
       cli: state.cli,
-      running: state.running,
+      browser: state.browser,
+      sessions: state.sessions,
       skill: state.skill,
+      latest: this.latest,
+      pending: { skill: this.pendingSkill },
       busy: this.busy,
       flash: this.flash,
     });
@@ -3473,7 +3500,7 @@ class BrowserUseEditor {
           void this.pushState();
           try {
             this.setFlash(
-              setEgoSkillEnabled(this.workspaceCwd(), enabled),
+              setAgentBrowserSkillEnabled(this.workspaceCwd(), enabled),
               "ok",
             );
           } catch (e) {
@@ -3485,13 +3512,53 @@ class BrowserUseEditor {
           break;
         }
 
-        case "openApp": {
-          const app = findEgoApp();
-          if (!app) {
-            this.setFlash("ego lite is not installed yet.", "error");
-            break;
+        case "installSkill": {
+          const approval = await vscode.window.showWarningMessage(
+            "Install the agent-browser skill?",
+            {
+              modal: true,
+              detail:
+                "Runs this in a terminal — a network download through the skills.sh installer:\n" +
+                agentBrowserSkillCommand().command +
+                "\n\nThe change takes effect in a new conversation.",
+            },
+            "Install",
+          );
+          if (approval !== "Install") {
+            return;
           }
-          await vscode.env.openExternal(vscode.Uri.file(app));
+          const { command } = agentBrowserSkillCommand();
+          this.runInTerminal("Install agent-browser skill", command);
+          this.pendingSkill = true;
+          this.setFlash(
+            "The skill is installing in a terminal — press Refresh when it finishes.",
+            "ok",
+          );
+          break;
+        }
+
+        case "installCli": {
+          const approval = await vscode.window.showWarningMessage(
+            "Install agent-browser?",
+            {
+              modal: true,
+              detail:
+                "Runs these in a terminal, then downloads Chrome for Testing (about 200 MB):\n" +
+                `${AGENT_BROWSER_INSTALL_COMMAND}\n${AGENT_BROWSER_BROWSER_INSTALL_COMMAND}`,
+            },
+            "Install",
+          );
+          if (approval !== "Install") {
+            return;
+          }
+          this.runInTerminal(
+            "Install agent-browser",
+            `${AGENT_BROWSER_INSTALL_COMMAND} && ${AGENT_BROWSER_BROWSER_INSTALL_COMMAND}`,
+          );
+          this.setFlash(
+            "Installer started in a terminal. Press Refresh when it finishes.",
+            "ok",
+          );
           break;
         }
 
@@ -3499,7 +3566,7 @@ class BrowserUseEditor {
           this.busy = "check";
           void this.pushState();
           try {
-            this.setFlash(await checkEgoCli(), "ok");
+            this.setFlash(await checkAgentBrowserCli(), "ok");
           } catch (e) {
             this.setFlash((e as Error).message, "error");
           } finally {
@@ -3509,27 +3576,104 @@ class BrowserUseEditor {
           break;
         }
 
-        case "upgradeCli": {
-          const bin = findEgoCli();
-          if (!bin) {
-            this.setFlash("ego-browser is not on PATH.", "error");
-            break;
+        case "checkUpdate": {
+          this.busy = "checkUpdate";
+          void this.pushState();
+          try {
+            const latest = await readLatestAgentBrowserVersion();
+            this.latest = latest
+              ? { version: latest, error: "" }
+              : { version: "", error: "unreachable" };
+            const current = await readAgentBrowserState(this.workspaceCwd(), {
+              detail: false,
+            });
+            const versionNow = current.cli?.version ?? "";
+            this.setFlash(
+              latest && versionNow && isNewerVersion(latest, versionNow)
+                ? `agent-browser ${latest} is available — Update installs it.`
+                : latest
+                  ? `agent-browser ${versionNow || "?"} is the latest release.`
+                  : "Could not reach the npm registry to check for updates.",
+              latest ? "ok" : "error",
+            );
+          } catch (e) {
+            this.setFlash((e as Error).message, "error");
+          } finally {
+            this.busy = null;
+            void this.pushState();
           }
-          const terminal = vscode.window.createTerminal({
-            name: "ego lite upgrade",
-          });
-          terminal.show();
-          terminal.sendText(`'${bin.replace(/'/g, `'\\''`)}' upgrade`, true);
+          break;
+        }
+
+        case "updateCli": {
+          const target = this.latest?.version;
+          const approval = await vscode.window.showWarningMessage(
+            target
+              ? `Update agent-browser to ${target}?`
+              : "Update agent-browser?",
+            {
+              modal: true,
+              detail:
+                "Runs this in a terminal:\n" + AGENT_BROWSER_UPDATE_COMMAND,
+            },
+            "Update",
+          );
+          if (approval !== "Update") {
+            return;
+          }
+          this.runInTerminal("Update agent-browser", AGENT_BROWSER_UPDATE_COMMAND);
+          this.latest = null;
           this.setFlash(
-            "Upgrade started in a terminal. Press Refresh when it finishes.",
+            "Update started in a terminal. Press Refresh when it finishes.",
             "ok",
           );
           break;
         }
 
-        case "openRepo":
-          await vscode.env.openExternal(vscode.Uri.parse(EGO_REPO_URL));
+        case "installBrowser": {
+          const bin = findAgentBrowserCli();
+          if (!bin) {
+            this.setFlash("agent-browser is not on PATH.", "error");
+            break;
+          }
+          const approval = await vscode.window.showWarningMessage(
+            "Download a browser for agent-browser?",
+            {
+              modal: true,
+              detail:
+                "Runs agent-browser install in a terminal — it downloads Chrome for Testing (about 200 MB). A system Chrome is also used when one is already installed.",
+            },
+            "Download",
+          );
+          if (approval !== "Download") {
+            return;
+          }
+          this.runInTerminal(
+            "agent-browser install",
+            `'${bin.replace(/'/g, `'\\''`)}' install`,
+          );
+          this.setFlash(
+            "Download started in a terminal. Press Refresh when it finishes.",
+            "ok",
+          );
           break;
+        }
+
+        case "openDocs":
+          await vscode.env.openExternal(
+            vscode.Uri.parse(AGENT_BROWSER_DOCS_URL),
+          );
+          break;
+
+        case "openSessionTerminal": {
+          // A session is a daemon, not a window: the page can stop one but
+          // has nothing to open for it. Say where the sessions live instead.
+          this.setFlash(
+            "Sessions live behind the CLI's daemon; run agent-browser session list in a terminal.",
+            "ok",
+          );
+          break;
+        }
 
         default:
           break;
@@ -3696,7 +3840,7 @@ class CustomizeLauncherProvider implements vscode.WebviewViewProvider {
       </button>
       <button class="item" data-mode="browser-use">
         <span class="item-title">Browser Use</span>
-        <span class="item-desc">Let an agent browse in ego lite, with your own logins and tabs</span>
+        <span class="item-desc">Let an agent drive a browser with agent-browser</span>
       </button>
     </div>
     <p class="hint">Closing the editor leaves this launcher here.</p>

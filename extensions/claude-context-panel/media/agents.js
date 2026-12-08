@@ -1273,7 +1273,7 @@
    *
    * It is still listed because it is part of what the session loads; what it
    * does not get is a switch. Computer Use decides the MCP server, the skill
-   * and the grants together; Browser Use decides the skill and the app. One
+   * and the grants together; Browser Use decides the skill and the CLI. One
    * toggle here would let those sets drift apart.
    */
   function renderManagedSkillCard(s) {
@@ -1286,7 +1286,7 @@
     titleRow.appendChild(el("span", "name", s.name));
     var chip = el("span", "chip builtin", browser ? "Browser Use" : "Computer Use");
     chip.title = browser
-      ? "Installed by ego lite and switched by the Browser Use settings page."
+      ? "Installed for agent-browser and switched by the Browser Use settings page."
       : "Installed or switched by the Computer Use settings page; its switch " +
         "lives there.";
     titleRow.appendChild(chip);

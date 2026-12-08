@@ -118,7 +118,7 @@ export function shellQuote(s: string): string {
 }
 
 /** Run a CLI with a hard timeout. Both streams are returned because some
- *  commands (`ego-browser --version`) answer on stderr. */
+ *  commands (`agent-browser --version`) answer on stderr. */
 export function runCli(
   bin: string,
   args: string[],

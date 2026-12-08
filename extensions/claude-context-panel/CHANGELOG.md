@@ -4,6 +4,26 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.0] - 2026-12-08
+
+### Changed
+
+- **The Browser Use page manages agent-browser, not ego lite.** The page that
+  switched the `ego-browser` skill now switches
+  [agent-browser](https://github.com/vercel-labs/agent-browser)'s, and reports
+  the native CLI instead of a desktop app: the `agent-browser` command and its
+  version, the Chrome `agent-browser doctor` says it will drive (Chrome for
+  Testing or the system Chrome), and the live sessions its own `session list`
+  names. There is no app to open any more, so the app row is gone; **Install**
+  runs `npm install -g agent-browser`, **Download** runs
+  `agent-browser install`, **Check** asks npm for the newest release and
+  **Update** installs it, and **Install skill** hands the skills.sh installer
+  to a terminal when the skill is missing. The switch still writes
+  `skillOverrides["agent-browser"]` in user settings rather than touching the
+  skill files, which are shared with every other agent. The Customize launcher
+  card, the Skills tab's read-only **Browser Use** group and the host's refusal
+  of a stray toggle for that name all move with it.
+
 ## [0.38.9] - 2026-12-07
 
 ### Fixed
