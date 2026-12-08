@@ -379,7 +379,14 @@
     // isNewLook), and the ones that are sit in a different row, so every hiding
     // rule is old-look-only: hiding the host's search there takes away the only
     // search the panel has.
-    var oldLook = ':not([data-look="new"])';
+    //
+    // The gate must be a COMPOUND on body, `body[data-stw]:not([data-look="new"])`.
+    // Written as a descendant — `body[data-stw] :not([data-look="new"]) …` — it
+    // still matched in the new look: the attribute lives on body, so every
+    // intermediate element (#root, the view) lacks it and satisfies the :not(),
+    // and the rule applied anyway. That is how the host's search row stayed
+    // parked offscreen and the placeholder dots kept stacking on the new look.
+    var oldBody = ':not([data-look="new"])';
     if (options.modeSwitcher) {
       css.push(
         // The host's own action row is superseded by our mirrors. It is moved
@@ -392,7 +399,7 @@
         // becomes the containing block for a fixed-position descendant in
         // Chromium, which would break the parking trick in parkOver(). A
         // visibility:hidden box still reports a real rect.
-        "body[" + TAG + "] " + oldLook + " " + SEARCH_ROW_ACTIONS + "{",
+        "body[" + TAG + "]" + oldBody + " " + SEARCH_ROW_ACTIONS + "{",
         "position:fixed !important;",
         "left:0 !important;",
         "top:-320px !important;",
@@ -405,7 +412,7 @@
         // by title: the `.newGroupButton_` class is also on the filter/active
         // buttons, which must stay rendered for the filter popup anchor). A
         // hidden button still receives our mirror's programmatic .click().
-        'body[' + TAG + "] " + oldLook + ' [class*="searchRowTail_"] button[title="New group"]{',
+        'body[' + TAG + "]" + oldBody + ' [class*="searchRowTail_"] button[title="New group"]{',
         "display:none !important;",
         "}",
       );
@@ -415,7 +422,7 @@
         // The host's icon-only search toggle is superseded by our Search row.
         // It has no popup, so display:none is fine (programmatic .click() still
         // fires its React handler).
-        "body[" + TAG + "] " + oldLook + " " + SEARCH_TOGGLE + "{display:none !important;}",
+        "body[" + TAG + "]" + oldBody + " " + SEARCH_TOGGLE + "{display:none !important;}",
       );
     }
     if (options.searchButton && options.modeSwitcher) {
@@ -424,7 +431,7 @@
         // host search row is empty until the search input opens; kill its
         // residual 12px vertical padding so it does not leave a dead band above
         // the strip. Restored automatically while an input is present.
-        "body[" + TAG + "] " + oldLook + ' [class*="searchRow_"]:not(:has(' + SEARCH_INPUT + ")){",
+        "body[" + TAG + "]" + oldBody + ' [class*="searchRow_"]:not(:has(' + SEARCH_INPUT + ")){",
         "padding-top:0 !important;padding-bottom:0 !important;row-gap:0 !important;",
         "min-height:0 !important;",
         "}",
@@ -441,12 +448,12 @@
         // (`padding-left: calc(var(--mark) + 16px)` / `+ 24px` for ungrouped
         // rows), so a second 16px placeholder stacks on top of that column and
         // pushes the titles apart by row kind.
-        "body[" + TAG + '-mode="group"] ' + oldLook + " " + SESSION_ITEM +
+        "body[" + TAG + '-mode="group"]' + oldBody + " " + SESSION_ITEM +
           "[data-stw-nolight] [class*=\"sessionName_\"]{",
         "position:relative;",
         "padding-left:16px;",
         "}",
-        "body[" + TAG + '-mode="group"] ' + oldLook + " " + SESSION_ITEM +
+        "body[" + TAG + '-mode="group"]' + oldBody + " " + SESSION_ITEM +
           "[data-stw-nolight] [class*=\"sessionName_\"]::before{",
         'content:"";',
         "position:absolute;",
@@ -614,6 +621,13 @@
     // Matches when Timeline is active, even without the body attribute.
     var scope =
       ':is(body[' + TAG + '-mode="timeline"],body:has([data-stw-segbtn="timeline"].is-on)) ';
+    // The look gate, compounded onto the body match above (see injectStyles):
+    // the attribute must be read on <body> itself, not on any descendant, or
+    // the :not() passes for every intermediate element and the rule applies
+    // in the new look too.
+    var oldScope =
+      ':is(body[' + TAG + '-mode="timeline"]:not([data-look="new"]),' +
+      'body:not([data-look="new"]):has([data-stw-segbtn="timeline"].is-on)) ';
     var nameSel = '[class*="sessionName_"]';
     var r: string[] = [];
 
@@ -645,9 +659,24 @@
     // section or `[data-folder]`), consistently with or without a header
     // sibling. Forcing 8px there would drag the title under the dot.
     r.push(
-      ':is(body[' + TAG + '-mode="timeline"],body:has([data-stw-segbtn="timeline"].is-on)) ' +
-        ':not([data-look="new"]) ' + GROUP_HEADER + "~" + SESSION_ITEM +
+      oldScope + GROUP_HEADER + "~" + SESSION_ITEM +
         "{padding-left:8px !important;}"
+    );
+
+    // New look: the host indents rows inside a group section or a
+    // `[data-folder]` box one step deeper (`calc(var(--mark) + 24px)`) than a
+    // plain row (`calc(var(--mark) + 16px)`) to show the group hierarchy under
+    // its header. Timeline hides those headers, so the deeper step has nothing
+    // to explain and only makes grouped rows sit 8px right of the ungrouped
+    // ones — the column reads crooked. Give every row the plain row indent
+    // while Timeline is on; Group mode keeps the host's hierarchy untouched.
+    var newScope =
+      ':is(body[' + TAG + '-mode="timeline"][data-look="new"],' +
+      'body[data-look="new"]:has([data-stw-segbtn="timeline"].is-on)) ';
+    r.push(
+      newScope + GROUP_SECTION + ">" + SESSION_ITEM +
+        "," + newScope + FOLDER + ">" + SESSION_ITEM +
+        '{padding-left:calc(var(--mark) + 16px) !important;}'
     );
 
     // Label box, lifted 8px off its first row for the requested breathing
@@ -679,11 +708,11 @@
     // reserve their own dot column, so this second lead-in would stack on it.
     if (options.inactiveIndicator) {
       r.push(
-        scope + ':not([data-look="new"]) ' + SESSION_ITEM + "[data-stw-nolight] " + nameSel +
+        oldScope + SESSION_ITEM + "[data-stw-nolight] " + nameSel +
           "{position:relative;padding-left:16px;}"
       );
       r.push(
-        scope + ':not([data-look="new"]) ' + SESSION_ITEM + "[data-stw-nolight] " + nameSel + "::after{" +
+        oldScope + SESSION_ITEM + "[data-stw-nolight] " + nameSel + "::after{" +
           'content:"";position:absolute;left:0;top:50%;width:8px;height:8px;' +
           "box-sizing:border-box;margin-top:-4px;border:" + dotBorder + ";" +
           "border-radius:50%;background:transparent;opacity:.35;pointer-events:none;}"
@@ -1139,14 +1168,20 @@
   }
 
   function syncStrip(): void {
-    // The old look hangs the toolbar off the header row's container; the new
-    // look has no header row at all, so the sessions body itself is the
-    // container (the strip is appended after React's last child either way).
-    var header = document.querySelector(HEADER_ROW);
-    var body = header
-      ? header.closest(SESSIONS_BODY)
-      : document.querySelector(SESSIONS_BODY);
-    if (!(body instanceof HTMLElement)) return;
+    // The new look renders no header row at all, so the sessions body itself
+    // is the container there. The old look still keys off the header row: the
+    // chat page can carry a sessionsBody_ that is not the panel's own.
+    var body: HTMLElement | null = null;
+    if (isNewLook()) {
+      var sessionsBody = document.querySelector(SESSIONS_BODY);
+      if (sessionsBody instanceof HTMLElement) body = sessionsBody;
+    } else {
+      var header = document.querySelector(HEADER_ROW);
+      var parent = header ? header.closest(SESSIONS_BODY) : null;
+      if (!(parent instanceof HTMLElement)) parent = document.querySelector(SESSIONS_BODY);
+      if (parent instanceof HTMLElement) body = parent;
+    }
+    if (!body) return;
     var strip = body.querySelector("[" + STRIP_ATTR + "]");
     if (!(strip instanceof HTMLElement)) {
       strip = document.createElement("div");

@@ -10,6 +10,10 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 
 Most of this is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)). The one exception is the [open-session-tab cap](#open-session-tab-cap), which works on the editor tabs themselves through the public tab API and patches nothing; the [New session reuse](#new-session-reuses-an-empty-conversation) reaches one level deeper, into the official host bundle.
 
+### Claude Code's new look
+
+Claude Code can render its panel in a second look (`claudeCode.newLook`). That look already ships the panel chrome this extension used to add: no separate "Session manager" header, a search box with its own filter and active-only buttons, a status-dot column in every row, and an Account & usage footer the host pins itself. The extension therefore adapts instead of duplicating: the Group/Timeline switch still appears (attached to the sessions body, since the new look has no header row), the host's own search and filter controls are left visible and untouched, the placeholder dots and the pinned-bar rules stay off, and Timeline evens out the host's deeper group indent so all rows share one title column while the group headers are hidden. In the new look the full-width Search button is not added — the host's own search control is the one search entry point.
+
 ### Full-width Search button
 
 Replaces the panel's small search icon with a full-width **Search** button directly under **New session**. The button is a visual twin of the "New session" row (same height, padding, hover background and font), with a search icon and label.

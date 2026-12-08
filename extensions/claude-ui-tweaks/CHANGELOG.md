@@ -5,6 +5,38 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.9] - 2026-12-09
+
+### Fixed
+
+- **The new look's search, filter and row alignment are back.** The
+  old-look gate added in 0.8.8 was written as a descendant selector —
+  `body[data-stw] :not([data-look="new"]) …`. On paper that reads "inside
+  the body, but not the new look"; in practice the look attribute lives on
+  `<body>` itself, so every intermediate element (`#root`, the view) lacked
+  it and satisfied the `:not()`. Every "old look only" rule therefore still
+  applied in the new look:
+  - the host's action row (filter, active-only, search toggle) stayed
+    parked offscreen, so **search and filter were missing**;
+  - the Group/Timeline placeholder dot kept stacking its 16 px lead-in on
+    top of the host's own dot column, so **session titles sat 16 px right
+    of the rows beside them**.
+  The gate is now a compound on the body itself
+  (`body[data-stw]:not([data-look="new"])`), and the Timeline rules use a
+  compound `:is(body[data-stw-mode="timeline"]:not([data-look="new"]), …)`.
+
+- **Timeline rows line up in the new look.** The new look indents rows
+  inside a group section or `[data-folder]` box by `calc(var(--mark) +
+  24 px)` and plain rows by `+ 16 px`, so the group hierarchy reads under
+  its header. Timeline hides those headers, and the deeper step then just
+  pushed grouped rows 8 px off the ungrouped ones. While Timeline is on,
+  both row kinds are brought back to the plain row column; Group keeps the
+  host's hierarchy.
+
+- The new-look fixtures no longer rely on a `headerRow_` existing: the
+  suite now covers the no-header attachment, the compound look gate and
+  the Timeline indent equalizer.
+
 ## [0.8.8] - 2026-12-09
 
 ### Fixed

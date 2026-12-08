@@ -134,10 +134,11 @@ function header(name, collapsed) {
 // their rows and the empty-group note; the ungrouped rows sit in a
 // [data-folder] box that lives at the list level. `flat` drops the wrappers
 // and leaves every row a direct child, as builds before 2.1.337 did.
-function listDoc({ collapsedA = false, flat = false } = {}) {
+function listDoc({ collapsedA = false, flat = false, look = '' } = {}) {
   const root = new Elem('div', 'root_OOQiHg');
   const body = new Elem('div', 'sessionsBody_OOQiHg');
   const list = new Elem('div', 'sessionsList_OOQiHg');
+  if (look === 'new') root.className = 'root_OOQiHg root_exjHWg';
 
   const rows = {
     aToday: row('a-today', '5m'),
@@ -181,16 +182,17 @@ function listDoc({ collapsedA = false, flat = false } = {}) {
   root.appendChild(body);
   // The panel's header row (New session, in the real build); the payload
   // hangs its toolbar off it by class prefix and appends the toolbar as its
-  // own trailing child of the sessions body.
+  // own trailing child of the sessions body. The new look renders no header
+  // row at all, so the fixture leaves it out there.
   const headerRow = new Elem('div', 'headerRow_OOQiHg');
-  body.insertBefore(headerRow, list);
-  return { root, body, list, headerRow, gA, gB, folder, hA, hB, rows };
+  if (look !== 'new') body.insertBefore(headerRow, list);
   return { root, body, list, headerRow, gA, gB, folder, hA, hB, rows };
 }
 
-function run(doc, mode) {
+function run(doc, mode, look) {
   const head = new Elem('head');
   const bodyEl = new Elem('body');
+  if (look === 'new') bodyEl.setAttribute('data-look', 'new');
   bodyEl.appendChild(doc.root);
   const document = {
     head,
@@ -214,7 +216,7 @@ function run(doc, mode) {
   const window = {
     IS_SESSION_LIST_ONLY: true,
     __ccStweaksOpts: {
-      searchButton: false, modeSwitcher: true, inactiveIndicator: false,
+      searchButton: false, modeSwitcher: true, inactiveIndicator: true,
       defaultMode: mode,
     },
   };
@@ -340,6 +342,59 @@ function run(doc, mode) {
   check('a date label keeps the list edge',
     rule !== null && rule[0].indexOf('left:8px;') !== -1,
     rule ? rule[0].slice(0, 90) : 'no rule');
+}
+
+// ---- the look gate is a compound on body, not a descendant ----------------
+// `body[data-stw] :not([data-look="new"]) …` reads correctly but matches the
+// new look too: body carries the look attribute, so every intermediate
+// element (#root, the view) lacks it and satisfies the :not(). The host's
+// search row stayed parked offscreen and the placeholder dots stacked on the
+// host's own dot column, pushing titles right. The gate must sit on body.
+{
+  const doc = listDoc();
+  const { document } = run(doc, 'timeline');
+  const css = document.head.children.map((c) => c.textContent).join('');
+  check('old-look hiding rules compound the gate onto body',
+    css.indexOf('body[data-stw]:not([data-look="new"])') !== -1 &&
+      css.indexOf('body[data-stw-mode="group"]:not([data-look="new"])') !== -1,
+    'missing compound gate');
+  check('no hiding rule leaves the gate as a descendant',
+    css.indexOf('body[data-stw] :not([data-look="new"])') === -1 &&
+      css.indexOf('body[data-stw-mode="group"] :not([data-look="new"])') === -1);
+  check('placeholder dots are old-look-only',
+    css.indexOf(':is(body[data-stw-mode="timeline"]:not([data-look="new"]),' +
+      'body:not([data-look="new"]):has([data-stw-segbtn="timeline"].is-on)) ' +
+      '[class*="sessionItem_"]') !== -1);
+}
+
+// ---- the new look's deeper group indent is evened out in Timeline ---------
+// Inside a group section or [data-folder] the new look indents rows by
+// calc(var(--mark) + 24px); Timeline hides the headers that explain it, so
+// grouped rows sat 8px right of ungrouped ones. Timeline brings both kinds
+// back to the plain row column; Group mode keeps the hierarchy.
+{
+  const doc = listDoc();
+  const { document } = run(doc, 'timeline');
+  const css = document.head.children.map((c) => c.textContent).join('');
+  check('new look: grouped and ungrouped rows share the Timeline column',
+    css.indexOf('[class*="groupSection_"]>[class*="sessionItem_"]') !== -1 &&
+      css.indexOf('padding-left:calc(var(--mark) + 16px) !important') !== -1,
+    'no equalizer rule');
+  // And the equalizer must only apply in the new look; the old look has its
+  // own 8px cancellation above.
+  check('the equalizer is new-look-only',
+    css.indexOf('[data-look="new"]') !== -1 &&
+      /:is\(body\[data-stw-mode="timeline"\]\[data-look="new"\]/.test(css));
+}
+
+// ---- the strip attaches to the sessions body without a header row ---------
+// The new look renders no headerRow_, so the strip must be hung on the
+// sessions body; otherwise Group/Timeline never appear at all.
+{
+  const doc = listDoc({ look: 'new' });
+  run(doc, 'timeline', 'new');
+  check('new look: the strip attaches without a header row',
+    doc.body.querySelector('[data-stw-strip]') !== null);
 }
 
 console.log(fails === 0 ? 'timeline suite passed' : fails + ' failure(s)');
