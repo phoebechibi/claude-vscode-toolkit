@@ -1,3 +1,15 @@
+## [0.13.26] - 2026-12-08
+
+### Fixed
+
+- **A field probe for the missing restored glyphs.** The real view still
+  loses the fold-row glyph while a stub page with the same CSS keeps it, so
+  the page now reports, for up to a minute after boot, the geometry and
+  computed style of every fold row near the viewport (`view {"why":"cc_probe"…}`
+  in the host log). This build changes no drawing behaviour.
+
+Patch generation is `gen88`.
+
 ## [0.13.25] - 2026-12-08
 
 ### Fixed

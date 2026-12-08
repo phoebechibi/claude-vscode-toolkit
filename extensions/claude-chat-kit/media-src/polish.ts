@@ -1269,6 +1269,64 @@ function scan(): void {
   }
 }
 
+// ---- field probe -----------------------------------------------------------
+//
+// A restored group row lost its glyph in the real view while a stub page with
+// the official CSS kept it, so the page itself has to report what happened to
+// the few rows in front of the reader. One line per fold row near the viewport,
+// at most once every few seconds: mark present? clipped by the row? measured?
+const PROBE_FILE = "cc_probe";
+function probeOnce(): void {
+  try {
+    const rows = collect(
+      document,
+      '[data-testid="focus-fold-row"],[class*="collapsibleToolCallsHeader_"]',
+    ) as HTMLElement[];
+    const out: string[] = [];
+    for (let i = 0; i < rows.length && out.length < 3; i++) {
+      const row = rows[i];
+      const r = row.getBoundingClientRect();
+      if (!(r.height > 0)) continue;
+      if (r.bottom < -200 || r.top > window.innerHeight + 200) continue;
+      const mark = row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null;
+      const label = row.querySelector("label");
+      let info = "no-mark";
+      if (mark) {
+        const m = mark.getBoundingClientRect();
+        const cs = window.getComputedStyle(mark);
+        const l = label ? label.getBoundingClientRect() : null;
+        info =
+          "m=" + m.top.toFixed(1) + "/" + m.height.toFixed(1) +
+          " row=" + r.top.toFixed(1) + "/" + r.height.toFixed(1) +
+          " lab=" + (l ? l.top.toFixed(1) : "?") +
+          " top=" + cs.top + " op=" + cs.opacity + " vis=" + cs.visibility +
+          " tool=" + (row.dataset.ccTool || "-");
+        if (m.height < 1) info += " CLIPPED";
+      }
+      out.push(info);
+    }
+    if (!out.length) return;
+    const conn = (window as unknown as {
+      __ccSession?: { connection?: { value?: { sendRequest?: (m: unknown) => unknown } } };
+    }).__ccSession?.connection?.value;
+    if (conn && typeof conn.sendRequest === "function") {
+      conn.sendRequest({ type: "cc_hist_report", data: { why: PROBE_FILE, rows: out } });
+    }
+  } catch {
+    /* diagnostic only */
+  }
+}
+let probeLeft = 3;
+function probeTick(): void {
+  if (probeLeft <= 0) return;
+  // A DOM stub without a viewport (the test harness) has no geometry worth
+  // reporting, and its synchronous timers would turn this into a boot read.
+  if (typeof window.innerHeight !== "number") return;
+  probeLeft--;
+  probeOnce();
+  setTimeout(probeTick, 4000);
+}
+
 // The observer only has to route mutations to their owning scope. Growth
 // arrives as childList records, streaming text as characterData, and a state
 // change as a class attribute on the row.
@@ -1347,6 +1405,7 @@ function boot(): void {
   } catch {
     /* no font-load signal */
   }
+  setTimeout(probeTick, 3000);
   if (observer) {
     try {
       observer.takeRecords();
