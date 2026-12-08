@@ -280,17 +280,22 @@ const MARK_CSS = `
    the fold opens. That icon moves into the gutter slot and takes the family
    mark's place on hover: the row keeps one arrow, in the same column as the
    mark, and the arrow is always right (the host owns the state). */
-/* Fold rows carry no message padding: their label sits on the row's first
-   line, which measures ~5px from the row top. The message-row fallback
-   (padding + 4px) put the glyph ~6px low on rows the viewport observer had
-   not measured yet — exactly how a restored group row looked. A percentage
-   fallback was worse: while a row's height is unresolved (content-visibility
-   skip, first paint after a replay) it resolves to a negative offset and the
-   paint containment clips the glyph entirely. A fixed 5px is right for every
-   single-line fold row; a successful measurement still pins wrapped labels. */
+/* Fold rows paint the family glyph in flow: the row is a flex line that
+   centres its children, so an in-flow mark rides the label's own line with no
+   measurement at all. Absolute placement depended on a measured offset; when
+   that offset was stale, clipped, or the row had not been measured yet, the
+   glyph sat outside the row and its paint containment made it invisible —
+   the icons vanishing on restored group rows. The margins land the icon in
+   the gutter (6px) without moving the label: 13px wide − 24px left + 11px
+   right = 0. */
 [data-testid="focus-fold-row"] > .cc-mark,
 [class*="collapsibleToolCallsHeader_"] > .cc-mark{
-  top:var(--cc-mark-top,5px);
+  position:static;
+  order:-1;
+  flex:0 0 13px;
+  align-self:center;
+  width:13px;height:13px;
+  margin:0 11px 0 -24px;
 }
 [data-testid="focus-fold-row"] > svg:not(.cc-mark),
 [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){
@@ -951,7 +956,8 @@ function flushLines(): void {
     lineQueued.delete(jobs[i].row);
     tops[i] = measureLine(jobs[i].row);
   }
-  // Then writes, with no reads in between.
+  // Then writes, with no reads in between. (A fold row's glyph is in flow and
+  // ignores top; its stored offset still positions the host chevron.)
   for (let i = 0; i < jobs.length; i++) {
     const top = tops[i];
     if (top === null) continue;

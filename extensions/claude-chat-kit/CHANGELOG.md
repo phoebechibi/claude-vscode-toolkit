@@ -1,3 +1,17 @@
+## [0.13.29] - 2026-12-08
+
+### Fixed
+
+- **The restored group rows' glyph no longer depends on measurement.** The
+  glyph was absolutely positioned from a stored offset; whenever that offset
+  was stale or the row had not been measured, the icon landed outside the
+  row and paint containment hid it. On a fold row the mark is now an in-flow
+  flex item (order -1, negative left margin into the gutter), so it rides
+  the label's own line in every state — replay, restored history, first
+  paint. The measured offset still positions the host chevron on hover.
+
+Patch generation is `gen91`.
+
 ## [0.13.28] - 2026-12-08
 
 ### Fixed
