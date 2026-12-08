@@ -6,7 +6,16 @@
   --modern-ui-floating-card-top-border-color:transparent!important;
   --modern-ui-floating-card-left-border-color:transparent!important;
   --modern-ui-floating-card-right-border-color:transparent!important;
-  --modern-ui-floating-card-stroke-color:transparent!important
+  --modern-ui-floating-card-stroke-color:transparent!important;
+  /* Belt and braces: whichever variable a VS Code build paints the card
+     stroke from, the secondary panel's own border stays invisible. */
+  border-color:transparent!important;
+  box-shadow:none!important
+}
+/* Compact density draws the card as four background gradients instead of a
+   border; take the secondary panel's gradients out with the stroke. */
+.monaco-workbench.floating-panels.modern-ui-compact .part.auxiliarybar{
+  background-image:none!important
 }
 .monaco-workbench.modern-ui .chat-view-position-left .agent-sessions-container{
   border-right-color:transparent!important

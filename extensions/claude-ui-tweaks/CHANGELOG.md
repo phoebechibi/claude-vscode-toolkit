@@ -5,6 +5,37 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-09
+
+### Changed
+
+- **The new-look toolbar is the panel's one control row.** In the new look
+  the host's own search row (status filter, active-only, search toggle) is
+  now parked offscreen the same way the old look did it, and the mode
+  toolbar mirrors those controls beside Group/Timeline: search and filter
+  sit on the same line as the mode switch. The row's hairline divider and
+  padding are removed while the search box is closed, so no divider sits
+  under the toolbar; opening search brings the host's row back.
+
+- Group-mode and Timeline placeholder dots are drawn in the new look again,
+  in the host's own dot column (`--dot`, `--mark`), dashed and subdued as
+  before, so rows without a status dot no longer start at a different
+  edge. The old look keeps its existing dot rules.
+
+- Session titles are rendered two size steps above the panel text
+  (`calc(1em + 2px)`), so a row's subject reads before its metadata.
+
+### Fixed
+
+- **The secondary panel's floating-card border stays gone.** The
+  workbench block that blanks the secondary (auxiliary) island's stroke
+  now also sets `border-color:transparent` and `box-shadow:none` on the
+  part, and removes the compact density's painted background gradients on
+  it. A VS Code build that paints the card stroke from a variable the
+  block did not list therefore cannot bring the border back on the
+  secondary panel. Run **UI Tweaks: Check and Repair Workbench Styles**,
+  then quit and reopen VS Code.
+
 ## [0.8.9] - 2026-12-09
 
 ### Fixed

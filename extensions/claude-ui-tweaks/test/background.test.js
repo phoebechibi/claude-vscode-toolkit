@@ -99,8 +99,8 @@ const RULE = 'body[data-stw-kind="sessions"]{--app-primary-background:' +
   check('chat page keeps its tag with the setting off',
     chat.body.attrs['data-stw-kind'] === 'chat');
   check('the remap rule is absent with the setting off',
-    sessions.css.indexOf('data-stw-kind="sessions"') === -1 &&
-      chat.css.indexOf('data-stw-kind="sessions"') === -1);
+    sessions.css.indexOf('--app-primary-background:') === -1 &&
+      chat.css.indexOf('--app-primary-background:') === -1);
 }
 
 // ---- no baked options at all: default is on ---------------------------------

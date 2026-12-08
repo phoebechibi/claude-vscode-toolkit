@@ -12,7 +12,9 @@ Most of this is applied to the Claude Code **session manager panel** in the VS C
 
 ### Claude Code's new look
 
-Claude Code can render its panel in a second look (`claudeCode.newLook`). That look already ships the panel chrome this extension used to add: no separate "Session manager" header, a search box with its own filter and active-only buttons, a status-dot column in every row, and an Account & usage footer the host pins itself. The extension therefore adapts instead of duplicating: the Group/Timeline switch still appears (attached to the sessions body, since the new look has no header row), the host's own search and filter controls are left visible and untouched, the placeholder dots and the pinned-bar rules stay off, and Timeline evens out the host's deeper group indent so all rows share one title column while the group headers are hidden. In the new look the full-width Search button is not added — the host's own search control is the one search entry point.
+Claude Code can render its panel in a second look (`claudeCode.newLook`). The extension adapts that look instead of duplicating it: the Group/Timeline switch appears above the list (attached to the sessions body, since the new look has no header row), and the host's own filter, active-only and search controls are mirrored beside it on the **same line** — their host row is parked offscreen, so search and filter sit with the mode switch instead of on a separate strip, and the divider that row would leave is removed until search is opened. Rows without a status light get the same subdued dashed placeholder dot as before, drawn in the host's own dot column. Timeline evens out the host's deeper group indent while its group headers are hidden, so every title shares one column. The Account & usage footer stays the host's own (it is already pinned there), and the "Session manager" header, pinned bar and full-width Search button are old-look-only, since the new look has its own equivalents.
+
+Session titles are rendered slightly larger than the panel text in both looks, so a row's subject stands out from its timestamp.
 
 ### Full-width Search button
 

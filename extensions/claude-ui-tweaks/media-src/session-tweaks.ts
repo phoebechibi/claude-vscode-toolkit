@@ -437,6 +437,82 @@
         "}",
       );
     }
+    // New look: the host's search row is not a second control row any more.
+    // Its action strip (status filter, active-only, the search toggle, the
+    // "New group" text) is parked offscreen exactly as in the old look, and
+    // our toolbar mirrors those controls beside Group/Timeline, so the
+    // filter and the search sit on the SAME line as the mode switch. Parking,
+    // not display:none, is deliberate: the host anchors the status-filter
+    // popup to the filter button's live rect, and parkOver() moves that
+    // (offscreen) button over our mirror before clicking.
+    //
+    // The row itself collapses while the search box is closed: the host only
+    // marks it `data-empty` in the dropdown, so on this page its hairline
+    // divider and padding would otherwise leave a dead band under the
+    // toolbar. Once our Search mirror opens the input, the row carries the
+    // field (and the host's divider) again.
+    if (options.modeSwitcher) {
+      css.push(
+        "body[" + TAG + '-kind="sessions"][data-look="new"] ' + SEARCH_ROW_ACTIONS + "{",
+        "position:fixed !important;",
+        "left:0 !important;",
+        "top:-320px !important;",
+        "margin:0 !important;",
+        "visibility:hidden !important;",
+        "}",
+        "body[" + TAG + '-kind="sessions"][data-look="new"] [class*=\"searchRow_\"]:not(:has(' + SEARCH_INPUT + ")){",
+        "box-shadow:none !important;",
+        "border-bottom:none !important;",
+        "padding:0 !important;",
+        "min-height:0 !important;",
+        "}",
+      );
+    }
+
+    // Session titles, both looks: two size steps up from the panel's own
+    // text, so a title is clearly the row's subject. The host's row box
+    // (`height:max(22px, 1em + 9px)` in the new look) is laid out from its
+    // own 1em, not from this span, so the box does not move.
+    css.push(
+      'body[' + TAG + '-kind="sessions"] [class*="sessionName_"]{font-size:calc(1em + 2px);}',
+    );
+
+    // Session titles, both looks: two size steps up from the panel's own
+    // text, so a title is clearly the row's subject. The host's row box
+    // (`height:max(22px, 1em + 9px)` in the new look) is laid out from its
+    // own 1em, not from this span, so the box does not move.
+    css.push(
+      'body[' + TAG + '-kind="sessions"] [class*="sessionName_"]{font-size:calc(1em + 2px);}',
+    );
+
+    // New-look placeholder dots: the host reserves a dot column on every row
+    // (`padding-left: calc(var(--mark) + 16px)`, +24px inside a group /
+    // [data-folder]), but only rows with a host status dot get a circle in it.
+    // Draw the same subdued dashed circle the old look gets, at the spot the
+    // host would put its own dot. For a plain row the dot column starts
+    // `(mark - dot)/2 - 6px` inside the row's 10px left padding; a nested row
+    // sits 8px further in. Timeline equalizes that deeper padding (see
+    // timelineCss), so its nested rows use the plain offset.
+    if (options.inactiveIndicator) {
+      var nl = 'body[' + TAG + '-kind="sessions"][data-look="new"] ';
+      var nlRow = SESSION_ITEM + "[data-stw-nolight]::after";
+      var dotDecls =
+        'content:"";position:absolute;top:50%;margin-top:calc(var(--dot)/-2);' +
+        "width:var(--dot);height:var(--dot);box-sizing:border-box;" +
+        "border:1px dashed var(--app-secondary-foreground,var(--vscode-descriptionForeground,#999));" +
+        "border-radius:50%;background:transparent;opacity:.35;pointer-events:none;";
+      var nlTimeline =
+        ':is(body[' + TAG + '-mode="timeline"][data-look="new"],' +
+        'body[data-look="new"]:has([data-stw-segbtn="timeline"].is-on)) ';
+      css.push(
+        nl + nlRow + "{left:calc(10px + (var(--mark) - var(--dot))/2);" + dotDecls + "}",
+        nl + GROUP_SECTION + ">" + nlRow + "," + nl + FOLDER + ">" + nlRow +
+          "{left:calc(18px + (var(--mark) - var(--dot))/2);}",
+        nlTimeline + GROUP_SECTION + ">" + nlRow + "," + nlTimeline + FOLDER + ">" + nlRow +
+          "{left:calc(10px + (var(--mark) - var(--dot))/2);}",
+      );
+    }
+
     if (options.inactiveIndicator) {
       css.push(
         // --- Group mode: hollow dashed gutter dot on rows with no status light.
@@ -447,7 +523,7 @@
         // Old look only: the new look gives every row its own dot column
         // (`padding-left: calc(var(--mark) + 16px)` / `+ 24px` for ungrouped
         // rows), so a second 16px placeholder stacks on top of that column and
-        // pushes the titles apart by row kind.
+        // pushes the titles apart by row kind — the host draws the dot itself.
         "body[" + TAG + '-mode="group"]' + oldBody + " " + SESSION_ITEM +
           "[data-stw-nolight] [class*=\"sessionName_\"]{",
         "position:relative;",
@@ -1042,13 +1118,31 @@
     return btn;
   }
 
+  /**
+   * Active-only and New group have no popup, so a hidden host button still
+   * receives the mirror's programmatic .click() directly.
+   *
+   * The status filter is different: the host anchors its popup to the live
+   * getBoundingClientRect() of the button. In the old look the host's action
+   * row was parked offscreen and parkOver() moved the button over the mirror
+   * before clicking. In the new look the row is parked the same way, and the
+   * button is queried inside it — parkOver runs on whichever element the
+   * class prefix finds first.
+   */
   function buildMirrors(bar: HTMLElement): void {
-    // The new look's own search row already shows the filter and active-only
-    // buttons (`.searchRowActions`), so a second set of mirrors beside them
-    // would be duplicate chrome — and that row is no longer hidden.
-    if (isNewLook()) return;
     var wrap = document.createElement("div");
     wrap.setAttribute(TAG, "mirrors");
+    // The new look's toolbar is the only control row (its host search row is
+    // parked, see injectStyles), so the search toggle is mirrored here too.
+    if (isNewLook()) {
+      wrap.appendChild(
+        mirror("Search sessions", searchIcon(), function () {
+          if (clickHost(SEARCH_TOGGLE)) return;
+          var input = document.querySelector(SEARCH_INPUT) as HTMLInputElement | null;
+          if (input) input.focus();
+        }),
+      );
+    }
     wrap.appendChild(
       mirror("Filter by status", filterIcon(), function (self) {
         var host = document.querySelector(STATUS_FILTER_BUTTON);
