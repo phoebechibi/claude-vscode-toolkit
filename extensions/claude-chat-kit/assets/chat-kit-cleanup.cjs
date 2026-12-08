@@ -16,10 +16,30 @@
 //     restored from the matching .ccbak;
 //   - state cache, live-host markers and this script.
 // Idempotent; touches nothing it cannot identify as ours.
+//
+// Two modes:
+//
+//   node ~/.claude/hooks/chat-kit-cleanup.cjs          full uninstall (above)
+//   node ~/.claude/hooks/chat-kit-cleanup.cjs --soft   revert, keep the plugin
+//                                                     installed but disabled
+//
+// `--soft` is what the host-side guard runs when the VS Code extension was
+// disabled or uninstalled without going through its own restore command: it
+// strips both bundle patches, flips the plugin's enabled flag to false, and
+// withdraws the page's capability claim and this window's host heartbeat so
+// the hooks stop. Plugin files, the marketplace entry and the state cache
+// stay, so re-enabling the extension puts everything back.
 'use strict';
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+
+const SOFT = process.argv.includes('--soft');
+const PID_ARG = (() => {
+  const i = process.argv.indexOf('--pid');
+  const n = i >= 0 ? Number(process.argv[i + 1]) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+})();
 
 const home = process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(os.homedir(), '.claude');
 const settingsPath = path.join(home, 'settings.json');
@@ -457,13 +477,45 @@ function removePlugin() {
   }
 }
 
-removePlugin();
-restoreBundles();
-try {
-  const head = fs.readFileSync(legacyHook, 'utf8').slice(0, 400);
-  if (head.includes('managed by the')) { fs.unlinkSync(legacyHook); log('legacy hook script removed'); }
-} catch { /* absent/unmanaged */ }
-rmrf(stateDir);
-try { fs.unlinkSync(LEGACY_CLEANUP); log('removed the pre-rename cleanup script'); } catch { /* absent */ }
-try { fs.unlinkSync(selfPath); log('removed this cleanup script'); } catch { /* */ }
-log('done. Reload the VS Code window to release the old webview and host bundles.');
+/** Soft revert: bundles + plugin flag + live-state, plugin files kept. */
+function softRevert() {
+  restoreBundles();
+  const s = readJson(settingsPath);
+  if (s && typeof s === 'object' && s.enabledPlugins && typeof s.enabledPlugins === 'object') {
+    if (PLUGIN_ID in s.enabledPlugins) {
+      s.enabledPlugins[PLUGIN_ID] = false;
+      writeJson(settingsPath, s);
+      log('plugin disabled (files kept)');
+    }
+  }
+  // Withdraw the page's claim and every host heartbeat, so the hook's own
+  // liveness check goes quiet without waiting for a window reload. The pids
+  // named here were handed over by the guard that ran this; anything else in
+  // hosts.json belongs to a live window and is left alone.
+  try { fs.unlinkSync(path.join(stateDir, 'capability.json')); } catch { /* absent */ }
+  if (PID_ARG !== null) {
+    const hostsFile = path.join(stateDir, 'hosts.json');
+    const hosts = readJson(hostsFile);
+    if (Array.isArray(hosts)) {
+      const rest = hosts.filter((h) => h && h.pid !== PID_ARG);
+      if (rest.length) writeJson(hostsFile, rest);
+      else rmrf(hostsFile);
+    }
+  }
+  log('soft revert done. Reload the VS Code window to release the old webview and host bundles.');
+}
+
+if (SOFT) {
+  softRevert();
+} else {
+  removePlugin();
+  restoreBundles();
+  try {
+    const head = fs.readFileSync(legacyHook, 'utf8').slice(0, 400);
+    if (head.includes('managed by the')) { fs.unlinkSync(legacyHook); log('legacy hook script removed'); }
+  } catch { /* absent/unmanaged */ }
+  rmrf(stateDir);
+  try { fs.unlinkSync(LEGACY_CLEANUP); log('removed the pre-rename cleanup script'); } catch { /* absent */ }
+  try { fs.unlinkSync(selfPath); log('removed this cleanup script'); } catch { /* */ }
+  log('done. Reload the VS Code window to release the old webview and host bundles.');
+}

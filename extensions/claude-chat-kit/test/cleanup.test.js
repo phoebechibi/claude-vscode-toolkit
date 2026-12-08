@@ -6,7 +6,7 @@ const Module = require('module');
 const EXT = require('./helpers').EXT;
 const asset = path.join(EXT, 'assets/chat-kit-cleanup.cjs');
 const text = fs.readFileSync(asset, 'utf8');
-const cut = text.indexOf('removePlugin();');
+const cut = text.indexOf('if (SOFT) {');
 if (cut < 0) throw new Error('invocation marker missing');
 const m = new Module(asset);
 m.filename = asset;

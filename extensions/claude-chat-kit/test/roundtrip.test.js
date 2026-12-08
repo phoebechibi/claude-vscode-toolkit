@@ -25,6 +25,7 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   ANCHOR_THINK, THINK_EXPR, THINK_REPLACE, THINK_TAIL, MARKER_THINK_FN, THINK_FN,
   ANCHOR_THINK_MS, THINK_MS_INSERT, MARKER_THINK_MS, unpatchHost,
   hostPatchCurrent, HOST_CASE_SNIPPET, HOST_MARKER_FN, HOST_FN, HOST_MARKER_CASE, HOST_FN_ANCHOR_SHAPE,
+  HOST_GUARD, HOST_GUARD_OPEN, HOST_GUARD_CLOSE,
   HOST_MARKER_CASE_END, HOST_CASE_VERSION, findHostSwitch, hostCaseSnippet,
   HOST_MGR_CAPTURE, HOST_MGR_ANCHOR, HOST_CCG_QUERY,
   MARKER_TPL_SEND, MARKER_TPL_SEND_END, MARKER_TPL_KICK, MARKER_TPL_KICK_END,
@@ -239,7 +240,7 @@ check('an older host body is not current', X.hostPatchCurrent(staleHost) === fal
 // re-patched it and asked for a reload on every window start.
 const hostWithNewSignature =
   X.MARKER_THINK_MS + X.HOST_MARKER_CASE + X.HOST_CASE_VERSION + X.HOST_CASE_SNIPPET +
-  X.HOST_MARKER_CASE_END + X.HOST_MARKER_FN + X.HOST_FN + X.HOST_MGR_CAPTURE +
+  X.HOST_MARKER_CASE_END + X.HOST_MARKER_FN + X.HOST_FN + X.HOST_GUARD + X.HOST_MGR_CAPTURE +
   '.with({query:' + X.HOST_CCG_QUERY + '})' + 'function fr1($,J){';
 check('a host carrying the current body is current, whatever the next function is called',
   X.hostPatchCurrent(hostWithNewSignature) === true);
@@ -253,7 +254,7 @@ const asyncMatch = X.HOST_FN_ANCHOR_SHAPE.exec(asyncHost);
 check('the helper anchor includes a leading async',
   !!asyncMatch && asyncMatch.index === 4 && asyncMatch[0] === 'async function fr1($,J){',
   asyncMatch && asyncMatch[0]);
-const inserted = asyncHost.slice(0, asyncMatch.index) + X.HOST_MARKER_FN + X.HOST_FN + asyncMatch[0] +
+const inserted = asyncHost.slice(0, asyncMatch.index) + X.HOST_MARKER_FN + X.HOST_FN + X.HOST_GUARD + asyncMatch[0] +
   asyncHost.slice(asyncMatch.index + asyncMatch[0].length);
 check('the patched async host still parses', (() => { try { new Function(inserted.replace(/\bawait\b/g, '')); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
 check('and the next activation sees it as current',
@@ -405,3 +406,61 @@ check('and stripping puts the official shape back', X.unpatchHost(normPatched) =
 
 console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
 process.exit(fails ? 1 : 0);
+
+// ---- the guard runs the cleanup helper, not its own copy of the strip -----
+// The inserted text must parse, and when the extension is missing from the
+// registry it must hand the work to the installed helper with --soft. A helper
+// that predates --soft is refused rather than handed a full uninstall.
+{
+  let called = null;
+  const stubVscode = {
+    extensions: { getExtension: () => undefined },
+    window: { showInformationMessage: () => ({ then() {} }) },
+    commands: {},
+  };
+  const runGuard = (helperText) => {
+    called = null;
+    const sandbox = {
+      require: (id) => {
+        if (id === 'vscode') return stubVscode;
+        if (id === 'child_process') {
+          return {
+            execFile: (file, args, opts, cb) => {
+              called = { file, args, opts };
+              cb(null, '[claude-chat-kit] stripped patch from 9.9.9 webview\n');
+            },
+          };
+        }
+        if (id === 'fs') return { readFileSync: () => helperText, appendFileSync: () => {} };
+        return require(id);
+      },
+      process: { execPath: '/tmp/fake-node', env: {}, pid: 4242 },
+      setTimeout: (fn) => fn(),
+      console,
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(X.HOST_GUARD, sandbox);
+    return called;
+  };
+  check('the guard text parses', (() => { try { new vm.Script(X.HOST_GUARD); return true; } catch (e) { console.log('  syntax: ' + e.message); return false; } })());
+  check('a current helper is asked for --soft with this pid',
+    (() => { const c = runGuard('//--soft\n'); return !!c && c.args[1] === '--soft' && c.args[3] === '4242' &&
+      c.opts.env.ELECTRON_RUN_AS_NODE === '1'; })());
+  check('an old helper without --soft is not run', runGuard('#!/usr/bin/env node\nremovePlugin();\n') === null);
+}
+check('an extension that is still enabled leaves the helper alone', (() => {
+  let ran = false;
+  const sandbox = {
+    require: (id) => {
+      if (id === 'vscode') return { extensions: { getExtension: () => ({ id: 'phoebechibi.claude-chat-kit' }) } };
+      if (id === 'child_process') return { execFile: () => { ran = true; } };
+      return require(id);
+    },
+    process: { execPath: '/x', env: {}, pid: 1 },
+    setTimeout: (fn) => fn(),
+    console,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(X.HOST_GUARD, sandbox);
+  return !ran;
+})());

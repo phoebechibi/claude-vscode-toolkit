@@ -1,3 +1,24 @@
+## [0.13.30] - 2026-12-08
+
+### Fixed
+
+- **Disabling the extension now reverts the chat.** VS Code's Disable button
+  never calls `deactivate()` — it only runs the module's teardown on a window
+  shutdown — so neither the two patched Claude Code bundles nor the
+  `claude-chat-kit@personal` plugin flag were ever restored, and a disabled
+  extension kept altering every reply. The host patch now carries a guard that
+  runs when the Claude Code extension activates: if `phoebechibi.claude-chat-kit`
+  is absent from VS Code's registry, it calls the installed cleanup helper with
+  `--soft`, which strips both bundle patches, flips the plugin's enabled flag
+  off, withdraws the page's capability claim and drops this window's heartbeat,
+  then offers a reload. Uninstalling the VSIX without restoring is covered by
+  the same guard on the next window. Plugin files are kept, so re-enabling
+  puts everything back. `node ~/.claude/hooks/chat-kit-cleanup.cjs --soft`
+  performs the same revert by hand; without `--soft` the helper still does the
+  full uninstall.
+
+Patch generation is `gen92`; host case `v14`.
+
 ## [0.13.29] - 2026-12-08
 
 ### Fixed

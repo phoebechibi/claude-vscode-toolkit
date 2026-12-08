@@ -450,13 +450,20 @@ independent settings only add or remove their own piece.
 | Disable the plugin in Claude's plugin UI | stop | kept | kept (inert) |
 | `claudeChatKit.enabled` off / **Toggle Enabled** | stop | kept | restored from `.ccbak` |
 | **Chat Kit: Disable and Restore Everything** | stop | **deleted** (plugin, cache, marketplace entry, state) | restored |
-| VS Code's **Disable** on the extension + reload | stop (no live host) | kept | kept (inert) |
-| Uninstall the VSIX without restoring | stop (extension directory gone) | kept dormant | kept dormant |
+| VS Code's **Disable** on the extension + reload | stop | kept, disabled | restored on the next window |
+| Uninstall the VSIX without restoring | stop | kept dormant | restored on the next window |
 
-For a complete uninstall: run **Chat Kit: Disable and Restore Everything**,
-reload, then uninstall the VSIX. If you uninstalled first, the dormant pieces
-are harmless (the hook self-mutes) and can be removed with the standalone
-cleaner:
+VS Code's **Disable** does not call an extension's `deactivate()` — the code
+stops at the next window start. The patched Claude Code host therefore carries
+a small guard: when it starts and this extension is no longer in VS Code's
+registry, it runs the cleanup helper's `--soft` mode, which strips both
+patches, flips the plugin's enabled flag off and withdraws the page's
+capability claim, then offers a reload. Plugin files stay, so re-enabling the
+extension puts everything back.
+
+If you uninstall the VSIX first, the same guard restores the chat on the next
+window; the dormant Claude-side pieces can be removed afterwards with the
+standalone cleaner:
 
 ```sh
 node ~/.claude/hooks/chat-kit-cleanup.cjs
@@ -465,7 +472,9 @@ node ~/.claude/hooks/chat-kit-cleanup.cjs
 It strips the webview patch and host helper only from bundles that carry this
 extension's markers, then removes the plugin record, cache, marketplace entry,
 legacy hook registrations, the state cache and itself. Shared files are never
-touched, and another extension's marked segment is preserved.
+touched, and another extension's marked segment is preserved. Run it with
+`--soft` to do only the revert half (patches, plugin flag, capability claim)
+and keep the installed files — that is the mode the host guard uses.
 
 ## Known limitations
 

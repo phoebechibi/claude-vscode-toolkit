@@ -133,7 +133,7 @@ const THINK_MS_INSERT = (src: string) =>
  *  doctor can tell which generation a window is running. The webview's cache
  *  tag does NOT come from here: it follows the package version below, so a
  *  release cannot forget to refresh it. */
-const PATCH_GEN = "/*cc-changed-files-card-gen91*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen92*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
@@ -222,6 +222,43 @@ const HOST_MARKER_FN_END = "/*cc-cf-host-fn-end*/";
 // anchored on the property name, which minification does not rename.
 const HOST_MARKER_MGR = "/*cc-cf-host-mgr*/";
 const HOST_MGR_ANCHOR = "claudeTabs(){";
+// VS Code's Disable button never calls this extension's deactivate(): the host
+// module keeps running until the window reloads, and the next window starts
+// without it. Nothing on this side would then restore the two patched bundles,
+// so a disabled extension left the chat patched and the Claude plugin enabled
+// forever. The guard rides inside the host patch — the official extension
+// always activates — and reverts both halves through the cleanup helper once
+// it finds this extension gone from the registry. It lives inside the host
+// helper block, so the existing marker cut removes it with everything else.
+const HOST_GUARD_OPEN = "/*cc-cf-host-guard*/";
+const HOST_GUARD_CLOSE = "/*cc-cf-host-guard-end*/";
+const HOST_GUARD =
+  HOST_GUARD_OPEN +
+  'try{var __ccGe=require("vscode").extensions;' +
+  'if(__ccGe&&typeof __ccGe.getExtension==="function"&&!__ccGe.getExtension("phoebechibi.claude-chat-kit")){' +
+  // Deferred: the registry is final by now, but the window is still starting
+  // and a synchronous file rewrite during activation would race the chat UI.
+  "setTimeout(function(){try{" +
+  'var __ccGf=require("fs"),__ccGo=require("os"),__ccGp=require("path"),' +
+  "__ccGh=process.env.CLAUDE_CONFIG_DIR&&process.env.CLAUDE_CONFIG_DIR.trim()?process.env.CLAUDE_CONFIG_DIR.trim():__ccGp.join(__ccGo.homedir(),\".claude\")," +
+  '__ccGc=__ccGp.join(__ccGh,"hooks","chat-kit-cleanup.cjs"),' +
+  '__ccGlg=__ccGp.join(__ccGo.tmpdir(),"chat-kit-selfheal.log"),__ccGt="";' +
+  'try{__ccGt=__ccGf.readFileSync(__ccGc,"utf8");}catch(e){}' +
+  // A helper from before this release would treat the flag as a request for
+  // the full uninstall; refuse rather than delete the user's plugin records.
+  'if(__ccGt.indexOf("--soft")<0){try{__ccGf.appendFileSync(__ccGlg,new Date().toISOString()+" chat-kit disabled, but the cleanup helper predates --soft; nothing restored\\n");}catch(e2){}return;}' +
+  'require("child_process").execFile(process.execPath,[__ccGc,"--soft","--pid",String(process.pid)],' +
+  "{env:Object.assign({},process.env,{ELECTRON_RUN_AS_NODE:\"1\"}),timeout:30000}," +
+  "function(__ccGe2,__ccGo2){" +
+  'var __ccGs=String(__ccGo2||"")+(__ccGe2?"\\n"+__ccGe2.message:"");' +
+  'try{__ccGf.appendFileSync(__ccGlg,new Date().toISOString()+" "+__ccGs.replace(/\\n/g," | ")+"\\n");}catch(e2){}' +
+  'if(/\\b(stripped|restored)\\b/.test(__ccGs)){try{' +
+  'require("vscode").window.showInformationMessage("Chat Kit is disabled: the original chat has been restored. Reload the window to apply it.","Reload Window")' +
+  '.then(function(__ccGc2){if(__ccGc2==="Reload Window"){try{require("vscode").commands.executeCommand("workbench.action.reloadWindow");}catch(e2){}}},function(){});' +
+  "}catch(e2){}}}" +
+  ");}catch(e2){}},1200);}" +
+  "}catch(e){}" +
+  HOST_GUARD_CLOSE;
 const HOST_MGR_CAPTURE =
   HOST_MGR_ANCHOR + HOST_MARKER_MGR + "try{globalThis.__ccTplMgr=this;}catch(e){}";
 // The webview's script URI is built without any version input, and VS Code's
@@ -523,7 +560,7 @@ const HOST_SWITCH_SHAPE_LOOSE = /switch\((?:[^;{}]{0,200}?,)?([A-Za-z_$][\w$]*)\
 const HOST_CASE_INSERT = 'case"open_file_diffs":';
 const HOST_MARKER_CASE_END = "/*cc-cf-host-case-end*/";
 /** Bumped when the case bodies change, so an old install is re-patched once. */
-const HOST_CASE_VERSION = "/*cc-cf-host-case-v13*/";
+const HOST_CASE_VERSION = "/*cc-cf-host-case-v14*/";
 // Returns how many diffs were actually opened: `openFileDiffs` silently does
 // nothing when every entry is unchanged, and the card turns that into
 // "open the file instead" rather than a click that appears to do nothing.
@@ -1243,7 +1280,7 @@ const HOST_FN = [
   "}",
   "out.tools=res;ccToolCache={k:ckey,r:out};return out;}",
 ].join("");
-const HOST_FN_TAIL = "\n;" + HOST_MARKER_FN + HOST_FN + "\n;" + HOST_MARKER_FN_END + "\n";
+const HOST_FN_TAIL = "\n;" + HOST_MARKER_FN + "\n;" + HOST_GUARD + "\n;" + HOST_FN + "\n;" + HOST_MARKER_FN_END + "\n";
 
 let output: vscode.OutputChannel;
 
@@ -2032,6 +2069,7 @@ function hostPatchCurrent(onDisk: string): boolean {
     onDisk.includes(HOST_CASE_VERSION) &&
     onDisk.includes(HOST_MARKER_FN) &&
     onDisk.includes(HOST_FN) &&
+    onDisk.includes(HOST_GUARD) &&
     onDisk.includes(MARKER_THINK_MS) &&
     onDisk.includes(HOST_MGR_CAPTURE) &&
     onDisk.includes("query:" + HOST_CCG_QUERY)
