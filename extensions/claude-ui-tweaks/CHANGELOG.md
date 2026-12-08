@@ -5,6 +5,32 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.8] - 2026-12-09
+
+### Fixed
+
+- **The session list works in the new look again.** With
+  `claudeCode.newLook` on, the host renders none of the chrome this
+  extension hung off: no `headerRow_`, no "Session manager" section header,
+  no `sectionLabel_` rows, and an Account & usage footer element the host
+  already pins itself. The toolbar (Group/Timeline) was therefore never
+  built, the "Session manager" header was never hidden, and the old pinned
+  bar markup competed with the host's own footer ordering.
+  - The strip now attaches to the sessions body when there is no header
+    row, so Group/Timeline and the mode switch still appear.
+  - Every rule that hides a host control (search toggle, action row, the
+    "New group" text button) and the Group-mode placeholder dot is
+    old-look-only. In the new look the host's search, filter and
+    active-only controls stay visible and are no longer duplicated.
+  - `annotatePanel` does not run in the new look: the host's own footer
+    (`footer_cdttTw`) keeps owning the bottom of the panel.
+  - The Timeline-only "cancel the orphaned group indent" rule no longer
+    applies in the new look, whose per-wrapper dot column is deliberate.
+
+- The timeline suite no longer hard-codes three date buckets: its fixture
+  ages can legitimately merge Today into Yesterday when a run crosses local
+  midnight.
+
 ## [0.8.7] - 2026-12-08
 
 ### Fixed

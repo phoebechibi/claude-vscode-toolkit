@@ -71,6 +71,22 @@
     return window.IS_SESSION_LIST_ONLY === true;
   }
 
+  /**
+   * Claude Code's second renderer. The host serves the same bundle for both
+   * looks and marks the new one on the body (`data-look="new"`); its class
+   * names are the same module prefixes, only with another hash suffix.
+   *
+   * The new look rearranges the panel around the list: no `headerRow_`, no
+   * "Session manager" section header, no `sectionLabel_` rows, an Account
+   * footer element instead of a section header, and rows that already reserve
+   * their own status-dot column. Every rule below that hides a host control or
+   * draws our own gutter is therefore old-look-only, and the strip attaches to
+   * the sessions body instead of a header row that no longer exists.
+   */
+  function isNewLook(): boolean {
+    return !!document.body && document.body.getAttribute("data-look") === "new";
+  }
+
   if (window[FLAG]) return;
   window[FLAG] = true;
 
@@ -358,6 +374,12 @@
     // Hiding a host control is what makes our control a replacement, so every
     // such rule is gated on its feature: with that feature off, the host must
     // keep its own control visible and usable.
+    //
+    // In the new look most of these controls are not rendered at all (see
+    // isNewLook), and the ones that are sit in a different row, so every hiding
+    // rule is old-look-only: hiding the host's search there takes away the only
+    // search the panel has.
+    var oldLook = ':not([data-look="new"])';
     if (options.modeSwitcher) {
       css.push(
         // The host's own action row is superseded by our mirrors. It is moved
@@ -370,7 +392,7 @@
         // becomes the containing block for a fixed-position descendant in
         // Chromium, which would break the parking trick in parkOver(). A
         // visibility:hidden box still reports a real rect.
-        "body[" + TAG + '] ' + SEARCH_ROW_ACTIONS + "{",
+        "body[" + TAG + "] " + oldLook + " " + SEARCH_ROW_ACTIONS + "{",
         "position:fixed !important;",
         "left:0 !important;",
         "top:-320px !important;",
@@ -383,7 +405,7 @@
         // by title: the `.newGroupButton_` class is also on the filter/active
         // buttons, which must stay rendered for the filter popup anchor). A
         // hidden button still receives our mirror's programmatic .click().
-        'body[' + TAG + '] [class*="searchRowTail_"] button[title="New group"]{',
+        'body[' + TAG + "] " + oldLook + ' [class*="searchRowTail_"] button[title="New group"]{',
         "display:none !important;",
         "}",
       );
@@ -393,7 +415,7 @@
         // The host's icon-only search toggle is superseded by our Search row.
         // It has no popup, so display:none is fine (programmatic .click() still
         // fires its React handler).
-        "body[" + TAG + '] ' + SEARCH_TOGGLE + "{display:none !important;}",
+        "body[" + TAG + "] " + oldLook + " " + SEARCH_TOGGLE + "{display:none !important;}",
       );
     }
     if (options.searchButton && options.modeSwitcher) {
@@ -402,7 +424,7 @@
         // host search row is empty until the search input opens; kill its
         // residual 12px vertical padding so it does not leave a dead band above
         // the strip. Restored automatically while an input is present.
-        "body[" + TAG + '] [class*="searchRow_"]:not(:has(' + SEARCH_INPUT + ")){",
+        "body[" + TAG + "] " + oldLook + ' [class*="searchRow_"]:not(:has(' + SEARCH_INPUT + ")){",
         "padding-top:0 !important;padding-bottom:0 !important;row-gap:0 !important;",
         "min-height:0 !important;",
         "}",
@@ -414,11 +436,18 @@
         // Same 8px box as a real dot so titles line up, but unmistakably not a
         // state. Hung off the row's own `span.sessionName`, which is a normal
         // inline-flex child where a ::before with padding-left is reliable.
-        'body[' + TAG + '-mode="group"] ' + SESSION_ITEM + "[data-stw-nolight] [class*=\"sessionName_\"]{",
+        //
+        // Old look only: the new look gives every row its own dot column
+        // (`padding-left: calc(var(--mark) + 16px)` / `+ 24px` for ungrouped
+        // rows), so a second 16px placeholder stacks on top of that column and
+        // pushes the titles apart by row kind.
+        "body[" + TAG + '-mode="group"] ' + oldLook + " " + SESSION_ITEM +
+          "[data-stw-nolight] [class*=\"sessionName_\"]{",
         "position:relative;",
         "padding-left:16px;",
         "}",
-        'body[' + TAG + '-mode="group"] ' + SESSION_ITEM + "[data-stw-nolight] [class*=\"sessionName_\"]::before{",
+        "body[" + TAG + '-mode="group"] ' + oldLook + " " + SESSION_ITEM +
+          "[data-stw-nolight] [class*=\"sessionName_\"]::before{",
         'content:"";',
         "position:absolute;",
         "left:0;",
@@ -604,14 +633,20 @@
 
     // The host indents a row by 28px only when a group header precedes it
     // (`.groupHeader~.sessionItem`), so its title lines up under the group's
-    // name. Timeline hides those headers but leaves them in the DOM, so the
-    // sibling rule keeps applying: every grouped row floats 28px right of the
-    // list edge with nothing at its left, while a row inside a `[data-folder]`
-    // box (no header sibling) keeps the plain 8px edge — the two kinds of row
-    // disagree, and the whole column reads as pushed right. Cancel exactly
-    // that rule here; the date label is the heading now.
+    // name. The old look hides those headers in Timeline but leaves them in
+    // the DOM, so the sibling rule keeps applying: every grouped row floats
+    // 28px right of the list edge with nothing at its left, while a row inside
+    // a `[data-folder]` box (no header sibling) keeps the plain 8px edge — the
+    // two kinds disagree, and the whole column reads as pushed right. Cancel
+    // exactly that rule here; the date label is the heading now.
+    //
+    // The new look does not need it: its own rules give every row its dot
+    // column by wrapper kind (`calc(var(--mark) + 24px)` inside a group
+    // section or `[data-folder]`), consistently with or without a header
+    // sibling. Forcing 8px there would drag the title under the dot.
     r.push(
-      scope + GROUP_HEADER + "~" + SESSION_ITEM +
+      ':is(body[' + TAG + '-mode="timeline"],body:has([data-stw-segbtn="timeline"].is-on)) ' +
+        ':not([data-look="new"]) ' + GROUP_HEADER + "~" + SESSION_ITEM +
         "{padding-left:8px !important;}"
     );
 
@@ -640,14 +675,15 @@
     // Placeholder gutter dot for rows with no real status light. padding-left
     // on the name span reserves the same 16px lead-in a real light + gap take.
     // Off with the inactiveIndicator setting, together with the row attribute
-    // that selects these rules.
+    // that selects these rules. Old look only — the new look's rows already
+    // reserve their own dot column, so this second lead-in would stack on it.
     if (options.inactiveIndicator) {
       r.push(
-        scope + SESSION_ITEM + "[data-stw-nolight] " + nameSel +
+        scope + ':not([data-look="new"]) ' + SESSION_ITEM + "[data-stw-nolight] " + nameSel +
           "{position:relative;padding-left:16px;}"
       );
       r.push(
-        scope + SESSION_ITEM + "[data-stw-nolight] " + nameSel + "::after{" +
+        scope + ':not([data-look="new"]) ' + SESSION_ITEM + "[data-stw-nolight] " + nameSel + "::after{" +
           'content:"";position:absolute;left:0;top:50%;width:8px;height:8px;' +
           "box-sizing:border-box;margin-top:-4px;border:" + dotBorder + ";" +
           "border-radius:50%;background:transparent;opacity:.35;pointer-events:none;}"
@@ -978,6 +1014,10 @@
   }
 
   function buildMirrors(bar: HTMLElement): void {
+    // The new look's own search row already shows the filter and active-only
+    // buttons (`.searchRowActions`), so a second set of mirrors beside them
+    // would be duplicate chrome — and that row is no longer hidden.
+    if (isNewLook()) return;
     var wrap = document.createElement("div");
     wrap.setAttribute(TAG, "mirrors");
     wrap.appendChild(
@@ -1041,7 +1081,10 @@
   function rebuildStrip(strip: HTMLElement): void {
     strip.textContent = "";
 
-    if (options.searchButton) {
+    // The new look keeps the host's own search row (toggle, filter, active
+    // only) visible, so a Search button of ours would be a second search
+    // entry point beside the host's; this look gets the mode switch only.
+    if (options.searchButton && !isNewLook()) {
       var btn = document.createElement("button");
       btn.type = "button";
       btn.setAttribute(TAG, "search");
@@ -1089,16 +1132,21 @@
     for (var i = 0; i < children.length; i++) {
       var el = children[i] as HTMLElement;
       if (el === strip) continue;
-      if (el.matches(HEADER_ROW)) el.style.order = "0";
-      else el.style.order = "2";
+      // Old look: header row, strip, then the list. New look: no header row,
+      // and the list must stay below the strip.
+      el.style.order = el.matches(HEADER_ROW) ? "0" : "2";
     }
   }
 
   function syncStrip(): void {
+    // The old look hangs the toolbar off the header row's container; the new
+    // look has no header row at all, so the sessions body itself is the
+    // container (the strip is appended after React's last child either way).
     var header = document.querySelector(HEADER_ROW);
-    if (!header) return;
-    var body = header.closest(SESSIONS_BODY);
-    if (!body) return;
+    var body = header
+      ? header.closest(SESSIONS_BODY)
+      : document.querySelector(SESSIONS_BODY);
+    if (!(body instanceof HTMLElement)) return;
     var strip = body.querySelector("[" + STRIP_ATTR + "]");
     if (!(strip instanceof HTMLElement)) {
       strip = document.createElement("div");
@@ -1163,6 +1211,13 @@
     var cls = typeof root.className === "string" ? root.className : "";
     if (cls.indexOf("root_") === -1) return;
 
+    // The new look already pins its Account footer with `order` on the root
+    // (`footer_cdttTw`, order:1) and has no "Session manager"/"Account &
+    // usage" section labels at all. Annotating here would reorder the sessions
+    // body against that footer and hide a header that does not exist, so the
+    // old look's pinned-bar rules stay out of it entirely.
+    if (isNewLook()) return;
+
     root.setAttribute(TAG + "-panel", "");
 
     // Header hiding and the collapsed-list rescue: engage as soon as the
@@ -1207,10 +1262,12 @@
     annotatePanel();
     annotateRows();
     if (options.searchButton || options.modeSwitcher) {
-      var header = document.querySelector(HEADER_ROW);
-      var body = header && header.closest(SESSIONS_BODY);
       // Only build when absent: rebuilding every pass would drop the search
-      // button's hidden state and re-create nodes on every mutation.
+      // button's hidden state and re-create nodes on every mutation. The
+      // container lookup lives in syncStrip(): header row in the old look,
+      // the sessions body itself in the new look.
+      var container = document.querySelector(HEADER_ROW) ?? document.querySelector(SESSIONS_BODY);
+      var body = container ? (container.closest(SESSIONS_BODY) ?? container) : null;
       if (body && !body.querySelector("[" + STRIP_ATTR + "]")) syncStrip();
     }
   }

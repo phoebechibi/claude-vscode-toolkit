@@ -110,9 +110,10 @@ function panelDoc(collapsed) {
 
 // Runs the payload once with every sub-feature off, so the strip and the
 // row annotations are inert and only the panel logic is under test.
-function run(doc) {
+function run(doc, look) {
   const head = new Elem('head');
   const bodyEl = new Elem('body');
+  if (look === 'new') bodyEl.setAttribute('data-look', 'new');
   bodyEl.appendChild(doc.root);
   const document = {
     head,
@@ -145,6 +146,19 @@ function run(doc) {
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
   return { document, bodyEl, head };
+}
+
+// ---- the new look is left alone --------------------------------------------
+// The new look (body[data-look="new"]) has no header row, no section labels,
+// no "Session manager" header, and an Account footer the host pins itself.
+// The old look's annotations must not run there.
+{
+  const doc = panelDoc(false);
+  const { bodyEl } = run(doc, 'new');
+  check('new look: panel root is not tagged', !doc.root.attrs['data-stw-panel']);
+  check('new look: usage header is not reordered', !doc.usageHeader.attrs['data-stw-usage-bar']);
+  check('new look: no header is marked for hiding', !doc.smHeader.attrs['data-stw-sm-header']);
+  check('new look: the body is still found', doc.body === bodyEl.querySelector('[class*="sessionsBody_"]'));
 }
 
 // ---- engaged panel ---------------------------------------------------------

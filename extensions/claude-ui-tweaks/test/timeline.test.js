@@ -254,11 +254,16 @@ function run(doc, mode) {
     Number(order('aToday')) < Number(order('uNew')) &&
       Number(order('uNew')) < Number(order('bToday')),
     'aToday=' + order('aToday') + ' uNew=' + order('uNew') + ' bToday=' + order('bToday'));
+  // One label per bucket the payload actually assigned. The count is read
+  // from the rows instead of hard-coded: the fixture's ages ("5m", "10m")
+  // can cross local midnight, which legitimately merges Today into
+  // Yesterday, and a fixed 3 made the suite fail for the time of day.
+  const firsts = [doc.rows.aToday, doc.rows.aOld, doc.rows.bToday, doc.rows.bYest, doc.rows.uNew];
+  const buckets = new Set(firsts.map((r) => r.getAttribute('data-stw-bucket')));
   check('a date label sits on exactly one row per bucket',
-    [doc.rows.aToday, doc.rows.aOld, doc.rows.bToday, doc.rows.bYest, doc.rows.uNew]
-      .filter((r) => r.hasAttribute('data-stw-first')).length === 3,
-    'first-rows=' + [doc.rows.aToday, doc.rows.aOld, doc.rows.bToday, doc.rows.bYest, doc.rows.uNew]
-      .filter((r) => r.hasAttribute('data-stw-first')).length);
+    firsts.filter((r) => r.hasAttribute('data-stw-first')).length === buckets.size,
+    'first-rows=' + firsts.filter((r) => r.hasAttribute('data-stw-first')).length +
+      ' buckets=' + [...buckets].join('/'));
 
   // The toolbar strip is ours and trails the sessions body; its buttons are
   // the payload's own, so clicking them is the real mode switch.
