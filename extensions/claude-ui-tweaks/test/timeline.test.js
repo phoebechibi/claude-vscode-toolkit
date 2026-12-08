@@ -330,9 +330,10 @@ function run(doc, mode) {
     cancel !== null && cancel[0].indexOf('padding-left:8px !important') !== -1,
     cancel ? cancel[0].slice(0, 80) : 'no rule');
   const rule = css.match(/\[data-stw-first\]::before\{[^}]*\}/);
-  // Title column: 8px row edge + 8px light + 8px gap.
-  check('a date label is aligned to the title column',
-    rule !== null && rule[0].indexOf('left:24px;') !== -1,
+  // The label is a section heading, not a session title: it keeps the list's
+  // own 8px edge (as it always did) and must not drift with the title column.
+  check('a date label keeps the list edge',
+    rule !== null && rule[0].indexOf('left:8px;') !== -1,
     rule ? rule[0].slice(0, 90) : 'no rule');
 }
 

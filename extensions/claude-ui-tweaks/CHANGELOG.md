@@ -5,6 +5,16 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.6] - 2026-12-08
+
+### Fixed
+
+- The date label in Timeline kept its standard 8px edge. 0.8.5 moved it to
+  24px on the belief that a section label should align with the session
+  titles; that put "Today" and the bucket dates out of step with the host's
+  own group headers. The label is a heading for the rows, not a row title,
+  and stays at 8px. The row-indent cancellation from 0.8.5 is unchanged.
+
 ## [0.8.5] - 2026-12-08
 
 ### Fixed

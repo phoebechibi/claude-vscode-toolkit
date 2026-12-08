@@ -616,12 +616,13 @@
     );
 
     // Label box, lifted 8px off its first row for the requested breathing
-    // room (bottom:calc(100% + 8px)). Its left edge is the title column:
-    // the row's 8px edge, its 8px status light and the 8px gap after it.
+    // room (bottom:calc(100% + 8px)). It aligns to the row's 8px content
+    // edge, matching the host's own group headers — a section label is not a
+    // session title, so it must not inherit the title's status-light indent.
     // content is filled per bucket below.
     r.push(
       scope + SESSION_ITEM + "[data-stw-first]::before{" +
-        "position:absolute;left:24px;right:8px;bottom:calc(100% + 8px);height:22px;" +
+        "position:absolute;left:8px;right:8px;bottom:calc(100% + 8px);height:22px;" +
         "display:flex;align-items:center;box-sizing:border-box;" +
         "color:" + muted + ";font-size:1.05em;font-weight:600;letter-spacing:.01em;" +
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" +
