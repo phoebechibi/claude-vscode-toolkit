@@ -280,11 +280,20 @@ const MARK_CSS = `
    the fold opens. That icon moves into the gutter slot and takes the family
    mark's place on hover: the row keeps one arrow, in the same column as the
    mark, and the arrow is always right (the host owns the state). */
+/* Fold rows carry no message padding: their line is centred in the row (the
+   host's flex centring), so the message-row fallback put the glyph ~6px low on
+   rows the viewport observer had not measured yet — exactly how a restored
+   group row looked misaligned. Centring the 13px box in the row is right for
+   every unmeasured fold row; a measurement still pins wrapped labels. */
+[data-testid="focus-fold-row"] > .cc-mark,
+[class*="collapsibleToolCallsHeader_"] > .cc-mark{
+  top:var(--cc-mark-top,calc(50% - 6.5px));
+}
 [data-testid="focus-fold-row"] > svg:not(.cc-mark),
 [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){
   position:absolute;
   left:6px;
-  top:var(--cc-mark-top,calc(var(--message-padding-top,8px) + 4px));
+  top:var(--cc-mark-top,calc(50% - 6.5px));
   width:13px;height:13px;
   margin:0;
   opacity:0;

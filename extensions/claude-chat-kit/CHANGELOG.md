@@ -1,3 +1,16 @@
+## [0.13.24] - 2026-12-08
+
+### Fixed
+
+- **The restored rows' icons sit on the text line again.** Group rows ("ran N
+  commands", "edited N files") have no message top padding — their line is
+  centred in the row — but an unmeasured row fell back to the message-row
+  offset (padding + 4px), putting its glyph ~6px below the label. Fold rows
+  now default to the row centre until a measurement pins them.
+- **The "Load earlier conversation" button is a plain in-flow row again.**
+  It no longer sticks to the top of the scroller as the transcript scrolls
+  under it; it sits at the top of the conversation like any other content.
+
 ## [0.13.23] - 2026-12-08
 
 ### Fixed
