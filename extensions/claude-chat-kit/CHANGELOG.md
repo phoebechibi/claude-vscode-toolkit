@@ -1,3 +1,18 @@
+## [0.13.28] - 2026-12-08
+
+### Fixed
+
+- **The restored group row's glyph was stored off the row.** The field probe
+  showed a row whose glyph was painted 30.5px from its top inside a 19.5px
+  row: a transient three-line label during the restore replay was measured by
+  its bounding rect centre, and the stored offset survived the reflow to one
+  line, putting the glyph outside the row where its paint containment
+  clipped it. A row is now measured on the text's first line only
+  (`getClientRects()`), and an offset that would paint the glyph outside the
+  row is rejected, leaving the row on its 5px fallback.
+
+Patch generation is `gen90`.
+
 ## [0.13.27] - 2026-12-08
 
 ### Fixed

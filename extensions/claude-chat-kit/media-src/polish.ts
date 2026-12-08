@@ -862,9 +862,25 @@ function measureLine(row: HTMLElement): number | null {
   const text = lineText(row);
   if (!text) return null;
   const r = row.getBoundingClientRect();
-  const t = text.getBoundingClientRect();
+  // The glyph belongs on the text's *first* line, never the centre of a
+  // wrapped block. During a restored replay the host transiently prints a
+  // three-line label; measuring its bounding rect centre stored an offset
+  // like 30px, and once the label settled to one line that glyph fell below
+  // the row's own box and its paint containment clipped it — the icon was
+  // gone. getClientRects() gives one rect per line fragment for inline text,
+  // so the first one is always the first line.
+  let t: DOMRect | undefined;
+  if (typeof text.getClientRects === "function") {
+    const rects = text.getClientRects();
+    t = rects.length ? (rects[0] as DOMRect) : undefined;
+  }
+  if (!t) t = text.getBoundingClientRect();
   if (!(t.height > 0 && r.height > 0)) return null;
-  return Math.round((t.top - r.top + t.height / 2 - 6.5) * 2) / 2;
+  const top = Math.round((t.top - r.top + t.height / 2 - 6.5) * 2) / 2;
+  // An offset that would paint the glyph outside the row is a stale or
+  // transient measurement; leave the row on its CSS fallback instead.
+  if (top < 0 || top > r.height - 13) return null;
+  return top;
 }
 
 function scheduleLineFlush(): void {
