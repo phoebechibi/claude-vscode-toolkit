@@ -1,3 +1,19 @@
+## [0.13.22] - 2026-12-08
+
+### Fixed
+
+- **"Load earlier conversation" no longer answers "Could not reload the
+  session — reopen the chat tab."** The store was captured only inside the
+  user-message component, which a full-editor tab opened by the template
+  handoff never renders, so `__ccSession` stayed undefined there and the
+  reload had nothing to act on. The store is now also captured at the top of
+  its own `loadFromServer` — every surface loads its transcript through that
+  method, and `this` inside it is the store — so the button works on both
+  surfaces. The anchor matches by the method name the view calls itself and
+  degrades to a logged miss, not a broken patch.
+
+Patch generation is `gen84`.
+
 ## [0.13.21] - 2026-12-08
 
 ### Fixed

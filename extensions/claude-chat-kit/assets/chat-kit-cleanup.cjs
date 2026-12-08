@@ -205,6 +205,7 @@ function stripBundle(src) {
   // Session capture written against whatever the component's locals were
   // called (0.11.40+), so it is removed by marker rather than by spelling.
   out = out.replace(/\/\*cc-cf-session\*\/try\{window\.__ccSession=[A-Za-z_$][\w$]*\}catch\(e\)\{\}/g, '');
+  out = out.split('/*cc-cf-load-store*/try{window.__ccSession=this;}catch(e){}').join('');
   // Thinking-duration helper: a marked block at end of file (0.11.43+), and
   // the label fallback it replaced.
   for (;;) {

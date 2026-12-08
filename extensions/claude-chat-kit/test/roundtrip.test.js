@@ -30,7 +30,8 @@ const compiled = fs.readFileSync(require('./helpers').ART + '/extension.js', 'ut
   MARKER_TPL_SEND, MARKER_TPL_SEND_END, MARKER_TPL_KICK, MARKER_TPL_KICK_END,
   MARKER_TPL_FN, MARKER_TPL_FN_END,
   ANCHOR_TPL_CALL_SHAPE, ANCHOR_TPL_KICK_SHAPE, tplCallReplace, tplKickInsert, TPL_FN,
-  applyRowCap, stripRowCap, ROWCAP_MARK, parses, SESSION_SNIPPET
+  applyRowCap, stripRowCap, ROWCAP_MARK, parses, SESSION_SNIPPET,
+  MARKER_LOAD, ANCHOR_LOAD_SHAPE, SESSION_LOAD_INSERT
 };`;
 
 class EventEmitter {
@@ -116,6 +117,7 @@ function patch(src) {
   out = out.replace(/(?:async\s+)?requestInit\(\)\{/, (m) => m + X.D_INSERT);
   const eHit = X.findSessionComponent(out);
   if (eHit) out = out.slice(0, eHit.end) + X.SESSION_CAPTURE_BODY(eHit.caps[0]) + out.slice(eHit.end);
+  out = out.replace(X.ANCHOR_LOAD_SHAPE, (m) => m + X.SESSION_LOAD_INSERT);
   out = out.replace(X.ANCHOR_THINK, (m, block, dur, official) =>
     m.slice(0, m.length - official.length) + X.THINK_REPLACE(dur, block, official));
   let tail = '';
@@ -170,6 +172,13 @@ if (stripped.includes(X.FOREIGN_TAIL)) {
 let out = patch(stripped);
 
 check('re-patched bundle carries the new generation', out.includes(X.PATCH_GEN));
+// The store is captured inside its own loadFromServer, so a surface that never
+// renders the user-message component (a full-editor tab opened by the template
+// handoff) still has __ccSession for "Load earlier".
+check('the store is captured before the official load runs',
+  X.countOccurrences(out, X.MARKER_LOAD) === 1 &&
+    out.includes('loadFromServer(e){' + X.MARKER_LOAD + 'try{window.__ccSession=this;}catch(e){}'),
+  String(X.countOccurrences(out, X.MARKER_LOAD)));
 check('the thinking label falls back to the stored duration',
   X.countOccurrences(out, '/*cc-think*/ccThinkLabel(') === 1 &&
   X.countOccurrences(out, 'function ccThinkLabel') === 1,

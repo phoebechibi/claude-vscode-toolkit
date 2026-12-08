@@ -146,7 +146,7 @@ check('the doctor reports every setting', /settings: enabled=/m.test(text) &&
   /reviewDiagnostics=/.test(text) && /fileDecorations=/.test(text),
   report.lines.filter((l) => l.startsWith('settings')).join(''));
 check('the doctor names the shape anchors and keeps the legacy ones as history',
-  /init \d+×, session \d+×, thinking \d+×, tpl-call \d+×, tpl-kick \d+× \(legacy A \d+×, B \d+×, C \d+×\)/.test(text) &&
+  /init \d+×, session \d+×, thinking \d+×, tpl-call \d+×, tpl-kick \d+×, load-store \d+× \(legacy A \d+×, B \d+×, C \d+×\)/.test(text) &&
     /record copy \d+×/.test(text) && /mgr \d+×/.test(text),
   report.lines.filter((l) => l.includes('anchors:')).join(''));
 

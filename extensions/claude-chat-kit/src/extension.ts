@@ -66,6 +66,15 @@ const MARKER_E = "/*cc-cf-session*/";
 const ANCHOR_E_SHAPE =
   /\{context:[A-Za-z_$][\w$]*,session:([A-Za-z_$][\w$]*),[^{}]{0,240}?onRewindError:[A-Za-z_$][\w$]*\}\)\{/;
 const SESSION_CAPTURE_BODY = (local: string) => MARKER_E + "try{window.__ccSession=" + local + "}catch(e){}";
+// A second, unconditional capture: inside the store's own loadFromServer.
+// The component above only renders on some surfaces — a full-editor tab
+// opened by the template handoff paints its rows through another component
+// and never runs it, so __ccSession stayed undefined there and "Load earlier"
+// had no store to reload ("Could not reload the session"). Every surface loads
+// its transcript through this method, and `this` inside it IS the store.
+const MARKER_LOAD = "/*cc-cf-load-store*/";
+const ANCHOR_LOAD_SHAPE = /loadFromServer\(([A-Za-z_$][\w$]*)\)\{/;
+const SESSION_LOAD_INSERT = MARKER_LOAD + "try{window.__ccSession=this;}catch(e){}";
 // What older installs wrote, so stripping stays exact.
 const ANCHOR_E =
   "function Zb1({context:$,session:J,message:Z,containerRef:X,promptText:Y,onCreateNewSession:Q,onRewindError:z}){";
@@ -124,7 +133,7 @@ const THINK_MS_INSERT = (src: string) =>
  *  doctor can tell which generation a window is running. The webview's cache
  *  tag does NOT come from here: it follows the package version below, so a
  *  release cannot forget to refresh it. */
-const PATCH_GEN = "/*cc-changed-files-card-gen83*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen84*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
@@ -1634,6 +1643,7 @@ function unpatchSurgical(src: string): string {
   // The shape-matched form (0.11.40 on): the marker plus the capture body,
   // wherever the component's locals happened to be named.
   out = out.replace(/\/\*cc-cf-session\*\/try\{window\.__ccSession=[A-Za-z_$][\w$]*\}catch\(e\)\{\}/g, "");
+  out = out.split(MARKER_LOAD + "try{window.__ccSession=this;}catch(e){}").join("");
   out = out.split(MARKER_E + LEGACY_E_BODY).join(LEGACY_E_ANCHOR);
   out = out.split(V1_ANCHOR).join('sendInput($,J,Z,X){');
   // The polish layer flag is written in front of the polish segment, outside
@@ -1753,6 +1763,7 @@ function isPatched(src: string): boolean {
     src.includes(MARKER_C) ||
     src.includes(MARKER_D) ||
     src.includes(MARKER_E) ||
+    src.includes(MARKER_LOAD) ||
     src.includes(MARKER_TPL_SEND) ||
     src.includes(MARKER_TPL_KICK) ||
     src.includes(MARKER_TPL_FN) ||
@@ -1911,6 +1922,13 @@ function patchBundles(
     } else {
       missing.push(MARKER_E);
       log(`webview anchor ${MARKER_E} ${(out.match(/onRewindError:/g) || []).length}× in ${name}`);
+    }
+    const lHit = applyShapeOnce(out, ANCHOR_LOAD_SHAPE, (m) => m + SESSION_LOAD_INSERT);
+    if (lHit) {
+      out = lHit;
+    } else {
+      missing.push(MARKER_LOAD);
+      log(`webview anchor ${MARKER_LOAD} ${(out.match(/loadFromServer\(/g) || []).length}× in ${name}`);
     }
     const kHit = applyShapeOnce(out, ANCHOR_TPL_KICK_SHAPE, (m, c, p, st) => m + tplKickInsert(c, p, st));
     if (kHit) {
@@ -2281,7 +2299,8 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
         onDisk.includes(MARKER_B) ||
         onDisk.includes(MARKER_C) ||
         onDisk.includes(MARKER_D) ||
-        onDisk.includes(MARKER_E);
+        onDisk.includes(MARKER_E) ||
+        onDisk.includes(MARKER_LOAD);
       const anchorCounts = [ANCHOR_A, ANCHOR_B, ANCHOR_C, ANCHOR_D, ANCHOR_E].map((a) =>
         countOccurrences(baseline, a),
       );
@@ -2291,6 +2310,7 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
         ANCHOR_THINK,
         ANCHOR_TPL_CALL_SHAPE,
         ANCHOR_TPL_KICK_SHAPE,
+        ANCHOR_LOAD_SHAPE,
       ].map((r) => (baseline.match(new RegExp(r.source, "g")) || []).length);
       const patchable = shapeCounts.some((n) => n === 1) || anchorCounts.some((n) => n === 1);
       lines.push("webview/index.js: present");
@@ -2301,8 +2321,8 @@ function compatibilityReport(): { lines: string[]; verdict: string } {
       lines.push(
         `anchors: init ${shapeCounts[0]}×, session ${shapeCounts[1]}×, ` +
           `thinking ${shapeCounts[2]}×, tpl-call ${shapeCounts[3]}×, ` +
-          `tpl-kick ${shapeCounts[4]}× (legacy A ${anchorCounts[0]}×, ` +
-          `B ${anchorCounts[1]}×, C ${anchorCounts[2]}×)` +
+          `tpl-kick ${shapeCounts[4]}×, load-store ${shapeCounts[5]}× (legacy A ` +
+          `${anchorCounts[0]}×, B ${anchorCounts[1]}×, C ${anchorCounts[2]}×)` +
           `${patchable ? "" : " (no usable anchor)"}`,
       );
       // Every generation this build knows about, newest first. Built from the
