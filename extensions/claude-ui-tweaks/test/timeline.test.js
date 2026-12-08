@@ -316,5 +316,18 @@ function run(doc, mode) {
     Object.keys(doc.rows).every((k) => doc.rows[k].style.order === ''));
 }
 
+// ---- the date label starts where the session titles start -----------------
+{
+  const doc = listDoc();
+  const { document } = run(doc, 'timeline');
+  const css = document.head.children.map((c) => c.textContent).join('');
+  const rule = css.match(/\[data-stw-first\]::before\{[^}]*\}/);
+  // The row reserves 28px for the status-light column, so that is where the
+  // title begins; a label at the row's outer 8px edge hung left of the list.
+  check('a date label is aligned to the title column',
+    rule !== null && rule[0].indexOf('left:28px;') !== -1,
+    rule ? rule[0].slice(0, 90) : 'no rule');
+}
+
 console.log(fails === 0 ? 'timeline suite passed' : fails + ' failure(s)');
 process.exit(fails === 0 ? 0 : 1);

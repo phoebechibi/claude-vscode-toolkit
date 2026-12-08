@@ -5,6 +5,16 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.4] - 2026-12-08
+
+### Fixed
+
+- Timeline's date labels hung left of the list. The label box started at the
+  row's outer 8px edge, while every session title starts at the row's 28px
+  content indent (the status-light column), so "Today" and the dates read as
+  a column of their own beside the rows instead of headings over them. The
+  label now starts at 28px, the same edge as the titles below it.
+
 ## [0.8.3] - 2026-12-06
 
 ### Fixed

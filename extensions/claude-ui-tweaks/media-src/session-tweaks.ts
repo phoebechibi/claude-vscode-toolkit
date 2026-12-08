@@ -603,13 +603,15 @@
     );
 
     // Label box, lifted 8px off its first row for the requested breathing
-    // room (bottom:calc(100% + 8px)). It aligns to the row's 8px content edge,
-    // matching the host's own group headers — a section label is not a session
-    // title, so it must not inherit the title's 24px status-light indent.
+    // room (bottom:calc(100% + 8px)). It starts where the session title
+    // starts — the row's 28px content indent — not at the row's outer edge
+    // (a bare 8px left the label hanging left of the whole list). The host's
+    // own group headers put their text at 8px; a date label is a section
+    // heading for the rows below it, so it follows the titles instead.
     // content is filled per bucket below.
     r.push(
       scope + SESSION_ITEM + "[data-stw-first]::before{" +
-        "position:absolute;left:8px;right:8px;bottom:calc(100% + 8px);height:22px;" +
+        "position:absolute;left:28px;right:8px;bottom:calc(100% + 8px);height:22px;" +
         "display:flex;align-items:center;box-sizing:border-box;" +
         "color:" + muted + ";font-size:1.05em;font-weight:600;letter-spacing:.01em;" +
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" +
