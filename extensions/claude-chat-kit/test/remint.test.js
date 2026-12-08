@@ -152,8 +152,12 @@ for (const b of builds) {
   check(`${b.name}: thinking label anchor`,
     count(web.out, X.ANCHOR_THINK) === 1, count(web.out, X.ANCHOR_THINK) + '×');
   check(`${b.name}: dispatcher switch`, X.findHostSwitch(host.out) !== null);
+  // 2.1.337 built the record in two places and 2.1.339 folded them into one,
+  // so the count is the pristine build's own, measured through the rename.
+  const thinkMsSrc = count(hostSrc, X.ANCHOR_THINK_MS);
   check(`${b.name}: record copy anchor`,
-    count(host.out, X.ANCHOR_THINK_MS) === 2, count(host.out, X.ANCHOR_THINK_MS) + '×');
+    thinkMsSrc > 0 && count(host.out, X.ANCHOR_THINK_MS) === thinkMsSrc,
+    count(host.out, X.ANCHOR_THINK_MS) + '× of ' + thinkMsSrc);
   // The legacy insertion point disappeared in 2.1.337 (`open_file_diffs` is
   // gone), so only require it where the pristine build still carries it; the
   // dispatcher itself is the real requirement, checked above.

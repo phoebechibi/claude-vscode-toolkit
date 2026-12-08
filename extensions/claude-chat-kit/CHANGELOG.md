@@ -1,3 +1,22 @@
+## [0.13.23] - 2026-12-08
+
+### Fixed
+
+- **Restored tool-group rows keep their gutter icons.** Claude Code 2.1.339
+  grew the row its group folds ride on: the list now holds every row of the
+  turn, single-message turns included, while the polish scan still picked the
+  header's fold by its position among group headers only. In a live run the
+  two orders line up; in the restored pre-compaction half they do not, because
+  hundreds of single-prompt and single-tool turns sit between the groups —
+  the header looked up another row's fold, the "ran N commands / edited N
+  files" sentence was never written, and with no family to name the row the
+  glyph was never drawn. The fold is now chosen by the count the row itself
+  prints (its one stable key), and a row whose fiber cannot be read at all
+  still gets its glyph from the official sentence's first verb. A row that
+  would have kept the bare "Explored" label now also keeps its chevron.
+
+Patch generation is `gen85`.
+
 ## [0.13.22] - 2026-12-08
 
 ### Fixed

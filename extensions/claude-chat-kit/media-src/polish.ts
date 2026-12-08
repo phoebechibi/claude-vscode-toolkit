@@ -742,13 +742,57 @@ function foldKind(fold: FoldLike): string | null {
   return null;
 }
 
+// The row's own printed sentence names the family too. Several families in one
+// sentence keep its *first* one, matching what a fold's first tool call
+// decides; "edited"/"Edit"/"Edit" share the pencil, so the first word wins.
+const SENTENCE_FAMILY: Array<[RegExp, string]> = [
+  [/\bRead\b/, "read"],
+  [/\bcreated\b/, "write"],
+  [/\b(edited|Edit)\b/, "edit"],
+  [/\b(ran|Bash)\b/, "bash"],
+  [/\b(found|searched)\b/, "search"],
+  [/\b(dispatched|Agent)\b/, "agent"],
+  [/\b(fetched|web)\b/, "web"],
+  [/\btodo\b/, "todo"],
+  [/\bSkill\b/, "skill"],
+];
+
+function sentenceMark(row: HTMLElement): void {
+  if (row.dataset.ccTool) {
+    refreshMark(row);
+    return;
+  }
+  const label = row.querySelector("label");
+  const text = (label && label.textContent) || "";
+  if (!text) return;
+  let kind: string | null = null;
+  let at = Infinity;
+  for (const [re, key] of SENTENCE_FAMILY) {
+    const m = re.exec(text);
+    if (m && m.index < at) {
+      at = m.index;
+      kind = key;
+    }
+  }
+  if (!kind) return;
+  row.dataset.ccTool = kind;
+  markRow(row);
+}
+
 // The fold rides the row's React fiber. props.fold covers the focus fold row;
 // for the collapsed "Explored" header the fold list sits on an ancestor's
 // props, so the walk scans the return chain for an array of fold-shaped
-// objects. Finding nothing is fine: the row keeps the official label.
+// objects. Claude Code 2.1.339's list holds *every* row, not only the group
+// headers (single-message turns included), so the position among headers no
+// longer addresses it: the count printed on the row is the one stable key,
+// and an entry whose toolCallCount disagrees is another row's fold — wrong
+// labels and a missing kind, which is exactly how restored group rows lost
+// their glyphs. Finding nothing is still fine: the row keeps its label.
 function foldForRow(el: Element, headerIndex: number): FoldLike | null {
   const fiberKey = Object.keys(el).find((k) => k.indexOf("__reactFiber$") === 0);
   if (!fiberKey) return null;
+  const span = el.querySelector("span");
+  const count = span ? Number((span.textContent || "").trim()) : NaN;
   let fiber = (el as Record<string, unknown>)[fiberKey] as
     | { memoizedProps?: Record<string, unknown>; return?: unknown }
     | null;
@@ -756,14 +800,28 @@ function foldForRow(el: Element, headerIndex: number): FoldLike | null {
     const props = fiber.memoizedProps;
     if (!props || typeof props !== "object") continue;
     const fold = props.fold as FoldLike | undefined;
-    if (fold && Array.isArray(fold.messages) && fold.messages.length) return fold;
+    if (
+      fold && Array.isArray(fold.messages) && fold.messages.length &&
+      (!(count > 0) || fold.toolCallCount === count)
+    ) {
+      return fold;
+    }
     for (const key of Object.keys(props)) {
       const value = props[key] as unknown;
-      if (
-        Array.isArray(value) && value.length > 0 && headerIndex < value.length &&
-        (value[headerIndex] as FoldLike)?.messages && typeof (value[headerIndex] as FoldLike).toolCallCount === "number"
-      ) {
-        return value[headerIndex] as FoldLike;
+      if (!Array.isArray(value) || !value.length) continue;
+      const at = value[headerIndex] as FoldLike | undefined;
+      if (at?.messages && typeof at.toolCallCount === "number" &&
+          (!(count > 0) || at.toolCallCount === count)) {
+        return at;
+      }
+      // The list is indexed by all rows in current builds, so the header's
+      // slot can point at a single-row entry. The row's own count names its
+      // fold uniquely; a match elsewhere in the same list is still this row's.
+      if (count > 0) {
+        for (let i = 0; i < value.length; i++) {
+          const cand = value[i] as FoldLike | undefined;
+          if (cand?.messages && cand.toolCallCount === count) return cand;
+        }
       }
     }
   }
@@ -882,6 +940,12 @@ function flushLines(): void {
 function dressFoldRow(row: HTMLElement, headerIndex: number): void {
   const fold = foldForRow(row, headerIndex);
   if (!fold) {
+    // Current builds print their own version of the sentence ("ran 2
+    // commands, edited a file"). When the fiber cannot be read — a restored
+    // half whose rows went back through a replay, not through the live fold
+    // list — that text still names what ran, so the row keeps its family
+    // glyph instead of a bare gutter.
+    sentenceMark(row);
     if (row.dataset.ccLine !== "1") {
       row.dataset.ccLine = "1";
       queueRowLine(row);
@@ -915,6 +979,8 @@ function dressFoldRow(row: HTMLElement, headerIndex: number): void {
     // Only the glyph changes between passes; refreshMark re-measures just
     // when the host has dropped the mark and it has to be rebuilt.
     refreshMark(row);
+  } else {
+    sentenceMark(row);
   }
   // The hover chevron shares the mark's measured line. A row whose label was
   // restored just moved its text, so it is measured again; the first pass
