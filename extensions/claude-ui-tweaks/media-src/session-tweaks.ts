@@ -475,18 +475,18 @@
     }
 
     // Session titles in the new look sit one size BELOW the section headers
-    // ("Today", "Yesterday", custom groups). Both are lifted from the host's
-    // 1em so the list reads bigger, but the header stays a step above the
-    // title: header 1em + 2px, title 1em + 1px. The date headers in Timeline
-    // are our own labels (`::before` on data-stw-first rows); they already
-    // render at 1.08em of the panel size, so they stay above the title too.
+    // ("Today", "Yesterday", custom groups). The header keeps the host's 1em
+    // (it is the list's own label size); the title drops to 1em - 1px so it
+    // reads a notch smaller. The date headers in Timeline are our own labels
+    // (`::before` on data-stw-first rows) at 1.08em of the panel size, so
+    // they stay above the title too.
     //
     // Spacing grows with the type: the host's new-look row box is
     // `height:max(22px, 1em + 9px)` and `.groupSection_` has `gap:0`; a taller
     // row and a small gap keep the larger titles from stacking flush.
     css.push(
-      'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="groupHeader_"]{font-size:calc(1em + 2px);}',
-      'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="sessionName_"]{font-size:calc(1em + 1px);}',
+      'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="groupHeader_"]{font-size:inherit;}',
+      'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="sessionName_"]{font-size:calc(1em - 1px);}',
       'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="groupSection_"]{gap:3px;}',
       'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="view_"] [class*="sessionItem_"]{' +
         'height:max(26px,1em + 12px) !important;}',

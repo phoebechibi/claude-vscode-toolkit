@@ -5,6 +5,27 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.2] - 2026-12-09
+
+### Changed
+
+- **Session titles are a notch smaller again.** In the new look the host
+  renders group names ("Today", "Yesterday", custom groups) at the panel's
+  own size; session titles now drop to `calc(1em - 1px)` so they read
+  clearly below that header. The 0.9.1 header lift is reverted (headers are
+  back at `1em`), and the Timeline date labels (1.08em) stay above both.
+
+### Fixed
+
+- **Reverted the primary side bar change from 0.9.1.** 0.9.1 blanked the
+  floating-card stroke on `.part.sidebar` too and removed the "detach the
+  primary panel as its own card" block. The blanked stroke plus the lost
+  seam rendered as a dark outline around the whole primary panel instead of
+  removing one. The workbench block is restored verbatim to the
+  0.8.3–0.9.0 version, which kept the primary panel's own card border and
+  seam and only blanked the secondary bar. The new-look toolbar changes
+  from 0.9.1 are kept.
+
 ## [0.9.1] - 2026-12-09
 
 ### Changed
