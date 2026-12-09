@@ -1,3 +1,40 @@
+## [0.13.31] - 2026-12-09
+
+### Fixed
+
+- **The changed-files card comes back when Claude Code's new look is on.**
+  The card feed never reached the page: the plugin's `enabledPlugins` flag was
+  off, so the hook that records edits and writes the card payload exited
+  silently, and no card was written for any turn. Re-enabling the plugin in
+  `~/.claude/settings.json` restores the whole path (the extension's own
+  `Chat Kit: Re-apply After an Official Extension Update` does the same when
+  the plugin was not opted out in Claude's own UI). The card itself needed no
+  change: the RPC bridge, the renderer and the payload format are unchanged.
+
+- **The rail marks sit on the new look's own gutter column.** The new look
+  moved each row's geometry: it pads 20px and draws the status dot at
+  `left:3px` on `--dot-middle`. The marks were still placed for the old look's
+  30px lane, so they sat on the wrong column; they now ride the dot's own
+  centre line (and the hover chevron follows it). The old look's placement is
+  untouched.
+
+- **The new look no longer draws a stray vertical line beside the rows.** Its
+  rows paint a connecting rail (an `:after` gradient, `--app-rail`, `left:6px`)
+  between step rows. That rail is designed to run behind the official status
+  dots; with the family marks replacing the dots it was left hanging in the
+  gutter. It is now dropped in the new look only.
+
+- **The prompt bubble layer no longer fights the new look's prompt.** The
+  Chat Kit bubble rules describe the old look's chat bubble (a hugging,
+  right-aligned box) and also rewrite the prompt row's sticky header. The new
+  look renders the prompt as its own full-width block with a stamp and a
+  sender line, built from different markup, and the old rules left it
+  misshapen. The bubble layer is now gated on the body (`data-look="new"`
+  turns it off), so the new look keeps the official prompt as shipped; the
+  old look is unchanged.
+
+Patch generation is `gen92`; host case `v14`.
+
 ## [0.13.30] - 2026-12-08
 
 ### Fixed

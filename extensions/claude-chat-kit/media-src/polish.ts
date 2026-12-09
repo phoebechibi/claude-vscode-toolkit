@@ -213,6 +213,10 @@ const MARK_CSS = `
   content-visibility:auto;
   contain-intrinsic-size:auto 72px;
 }
+/* The dot and the hover chevron live on this pseudo-element. Zeroing it is
+   what removes the official dot in BOTH looks — the mark glyph takes its
+   place, and a row the script cannot classify stays mark-less, as documented.
+   Only the mark's own position differs per look (see the rules below). */
 [class*="timelineMessage_"]:before{
   content:"";
   width:0;height:0;
@@ -230,6 +234,25 @@ const MARK_CSS = `
      gutter. */
   margin:0;
   color:var(--app-secondary-foreground,var(--vscode-descriptionForeground,#8b949e));
+}
+/* The new look moved the row's geometry: the row pads 20px and the official
+   dot sits at left:3px, centred on --dot-middle (message padding + half a
+   line). The 13px glyph goes on the dot's centre column — 3px is the dot's
+   left edge, so its centre is 3 + 3.5 = 6.5 and the glyph starts at 0 — and
+   rides the same line the dot does, so a mark and a dot on neighbouring rows
+   read as one column. The chevron rule below shares this shift. */
+body[data-look="new"] [class*="timelineMessage_"] .cc-mark{
+  left:0;
+  top:calc(var(--message-padding-top,8px) + .5lh - 6.5px);
+}
+/* The new look draws a connecting rail down the gutter (an :after gradient on
+   every step row, --app-rail at left:6px). It is designed to run behind the
+   official dots; with the dots replaced by the family glyphs the line is left
+   hanging beside group and tool rows and reads as a stray vertical bar. The
+   glyphs themselves carry the column, so the rail is dropped in this look
+   only — the old look's rail is unchanged. */
+body[data-look="new"] [class*="timelineMessage_"]:after{
+  content:none;
 }
 .cc-mark-err{color:var(--app-error-foreground,var(--vscode-errorForeground,#c74e39))!important}
 .cc-mark-warn{color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow,#e1c08d))!important}
@@ -266,6 +289,14 @@ const MARK_CSS = `
 [class*="timelineMessage_"][data-cc-tool]:not([data-testid="focus-fold-row"]):not([class*="collapsibleToolCallsHeader_"]):has([data-ccf-tool="1"]):focus-within:before{
   transform:rotate(90deg);
 }
+/* The same column shift as the mark above, applied to the hover chevron. The
+   line offset comes from --cc-mark-top, which flushLines() measures from the
+   row's own text line in both looks. */
+body[data-look="new"] [class*="timelineMessage_"][data-cc-tool]:hover:before,
+body[data-look="new"] [class*="timelineMessage_"][data-cc-tool]:focus-within:before{
+  left:0;
+  top:calc(var(--message-padding-top,8px) + .5lh - 6px);
+}
 /* Only the rows whose arrow lives in this column drop their mark. A thinking
    row keeps its glyph on hover: the host already draws the state chevron next
    to "Thought for …", and the gutter had no arrow of its own to put in the
@@ -296,6 +327,16 @@ const MARK_CSS = `
   align-self:center;
   width:13px;height:13px;
   margin:0 11px 0 -24px;
+}
+/* The new look's rows draw their gutter from a 20px left padding with the dot
+   at 3px (newLook.css sets .timelineMessage:before to left:3px). The old
+   look's fold rows sit inside a 30px lane, which is where the -24px offset
+   lands the icon on the 6px column; in the new look that same offset pushes
+   the icon off the gutter, so the in-flow mark takes the row's own padding
+   instead. */
+body[data-look="new"] [data-testid="focus-fold-row"] > .cc-mark,
+body[data-look="new"] [class*="collapsibleToolCallsHeader_"] > .cc-mark{
+  margin:0 12px 0 -17px;
 }
 [data-testid="focus-fold-row"] > svg:not(.cc-mark),
 [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){

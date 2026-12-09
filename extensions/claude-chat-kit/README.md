@@ -393,6 +393,16 @@ set):
 
 Nothing is uploaded.
 
+## New look
+
+Claude Code 2.1.339's `claudeCode.newLook` changes the chat page's skeleton.
+The extension follows the page's `data-look="new"` in that mode: the
+transcript marks move onto the new look's own dot column (20px row padding,
+dot at 3px), its connecting gutter rail is not drawn, and the prompt-bubble
+layer stands down for the new look's own full-width prompt rendering (the
+official prompt is kept as shipped). The changed-files card is identical in
+both looks.
+
 ## Compatibility
 
 This extension depends on private, non-public parts of Claude Code and VS Code,

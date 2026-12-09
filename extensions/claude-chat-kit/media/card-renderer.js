@@ -3301,6 +3301,17 @@
     // start-up, so a prompt is laid out correctly on its first paint. Styling
     // rows only once they were tagged restyled history as it mounted, and the
     // transcript lurched while it loaded and scrolled.
+    //
+    // Old look only. The new look (Claude Code 2.1.339, `claudeCode.newLook`)
+    // renders the prompt as its own block — a full-width rounded "document"
+    // with a stamp and a sender line, built from `expandableContainer_` inside
+    // the row instead of the old `userMessage_` bubble. These rules describe a
+    // right-hugging chat bubble and rewrite the row's sticky header; applied
+    // there they fought the official layout and left the prompt misshapen.
+    // The whole layer is therefore gated on the body, and the new look keeps
+    // the official prompt as shipped. The gate matches every body without
+    // `data-look="new"`, so the old look is unchanged.
+    var gate = "body:not([data-look='new']) ";
     var row =
       "[data-transcript-message][class*='userMessageContainer_'][class]" +
       ":not([data-ccf-summary])";
@@ -3314,7 +3325,7 @@
       // looked like it floated over the transcript. The row stays in flow with
       // its official spacing untouched, and the bubble moves to the right of a
       // fit-content box, the way a sent message reads in a chat.
-      row + "{position:static;background-image:none}" +
+      gate + row + "{position:static;background-image:none}" +
       // margin-left:auto right-aligns a fit-content box in a block row (the
       // official `.stickyMode_x .userMessageContainer_x{display:block}` makes
       // the row block, not flex) and in a flex one alike.
@@ -3322,10 +3333,10 @@
       // box, so the pointer stays inside the hover target while travelling
       // from the bubble down to the buttons, and the buttons no longer paint
       // over the first line of the assistant reply below.
-      box + "{position:relative;display:flex;flex-direction:column;align-items:flex-end;" +
+      gate + box + "{position:relative;display:flex;flex-direction:column;align-items:flex-end;" +
       "width:fit-content;max-width:85%;margin-left:auto;align-self:flex-end;" +
       "padding-bottom:22px}" +
-      bubble + "{display:inline-block;width:auto;max-width:100%;box-sizing:border-box;" +
+      gate + bubble + "{display:inline-block;width:auto;max-width:100%;box-sizing:border-box;" +
       "padding:10px 14px;border:1px solid var(--app-input-border,rgba(128,128,128,.3));" +
       // Half the border colour, so the line is there without drawing a frame.
       "border-color:color-mix(in srgb,var(--app-input-border,rgba(128,128,128,.3)) 55%,transparent);" +
@@ -3338,7 +3349,7 @@
       // armBubbleHover() when the pointer leaves: it keeps the buttons live
       // for a moment, because a control that starts fading as soon as the
       // cursor leaves the bubble is impossible to reach without a steady hand.
-      "[data-ccf-bubble] [data-ccf-msg-actions]{position:absolute;top:auto;bottom:0;right:0;" +
+      gate + "[data-ccf-bubble] [data-ccf-msg-actions]{position:absolute;top:auto;bottom:0;right:0;" +
       "display:flex;align-items:center;justify-content:flex-end;gap:2px;" +
       "height:20px;opacity:0;pointer-events:none;" +
       "transition:opacity .14s ease}" +
@@ -3368,7 +3379,7 @@
       "[data-ccf-msg-actions] [data-ccf-copied='1'] .ccf-ico-check{display:block}" +
       "[data-ccf-bubble]:not([data-ccf-overflow='1']) [data-ccf-userbtn='expand']{" +
       "display:none}" +
-      "[data-ccf-bubble][data-ccf-expanded='1'] [data-ccf-bubble-box] > [class*='userMessage_']{" +
+      gate + "[data-ccf-bubble][data-ccf-expanded='1'] [data-ccf-bubble-box] > [class*='userMessage_']{" +
       "max-height:none;overflow:visible}";
     document.head.appendChild(style);
   }
@@ -3573,6 +3584,11 @@
   }
 
   function syncUserBubbles() {
+    // The bubble layer is the old look's layout (see bubbleStyles). The new
+    // look draws the prompt itself and has its own action row, so nothing here
+    // may tag or reposition it.
+    var body = document && document.body;
+    if (body && body.getAttribute && body.getAttribute("data-look") === "new") return;
     var rows = messageRows();
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];

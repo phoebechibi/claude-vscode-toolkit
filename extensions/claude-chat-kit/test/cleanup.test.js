@@ -137,14 +137,22 @@ check('host backup is pristine', !/cc-cf-host-/.test(hbase));
 if (/cc-cf-host-/.test(hlive)) {
   // ui-tweaks may own its own marker-delimited segment in the same host file;
   // its bytes are not ours to remove. Compare with that segment dropped from
-  // both sides, and keep the tag strip (ccg) inside the comparison.
-  const HOST_FOREIGN = /\/\*cc-stw-host-start\*\/[\s\S]*?\/\*cc-stw-host-end\*\//g;
+  // both sides, and keep the tag strip (ccg) inside the comparison. It also
+  // inserts a standalone guard (`/*cc-stw-guard*/…/*cc-stw-guard-end*/`) right
+  // after the block's end (`\n;` + guard + guard-end), outside the host
+  // segment's own markers, so that segment is dropped here too.
+  const HOST_FOREIGN =
+    /\/\*cc-stw-host-start\*\/[\s\S]*?\/\*cc-stw-host-end\*\//g;
+  const GUARD_FOREIGN =
+    /\n;\/\*cc-stw-guard\*\/[\s\S]*?\/\*cc-stw-guard-end\*\/if\(/g;
+  const dropForeign = (s) =>
+    s.replace(HOST_FOREIGN, "").replace(GUARD_FOREIGN, "if(");
   const hstripped = stripHost(hlive);
   check('live host keeps the ui-tweaks segment',
     hstripped.includes('/*cc-stw-host-start*/') === hlive.includes('/*cc-stw-host-start*/'));
   check('live V1 host strips back to pristine',
-    hstripped.replace(HOST_FOREIGN, '') === hbase.replace(HOST_FOREIGN, ''),
-    hstripped.replace(HOST_FOREIGN, '').length + ' vs ' + hbase.replace(HOST_FOREIGN, '').length);
+    dropForeign(hstripped) === dropForeign(hbase),
+    dropForeign(hstripped).length + ' vs ' + dropForeign(hbase).length);
   check('the script URI cache tag is gone after the strip',
     !/query:"ccg=/.test(hstripped));
 }
