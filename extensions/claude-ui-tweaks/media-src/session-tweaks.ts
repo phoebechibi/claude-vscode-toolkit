@@ -446,6 +446,11 @@
     // popup to the filter button's live rect, and parkOver() moves that
     // (offscreen) button over our mirror before clicking.
     //
+    // The active-only toggle is NOT mirrored: the host itself drops that
+    // button in this look (it renders "Active · N" inside the Tabs row
+    // control instead), so an Active-only mirror here would put back a
+    // control the new look deliberately removed.
+    //
     // The row itself collapses while the search box is closed: the host only
     // marks it `data-empty` in the dropdown, so on this page its hairline
     // divider and padding would otherwise leave a dead band under the
@@ -460,7 +465,7 @@
         "margin:0 !important;",
         "visibility:hidden !important;",
         "}",
-        "body[" + TAG + '-kind="sessions"][data-look="new"] [class*=\"searchRow_\"]:not(:has(' + SEARCH_INPUT + ")){",
+        "body[" + TAG + '-kind="sessions"][data-look="new"] [class*="searchRow_"]:not(:has(' + SEARCH_INPUT + ")){",
         "box-shadow:none !important;",
         "border-bottom:none !important;",
         "padding:0 !important;",
@@ -469,20 +474,22 @@
       );
     }
 
-    // Session titles, both looks: two size steps up from the panel's own
-    // text, so a title is clearly the row's subject. The host's row box
-    // (`height:max(22px, 1em + 9px)` in the new look) is laid out from its
-    // own 1em, not from this span, so the box does not move.
+    // Session titles in the new look sit one size BELOW the section headers
+    // ("Today", "Yesterday", custom groups). Both are lifted from the host's
+    // 1em so the list reads bigger, but the header stays a step above the
+    // title: header 1em + 2px, title 1em + 1px. The date headers in Timeline
+    // are our own labels (`::before` on data-stw-first rows); they already
+    // render at 1.08em of the panel size, so they stay above the title too.
+    //
+    // Spacing grows with the type: the host's new-look row box is
+    // `height:max(22px, 1em + 9px)` and `.groupSection_` has `gap:0`; a taller
+    // row and a small gap keep the larger titles from stacking flush.
     css.push(
-      'body[' + TAG + '-kind="sessions"] [class*="sessionName_"]{font-size:calc(1em + 2px);}',
-    );
-
-    // Session titles, both looks: two size steps up from the panel's own
-    // text, so a title is clearly the row's subject. The host's row box
-    // (`height:max(22px, 1em + 9px)` in the new look) is laid out from its
-    // own 1em, not from this span, so the box does not move.
-    css.push(
-      'body[' + TAG + '-kind="sessions"] [class*="sessionName_"]{font-size:calc(1em + 2px);}',
+      'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="groupHeader_"]{font-size:calc(1em + 2px);}',
+      'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="sessionName_"]{font-size:calc(1em + 1px);}',
+      'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="groupSection_"]{gap:3px;}',
+      'body[' + TAG + '-kind="sessions"][data-look="new"] [class*="view_"] [class*="sessionItem_"]{' +
+        'height:max(26px,1em + 12px) !important;}',
     );
 
     // New-look placeholder dots: the host reserves a dot column on every row
@@ -764,7 +771,7 @@
       scope + SESSION_ITEM + "[data-stw-first]::before{" +
         "position:absolute;left:8px;right:8px;bottom:calc(100% + 8px);height:22px;" +
         "display:flex;align-items:center;box-sizing:border-box;" +
-        "color:" + muted + ";font-size:1.05em;font-weight:600;letter-spacing:.01em;" +
+        "color:" + muted + ";font-size:1.08em;font-weight:600;letter-spacing:.01em;" +
         "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" +
         "pointer-events:none;}"
     );
@@ -1120,7 +1127,8 @@
 
   /**
    * Active-only and New group have no popup, so a hidden host button still
-   * receives the mirror's programmatic .click() directly.
+   * receives the mirror's programmatic .click() directly. (Neither is
+   * mirrored in the new look: the host itself drops both there.)
    *
    * The status filter is different: the host anchors its popup to the live
    * getBoundingClientRect() of the button. In the old look the host's action
@@ -1134,6 +1142,10 @@
     wrap.setAttribute(TAG, "mirrors");
     // The new look's toolbar is the only control row (its host search row is
     // parked, see injectStyles), so the search toggle is mirrored here too.
+    // In this look the host keeps exactly these two controls: status filter
+    // and search. Active-only and New group were taken out by the new look
+    // itself (see the Tabs row control and the host's own render condition
+    // `!Pt`), so they are NOT mirrored — adding them would undo the redesign.
     if (isNewLook()) {
       wrap.appendChild(
         mirror("Search sessions", searchIcon(), function () {
@@ -1152,6 +1164,10 @@
         }
       }),
     );
+    if (isNewLook()) {
+      bar.appendChild(wrap);
+      return;
+    }
     wrap.appendChild(
       mirror("Active only", activeIcon(), function () {
         clickHost('[class*="activeFilterToggle_"]');

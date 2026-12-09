@@ -5,6 +5,36 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-09
+
+### Changed
+
+- **The new-look toolbar keeps only the controls the new look keeps.** The
+  new look drops the host's Active-only toggle (its status filter renders
+  "Active · N" inside the Tabs row control) and its "New group" text
+  button. The toolbar therefore no longer adds mirrors for either — it
+  carries just the mode switch, Search and Filter, matching the host's own
+  control set. In Group mode the host's own New group control is used.
+
+- **Title and section-header hierarchy is explicit.** Section headers
+  (`Today`, `Yesterday`, custom group names) render one size up
+  (`calc(1em + 2px)`) and session titles one size up (`calc(1em + 1px)`),
+  so titles are bigger than before but always smaller than the header that
+  groups them. Row boxes grow (`height:max(26px, 1em + 12px)`) and group
+  sections get a 3px gap so the larger type has room.
+
+### Fixed
+
+- **The floating-card stroke is gone from the side bars, not just the
+  secondary one.** VS Code 1.143 paints the island stroke from
+  `surface.border`, whose built-in default is a lit foreground blend no
+  theme token can override — and that stroke rings the primary side bar as
+  well. The workbench block now blanks the card stroke on **both**
+  `.part.sidebar` and `.part.auxiliarybar` (edge, border, seam and stroke
+  variables plus `border-color`/`box-shadow`/compact gradients), and the
+  primary side bar's old "detach as its own rounded card" rule is removed
+  — it re-laid-out the panel rather than only dimming a line.
+
 ## [0.9.0] - 2026-12-09
 
 ### Changed

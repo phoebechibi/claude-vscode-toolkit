@@ -1,3 +1,10 @@
+/* VS Code 1.143 paints the floating-card stroke from `surface.border`, whose
+   built-in default is a lit blend (foreground at 15% over the surface) that no
+   theme token can override. That stroke shows around the primary side bar too
+   — the primary side bar is where the Claude panels live here — so both side
+   bars get their card stroke blanked. The islands keep their rounded geometry
+   and margins; only the stroke goes. */
+.monaco-workbench.floating-panels .part.sidebar,
 .monaco-workbench.floating-panels .part.auxiliarybar{
   --modern-ui-floating-card-edge-color:transparent!important;
   --modern-ui-floating-card-border-color:transparent!important;
@@ -8,12 +15,13 @@
   --modern-ui-floating-card-right-border-color:transparent!important;
   --modern-ui-floating-card-stroke-color:transparent!important;
   /* Belt and braces: whichever variable a VS Code build paints the card
-     stroke from, the secondary panel's own border stays invisible. */
+     stroke from, the side bars' own border stays invisible. */
   border-color:transparent!important;
   box-shadow:none!important
 }
 /* Compact density draws the card as four background gradients instead of a
-   border; take the secondary panel's gradients out with the stroke. */
+   border; take the side bars' gradients out with the stroke. */
+.monaco-workbench.floating-panels.modern-ui-compact .part.sidebar,
 .monaco-workbench.floating-panels.modern-ui-compact .part.auxiliarybar{
   background-image:none!important
 }
@@ -70,25 +78,15 @@
   border-color:color-mix(in srgb,var(--vscode-editor-background,#FEFCFA) 95%,#000)!important;
   border-color:color-mix(in oklab,var(--vscode-editor-background,#FEFCFA) 96.5%,#000)!important
 }
-/* Detach the primary content panel from the Explorer icon rail (non-compact
-   floating layout). The panel becomes its own fully-rounded bordered card;
-   the rail becomes a borderless rounded icon block. Right side only. */
-.monaco-workbench.floating-panels:not(.modern-ui-compact) .part.sidebar.right{
-  position:relative!important;
-  margin-right:var(--modern-ui-floating-card-outer-margin)!important;
-  border-top-right-radius:var(--vscode-cornerRadius-large)!important;
-  border-bottom-right-radius:var(--vscode-cornerRadius-large)!important;
-  --modern-ui-floating-card-seam-right-color:var(--modern-ui-floating-card-edge-color)!important;
-  border-right-color:var(--modern-ui-floating-card-edge-color)!important;
-  overflow:hidden!important
-}
-/* The extension webview is an overlay anchored to .pane-body and paints over
-   the card's right edge once loaded (it extends ~2px past its anchor). Inset
-   pane-body 3px on the right so the overlay follows and the border stays
-   visible. */
-.monaco-workbench.floating-panels:not(.modern-ui-compact) .part.sidebar.right .pane-body{
-  margin-right:3px!important
-}
+/* The primary side bar keeps the floating layout's own margins, radius and
+   overflow. Its card stroke is blanked by the rule above; nothing here re-
+   lays-it-out. (The old "detach as its own rounded card" block was removed
+   here: it forced a margin, a radius and a seam colour on the part, which
+   changed the panel's geometry rather than only its edge.) */
+/* The extension webview is an overlay anchored to .pane-body and can paint a
+   few pixels past its anchor. The 3px inset that used to keep the card's
+   right edge visible moved the Claude webview off-centre instead, so the
+   side bar's webview is now left at the host's own geometry. */
 .monaco-workbench.floating-panels:not(.modern-ui-compact) .part.activitybar.right{
   border-radius:var(--vscode-cornerRadius-large)!important;
   border-color:transparent!important;
