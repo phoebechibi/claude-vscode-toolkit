@@ -13,10 +13,12 @@
 // 行为：宿主编辑器在前台时不打扰；后台时发 macOS 系统通知（Claude 图标），
 // 点击通知聚焦到对应项目的已有窗口（不新开实例）。
 //
-// 点击定位：会话 cwd 常常只是仓库里的一个子项目或一层目录。直接把 cwd 交给
-// LaunchServices，编辑器会把它当成一个新文件夹另开窗口；所以先读宿主的
-// windowsState，找到包含 cwd 的已打开根（单文件夹或 .code-workspace 里的
-// 某个 folder），再打开那个根，已存在的窗口就被聚焦。
+// 点击定位：会话 cwd 常常只是仓库里的一个子项目、一层目录，或者 Claude Code
+// 2.1.3xx 起默认派生在 `.claude/worktrees/<name>` 里的工作目录。直接把 cwd 交给
+// LaunchServices，VS Code 只按“文件夹完全相等”匹配已有窗口，匹配不上就当成新
+// 文件夹另开一窗；所以先读宿主的 windowsState，找到包含 cwd 的已打开根
+// （单文件夹或 .code-workspace 里的某个 folder），worktree 再先归并回它所属的
+// 仓库根，最后打开那个根，已存在的窗口就被聚焦。一个窗口都对不上时只激活编辑器。
 //
 // 依赖：/Applications/Claude Notifier.app（首次安装跑 scripts/setup-macos.sh）。
 // 调试：NOTIFY_FORCE=1 绕过前台/宿主门控强制弹；NOTIFY_DEBUG=1 写 /tmp 调试日志。
@@ -306,9 +308,18 @@ function readWindowRoots(userDataDir) {
   return out;
 }
 
-// 选最具体（路径最长）的包含窗口：子项目单独开窗时优先它，否则退回仓库根。
-function bestWindowRoot(cwd, roots) {
-  const target = realPath(cwd);
+// `.claude/worktrees/<name>` 是 Claude Code 从仓库根派生的会话目录：它（及其
+// apps/mobile 之类子目录）不属于任何已开窗口的根，但它所在的仓库往往就是。
+// Claude Code 2.1.3xx 起会话默认在这些 worktree 里跑，不归并就会每次另开窗口。
+const WORKTREE_MARK = `${path.sep}.claude${path.sep}worktrees${path.sep}`;
+
+function repoRootOf(cwd) {
+  const p = realPath(cwd);
+  const i = p.indexOf(WORKTREE_MARK);
+  return i >= 0 ? p.slice(0, i) : "";
+}
+
+function containedBy(target, roots) {
   let best = null;
   for (const r of roots) {
     if (target === r.matchPath || target.startsWith(r.matchPath + path.sep)) {
@@ -320,6 +331,16 @@ function bestWindowRoot(cwd, roots) {
   return best ? best.openTarget : "";
 }
 
+// 选最具体（路径最长）的包含窗口：子项目单独开窗时优先它，否则退回仓库根。
+// cwd 在 worktree 里而仓库根本身没开窗时，再回落一次仓库根自己的窗口。
+function bestWindowRoot(cwd, roots) {
+  const target = realPath(cwd);
+  const open = containedBy(target, roots);
+  if (open) return open;
+  const repo = repoRootOf(target);
+  return repo ? containedBy(repo, roots) : "";
+}
+
 function focusTarget(host, cwd) {
   try {
     const userDataDir =
@@ -329,7 +350,7 @@ function focusTarget(host, cwd) {
       debugLog(`click: focus open window root ${root} (cwd ${cwd})`);
       return root;
     }
-    debugLog(`click: no open window contains ${cwd}; opening it as a folder`);
+    debugLog(`click: no open window contains ${cwd}; activating the editor only`);
   } catch (e) {
     debugLog(`click: window lookup failed: ${e && e.message}`);
   }
@@ -337,14 +358,17 @@ function focusTarget(host, cwd) {
 }
 
 // 点击动作：经 LaunchServices 打开一个“已打开的根”，让对应窗口被聚焦。
-// 只有找不到包含 cwd 的窗口时才退回直接打开 cwd（旧行为）。
+// 找不到包含 cwd 的窗口时只激活编辑器，绝不把 cwd 交给它：VS Code 只按
+// “文件夹完全相等”匹配已有窗口，交出去的路径不是任何窗口的根就会新开一窗。
 // 不能用 code CLI -r：它派生瞬时 Electron 转发进程，视觉上表现为
 // “VS Code 打开又消失”；而且 -r 会改写当前活动窗口，不是目标窗口。
 function clickCommand(host, cwd) {
   const activate = `open -b ${shQuote(host.bundle)} 2>/dev/null || osascript -e 'tell application id "${host.bundle}" to activate'`;
   if (!cwd) return activate;
-  const target = focusTarget(host, cwd) || cwd;
-  return `open -b ${shQuote(host.bundle)} ${shQuote(target)} 2>/dev/null || { ${activate}; }`;
+  const target = focusTarget(host, cwd);
+  return target
+    ? `open -b ${shQuote(host.bundle)} ${shQuote(target)} 2>/dev/null || { ${activate}; }`
+    : activate;
 }
 
 function oneLine(s, max = 130) {
@@ -381,6 +405,9 @@ function frontBundleId() {
   }
 }
 
+// 目标在发通知时就解析好（点击执行的 /bin/sh 里没有可靠的 node PATH，无法
+// 到点击时再算）。窗口在通知停留期间被关掉时，锚定的路径会把同一个项目重新
+// 打开——仍是该项目，不会变成“另一个新项目”。
 function push(title, label, detail, sound, cwd, host, group) {
   const message = detail ? `${label}\n${detail}` : label;
   // -group 同名替换：按项目分组，新通知顶掉旧通知，不堆积
@@ -522,6 +549,7 @@ module.exports = {
   parseUserDataDir,
   readWindowRoots,
   bestWindowRoot,
+  repoRootOf,
   workspaceFolders,
 };
 

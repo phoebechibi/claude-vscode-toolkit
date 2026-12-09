@@ -87,6 +87,41 @@ try {
   eq(n.focusTarget(host, path.join(sub, "src")), real(root), "subdir -> open root");
   eq(n.focusTarget(host, path.join(tmp, "outside")), "", "outside -> fallback");
 
+  // Claude Code sessions run in `.claude/worktrees/<name>`; a worktree (or a
+  // folder below it) belongs to the repo window, not to a window of its own.
+  const worktree = path.join(root, ".claude", "worktrees", "feat-x");
+  fs.mkdirSync(path.join(worktree, "apps", "mobile"), { recursive: true });
+  eq(n.repoRootOf(worktree), real(root), "worktree -> repo root");
+  eq(n.repoRootOf(path.join(worktree, "apps", "mobile")), real(root), "below worktree -> repo root");
+  eq(n.repoRootOf(sub), "", "normal project has no repo fold");
+  eq(n.bestWindowRoot(worktree, [{ matchPath: real(root), openTarget: real(root) }]), real(root), "worktree -> repo window");
+  eq(
+    n.bestWindowRoot(path.join(worktree, "apps", "mobile"), [{ matchPath: real(root), openTarget: real(root) }]),
+    real(root),
+    "below worktree -> repo window",
+  );
+  eq(
+    n.bestWindowRoot(worktree, [{ matchPath: real(sub), openTarget: real(sub) }]),
+    "",
+    "worktree of an unopened repo -> no match",
+  );
+
+  // A cwd no window contains must never be handed to the editor: VS Code opens
+  // it as a new folder. Only the app is activated in that case.
+  const activateOnly = `open -b 'com.microsoft.VSCode' 2>/dev/null`;
+  writeStorage({ openedWindows: [{ folder: `file://${root}` }] });
+  eq(n.clickCommand(host, path.join(tmp, "outside")), activateOnly + ` || osascript -e 'tell application id "com.microsoft.VSCode" to activate'`, "outside -> activate only");
+  assert.ok(
+    !n.clickCommand(host, path.join(tmp, "outside")).includes("outside"),
+    "outside path never reaches the click command",
+  );
+  checks++;
+  assert.ok(
+    n.clickCommand(host, path.join(worktree, "apps", "mobile")).includes(real(root)),
+    "worktree click targets the repo window",
+  );
+  checks++;
+
   // A multi-root workspace: opening the workspace file focuses its window.
   writeStorage({ openedWindows: [{ workspace: `file://${wsFile}` }] });
   eq(n.focusTarget(host, path.join(projA, "src")), real(wsFile), "workspace folder -> workspace file");

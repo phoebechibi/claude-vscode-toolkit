@@ -85,11 +85,16 @@ window. The click action therefore resolves the cwd against the editor's
   below it;
 - a multi-root `.code-workspace` window matches when the cwd is inside any of
   its folders, and the workspace file is opened instead;
+- a cwd in a Claude Code `.claude/worktrees/<name>` directory (or below it)
+  is folded back to its repository root and matched there, so the worktree
+  does not get a window of its own;
 - when several windows contain the cwd, the longest (most specific) match
   wins, so a separately opened subproject is preferred over the repository
   root;
-- only when no open window contains the cwd does it fall back to opening the
-  cwd itself.
+- when no open window contains the cwd, clicking only activates the editor.
+  VS Code matches existing windows by exact folder only, so any path handed
+  to it that is not a window root would open as a new folder — a second
+  window for a "new project" — which is exactly what the click must not do.
 
 The extension is the installer and owner of the Claude-side half. It publishes
 the plugin, registers the `personal` marketplace, keeps one installed record and

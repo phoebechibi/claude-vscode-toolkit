@@ -69,5 +69,8 @@ echo '{"hook_event_name":"Stop","cwd":"'"$PWD"'","stop_hook_active":false}' \
   启动器会派生瞬时 Electron 转发进程，视觉上“闪一个新 VS Code 又消失”。
 - “窗口根”从宿主的 `windowsState`（`<用户数据目录>/User/globalStorage/storage.json`）
   里查：取包含会话 cwd 的已打开文件夹；cwd 落在多根 `.code-workspace` 的某个
-  folder 里时打开工作区文件。这样 cwd 只是仓库内的子项目/子目录时，不会再被当成
-  新文件夹另开窗口；只有找不到包含它的窗口才退回直接打开 cwd。
+  folder 里时打开工作区文件。cwd 是 Claude Code 派生的 `.claude/worktrees/<name>`
+  （或它下面的子目录）时，先归并回仓库根再匹配，命中仓库窗口。
+  VS Code 只按“文件夹完全相等”匹配已有窗口，所以**一个窗口都对不上时只激活
+  编辑器**，绝不把 cwd 交给它——交出去的路径不是任何窗口的根，它就会当成新
+  文件夹另开一窗。

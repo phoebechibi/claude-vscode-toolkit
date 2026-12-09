@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.1] - 2026-12-09
+
+### Fixed
+
+- Clicking a notification no longer opens a new window for a "new project"
+  when the session's working directory is not the root of any open window.
+  VS Code matches existing windows by exact folder only, so the previous
+  fallback handed the cwd to it and it opened that folder as a second
+  window. The click now activates the editor without opening anything when
+  no window contains the cwd.
+- A cwd inside Claude Code's `.claude/worktrees/<name>` directory (or below
+  it), which Claude Code 2.1.3xx derives sessions into, is folded back to
+  its repository root before matching, so the click focuses the repository
+  window instead of opening the worktree.
+
 ## [0.1.0] - 2026-11-04
 
 ### Added
