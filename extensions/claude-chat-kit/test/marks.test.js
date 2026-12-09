@@ -28,6 +28,20 @@ check('the gutter chevron is not drawn over the host fold rows',
   code.includes(
     ':not([data-testid="focus-fold-row"]):not([class*="collapsibleToolCallsHeader_"]):hover:before',
   ));
+// The new look draws a hollow ring for a cut-short result and a glow under the
+// working dot; resetting only the dot's size left both painting in the gutter.
+check('the official dot loses its ring and glow, not only its size',
+  /\[class\*="timelineMessage_"\]\:before\{\s*content:"";\s*width:0;height:0;\s*border:0!important;\s*box-shadow:none!important;/
+    .test(code));
+// A header row sits inside the fold and is indented 16px there; its glyph
+// has to ride that indent or it sits a gutter left of the rows it summarises.
+check('a mark inside an open fold follows the indent',
+  code.includes('[class*="timelineMessage_"][data-in-fold] .cc-mark{')
+    && /\[data-in-fold\] \.cc-mark\{\s*left:16px;\s*\}/.test(code));
+check('the fold-row glyph is in flow, sized to the gutter',
+  code.includes('data-testid="focus-fold-row"] > .cc-mark,\n'
+    + '[class*="collapsibleToolCallsHeader_"] > .cc-mark{\n'
+    + '  position:static;'));
 check('the gutter chevron turns on an open tool row',
   code.includes(':has([data-ccf-tool="1"]):hover:before'));
 // A thinking row has no gutter arrow to swap in; hiding the glyph on hover

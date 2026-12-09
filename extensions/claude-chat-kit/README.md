@@ -83,8 +83,8 @@ read-only and have no message actions.
 
 ### Turn rail
 
-A lane down the left edge of the transcript draws one short bar per prompt.
-The bars share their left edge and differ in length, and the pointer raises a
+A lane down the transcript's gutter draws one short bar per prompt.
+The bars share their edge and differ in length, and the pointer raises a
 wave across the two bars beside it, so the column reads as a stair-step ramp.
 The lit bar follows the top of the view; clicking a bar jumps to that turn;
 hovering shows `Turn N of M`, the prompt's first line, and a three-line excerpt.
@@ -95,6 +95,10 @@ The rail is centred in the panel and capped at 64% of its height; a longer
 session scrolls the lane inside that band and keeps the current turn in view.
 Tabbing into the rail makes it one tab stop: `j`/`k` or `↓`/`↑` walk the turns,
 `Home`/`End` and `⌘`/`Ctrl` + arrow jump to the ends.
+
+In the new look the lane runs down the transcript's right edge (its rows start
+at the dot column, so a lane on the left would paint over the prompts), and
+the bars grow inward from that edge.
 
 ### Activity marks in the transcript
 
@@ -117,6 +121,9 @@ composer, clear of the input rather than behind it. Clicking it, or pressing
 Enter/Space while it is focused, glides back to the end. Replies that arrived
 while you were away are counted in its tooltip and screen-reader label
 (`3 new messages — jump to the latest`); the button itself stays a bare arrow.
+
+The new look ships its own button for this, so this one stands down there —
+two arrows over one composer said the same thing twice.
 
 ### Prompt bubbles
 
@@ -396,12 +403,21 @@ Nothing is uploaded.
 ## New look
 
 Claude Code 2.1.339's `claudeCode.newLook` changes the chat page's skeleton.
-The extension follows the page's `data-look="new"` in that mode: the
-transcript marks move onto the new look's own dot column (20px row padding,
-dot at 3px), its connecting gutter rail is not drawn, and the prompt-bubble
-layer stands down for the new look's own full-width prompt rendering (the
-official prompt is kept as shipped). The changed-files card is identical in
-both looks.
+The extension follows the page's `data-look="new"` in that mode:
+
+- the transcript marks move onto the new look's own dot column (20px row
+  padding, dot at 3px), follow the host's 16px indent inside an open group,
+  and the official dot's ring and glow are reset with its size;
+- its connecting gutter rail is not drawn;
+- the turn rail moves to the transcript's right edge, where its bars grow
+  inward;
+- the prompt-bubble layer stands down for the new look's own full-width
+  prompt rendering (the official prompt is kept as shipped);
+- the extension's back-to-bottom button stands down for the official one;
+- the tool rows fold exactly as in the old look: one closed line per call,
+  the whole record behind a click.
+
+The changed-files card is identical in both looks.
 
 ## Compatibility
 

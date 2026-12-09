@@ -232,6 +232,27 @@ function addRow(ctx, opts) {
     /\[data-ccf-pill\]\[data-ccf-on='1'\]\{display:flex\}/.test(css) &&
     /position:fixed/.test(css), String(css.length) + ' bytes');
 
+  // ---- the new look draws its own back-to-bottom button -------------------
+  // Both buttons sat above the composer and said the same thing; the pill is
+  // the one that stands down, on the body's own mark.
+  const look = scenario({});
+  look.body.setAttribute('data-look', 'new');
+  addRow(look, { text: 'prompt one' });
+  addRow(look, { assistant: true, text: 'answer' });
+  look.box.scrollTop = 0;
+  tick(look);
+  check('the new look gets the official button, not ours',
+    !shown(look) && /body\[data-look='new'\] \[data-ccf-pill\]\{display:none!important\}/.test(css),
+    label(look) || '(hidden)');
+  check('the official button is not hidden or replaced',
+    !/jump_\w+\{[^}]*display:none/.test(css), 'stylesheet');
+  // Leaving the new look (a reload without the setting) brings it back. The
+  // harness has no removeAttribute, so the attribute is dropped directly.
+  look.body.setAttribute('data-look', 'old');
+  look.box.scrollTop = 0;
+  tick(look);
+  check('the pill returns when the body drops the new look', shown(look), label(look));
+
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);
 })();

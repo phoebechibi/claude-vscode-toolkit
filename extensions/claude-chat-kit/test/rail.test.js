@@ -61,8 +61,9 @@ function matches(node, sel) {
 }
 function walk(root, pred, out = []) { if (pred(root)) out.push(root); for (const c of root.children) walk(c, pred, out); return out; }
 
-function scenario(nUsers, width) {
+function scenario(nUsers, width, look) {
   const body = new Elem('body');
+  if (look) body.setAttribute('data-look', look);
   const box = new Elem('div', 'messagesContainer_abc');
   box.top = 50; box.h = 600; box.scrollHeight = 2000; box.clientHeight = 600;
   if (width) box.getBoundingClientRect = () => ({ top: 50, height: 600, right: 780, left: 100, width: width });
@@ -342,6 +343,36 @@ const scale = (item) => {
   ctx.body.removeChild(ctx.box);
   ctx.timers.intervals[0]();
   check('rail is removed with the transcript', !rail(ctx));
+
+  // ---- the new look moves the lane to the right gutter ---------------------
+  // Its rows start at the dot column and the prompt blocks run the full width
+  // of the transcript, so a lane on the left painted over the prompts. On the
+  // right the bars grow inward (origin flips to the right edge) and the brief
+  // opens to the left of the lane instead of over the transcript.
+  let nl = scenario(3, undefined, 'new');
+  nl.timers.intervals[0]();
+  const nr2 = rail(nl);
+  check('the new look puts the rail on the right',
+    nr2.attrs['data-side'] === 'right' && nr2.style.left === 'auto'
+      && nr2.style.right === '24px' && nr2.style.width === '30px',
+    JSON.stringify({ side: nr2.attrs['data-side'], left: nr2.style.left, right: nr2.style.right }));
+  const nstyle = nl.document.head.children.map((c) => c._text).join('');
+  check('right-side bars grow from the right edge',
+    nstyle.includes("[data-ccf-rail][data-side='right']{align-items:flex-end}")
+      && nstyle.includes("[data-ccf-rail][data-side='right'] [data-ccf-tick]{transform-origin:right center}"),
+    'stylesheet');
+  nr2.children[1].dispatch('mouseenter');
+  const ntip = walk(nl.body, (n) => n.attrs && n.attrs['data-ccf-tip'] === '1')[0];
+  check('the brief opens away from the right lane',
+    ntip && ntip.style.left === 'auto' && ntip.style.right === '708px',
+    ntip && JSON.stringify({ left: ntip.style.left, right: ntip.style.right }));
+  // The old look keeps the left gutter exactly as before.
+  ctx = scenario(3);
+  ctx.timers.intervals[0]();
+  const ol = rail(ctx);
+  check('the old look keeps the rail on the left',
+    ol.attrs['data-side'] === 'left' && ol.style.left === '104px' && ol.style.right === 'auto',
+    JSON.stringify({ side: ol.attrs['data-side'], left: ol.style.left }));
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);

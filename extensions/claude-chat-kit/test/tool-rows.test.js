@@ -44,6 +44,7 @@ class Elem {
   }
   removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; }
   setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'class') this.className = String(v); }
+  removeAttribute(k) { delete this.attrs[k]; }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   addEventListener(t, f) { (this.handlers[t] = this.handlers[t] || []).push(f); }
   dispatch(t, ev) {
@@ -64,9 +65,12 @@ function matches(node, sel) {
   if (sel.indexOf('[') === 0) {
     const body = sel.slice(1, -1);
     const star = body.indexOf('*=');
-    if (star < 0) return false;
-    const want = body.slice(star + 2).replace(/^['"]|['"]$/g, '');
-    return String(node.className).indexOf(want) >= 0;
+    if (star >= 0) {
+      const want = body.slice(star + 2).replace(/^['"]|['"]$/g, '');
+      return String(node.className).indexOf(want) >= 0;
+    }
+    // A bare [attr] selector asks whether the attribute is set at all.
+    return body in node.attrs;
   }
   return false;
 }
@@ -251,6 +255,50 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
       /\[data-ccf-io='out'\][^{]*\{[^}]*color:var\(--app-secondary-foreground/.test(sheet) &&
       /inputRow_[^{]*::before\{[^}]*content:"\$"/.test(sheet),
     'stylesheet');
+
+  // ---- the fold covers the whole record, not only the output --------------
+  // Current builds wrap one call's input and output in a single `toolBody_`
+  // element, and the old exclusion for the input grid let that wrapper paint
+  // open under the header: `edit`/`bash` arrived expanded.
+  check('a folded call hides its whole record, no sibling left open',
+    sheet.indexOf("[data-ccf-tool='0'] > [class*='toolBody_']{display:none!important}") >= 0 &&
+      !/\[data-ccf-tool='0'\] > \[class\*='toolBody_'\]:not\('toolBodyGrid_'\}\{display:none!important\}/.test(sheet),
+    sheet.match(/\[data-ccf-tool='0'\] > \[class\*='toolBody_'\][^}]*\}/)?.[0]);
+
+  // ---- two calls that open identically must not share their state ---------
+  // The signature is the row's text, not the 90-character preview: two edits
+  // whose previews agree used to collide, and a fresh row came back open.
+  const twinA = toolRow({ name: 'Edit', body: 'src/a.ts · 3 lines' });
+  const twinB = toolRow({ name: 'Edit', body: 'src/a.ts · 3 lines' });
+  let twins = scenario([twinA, twinB]);
+  twins.timers.intervals[0]();
+  twinA.summary.dispatch('click', {});
+  check('a row opened by the reader stays open alone',
+    twinA.root.getAttribute('data-ccf-tool') === '1' && twinB.root.getAttribute('data-ccf-tool') === '0',
+    twinA.root.getAttribute('data-ccf-tool') + '/' + twinB.root.getAttribute('data-ccf-tool'));
+  // The fold state is session-scoped: a row the reader had left folded in the
+  // old session must not come back open in the new one. The pass only dresses
+  // a root the first time it tags it, so the reset has to drop the tag too.
+  const twinC = toolRow({ name: 'Edit', body: 'src/a.ts · 3 lines' });
+  let switchCtx = scenario([twinC]);
+  // An empty start only answers "no session yet"; the id arrives on the next
+  // pass, which is the switch this suite is about.
+  switchCtx.window.__ccChannelId = 'chan-a';
+  switchCtx.timers.intervals[0]();
+  twinC.summary.dispatch('click', {});
+  if (twinC.root.getAttribute('data-ccf-tool') !== '1') {
+    console.log('note   fixture: click did not open the row — '
+      + String(twinC.root.getAttribute('data-ccf-tool')));
+  }
+  switchCtx.window.__ccChannelId = 'chan-b';
+  switchCtx.timers.intervals[0]();
+  check('the tagged row is released when the session changes',
+    twinC.root.getAttribute('data-ccf-tool') === null,
+    twinC.root.getAttribute('data-ccf-tool'));
+  switchCtx.timers.intervals[0]();
+  check('a channel switch forgets what the old session had open',
+    twinC.root.getAttribute('data-ccf-tool') === '0',
+    twinC.root.getAttribute('data-ccf-tool'));
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);

@@ -39,6 +39,20 @@
     return node;
   }
 
+  // Claude Code 2.1.339's "new look" (`claudeCode.newLook`) marks the body
+  // with `data-look="new"` and redraws the transcript: a dot column instead of
+  // the old mark lane, a full-width prompt block instead of the right-hugging
+  // bubble, and its own back-to-bottom button. Layers that describe the old
+  // geometry ask this before painting.
+  function newLook() {
+    return !!(
+      document &&
+      document.body &&
+      document.body.getAttribute &&
+      document.body.getAttribute("data-look") === "new"
+    );
+  }
+
   function icon(pathD, size) {
     var svg = document.createElementNS(SVG_NS, "svg");
     svg.setAttribute("width", String(size));
@@ -1656,6 +1670,24 @@
       PILL.from = null;
       PILL.base = 0;
       paintPill(false, "");
+      // A row the reader had left folded belongs to the old session; the new
+      // one must not open by remembering it. The state map alone is not
+      // enough: the pass only dresses a root the first time it tags it, so
+      // the rendered rows must shed their tag to be read again.
+      TOOL.open = Object.create(null);
+      TOOL.order = [];
+      var tagged;
+      try {
+        tagged = document.querySelectorAll("[" + TOOL_ATTR + "]");
+      } catch (e) {
+        tagged = [];
+      }
+      for (var t = 0; t < tagged.length; t++) {
+        var node = tagged[t];
+        if (!node) continue;
+        if (typeof node.removeAttribute === "function") node.removeAttribute(TOOL_ATTR);
+        else delete node.attrs[TOOL_ATTR];
+      }
       var old = document.querySelector("[" + HIST_ATTR + "]");
       if (old && old.parentNode) old.parentNode.removeChild(old);
     }
@@ -1683,7 +1715,11 @@
       "." + TOOL_PREVIEW + "{display:none;margin-left:8px;font-size:11px;opacity:.45;" +
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;max-width:70%}" +
-      "[" + TOOL_ATTR + "='0'] > [class*='toolBody_']:not([class*='toolBodyGrid_']){display:none!important}" +
+      // A folded row hides its whole record behind the header. The old look
+      // split one call into two siblings, an input grid and an output body,
+      // and the grid stayed open under the header; both live inside one
+      // `toolBody_` wrapper in current builds, so one rule covers it.
+      "[" + TOOL_ATTR + "='0'] > [class*='toolBody_']{display:none!important}" +
       // A row with a preview becomes a single flex line: the official summary
       // is a 2-line clamp box, so the inline-block preview landed on its own
       // second line, below the description's baseline. Here the name, the
@@ -1703,10 +1739,13 @@
       // distinction moves into the type colour — the command bright with a
       // gutter prompt, the output in the secondary colour. Rows carry
       // data-ccf-io from syncToolIo; rows without a label are untouched.
-      "[" + TOOL_ATTR + "] [class*='toolBodyGrid_']{grid-template-columns:1fr}" +
+      // The grid columns belong to ZUQaOA's generic record; the wrappers that
+      // carry labels today (wt7pFA, YJLtuw) lay their own rows out and bring
+      // their own gutter style, so overriding a grid they do not use left the
+      // command nested a couple characters beside the output.
       "[data-ccf-io]{border-top:0;padding:2px 4px}" +
       "[data-ccf-io] > [class*='toolBodyRowLabel_']{display:none}" +
-      "[data-ccf-io] > [class*='toolBodyRowContent_']{grid-column:auto;padding:2px 4px}" +
+      "[data-ccf-io] > [class*='toolBodyRowContent_']{padding:2px 4px}" +
       "[data-ccf-io='in'] > [class*='toolBodyRowContent_']{" +
       "color:var(--vscode-foreground,inherit)}" +
       "[data-ccf-io='out'] > [class*='toolBodyRowContent_']{" +
@@ -1748,12 +1787,16 @@
   }
 
   // Rows are re-created on every React render, so "this one was open" has to be
-  // remembered by content rather than by node identity.
+  // remembered by content rather than by node identity. The signature reads
+  // the whole record head, not the 90-character preview: two Edit calls on the
+  // same file can start identically and their previews then collide, which
+  // brought a row back already open because an older one had been opened.
   function toolSignature(summary, body) {
     var name = "";
     var nm = summary.querySelector ? summary.querySelector("[class*='toolNameText_']") : null;
     if (nm) name = String(nm.textContent || "");
-    return (name + "|" + toolPreviewText(body)).slice(0, 200);
+    var text = String((body && body.textContent) || "").replace(/\s+/g, " ").trim();
+    return (name + "|" + text.slice(0, 320)).slice(0, 340);
   }
 
   function setToolOpen(root, summary, sig, open) {
@@ -2126,14 +2169,25 @@
     var style = document.createElement("style");
     style.id = "ccf-rail-style";
     style.textContent =
+      // Old look: the lane runs down the transcript's left gutter, mirroring
+      // cc-haha's navigator. New look: the left gutter is the dot column and
+      // the rows start there, so the same lane hangs over the prompt blocks;
+      // it runs down the right gutter instead. Data-side is written by
+      // placeRail on every pass, so a look switch in the same window repaints.
       "[data-ccf-rail]{display:flex;flex-direction:column;align-items:flex-start;overflow-y:auto;" +
       "overflow-x:hidden;padding:6px 0;box-sizing:border-box;scrollbar-width:none}" +
+      "[data-ccf-rail][data-side='right']{align-items:flex-end}" +
       "[data-ccf-rail]::-webkit-scrollbar{width:0;height:0}" +
       "[data-ccf-item]{display:flex;align-items:center;justify-content:flex-start;width:100%;" +
       "cursor:pointer;flex:0 0 auto;outline:none}" +
-      "[data-ccf-tick]{display:block;height:1px;border-radius:999px;transform-origin:left center;" +
+      "[data-ccf-rail][data-side='right'] [data-ccf-item]{justify-content:flex-end}" +
+      "[data-ccf-tick]{display:block;height:1px;border-radius:999px;" +
+      "transform-origin:left center;" +
       "transition:transform .18s cubic-bezier(.22,1,.36,1),background-color .18s ease,opacity .18s ease," +
       "height .18s ease}" +
+      // On the right side the bar grows inward from the transcript's edge, so
+      // the stair-step still reads as bars sharing one edge.
+      "[data-ccf-rail][data-side='right'] [data-ccf-tick]{transform-origin:right center}" +
       "[data-ccf-item]:focus-visible [data-ccf-tick]{box-shadow:0 0 0 1px var(--vscode-focusBorder,#4daafc)}" +
       "[data-ccf-item][data-ccf-near='1']{animation:ccf-rail-pulse 1.6s ease-in-out infinite}" +
       "[data-ccf-sep]{flex:0 0 auto;width:64%;height:1px;margin:3px 0;" +
@@ -2250,13 +2304,27 @@
       RAIL_PAD * 2;
     var maxH = Math.max(120, Math.round(r.height * 0.64));
     var h = Math.min(want, maxH);
-    // Sits on the transcript's left gutter, mirroring cc-haha's navigator, so
-    // it never fights the scrollbar or the message actions on the right.
+    // The old look's transcript starts at a 30px gutter, so the lane fits
+    // there without touching a row. The new look starts its rows at the dot
+    // column, and its prompt blocks run the full width of the transcript: the
+    // same lane on the left hangs over the prompts (text painted underneath
+    // it), so the lane moves to the transcript's right edge and the bars grow
+    // inward from it. The scrollbar it would once have fought is themed to
+    // appear on scroll only.
+    var side = newLook() ? "right" : "left";
+    rail.setAttribute("data-side", side);
     rail.style.top = Math.round(r.top + (r.height - h) / 2) + "px";
-    rail.style.left = Math.round(r.left + 4) + "px";
-    rail.style.right = "auto";
-    rail.style.height = Math.round(h) + "px";
     rail.style.width = mode.lane + "px";
+    rail.style.height = Math.round(h) + "px";
+    if (side === "right") {
+      rail.style.left = "auto";
+      rail.style.right = Math.round(
+        Math.max(0, (window.innerWidth || 0) - (r.right - 4)),
+      ) + "px";
+    } else {
+      rail.style.left = Math.round(r.left + 4) + "px";
+      rail.style.right = "auto";
+    }
     rail.setAttribute("data-ccf-mode", RAIL.mode);
   }
 
@@ -2293,8 +2361,18 @@
       var half = 60;
       var top = Math.min((window.innerHeight || 800) - half, Math.max(half, r.top + r.height / 2));
       tip.style.top = Math.round(top) + "px";
-      tip.style.left = Math.round((r.right || 0) + 8) + "px";
-      tip.style.right = "auto";
+      // The brief opens away from the lane: right of a bar on the left side,
+      // left of one on the right, so it never covers the bars it describes.
+      var right = RAIL.node && RAIL.node.getAttribute && RAIL.node.getAttribute("data-side") === "right";
+      if (right) {
+        tip.style.left = "auto";
+        tip.style.right = Math.round(
+          Math.max(0, (window.innerWidth || 0) - (r.left || 0) + 8),
+        ) + "px";
+      } else {
+        tip.style.left = Math.round((r.right || 0) + 8) + "px";
+        tip.style.right = "auto";
+      }
     }
   }
 
@@ -2302,8 +2380,9 @@
     if (RAIL.tip) RAIL.tip.style.display = "none";
   }
 
-  // Bars share the left edge and scale from it, so a longer bar reaches further
-  // into the transcript: the wave below turns that into a stair-step ramp.
+  // Bars share the lane's edge and scale from it, so a longer bar reaches
+  // further into the transcript: the wave below turns that into a stair-step
+  // ramp. The origin itself is CSS (left or right, per the lane's side).
   function waveFactor(index) {
     var mode = RAIL_MODES[RAIL.mode];
     if (RAIL.pointer === null) return 1;
@@ -2649,6 +2728,11 @@
     var style = document.createElement("style");
     style.id = "ccf-pill-style";
     style.textContent =
+      // The new look ships its own back-to-bottom button (`jump_…` class on a
+      // module-suffixed name, placed above the composer), so this pill stays
+      // off there: two arrows side by side said the same thing twice. The
+      // official one carries the message count already.
+      "body[data-look='new'] [data-ccf-pill]{display:none!important}" +
       "[data-ccf-pill]{position:fixed;z-index:6;display:none;align-items:center;justify-content:center;" +
       "width:28px;height:28px;padding:0;border-radius:50%;cursor:pointer;user-select:none;" +
       "transform:translateX(-50%);outline:none;" +
@@ -2788,6 +2872,12 @@
 
   function syncPill() {
     if (!document || !document.body) return;
+    // The new look draws its own back-to-bottom button; the pill would sit
+    // beside it and say the same thing twice (see pillStyles).
+    if (newLook()) {
+      if (PILL.node) paintPill(false, "");
+      return;
+    }
     var box = messagesBox();
     if (!box) return paintPill(false, "");
     PILL.box = box;
@@ -3587,8 +3677,7 @@
     // The bubble layer is the old look's layout (see bubbleStyles). The new
     // look draws the prompt itself and has its own action row, so nothing here
     // may tag or reposition it.
-    var body = document && document.body;
-    if (body && body.getAttribute && body.getAttribute("data-look") === "new") return;
+    if (newLook()) return;
     var rows = messageRows();
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];

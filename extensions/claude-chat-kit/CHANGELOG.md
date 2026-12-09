@@ -1,3 +1,56 @@
+## [0.13.32] - 2026-12-10
+
+### Fixed
+
+- **A collapsed tool call hides its whole record again.** Current builds wrap
+  one call's input and output in a single `toolBody_` element; the fold rule
+  only hid the output half (it excluded the input grid), so `edit`/`bash`
+  rows arrived expanded. The rule now hides the wrapper itself, and rows stay
+  closed until clicked.
+
+- **A row opened in one session no longer comes back open in another.** The
+  fold state was keyed by a 90-character preview, so two calls on the same
+  file could collide and share it, and it survived the session switch
+  untouched. The key is now the row's own text (320 characters), the state is
+  cleared when the channel changes, and the rendered rows are re-tagged so the
+  new state actually applies.
+
+- **New look: the rail moved to the right gutter.** The new look starts its
+  rows at the dot column and its prompt blocks run the full width of the
+  transcript, so the lane on the left painted over the prompts. In that look
+  the lane now sits on the transcript's right edge, its bars grow inward from
+  the right, and the hover brief opens to the left of the lane. The old look
+  keeps its left gutter.
+
+- **New look: the duplicate back-to-bottom button is gone.** The new look
+  ships its own "Jump to bottom" button above the composer; Chat Kit's pill
+  now stands down in that look instead of sitting beside it. The official
+  button is neither hidden nor replaced.
+
+- **New look: the gutter glyphs follow the host's indent.** A row inside an
+  open group is shifted by the host (16px extra padding and a matching dot
+  translate); the marks and the hover chevrons now ride that shift, so a
+  grouped Bash header no longer sits a whole gutter left of its rows, and
+  hovering no longer makes the row jump.
+
+- **New look: no ring or glow is left in the dot column.** The dot reset only
+  zeroed the pseudo-element's size; the new look also paints a hollow ring
+  for cut-short results and a glow under the working dot, and both survived
+  around a zero-sized box. Border and shadow are reset with the size.
+
+- **New look: the fold-row glyph's hover arrow takes the same column.** The
+  host's chevron on a fold row was placed at the old lane's 6px; in the new
+  look it now appears exactly where the mark was (0, and 16px further in
+  inside a fold), so the icon no longer shifts under the pointer.
+
+- **The expanded Bash record reads as one block again.** The layer had
+  retemplated the old look's two-column grid and dropped the `IN`/`OUT`
+  labels; the new look's wrappers lay their rows out without that grid, so
+  the command and its output now keep the official layout (labels are still
+  dropped and the command keeps its `$` gutter).
+
+Patch generation is `gen92`; host case `v14`.
+
 ## [0.13.31] - 2026-12-09
 
 ### Fixed
