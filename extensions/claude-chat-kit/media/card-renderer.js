@@ -3499,11 +3499,25 @@
     // header (and its full-width gradient) so the prompt scrolls with the
     // conversation instead of floating pinned over the reply, and the prompt
     // document hugs its text (up to 85% of the row) at the right edge.
+    //
+    // `width:fit-content` is not the right hug here: the document's text is a
+    // block span in a shrink-wrapped box, and fit-content resolves that to
+    // min-content, which for Chinese is a single character — a two-character
+    // prompt was laid out one glyph per line. `max-content` keeps the text on
+    // natural lines and the 85% cap wraps anything longer.
+    //
+    // The row must also span the message lane: the host lays the prompt row out
+    // as an inline-block, so it shrank to the document, and `margin-left:auto`
+    // had nothing to push against — the prompt sat at the left edge. Full
+    // width, still in flow, and the document anchors to the right. The row
+    // also keeps position:relative: the host's action button and the stamp
+    // are absolute children that expect the row as their containing block.
     var nrow = "body[data-look='new'] [data-transcript-message]" +
       "[class*='userMessageContainer_'][class]:not([data-ccf-summary])";
     style.textContent +=
-      nrow + "{position:static;background-image:none}" +
-      nrow + " > div{width:fit-content;max-width:85%;margin-left:auto}" +
+      nrow + "{position:relative;background-image:none}" +
+      nrow + "{width:100%;box-sizing:border-box}" +
+      nrow + " > div{width:max-content;max-width:85%;margin-left:auto;min-width:0}" +
       // The turn header portals a one-line clone of the prompt into the row
       // while it counts as pinned (`[data-pinned-line]`); with the row back
       // in flow that clone has nothing to pin to and only repeats the prompt.

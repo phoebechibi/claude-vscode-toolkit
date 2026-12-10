@@ -33,15 +33,26 @@ check('the gutter chevron is not drawn over the host fold rows',
 check('the official dot loses its ring and glow, not only its size',
   /\[class\*="timelineMessage_"\]\:before\{\s*content:"";\s*width:0;height:0;\s*border:0!important;\s*box-shadow:none!important;/
     .test(code));
-// A header row sits inside the fold and is indented 16px there; its glyph
-// has to ride that indent or it sits a gutter left of the rows it summarises.
-check('a mark inside an open fold follows the indent',
-  code.includes('[class*="timelineMessage_"][data-in-fold] .cc-mark{')
-    && /\[data-in-fold\] \.cc-mark\{\s*left:16px;\s*\}/.test(code));
-check('the fold-row glyph is in flow, sized to the gutter',
-  code.includes('data-testid="focus-fold-row"] > .cc-mark,\n'
+// A row's indent inside an open group comes from the host's --dot-shift,
+// which is only set on modules that indent (and is 0 elsewhere). A hard-coded
+// 16px put the glyph and the hover arrow on top of the row's own label.
+check('the mark follows the host indent, never a guess of its own',
+  /\[class\*="timelineMessage_"\] \.cc-mark\{[^}]*left:var\(--dot-shift,0px\)/.test(code) &&
+  !code.includes('[data-in-fold] .cc-mark{') &&
+  !/[^{}]*\.cc-mark[^{}]*\{\s*left:16px/.test(code));
+// The new-look step rows moved to a class family that no longer carries
+// position:relative, so absolute glyphs and the measured line offset were
+// resolving against the messages column instead of the row.
+check('the new look row owns its gutter column',
+  /body\[data-look="new"\] \[class\*="timelineMessage_"\]\{[^}]*position:relative/.test(code));
+// The old look's fold rows are flex lines and paint the mark in flow; the
+// new look's are blocks, where the same negative margin slid the glyph onto
+// the label. The new look takes the absolute dot slot instead.
+check('the fold-row glyph is in flow only in the old look',
+  code.includes('[data-testid="focus-fold-row"] > .cc-mark,\n'
     + '[class*="collapsibleToolCallsHeader_"] > .cc-mark{\n'
-    + '  position:static;'));
+    + '  position:static;') &&
+  /body\[data-look="new"\] \[data-testid="focus-fold-row"\] > \.cc-mark,[^{]*\{\s*position:absolute/.test(code));
 check('the gutter chevron turns on an open tool row',
   code.includes(':has([data-ccf-tool="1"]):hover:before'));
 // A thinking row has no gutter arrow to swap in; hiding the glyph on hover

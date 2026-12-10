@@ -1,3 +1,34 @@
+## [0.13.34] - 2026-12-11
+
+### Fixed
+
+- **New look: no more glyph sitting on the Bash label.** The glyph and hover
+  arrow for a row inside an open group were shifted by a hard-coded 16px; the
+  new look only indents rows whose module opts in (`--dot-shift`, 0 elsewhere),
+  so on tool rows the icon and arrow landed on top of the row's own text. Both
+  now follow the host's `--dot-shift`.
+
+- **New look: the step row owns the gutter again.** The new-look step rows
+  moved to a class family with no `position:relative`; the absolute glyph and
+  the measured line offset were resolving against the messages column. The row
+  is the containing block again.
+
+- **New look: fold-row glyph lands in the gutter.** The fold rows are plain
+  blocks in this look, so the old flex-flow margin trick dragged the glyph onto
+  the label. They take the same absolute dot slot as every other row; the old
+  look keeps its in-flow glyph.
+
+- **New look: a short prompt hugs its text instead of stacking characters.**
+  `width:fit-content` resolved to min-content inside the document's
+  shrink-wrapped text span — one CJK character per line. `max-content` with the
+  same 85% cap, and the row now spans the lane so the right anchor has room.
+
+- **New look: the group rail is back.** Dropping the host's `:after` rail left
+  runs of steps with no connecting line; the glyphs share that column and the
+  line sits behind them.
+
+Patch generation is `gen94`; host case `v14`.
+
 ## [0.13.33] - 2026-12-10
 
 ### Fixed

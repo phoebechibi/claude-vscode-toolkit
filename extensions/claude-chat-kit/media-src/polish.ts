@@ -247,27 +247,26 @@ const MARK_CSS = `
    line). The 13px glyph goes on the dot's centre column — 3px is the dot's
    left edge, so its centre is 3 + 3.5 = 6.5 and the glyph starts at 0 — and
    rides the same line the dot does, so a mark and a dot on neighbouring rows
-   read as one column. The chevron rule below shares this shift.
-   A row inside an open fold is indented once more (16px, --dot-shift), and
-   a plain tool call sits in a flex column that centres its children, so the
-   glyph follows the indent on every row the host shifts, not only on the
-   fold headers. */
+   read as one column. The chevron rules below share this shift.
+   The indent inside an open group comes from the host's own --dot-shift,
+   which is set only on modules that actually indent their rows (and is 0
+   everywhere else). Following it means the glyph lands exactly where the
+   host put the dot — a hard-coded 16px used to move every tool row inside
+   a group onto its own label. */
+body[data-look="new"] [class*="timelineMessage_"]{
+  /* The row owns the gutter column: the glyph and the hover chevron are
+     absolutely placed in row coordinates, and the measured line offset is
+     written against this box. Without this the nearest positioned ancestor
+     won the containing block and the glyph drifted with the lane. */
+  position:relative;
+}
 body[data-look="new"] [class*="timelineMessage_"] .cc-mark{
-  left:0;
+  left:var(--dot-shift,0px);
   top:calc(var(--message-padding-top,8px) + .5lh - 6.5px);
 }
-body[data-look="new"] [class*="timelineMessage_"][data-in-fold] .cc-mark{
-  left:16px;
-}
-/* The new look draws a connecting rail down the gutter (an :after gradient on
-   every step row, --app-rail at left:6px). It is designed to run behind the
-   official dots; with the dots replaced by the family glyphs the line is left
-   hanging beside group and tool rows and reads as a stray vertical bar. The
-   glyphs themselves carry the column, so the rail is dropped in this look
-   only — the old look's rail is unchanged. */
-body[data-look="new"] [class*="timelineMessage_"]:after{
-  content:none;
-}
+/* The new look's connecting rail (:after gradient at left:6px) is kept: it is
+   what makes a run of steps read as one group. It is drawn well left of the
+   glyph column, behind the dots, so the two never collide. */
 .cc-mark-err{color:var(--app-error-foreground,var(--vscode-errorForeground,#c74e39))!important}
 .cc-mark-warn{color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow,#e1c08d))!important}
 .cc-mark-run{color:var(--vscode-progressBar-background,var(--app-accent-color,#3b82f6))!important;animation:cc-mark-spin 1s linear infinite}
@@ -308,25 +307,19 @@ body[data-look="new"] [class*="timelineMessage_"]:after{
    row's own text line in both looks. */
 body[data-look="new"] [class*="timelineMessage_"][data-cc-tool]:hover:before,
 body[data-look="new"] [class*="timelineMessage_"][data-cc-tool]:focus-within:before{
-  left:0;
+  left:var(--dot-shift,0px);
   top:calc(var(--message-padding-top,8px) + .5lh - 6px);
-}
-/* A row inside an open fold is indented by 16px more; the chevron follows the
-   same shift the mark takes above, or hovering moved it back out of the
-   indent — which also read as the row jumping. */
-body[data-look="new"] [class*="timelineMessage_"][data-in-fold][data-cc-tool]:hover:before,
-body[data-look="new"] [class*="timelineMessage_"][data-in-fold][data-cc-tool]:focus-within:before{
-  left:16px;
 }
 /* Only the rows whose arrow lives in this column drop their mark. A thinking
    row keeps its glyph on hover: the host already draws the state chevron next
    to "Thought for …", and the gutter had no arrow of its own to put in the
    mark's place, so hiding it just blanked the rail.
-   The fold-row glyph is hidden with visibility, not display: it sits in flow
-   (the row is a flex line), so removing its box would take the 13px slot with
-   it and shift the label — the whole line jumped under the pointer. Hidden,
-   the box stays and the host's chevron, placed in the same column, shows on
-   top of it. */
+   The glyph is hidden with visibility, not display: in the old look a fold
+   row is a flex line and the mark is in flow, so removing its box would take
+   the 13px slot with it and shift the label — the whole line jumped under the
+   pointer. Hidden, the box stays and the host's chevron, placed in the same
+   column, shows on top of it. In the new look the mark is absolute and out of
+   flow, so either would do; visibility keeps one rule for both looks. */
 [class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
 [class*="timelineMessage_"][data-cc-tool]:focus-within .cc-mark,
 [class*="timelineMessage_"][data-testid="focus-fold-row"]:hover .cc-mark,
@@ -337,14 +330,14 @@ body[data-look="new"] [class*="timelineMessage_"][data-in-fold][data-cc-tool]:fo
    the fold opens. That icon moves into the gutter slot and takes the family
    mark's place on hover: the row keeps one arrow, in the same column as the
    mark, and the arrow is always right (the host owns the state). */
-/* Fold rows paint the family glyph in flow: the row is a flex line that
-   centres its children, so an in-flow mark rides the label's own line with no
-   measurement at all. Absolute placement depended on a measured offset; when
-   that offset was stale, clipped, or the row had not been measured yet, the
-   glyph sat outside the row and its paint containment made it invisible —
-   the icons vanishing on restored group rows. The margins land the icon in
-   the gutter (6px) without moving the label: 13px wide − 24px left + 11px
-   right = 0. */
+/* Old look: fold rows paint the family glyph in flow. The row is a flex line
+   that centres its children, so an in-flow mark rides the label's own line
+   with no measurement at all. Absolute placement depended on a measured
+   offset; when that offset was stale, clipped, or the row had not been
+   measured yet, the glyph sat outside the row and its paint containment made
+   it invisible — the icons vanishing on restored group rows. The margins land
+   the icon in the gutter (6px) without moving the label: 13px wide − 24px
+   left + 11px right = 0. */
 [data-testid="focus-fold-row"] > .cc-mark,
 [class*="collapsibleToolCallsHeader_"] > .cc-mark{
   position:static;
@@ -354,19 +347,23 @@ body[data-look="new"] [class*="timelineMessage_"][data-in-fold][data-cc-tool]:fo
   width:13px;height:13px;
   margin:0 11px 0 -24px;
 }
-/* The new look's rows draw their gutter from a 20px left padding with the dot
-   at 3px (newLook.css sets .timelineMessage:before to left:3px). The old
-   look's fold rows sit inside a 30px lane, which is where the -24px offset
-   lands the icon on the 6px column; in the new look the in-flow mark cancels
-   the row's own padding instead, so the 13px glyph starts at 0 and its centre
-   (6.5) lands on the dot column, and the 7px right margin gives the label
-   back the width the icon took so its text does not move.
-   A row inside an open fold is padded 16px more and its dot is translated by
-   the same amount; cancelling the padding therefore lands the glyph on the
-   shifted column too, so this one offset serves both. */
+/* New look: the fold rows are no longer flex lines — the hashed class is a
+   different module, and its rows are plain blocks — so order and flex-basis
+   do nothing and the negative left margin drags the glyph against the label
+   instead of into the gutter. The new look's dots and every other row's glyph
+   sit at the row's left edge (padding-left 20px, dot at 3px), so the fold
+   glyph takes that same absolute slot: left in the dot column, the label
+   keeps its own 20px pad, and the host chevron lands on the same point. */
 body[data-look="new"] [data-testid="focus-fold-row"] > .cc-mark,
 body[data-look="new"] [class*="collapsibleToolCallsHeader_"] > .cc-mark{
-  margin:0 7px 0 -20px;
+  position:absolute;
+  left:var(--dot-shift,0px);
+  top:calc(var(--message-padding-top,8px) + .5lh - 6.5px);
+  width:13px;height:13px;
+  margin:0;
+  order:initial;
+  flex:initial;
+  align-self:initial;
 }
 [data-testid="focus-fold-row"] > svg:not(.cc-mark),
 [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){
@@ -377,17 +374,13 @@ body[data-look="new"] [class*="collapsibleToolCallsHeader_"] > .cc-mark{
   margin:0;
   opacity:0;
 }
-/* On hover the host chevron takes the mark's slot in the same column: at 0 in
-   the new look (the dot column), 16px further in inside a fold. Left at the
-   old lane's 6px, the arrow appeared a few pixels to the right of the icon it
-   replaced, and the row read as jumping under the pointer. */
+/* On hover the host chevron takes the mark's slot in the same column: at the
+   dot (left 0, plus the host's own indent). Left at the old lane's 6px, the
+   arrow appeared a few pixels to the right of the icon it replaced, and the
+   row read as jumping under the pointer. */
 body[data-look="new"] [data-testid="focus-fold-row"] > svg:not(.cc-mark),
 body[data-look="new"] [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){
-  left:0;
-}
-body[data-look="new"] [class*="timelineMessage_"][data-in-fold] [data-testid="focus-fold-row"] > svg:not(.cc-mark),
-body[data-look="new"] [class*="timelineMessage_"][data-in-fold] [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){
-  left:16px;
+  left:var(--dot-shift,0px);
 }
 [data-testid="focus-fold-row"]:hover > svg:not(.cc-mark),
 [data-testid="focus-fold-row"]:focus-within > svg:not(.cc-mark),
