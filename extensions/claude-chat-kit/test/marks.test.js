@@ -49,6 +49,11 @@ check('the gutter chevron turns on an open tool row',
 check('hovering a thinking row keeps its glyph',
   !code.includes('[data-cc-row]:hover .cc-mark') &&
   !code.includes('[data-cc-row]:focus-within .cc-mark'));
+// A fold row's glyph is in flow, so hiding it with display would take its
+// 13px box away and shift the label: the row jumped under the pointer.
+check('the fold-row glyph hides without giving up its slot',
+  /:focus-within \.cc-mark\{visibility:hidden\}/.test(code) &&
+  !/timelineMessage_"\][^}]*:hover \.cc-mark[^}]*display:none/.test(code));
 // The host fold rows size their own icon with `svg{height:1em;margin-left:.2em}`.
 // The height loses to the mark rule's specificity, the margin did not: the
 // failed fold row's error glyph sat ~3px right of every other mark.

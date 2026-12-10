@@ -266,6 +266,19 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
       'flex-direction:column;align-items:flex-end') &&
     bubbleCss.includes('margin-left:auto'),
     bubbleCss.slice(0, 160));
+  // The new look keeps its own prompt document; only the two layout facts
+  // come back for it — hug the text at the right edge, and do not stay pinned
+  // above the conversation while it scrolls.
+  check('the new look prompt hugs its text at the right edge',
+    bubbleCss.includes(
+      "body[data-look='new'] [data-transcript-message][class*='userMessageContainer_'][class]" +
+      ":not([data-ccf-summary]) > div{width:fit-content;max-width:85%;margin-left:auto}"),
+    'new-look prompt rules');
+  check('the new look prompt does not float pinned',
+    /body\[data-look='new'\][^{]*userMessageContainer_[^{]*\{position:static;background-image:none\}/.test(bubbleCss) &&
+      /body\[data-look='new'\][^{]*> \[data-pinned-line\]\{display:none!important\}/.test(bubbleCss) &&
+      /userMessageContainer_[^{]*> div > \[data-sender\]\{position:static\}/.test(bubbleCss),
+    'row, pinned-line and sender rules');
   check('the bubble keeps a thin outline',
     bubbleCss.includes('padding:10px 14px;border:1px solid var(--app-input-border'),
     bubbleCss.slice(0, 240));

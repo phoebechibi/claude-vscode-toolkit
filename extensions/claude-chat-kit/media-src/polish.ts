@@ -321,13 +321,18 @@ body[data-look="new"] [class*="timelineMessage_"][data-in-fold][data-cc-tool]:fo
 /* Only the rows whose arrow lives in this column drop their mark. A thinking
    row keeps its glyph on hover: the host already draws the state chevron next
    to "Thought for …", and the gutter had no arrow of its own to put in the
-   mark's place, so hiding it just blanked the rail. */
+   mark's place, so hiding it just blanked the rail.
+   The fold-row glyph is hidden with visibility, not display: it sits in flow
+   (the row is a flex line), so removing its box would take the 13px slot with
+   it and shift the label — the whole line jumped under the pointer. Hidden,
+   the box stays and the host's chevron, placed in the same column, shows on
+   top of it. */
 [class*="timelineMessage_"][data-cc-tool]:hover .cc-mark,
 [class*="timelineMessage_"][data-cc-tool]:focus-within .cc-mark,
 [class*="timelineMessage_"][data-testid="focus-fold-row"]:hover .cc-mark,
 [class*="timelineMessage_"][data-testid="focus-fold-row"]:focus-within .cc-mark,
 [class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:hover .cc-mark,
-[class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:focus-within .cc-mark{display:none}
+[class*="timelineMessage_"][class*="collapsibleToolCallsHeader_"]:focus-within .cc-mark{visibility:hidden}
 /* The host's fold rows already draw the state chevron and swap the icon when
    the fold opens. That icon moves into the gutter slot and takes the family
    mark's place on hover: the row keeps one arrow, in the same column as the

@@ -162,7 +162,7 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
   check('a finished tool call is collapsed by default',
     read.root.getAttribute('data-ccf-tool') === '0', read.root.getAttribute('data-ccf-tool'));
   check('the body is hidden by a style rule, not deleted',
-    /\[data-ccf-tool='0'\] > \[class\*='toolBody_'\][^}]*display:none!important/.test(styles(ctx)) &&
+    /\[data-ccf-tool='0'\] [^{]*toolBody_'\][^}]*display:none!important/.test(styles(ctx)) &&
     read.root.children.length === 2,
     String(read.root.children.length));
   check('no caret sits in front of the header — the rail mark owns that slot',
@@ -257,13 +257,15 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
     'stylesheet');
 
   // ---- the fold covers the whole record, not only the output --------------
-  // Current builds wrap one call's input and output in a single `toolBody_`
-  // element, and the old exclusion for the input grid let that wrapper paint
-  // open under the header: `edit`/`bash` arrived expanded.
-  check('a folded call hides its whole record, no sibling left open',
-    sheet.indexOf("[data-ccf-tool='0'] > [class*='toolBody_']{display:none!important}") >= 0 &&
-      !/\[data-ccf-tool='0'\] > \[class\*='toolBody_'\]:not\('toolBodyGrid_'\}\{display:none!important\}/.test(sheet),
-    sheet.match(/\[data-ccf-tool='0'\] > \[class\*='toolBody_'\][^}]*\}/)?.[0]);
+  // Current builds wrap one call's output in a `toolBody_` element that is
+  // not always the header's sibling (the new look's engine frame sits
+  // between them), so the hide rule reaches it as a descendant, and it
+  // covers the whole wrapper — the old input-grid exclusion let `edit`/`bash`
+  // arrive expanded.
+  check('a folded call hides its whole record, wherever the wrapper sits',
+    sheet.indexOf("[data-ccf-tool='0'] [class*='toolBody_']{display:none!important}") >= 0 &&
+      !/\[data-ccf-tool='0'\] [^{]*toolBody_'\]:not\('toolBodyGrid_'\}/.test(sheet),
+    sheet.match(/\[data-ccf-tool='0'\] [^{]*toolBody_'\][^}]*\}/)?.[0]);
 
   // ---- two calls that open identically must not share their state ---------
   // The signature is the row's text, not the 90-character preview: two edits

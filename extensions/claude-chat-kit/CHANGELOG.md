@@ -1,3 +1,38 @@
+## [0.13.33] - 2026-12-10
+
+### Fixed
+
+- **New look: tool calls fold again.** The record (`toolBody_`) is no longer
+  always the header's next sibling — the new look's engine frame sits between
+  them — so the fold pass skipped every row and `edit`/`bash` arrived
+  expanded. The record is now found by class under the row and hidden as a
+  descendant, wherever the frame places it.
+
+- **New look: a fold row no longer jumps under the pointer.** The group's
+  glyph is an in-flow flex child; hiding it on hover with `display:none`
+  removed its 13px box and shifted the label. It now hides with `visibility`,
+  which keeps the slot — the host chevron shows in the same column.
+
+- **The turn rail's step grows again on entering a dash.** The wave is fed by
+  the lane's `mousemove`; when the rail itself never receives one the pointer
+  was never recorded and the bars stayed flat while the brief opened. The
+  item's own `mouseenter` now sets the pointer and repaints.
+
+- **New look: the prompt hugs its text and sits at the right edge again.**
+  The official prompt document ran full width; it is now a fit-content block
+  up to 85% of the row, anchored right, as the old look's bubble was.
+
+- **New look: the prompt no longer floats pinned above the reply.** The
+  official sender line is `position:sticky`; it now scrolls with the prompt
+  instead, so the bubble no longer reads as hovering over the conversation.
+
+- **The rebuilt payload actually reaches the window.** The patch generation
+  stayed `gen92` across the last working set, so the patcher kept the patch
+  already on disk and the new renderer was never written. `gen93` writes it
+  once; the script-URI cache tag follows the package version as before.
+
+Patch generation is `gen93`; host case `v14`.
+
 ## [0.13.32] - 2026-12-10
 
 ### Fixed

@@ -1715,11 +1715,12 @@
       "." + TOOL_PREVIEW + "{display:none;margin-left:8px;font-size:11px;opacity:.45;" +
       "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;max-width:70%}" +
-      // A folded row hides its whole record behind the header. The old look
-      // split one call into two siblings, an input grid and an output body,
-      // and the grid stayed open under the header; both live inside one
-      // `toolBody_` wrapper in current builds, so one rule covers it.
-      "[" + TOOL_ATTR + "='0'] > [class*='toolBody_']{display:none!important}" +
+      // A folded row hides its whole record behind the header. The record is
+      // not always the header's sibling: the new look's engine frame wraps it
+      // in its own element, so the rule reaches it as a descendant. `display`
+      // is the property the host's own body is laid out with, so the value
+      // after the fold opens needs an `!important` of its own to come back.
+      "[" + TOOL_ATTR + "='0'] [class*='toolBody_']{display:none!important}" +
       // A row with a preview becomes a single flex line: the official summary
       // is a 2-line clamp box, so the inline-block preview landed on its own
       // second line, below the description's baseline. Here the name, the
@@ -1797,6 +1798,23 @@
     if (nm) name = String(nm.textContent || "");
     var text = String((body && body.textContent) || "").replace(/\s+/g, " ").trim();
     return (name + "|" + text.slice(0, 320)).slice(0, 340);
+  }
+
+  // The record is not always the header's sibling: the new look's engine
+  // frame wraps it in its own element between the two. It is found by class
+  // anywhere under the row, preferring one that follows the header in
+  // document order. Rows still running have no record and stay as is.
+  function toolBodyOf(summary) {
+    if (!summary) return null;
+    var root = summary.parentNode;
+    if (!root || !root.querySelectorAll) return null;
+    var cands = null;
+    try { cands = root.querySelectorAll("[class*='toolBody_']"); } catch (e) { return null; }
+    for (var i = 0; i < cands.length; i++) {
+      if (String(cands[i].className || "").indexOf("toolBodyGrid_") >= 0) continue;
+      return cands[i];
+    }
+    return null;
   }
 
   function setToolOpen(root, summary, sig, open) {
@@ -2015,9 +2033,8 @@
       var summary = rows[i];
       var root = summary.parentNode;
       if (!root || !root.getAttribute || root.getAttribute(TOOL_ATTR) !== null) continue;
-      var body = summary.nextElementSibling;
-      if (!body || typeof body.className !== "string") continue;
-      if (body.className.indexOf("toolBody_") < 0) continue;
+      var body = toolBodyOf(summary);
+      if (!body) continue;
       toolStyles();
       applyToolRow(root, summary, body);
     }
@@ -2659,7 +2676,6 @@
             width: mode.resting + "px",
             height: "1px",
             borderRadius: "999px",
-            transformOrigin: "left center",
             background: "var(--app-secondary-foreground,#8b949e)",
             opacity: ".65",
             pointerEvents: "none",
@@ -2667,6 +2683,12 @@
           bar.setAttribute("data-ccf-tick", "1");
           item.appendChild(bar);
           item.addEventListener("mouseenter", function () {
+            // The wave follows the item the pointer landed on. The lane's own
+            // mousemove also answers, but a move that never crosses the rail
+            // itself delivers none; the step then stayed flat while the brief
+            // opened. The item index is the integer form of the pointer.
+            RAIL.pointer = idx;
+            paintBars();
             showTip(item, idx);
           });
           item.addEventListener("mouseleave", hideTip);
@@ -3471,6 +3493,26 @@
       "display:none}" +
       gate + "[data-ccf-bubble][data-ccf-expanded='1'] [data-ccf-bubble-box] > [class*='userMessage_']{" +
       "max-height:none;overflow:visible}";
+    // The new look keeps its own prompt chrome (a rounded document with a
+    // stamp and a sender line), so only the two things the old look's layer
+    // used to fix are restated for it: the row leaves the official sticky
+    // header (and its full-width gradient) so the prompt scrolls with the
+    // conversation instead of floating pinned over the reply, and the prompt
+    // document hugs its text (up to 85% of the row) at the right edge.
+    var nrow = "body[data-look='new'] [data-transcript-message]" +
+      "[class*='userMessageContainer_'][class]:not([data-ccf-summary])";
+    style.textContent +=
+      nrow + "{position:static;background-image:none}" +
+      nrow + " > div{width:fit-content;max-width:85%;margin-left:auto}" +
+      // The turn header portals a one-line clone of the prompt into the row
+      // while it counts as pinned (`[data-pinned-line]`); with the row back
+      // in flow that clone has nothing to pin to and only repeats the prompt.
+      nrow + " > [data-pinned-line]{display:none!important}" +
+      // The sender line is the one sticky box the new look paints inside the
+      // document (`top:var(--sender-top,-7px)`); pinned it reads as the
+      // bubble hovering above the conversation instead of scrolling with it.
+      nrow + " > div > [data-sender]{position:static}" +
+      nrow + " > div > [data-sender-fold]{position:static}";
     document.head.appendChild(style);
   }
 
@@ -4046,8 +4088,8 @@
   function expandToolRowAt(root) {
     if (!root || !root.querySelector) return false;
     var summary = root.querySelector("[class*='toolSummary_']");
-    var body = summary && summary.nextElementSibling;
-    if (!body || String(body.className || "").indexOf("toolBody_") < 0) return false;
+    var body = toolBodyOf(summary);
+    if (!body) return false;
     setToolOpen(root, summary, toolSignature(summary, body), true);
     return true;
   }
@@ -4598,3 +4640,4 @@
   }
 })();
 /*cc-changed-files-card-end*/
+

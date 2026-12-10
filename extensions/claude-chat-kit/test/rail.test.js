@@ -374,6 +374,18 @@ const scale = (item) => {
     ol.attrs['data-side'] === 'left' && ol.style.left === '104px' && ol.style.right === 'auto',
     JSON.stringify({ side: ol.attrs['data-side'], left: ol.style.left }));
 
+  // ---- the wave answers the item the pointer entered -----------------------
+  // The lane's own mousemove feeds the wave, but a move that never crosses
+  // the rail itself (the rail mounted under the pointer) delivers none; the
+  // item's mouseenter is the signal that always arrives.
+  let en = scenario(3);
+  en.timers.intervals[0]();
+  const enRail = rail(en);
+  enRail.children[1].dispatch('mouseenter');
+  check('entering a dash alone raises the step around it',
+    scale(enRail.children[1]) === 3 && scale(enRail.children[0]) === 2,
+    enRail.children.map((c) => scale(c)).join(','));
+
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);
 })();
