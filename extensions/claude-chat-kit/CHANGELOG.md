@@ -1,3 +1,14 @@
+## [0.13.36] - 2026-12-11
+
+### Fixed
+
+- **New look: hovering a group no longer blanks its glyph.** The hover
+  swap hid the family glyph so the host chevron could take the slot, but that
+  chevron never painted in the new look — the gutter went empty under the
+  pointer. The new-look fold row now keeps its mark on hover and focus.
+
+Patch generation is `gen96`; host case `v14`.
+
 ## [0.13.35] - 2026-12-11
 
 ### Fixed

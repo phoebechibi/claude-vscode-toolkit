@@ -59,6 +59,11 @@ check('the new look fold-row glyph is in flow',
 check('the fold-row pad follows the host indent',
   /body\[data-look="new"\] [^{]*focus-fold-row[^{]*\{[^}]*padding-left:calc\(20px \+ var\(--dot-shift,0px\)\)/
     .test(code));
+// The new-look fold row used to hide its glyph on hover so the host chevron
+// could take the slot, but that chevron never painted in this look: the
+// gutter went empty under the pointer. The new-look group keeps its mark.
+check('the new look fold-row glyph never hides on hover',
+  /body\[data-look="new"\] \[data-testid="focus-fold-row"\]:hover > \.cc-mark,[^{]*\{\s*visibility:visible/.test(code));
 check('the gutter chevron turns on an open tool row',
   code.includes(':has([data-ccf-tool="1"]):hover:before'));
 // A thinking row has no gutter arrow to swap in; hiding the glyph on hover

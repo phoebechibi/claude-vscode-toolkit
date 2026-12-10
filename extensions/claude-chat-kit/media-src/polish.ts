@@ -394,6 +394,21 @@ body[data-look="new"] [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark)
 [class*="collapsibleToolCallsHeader_"]:focus-within > svg:not(.cc-mark){
   opacity:1;
 }
+/* New look: the group glyph never steps aside. The swap above assumes the
+   host chevron surfaces in the same slot on hover, but in this look it never
+   painted — the row hid its mark and the gutter went empty under the pointer.
+   The new-look group keeps one mark, always in place; the host chevron stays
+   out of the way (its open state is already visible from the rows below). */
+body[data-look="new"] [data-testid="focus-fold-row"]:hover > .cc-mark,
+body[data-look="new"] [data-testid="focus-fold-row"]:focus-within > .cc-mark,
+body[data-look="new"] [class*="collapsibleToolCallsHeader_"]:hover > .cc-mark,
+body[data-look="new"] [class*="collapsibleToolCallsHeader_"]:focus-within > .cc-mark{
+  visibility:visible;
+}
+body[data-look="new"] [data-testid="focus-fold-row"] > svg:not(.cc-mark),
+body[data-look="new"] [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){
+  display:none;
+}
 `;
 
 const STYLE_ID = "cc-chat-polish-style";
