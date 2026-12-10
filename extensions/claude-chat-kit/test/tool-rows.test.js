@@ -171,9 +171,10 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
   check('the header becomes a real button',
     read.summary.attrs.role === 'button' && read.summary.tabIndex === 0 &&
     read.summary.attrs['aria-expanded'] === 'false');
-  const preview = read.summary.children.map((c) => c).find((c) => c.className === 'ccf-tool-preview');
-  check('a one-line preview of the output is shown',
-    preview && preview.textContent === 'src/a.ts · 120 lines', preview && preview.textContent);
+  const preview = read.summary.children.find((c) => c.className === 'ccf-tool-preview');
+  check('no preview text is added — the host summary already says what ran',
+    !preview,
+    preview && preview.textContent);
   check('a tool still running is left alone',
     running.root.getAttribute('data-ccf-tool') === null, String(running.root.getAttribute('data-ccf-tool')));
 
@@ -213,8 +214,7 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
     String(off.root.getAttribute('data-ccf-tool')));
 
   // ---- a labelled record (Bash: "IN" beside the command) -------------------
-  // The row label must not leak into the preview, and a previewed row is laid
-  // out as one flex line instead of the official two-line clamp.
+  // The row keeps the host's own summary; the record still folds behind it.
   const bash = toolRow({
     name: 'Bash',
     rows: [
@@ -224,22 +224,15 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
   });
   ctx = scenario([bash]);
   ctx.timers.intervals[0]();
-  const bashPreview = bash.summary.children.find((c) => c.className === 'ccf-tool-preview');
-  check('the preview is the command, without the row label',
-    !!bashPreview && bashPreview.textContent.indexOf("cat > /tmp/cardgap.js") === 0 &&
-      bashPreview.textContent.indexOf('IN') !== 0 &&
-      bashPreview.textContent.indexOf('written') < 0,
-    bashPreview && bashPreview.textContent);
-  check('the previewed row is marked for the single-line layout',
-    bash.root.getAttribute('data-ccf-haspv') === '1',
-    String(bash.root.getAttribute('data-ccf-haspv')));
-  check('rows without a preview keep the official clamp',
-    running.root.getAttribute('data-ccf-haspv') === null,
-    String(running.root.getAttribute('data-ccf-haspv')));
-  check('the single-line rule sits in the stylesheet',
-    /data-ccf-haspv\][^{]*toolSummary_[^{]*\{[^}]*display:flex[^}]*align-items:baseline/.test(styles(ctx)) &&
-      /data-ccf-haspv\] \.ccf-tool-preview\{[^}]*max-width:none/.test(styles(ctx)),
-    'stylesheet');
+  check('the labelled record is collapsed by default',
+    bash.root.getAttribute('data-ccf-tool') === '0',
+    String(bash.root.getAttribute('data-ccf-tool')));
+  const sheet0 = styles(ctx);
+  check('no preview rule survives in the stylesheet',
+    !/ccf-tool-preview|data-ccf-haspv/.test(sheet0), 'stylesheet');
+  check('the single-line rule is keyed to the duration',
+    /data-ccf-ms\][^{]*toolSummary_[^{]*\{[^}]*display:flex[^}]*align-items:baseline/.test(sheet0),
+    sheet0.match(/data-ccf-ms[^{]*toolSummary_[^{]*\{[^}]*\}/)?.[0]);
 
   // ---- the expanded record: colour instead of the IN/OUT words ------------
   const ioRows = walk(bash.body, (n) => n !== bash.body && String(n.className).indexOf('toolBodyRow_') >= 0);

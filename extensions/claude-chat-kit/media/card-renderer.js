@@ -1701,7 +1701,6 @@
   // header, leave a one-line preview of what it did, and let a click open the
   // full record. Rows still running have no body yet and stay as they are.
   var TOOL_ATTR = "data-ccf-tool";
-  var TOOL_PREVIEW = "ccf-tool-preview";
   var TOOL = { open: Object.create(null), order: [], styled: false };
 
   function toolStyles() {
@@ -1712,30 +1711,25 @@
     style.id = "ccf-tool-style";
     style.textContent =
       "[" + TOOL_ATTR + "] > [class*='toolSummary_']{cursor:pointer}" +
-      "." + TOOL_PREVIEW + "{display:none;margin-left:8px;font-size:11px;opacity:.45;" +
-      "overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
-      "[" + TOOL_ATTR + "='0'] ." + TOOL_PREVIEW + "{display:inline-block;max-width:70%}" +
       // A folded row hides its whole record behind the header. The record is
       // not always the header's sibling: the new look's engine frame wraps it
       // in its own element, so the rule reaches it as a descendant. `display`
       // is the property the host's own body is laid out with, so the value
       // after the fold opens needs an `!important` of its own to come back.
       "[" + TOOL_ATTR + "='0'] [class*='toolBody_']{display:none!important}" +
-      // A row with a preview becomes a single flex line: the official summary
-      // is a 2-line clamp box, so the inline-block preview landed on its own
-      // second line, below the description's baseline. Here the name, the
-      // duration, the description and the preview share one baseline and clip
-      // at the right edge instead of wrapping.
-      "[" + TOOL_ATTR + "='0'][data-ccf-haspv] > [class*='toolSummary_']{" +
+      // A timed row becomes a single flex line: the official summary is a
+      // 2-line clamp box, so a duration appended after the secondary line
+      // landed on its own second line, below the description's baseline. Here
+      // the name, the description and the duration share one baseline; the
+      // description clips at the right edge instead of wrapping.
+      "[" + TOOL_ATTR + "='0'][data-ccf-ms] > [class*='toolSummary_']{" +
       "display:flex;flex-wrap:nowrap;align-items:baseline;overflow:hidden;" +
       "-webkit-line-clamp:unset;line-clamp:unset}" +
-      "[" + TOOL_ATTR + "='0'][data-ccf-haspv] > [class*='toolSummary_'] > [class*='toolNameText_']{" +
+      "[" + TOOL_ATTR + "='0'][data-ccf-ms] > [class*='toolSummary_'] > [class*='toolNameText_']{" +
       "flex:0 0 auto;white-space:nowrap}" +
-      "[" + TOOL_ATTR + "='0'][data-ccf-haspv] > [class*='toolSummary_'] > [class*='toolNameTextSecondary']{" +
+      "[" + TOOL_ATTR + "='0'][data-ccf-ms] > [class*='toolSummary_'] > [class*='toolNameTextSecondary']{" +
       "flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" +
       "word-break:normal;overflow-wrap:normal}" +
-      "[" + TOOL_ATTR + "='0'][data-ccf-haspv] ." + TOOL_PREVIEW + "{" +
-      "flex:1 1 12ch;min-width:3ch;max-width:none}" +
       // Expanded labelled records ("IN"/"OUT" rows): the words go away and the
       // distinction moves into the type colour — the command bright with a
       // gutter prompt, the output in the secondary colour. Rows carry
@@ -1757,41 +1751,20 @@
       "position:relative;padding-left:2ch}" +
       "[data-ccf-io='in'][class*='inputRow_'] > [class*='toolBodyRowContent_']::before{" +
       "content:\"$\";position:absolute;left:0;opacity:.5}" +
-      // Inline text next to the tool name, not a flex item: the row is a block
-      // container, so anything appended after the preview wraps to a second
-      // line as soon as the name, the preview and the duration fill the width.
-      // Spacing on both sides: the header's own gap only exists between the
-      // official spans, and this one is wedged between two of them.
-      "." + TOOL_MS + "{margin:0 6px;font-size:10.5px;font-weight:400;opacity:.5;" +
-      "font-variant-numeric:tabular-nums;white-space:nowrap}";
+      // Inline text at the end of the row: the duration sits where the old
+      // manual preview used to, after the official description. In the flex
+      // line the secondary description takes the free space, so the duration
+      // stays at the right edge instead of wrapping to a second line.
+      "." + TOOL_MS + "{margin-left:8px;font-size:10.5px;font-weight:400;opacity:.5;" +
+      "font-variant-numeric:tabular-nums;white-space:nowrap;flex:0 0 auto}";
     document.head.appendChild(style);
-  }
-
-  function toolPreviewText(body) {
-    // Labelled grids (Bash renders the command as an "IN" row) would leak the
-    // label into the preview and glue it to the command — "INcat …". The row's
-    // own content is what the preview is for; the first one is the input.
-    var t = "";
-    if (body && typeof body.querySelectorAll === "function") {
-      var rows = body.querySelectorAll("[class*='toolBodyRowContent_']");
-      for (var i = 0; i < rows.length; i++) {
-        var s = String((rows[i] && rows[i].textContent) || "").replace(/\s+/g, " ").trim();
-        if (s) {
-          t = s;
-          break;
-        }
-      }
-    }
-    if (!t) t = String((body && body.textContent) || "").replace(/\s+/g, " ").trim();
-    if (!t) return "";
-    return t.length > 90 ? t.slice(0, 90) + "…" : t;
   }
 
   // Rows are re-created on every React render, so "this one was open" has to be
   // remembered by content rather than by node identity. The signature reads
-  // the whole record head, not the 90-character preview: two Edit calls on the
-  // same file can start identically and their previews then collide, which
-  // brought a row back already open because an older one had been opened.
+  // the whole record head: two Edit calls on the same file can start
+  // identically, and a shorter key brought a row back already open because an
+  // older one had been opened.
   function toolSignature(summary, body) {
     var name = "";
     var nm = summary.querySelector ? summary.querySelector("[class*='toolNameText_']") : null;
@@ -1831,17 +1804,8 @@
     // The expand caret that used to sit before the tool name is gone: the
     // rail mark in the gutter now says what ran, and the row's own cursor +
     // aria-expanded carry the affordance. Two arrows for one row read as
-    // clutter once both exist.
-
-    var preview = document.createElement("span");
-    preview.className = TOOL_PREVIEW;
-    preview.textContent = toolPreviewText(body);
-    if (preview.textContent) {
-      summary.appendChild(preview);
-      // Marks the single-line flex treatment in the stylesheet above; without
-      // a preview the official two-line clamp stays as it is.
-      if (root.setAttribute) root.setAttribute("data-ccf-haspv", "1");
-    }
+    // clutter once both exist. The row keeps the host's own summary line
+    // (name + description); no preview text is added.
 
     summary.setAttribute("role", "button");
     summary.tabIndex = 0;
@@ -1954,15 +1918,10 @@
       var span = document.createElement("span");
       span.className = TOOL_MS;
       span.textContent = "· " + fmtMs(hit.ms);
-      // Right after the tool name, so it shares its line: the row is a block
-      // container, and anything appended after the preview ends up on a line
-      // of its own once the header is full.
-      var nameEl = summary.querySelector("[class*='toolNameText_']");
-      if (nameEl && nameEl.parentNode) {
-        nameEl.parentNode.insertBefore(span, nameEl.nextSibling);
-      } else {
-        summary.appendChild(span);
-      }
+      // At the end of the summary, where the old manual preview used to be:
+      // the official name + description stay untouched, and the row's flex
+      // rule (keyed on data-ccf-ms) keeps the duration on the same line.
+      summary.appendChild(span);
     }
   }
 

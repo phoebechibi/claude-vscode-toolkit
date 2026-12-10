@@ -638,13 +638,16 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
     ms(r2) === '· 5.2s', ms(r2));
   check('the oldest row takes the remaining call',
     ms(r1) === '· 900ms', ms(r1));
-  // The duration shares the name's line; appended after the preview it wrapped
-  // onto a line of its own as soon as the header was full.
-  const nameEl = r1.querySelector("[class*='toolNameText_']");
+  // The duration sits at the end of the row, where the old manual preview
+  // used to, so the official name + description read untouched. The flex
+  // rule keyed on data-ccf-ms keeps it on the same line.
+  const summaryEl = r1.querySelector("[class*='toolSummary_']");
   const msEl = r1.querySelector("[class*='ccf-tool-ms']");
-  check('the duration sits immediately after the tool name',
-    msEl.previousSibling === nameEl && msEl.parentNode === nameEl.parentNode,
-    String(msEl && msEl.previousSibling && msEl.previousSibling.className));
+  check('the duration sits at the end of the summary',
+    msEl.parentNode === summaryEl && msEl === summaryEl.children[summaryEl.children.length - 1],
+    String(msEl && msEl.parentNode && msEl.parentNode.className));
+  check('the row is marked for the single-line layout',
+    r1.getAttribute('data-ccf-ms') === '1', String(r1.getAttribute('data-ccf-ms')));
 
   // ---- exact ids when React exposes them ---------------------------------
   // Same tool name three times: only the id can tell which call is which.

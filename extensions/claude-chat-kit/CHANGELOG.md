@@ -1,3 +1,18 @@
+## [0.13.37] - 2026-12-11
+
+### Changed
+
+- **Tool rows no longer add their own grey summary.** The host already prints
+  a description next to every tool name; our preview duplicated it from the
+  record body. The preview is removed and the collapsed row shows exactly the
+  official summary, still folded by default.
+
+- **The duration moved to the end of the row,** where the preview used to
+  be. The official name + description read untouched, and a single-line flex
+  rule (now keyed on the duration itself) keeps the time from wrapping.
+
+Patch generation is `gen97`; host case `v14`.
+
 ## [0.13.36] - 2026-12-11
 
 ### Fixed
