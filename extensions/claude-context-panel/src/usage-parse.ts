@@ -278,6 +278,21 @@ export class TranscriptUsageParser {
     if (totalTokens(tokens) === 0) {
       return;
     }
+    // Claude Code 2.1.32x+ opens a stream with a placeholder usage object:
+    // `input_tokens` set to the request's whole prompt, output and cache
+    // zero, and no `stop_reason`. Counting it as the request's usage inflated
+    // a session's input total by the cumulative prompt of every such request
+    // (measured 79M vs 2.2M real tokens in one session). A real request always
+    // writes `stop_reason` (the value may be null on an interrupted stream;
+    // the key is what marks the record final), so skip the placeholder exactly.
+    if (
+      !("stop_reason" in d.message) &&
+      tokens.output === 0 &&
+      tokens.cacheRead === 0 &&
+      tokens.cacheCreation === 0
+    ) {
+      return;
+    }
     const requested = String(
       d.requestedModel ?? d.message.model ?? "unknown",
     );

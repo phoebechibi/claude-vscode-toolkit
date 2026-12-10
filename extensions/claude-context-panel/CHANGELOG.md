@@ -4,6 +4,21 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.1] - 2026-12-10
+
+### Fixed
+
+- **The Context bar no longer jumps to a multiple of the real window while a
+  reply is streaming.** Claude Code 2.1.32x opens a streamed reply with a
+  placeholder usage record — the request's whole prompt as `input_tokens`,
+  nothing else, no `stop_reason` — and that record was read as the session's
+  live number. On a 1M model it showed `970K / 1.0M` (97%) on a conversation
+  that was really 286K (28.6%) at that moment, and the figure dropped back
+  once the reply finished, which is what made it flicker. The parser now
+  ignores an opener (no `stop_reason`, no output or cache tokens) and keeps
+  the last real request; the same rule applies to the Token Usage totals,
+  whose cache was versioned so a stale inflated aggregate is rebuilt.
+
 ## [0.39.0] - 2026-12-08
 
 ### Changed

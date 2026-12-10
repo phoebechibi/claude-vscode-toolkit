@@ -74,6 +74,21 @@ input, reads and writes), so its figure matches `/cost` rather than the mean of
 each request's rate. The **Context** row shows the live figure for the most
 recent *main* request.
 
+### The stream opener is not a measurement
+
+Claude Code 2.1.32x writes the first record of a streamed reply with a
+placeholder usage object: `input_tokens` set to the request's whole prompt,
+output and cache zero, and no `stop_reason`. It is not a measurement — on a
+session that opened every request this way the placeholder equaled the
+cumulative prompt, and the live Context bar jumped to a multiple of the real
+window (970K / 97.0% on a conversation that was 286K / 28.6% at that moment).
+The parser therefore ignores a record with no `stop_reason` and nothing but
+input tokens, and the final record of the same message — which always carries
+`stop_reason` (the value may be `null` on an interrupted stream; the key marks
+the final record) — supplies the figures. Token Usage applies the same rule,
+which is why its on-disk cache was versioned: a cache built before this fix
+holds the inflated totals.
+
 ### Colours
 
 Only metrics with an intrinsic good→bad direction are coloured, using VS Code's

@@ -548,6 +548,22 @@ function ingestRecord(state: ParseState, d: any): void {
     return;
   }
 
+  // Claude Code 2.1.32x+ opens the stream with a usage object that is not
+  // zero: `input_tokens` set to the request's whole prompt, everything else
+  // zero, and no `stop_reason`. These are placeholders, not measurements —
+  // one session's fragments were the full cumulative prompt, so the live
+  // Context bar jumped to a multiple of the real window (2.1.337 on a 1M
+  // model read "970K / 1.0M" on a conversation that was actually ~290K).
+  // Every real request carries `stop_reason` (its value may be null on a
+  // interrupted stream, but the key is written), so an opener is exactly
+  // "no stop_reason key and nothing but input tokens". A message that
+  // produced tool calls can have ONLY these fragments in old transcripts;
+  // skipping them loses the token figures of a request the API never
+  // priced anyway, rather than inventing a context of millions.
+  if (!("stop_reason" in msg) && output === 0 && cacheRead === 0 && cacheCreation === 0) {
+    return;
+  }
+
   const requestedModel = String(d.requestedModel ?? msg?.model ?? "unknown");
   const servedModel = typeof msg?.model === "string" ? msg.model : undefined;
   // A router reports the alias it was asked for and the model that actually

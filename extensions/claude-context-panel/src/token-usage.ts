@@ -142,7 +142,9 @@ interface UsageCache {
   files: Record<string, CachedFile>;
 }
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
+// 2 — drop the 2.1.32x stream-opening placeholder usage (see
+//     TranscriptUsageParser.ingestLine); a v1 cache holds the inflated totals.
 /** The page draws 53 weeks of heatmap; older days still count in the totals. */
 const SNAPSHOT_DAY_LIMIT = 371;
 /** Reparsing is cheap, but rewriting a multi-megabyte cache every tick is not. */
