@@ -45,14 +45,20 @@ check('the mark follows the host indent, never a guess of its own',
 // resolving against the messages column instead of the row.
 check('the new look row owns its gutter column',
   /body\[data-look="new"\] \[class\*="timelineMessage_"\]\{[^}]*position:relative/.test(code));
-// The old look's fold rows are flex lines and paint the mark in flow; the
-// new look's are blocks, where the same negative margin slid the glyph onto
-// the label. The new look takes the absolute dot slot instead.
-check('the fold-row glyph is in flow only in the old look',
-  code.includes('[data-testid="focus-fold-row"] > .cc-mark,\n'
-    + '[class*="collapsibleToolCallsHeader_"] > .cc-mark{\n'
-    + '  position:static;') &&
-  /body\[data-look="new"\] \[data-testid="focus-fold-row"\] > \.cc-mark,[^{]*\{\s*position:absolute/.test(code));
+// The fold-row glyph stays in flow in BOTH looks. Every absolute variant
+// tried in the new look (measured offset, fixed dot slot) put the glyph
+// outside the row's paint containment on restored group rows and the icon
+// vanished in the real view. In flow the row lays it out itself, so it
+// cannot be clipped.
+check('the new look fold-row glyph is in flow',
+  /body\[data-look="new"\] \[data-testid="focus-fold-row"\] > \.cc-mark,[^{]*\{\s*position:static;/.test(code) &&
+  !/body\[data-look="new"\] [^{}]*focus-fold-row[^{}]*\.cc-mark[^{}]*\{[^}]*position:absolute/.test(code),
+  'fold-row mark rules');
+// The glyph cancels the row's base 20px pad only; the host's --dot-shift
+// stays on the row, so a nested group's glyph and label both move in 16px.
+check('the fold-row pad follows the host indent',
+  /body\[data-look="new"\] [^{]*focus-fold-row[^{]*\{[^}]*padding-left:calc\(20px \+ var\(--dot-shift,0px\)\)/
+    .test(code));
 check('the gutter chevron turns on an open tool row',
   code.includes(':has([data-ccf-tool="1"]):hover:before'));
 // A thinking row has no gutter arrow to swap in; hiding the glyph on hover

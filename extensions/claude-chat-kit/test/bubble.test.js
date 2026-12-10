@@ -248,7 +248,6 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
   check('copy and expand join the official action', !!buttonOf(ctx, 'copy') && !!buttonOf(ctx, 'expand'),
     ctx.actions.children.map((c) => c.getAttribute('data-ccf-userbtn') || c.className).join(' | '));
   const bubbleCss = (ctx.head.children.find((c) => c.id === 'ccf-bubble-style') || {}).textContent || '';
-  const newLookCss = bubbleCss.split("body[data-look='new']").slice(1).join("body[data-look='new']");
   // Keyed to the view's own markup, and injected at start-up: a prompt is laid
   // out on its first paint. Tagging rows first and styling them afterwards
   // restyled mounted history and made the transcript lurch while scrolling.
@@ -267,22 +266,16 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
       'flex-direction:column;align-items:flex-end') &&
     bubbleCss.includes('margin-left:auto'),
     bubbleCss.slice(0, 160));
-  // The new look keeps its own prompt document; only the two layout facts
-  // come back for it — hug the text at the right edge, and do not stay pinned
-  // above the conversation while it scrolls. `max-content`, never
-  // `fit-content`: the document's text is a shrink-wrapped block span, and
-  // fit-content resolves that to min-content — for Chinese, one character.
-  check('the new look prompt hugs its text at the right edge',
+  // The new look keeps its own prompt document at the official full width.
+  // A right-hugging bubble was dropped: the document's text is a
+  // shrink-wrapped block span where fit-content resolves to min-content (one
+  // CJK character per line), and the host remaps its containers, so a
+  // max-content hug could not be trusted. Full width always lays out.
+  check('the new look prompt keeps the official full width',
     bubbleCss.includes(
       "body[data-look='new'] [data-transcript-message][class*='userMessageContainer_'][class]" +
-      ":not([data-ccf-summary]) > div{width:max-content;max-width:85%;margin-left:auto") &&
-    !newLookCss.includes('width:fit-content'),
-    'new-look prompt rules');
-  check('the new look prompt lane spans the column so the hug can anchor right',
-    bubbleCss.includes(
-      "body[data-look='new'] [data-transcript-message][class*='userMessageContainer_'][class]" +
-      ":not([data-ccf-summary]){width:100%;box-sizing:border-box}"),
-    'row width rule');
+      ":not([data-ccf-summary]) > div{width:100%;max-width:none;margin-left:0"),
+    'new-look prompt rule');
   check('the new look prompt does not float pinned',
     /body\[data-look='new'\][^{]*userMessageContainer_[^{]*\{position:relative;background-image:none\}/.test(bubbleCss) &&
       /body\[data-look='new'\][^{]*> \[data-pinned-line\]\{display:none!important\}/.test(bubbleCss) &&

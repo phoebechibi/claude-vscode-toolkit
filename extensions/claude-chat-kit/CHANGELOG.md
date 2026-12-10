@@ -1,3 +1,22 @@
+## [0.13.35] - 2026-12-11
+
+### Fixed
+
+- **New look: the group glyph is drawn in flow again.** The absolute dot-slot
+  variant from 0.13.34 lost the icon on restored group rows in the real view —
+  the same paint-containment failure as before. The fold-row glyph is back to
+  an in-flow block (order/flex/margins), identical in both looks, so the row
+  lays it out itself and it cannot be clipped away. The row keeps the host pad
+  `20px + --dot-shift` so nested groups still indent by 16px.
+
+- **New look: the prompt is full width again.** A right-hugging bubble could
+  not be laid out reliably: the document text is a shrink-wrapped block span
+  where `fit-content` resolves to min-content (one CJK character per line).
+  The official full-width prompt is restored, and the row still leaves the
+  sticky header and hides the pinned one-line clone.
+
+Patch generation is `gen95`; host case `v14`.
+
 ## [0.13.34] - 2026-12-11
 
 ### Fixed

@@ -347,23 +347,29 @@ body[data-look="new"] [class*="timelineMessage_"][data-cc-tool]:focus-within:bef
   width:13px;height:13px;
   margin:0 11px 0 -24px;
 }
-/* New look: the fold rows are no longer flex lines — the hashed class is a
-   different module, and its rows are plain blocks — so order and flex-basis
-   do nothing and the negative left margin drags the glyph against the label
-   instead of into the gutter. The new look's dots and every other row's glyph
-   sit at the row's left edge (padding-left 20px, dot at 3px), so the fold
-   glyph takes that same absolute slot: left in the dot column, the label
-   keeps its own 20px pad, and the host chevron lands on the same point. */
+/* New look: keep the glyph in flow. The row is a plain block here, but the
+   reasoning above holds in both layouts — an in-flow glyph is laid out by the
+   row itself, so content-visibility's paint containment cannot lose it. Every
+   absolute variant tried in this look (measured offset, fixed dot slot)
+   vanished in the real view on restored group rows.
+   The host pads fold rows as 20px + --dot-shift, so the row gets exactly that
+   (nested groups and labelled fold rows land on 36px like the host puts them),
+   and the glyph's -20px left margin cancels the base pad only: the glyph sits
+   at --dot-shift, the label keeps the full pad, and the 7px right margin gives
+   the label back the width the 13px glyph took. 13 − 20 + 7 = 0. */
+body[data-look="new"] [data-testid="focus-fold-row"],
+body[data-look="new"] [class*="collapsibleToolCallsHeader_"]{
+  padding-left:calc(20px + var(--dot-shift,0px));
+}
 body[data-look="new"] [data-testid="focus-fold-row"] > .cc-mark,
 body[data-look="new"] [class*="collapsibleToolCallsHeader_"] > .cc-mark{
-  position:absolute;
-  left:var(--dot-shift,0px);
-  top:calc(var(--message-padding-top,8px) + .5lh - 6.5px);
+  position:static;
+  order:-1;
+  flex:0 0 13px;
+  align-self:center;
+  vertical-align:middle;
   width:13px;height:13px;
-  margin:0;
-  order:initial;
-  flex:initial;
-  align-self:initial;
+  margin:0 7px 0 -20px;
 }
 [data-testid="focus-fold-row"] > svg:not(.cc-mark),
 [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){
