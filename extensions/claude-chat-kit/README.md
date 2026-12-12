@@ -199,7 +199,9 @@ An optional layer for assistant messages, on by default:
   core plus about 25 common grammars). Token colours resolve VS Code's injected
   theme variables with Light/Dark+ fallbacks and a high-contrast-safe mode.
   Streaming blocks re-tokenize as text arrives. Blocks over 50 KB stay plain;
-  unknown fences keep their label but are never auto-detected.
+  unknown fences keep their label but are never auto-detected. The colours are
+  painted over the text the chat already rendered rather than replacing it, so
+  the block's own content stays exactly as Claude Code drew it.
 - **Long code blocks fold.** Past 20 lines a block shows about twelve with a
   fade at the cut, and its language label becomes `TypeScript · 40 lines` with
   a small triangle; clicking the header (or Enter/Space) opens it again. The

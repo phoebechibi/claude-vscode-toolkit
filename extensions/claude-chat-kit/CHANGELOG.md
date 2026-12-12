@@ -1,3 +1,33 @@
+## [0.13.39] - 2026-12-13
+
+### Fixed
+
+- **The chat no longer falls into "Something went wrong" after a fold row
+  re-rendered.** The fold sentence was written with `label.textContent = …`,
+  which detaches every child the host rendered. The new look composes that
+  label from the run itself — a text node per part, an `<i>` for the line
+  counts and one per outcome — and React deletes each of those by reference
+  on its next render. The first node it reached was already detached, so the
+  render threw `Failed to execute 'removeChild' on 'Node': The node to be
+  removed is not a child of this node` and the panel-level error boundary
+  replaced the whole conversation. The sentence now goes into React's own
+  text nodes, which stay parented; element children are emptied, never
+  removed.
+
+- **Syntax highlighting no longer replaces the host's code.** The colouriser
+  swapped each block's `innerHTML` for highlight.js markup. Every `<code>` on
+  the page is React's, so that stranded the node React held and its next
+  deletion threw the same `removeChild` error. Colours are now painted as
+  CSS Custom Highlight API ranges over the host's existing text — the DOM is
+  left exactly as React rendered it, and a block that re-renders simply
+  gains its ranges again on the next pass.
+
+Both paths are covered by the suites: the marks suite renders a new-look
+fold label and then deletes every node React would; the code-fold suite
+checks that a block's DOM is untouched while its keywords arrive as ranges.
+
+Patch generation is `gen99`; host case `v14`.
+
 ## [0.13.38] - 2026-12-12
 
 ### Added

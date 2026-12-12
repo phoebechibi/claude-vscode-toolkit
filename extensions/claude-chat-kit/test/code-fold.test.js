@@ -14,17 +14,31 @@ const check = (n, c, x) => {
 };
 
 // ---- DOM -------------------------------------------------------------------
+// Text is held as nodes, not a string on the element: the highlighter paints
+// ranges over the host's own text nodes and must never replace them.
+class TextNode {
+  constructor(v, owner) {
+    this.nodeType = 3;
+    this._v = String(v);
+    this.parentNode = owner || null;
+  }
+  get nodeValue() { return this._v; }
+  set nodeValue(v) { this._v = String(v); }
+  get textContent() { return this._v; }
+  set textContent(v) { this._v = String(v); }
+}
+
 class Elem {
   constructor(tag, cls) {
+    this.nodeType = 1;
     this.tagName = String(tag).toUpperCase();
     this.children = [];
+    this.textNode = null;
     this.parentNode = null;
     this.className = cls || '';
     this.attrs = {};
     this.dataset = {};
     this.handlers = {};
-    this._text = '';
-    this.innerHTML = '';
     this.tabIndex = -1;
     this.title = '';
     this.classList = {
@@ -50,6 +64,10 @@ class Elem {
     else this.children.splice(i, 0, c);
     return c;
   }
+  // `el.id = x` in the browser writes the id attribute, and that is how the
+  // injected sheets are found again on the next pass.
+  get id() { return this.attrs.id || ''; }
+  set id(v) { this.attrs.id = String(v); }
   setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'class') this.className = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   removeAttribute(k) { delete this.attrs[k]; }
@@ -84,8 +102,19 @@ class Elem {
     walk(this);
     return out;
   }
-  set textContent(v) { this._text = String(v); this.children = []; this.innerHTML = ''; }
-  get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
+  get childNodes() {
+    return this.textNode ? [this.textNode, ...this.children] : this.children.slice();
+  }
+  // `textContent = x` detaches every child, text nodes included; the suite
+  // models that so a write that strands a node React still holds is caught.
+  set textContent(v) {
+    this.children = [];
+    this.textNode = String(v) ? new TextNode(v, this) : null;
+  }
+  get textContent() {
+    return (this.textNode ? this.textNode.nodeValue : '') +
+      this.children.map((c) => c.textContent).join('');
+  }
 }
 
 const cache = new Map();
@@ -153,13 +182,26 @@ function scenario(blocks) {
     head,
     documentElement: head,
     createElement: (t) => new Elem(t),
+    createTextNode: (v) => new TextNode(v),
     getElementById: (id) => head.children.find((c) => c.getAttribute('id') === id) || null,
     addEventListener: () => {},
     querySelectorAll: (sel) => body.querySelectorAll(sel),
     querySelector: (sel) => body.querySelector(sel),
+    createRange: () => ({
+      _start: null,
+      _end: null,
+      setStart(node, offset) { this._start = { node, offset }; },
+      setEnd(node, offset) { this._end = { node, offset }; },
+    }),
   };
   const timers = { intervals: [] };
-  const window = { addEventListener: () => {} };
+  const highlights = new Map();
+  class Highlight {
+    constructor() { this.ranges = []; }
+    add(range) { this.ranges.push(range); }
+    delete(range) { this.ranges = this.ranges.filter((r) => r !== range); }
+  }
+  const window = { addEventListener: () => {}, CSS: { highlights }, Highlight };
   const sandbox = {
     window,
     document,
@@ -169,10 +211,11 @@ function scenario(blocks) {
     requestAnimationFrame: (f) => { f(); return 1; },
     MutationObserver: class { observe() {} },
     Date, JSON, Math, Object, Array, String, Number, RegExp, Promise, parseInt, isNaN, isFinite,
+    Map,
   };
   vm.createContext(sandbox);
   vm.runInContext(code, sandbox);
-  return { body, head, timers, window };
+  return { body, head, timers, window, highlights };
 }
 
 const again = (ctx) => ctx.timers.intervals[0]();
@@ -232,9 +275,60 @@ const styles = (ctx) => ctx.head.children.map((c) => c.textContent).join('');
   check('the header is not duplicated by repeat passes', labels.length === 1, String(labels.length));
 
   // ---- highlighted tokens get the theme hook ------------------------------
+  // The colours are ranges over the host's own text, not spans we insert:
+  // replacing React's children with ours is what threw removeChild in the
+  // view ("Something went wrong"). The block must still carry the `hljs`
+  // class the palette variables hang off.
   check('a highlighted block carries the hljs class the theme vars hang off',
-    long.code.classList.contains('hljs') && /hljs-keyword/.test(long.code.innerHTML),
+    long.code.classList.contains('hljs'),
     long.code.className);
+  check('the highlighter paints ranges instead of rewriting the code',
+    long.code.textNode !== null && long.code.children.length === 0,
+    'children: ' + long.code.childNodes.length + ' (elements ' + long.code.children.length + ')');
+  check('the keyword colour arrives as a CSS highlight range',
+    ctx.highlights.has('cc-hl-keyword') &&
+    ctx.highlights.get('cc-hl-keyword').ranges.length > 0,
+    [...ctx.highlights.keys()].join(',') || '(none)');
+  check('a range covers exactly the keyword text',
+    (() => {
+      const first = ctx.highlights.get('cc-hl-keyword').ranges[0];
+      if (!first) return false;
+      const text = first._start.node.nodeValue.slice(first._start.offset, first._end.offset);
+      return text === 'const';
+    })(),
+    (() => {
+      const first = ctx.highlights.get('cc-hl-keyword').ranges[0];
+      return first ? JSON.stringify(first._start.node.nodeValue.slice(first._start.offset, first._end.offset)) : 'no range';
+    })());
+  // A second block on the same page must not displace the first one's
+  // ranges: CSS.highlights holds one bucket per name, shared by every block,
+  // and each block only takes its OWN old ranges back out.
+  {
+    const a = lineBlock(4, 'ts');
+    const b = lineBlock(4, 'ts');
+    const both = scenario([a, b]);
+    both.timers.intervals[0]();
+    const bucket = both.highlights.get('cc-hl-keyword');
+    const owners = new Set((bucket ? bucket.ranges : []).map((r) => r._start.node.parentNode));
+    check('two blocks share one scope bucket instead of overwriting it',
+      !!bucket && owners.size === 2,
+      bucket ? bucket.ranges.length + ' ranges in ' + owners.size + ' blocks' : 'no bucket');
+    // A re-render hands React the same element with a new text node. The
+    // repaint must take the block's OWN old ranges out and leave the other
+    // block's alone (its ranges point at text that is gone).
+    const before = bucket.ranges.length;
+    a.code.textContent = a.code.textContent;
+    both.timers.intervals[0]();
+    const after = both.highlights.get('cc-hl-keyword').ranges;
+    const bKept = after.filter((r) => r._start.node.parentNode === b.code).length;
+    check('a repainted block replaces only its own ranges',
+      after.length === before && bKept === 4,
+      before + ' -> ' + after.length + ', other block keeps ' + bKept);
+  }
+  check('the range sheet names the same palette variables as the .hljs rules',
+    /::highlight\(cc-hl-keyword\)\{color:var\(--cc-hl-kw/.test(
+      (ctx.head.children.find((c) => c.getAttribute('id') === 'cc-hl-range-style') || {}).textContent || '',
+    ));
 
   // ---- the copy button is untouched --------------------------------------
   check('the official copy button is left in place', long.copy.parentNode === long.wrapper);

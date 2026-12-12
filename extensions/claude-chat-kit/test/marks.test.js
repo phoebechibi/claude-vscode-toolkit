@@ -81,6 +81,18 @@ check('the fold-row glyph hides without giving up its slot',
 // failed fold row's error glyph sat ~3px right of every other mark.
 check('the gutter mark resets the host fold-row svg margin',
   /\[class\*="timelineMessage_"\] \.cc-mark\{[^}]*margin:0/.test(code));
+// The fold sentence is written INTO React's own text nodes, never through
+// `textContent`. The new look renders a fold row's words as several children
+// (one text node per part, `<i>` nodes for line counts and outcomes); React
+// deletes each of those by reference on its next render, so a textContent
+// write detached them all and the following render threw
+// "Failed to execute 'removeChild' on 'Node': The node to be removed is not a
+// child of this node", replacing the whole chat with the error panel.
+check('the fold sentence goes into React text nodes, not textContent',
+  code.includes('writeTextInPlace(label, sentence)') &&
+  !/label\.textContent\s*=\s*sentence/.test(code) &&
+  !/child\.textContent\s*=\s*""/.test(code),
+  'label writes');
 
 // ---- DOM -------------------------------------------------------------------
 const order = []; // "r" per rect read, "w" per --cc-mark-top write
@@ -88,16 +100,33 @@ let rects = 0;
 
 const kebab = (k) => k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
+// A real text node: React keeps a reference to each one and deletes it by
+// reference, so the suite has to hold text as nodes rather than as a string
+// on the element. `nodeValue` is writable — that is what the fold sentence
+// relies on.
+class TextNode {
+  constructor(v, owner) {
+    this.nodeType = 3;
+    this._v = String(v);
+    this.parentNode = owner || null;
+    this.children = [];
+  }
+  get nodeValue() { return this._v; }
+  set nodeValue(v) { this._v = String(v); }
+  get textContent() { return this._v; }
+  set textContent(v) { this._v = String(v); }
+}
+
 class Elem {
   constructor(tag, cls) {
     this.nodeType = 1;
     this.tagName = String(tag).toUpperCase();
     this.children = [];
+    this.textNode = null;
     this.parentNode = null;
     this.className = cls || '';
     this.attrs = {};
     this.handlers = {};
-    this._text = '';
     this.tabIndex = -1;
     this.title = '';
     this.rectTop = 0;
@@ -140,6 +169,11 @@ class Elem {
       },
     };
   }
+  // Like the browser: element and text children share one childNodes list,
+  // and removing a node React does not own is exactly what threw in the view.
+  get childNodes() {
+    return this.textNode ? [this.textNode, ...this.children] : this.children.slice();
+  }
   appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
   insertBefore(c, ref) {
     c.parentNode = this;
@@ -148,7 +182,24 @@ class Elem {
     else this.children.splice(i, 0, c);
     return c;
   }
-  removeChild(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); c.parentNode = null; }
+  removeChild(c) {
+    // Browser semantics: text nodes and elements are both children, and
+    // removing a node this element does not own is the view's crash.
+    if (c === this.textNode) {
+      this.textNode = null;
+      c.parentNode = null;
+      return c;
+    }
+    const i = this.children.indexOf(c);
+    if (i < 0) {
+      const err = new Error("Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.");
+      err.name = 'NotFoundError';
+      throw err;
+    }
+    this.children.splice(i, 1);
+    c.parentNode = null;
+    return c;
+  }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
   setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'class') this.className = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
@@ -189,8 +240,17 @@ class Elem {
     walk(this);
     return out;
   }
-  set textContent(v) { this._text = String(v); this.children = []; }
-  get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
+  // `textContent = x` in the DOM detaches every child, text nodes included.
+  // The suite models that faithfully so a write that strands a node React
+  // still holds is caught here and not only in the view.
+  set textContent(v) {
+    this.children = [];
+    this.textNode = String(v) ? new TextNode(v, this) : null;
+  }
+  get textContent() {
+    return (this.textNode ? this.textNode.nodeValue : '') +
+      this.children.map((c) => c.textContent).join('');
+  }
 }
 
 const pieces = new Map();
@@ -280,6 +340,32 @@ function foldRow(fold) {
   return { row, label, span };
 }
 
+// The new look's fold label: the host composes the words from the run itself.
+// A text node per part, an `<i>` for the line counts, and one `<i>` per
+// outcome. React keeps a reference to every one of them, and it is that shape
+// a `textContent` write used to strand.
+function newLookFoldRow(fold) {
+  const row = new Elem('div', 'timelineMessage_x dotSuccess_x focusFoldRow_x');
+  row.setAttribute('data-testid', 'focus-fold-row');
+  const label = new Elem('label');
+  const part = new TextNode('Read 1 file', label);
+  const lines = new Elem('i');
+  lines.appendChild(new TextNode(' +12', lines));
+  const failed = new Elem('i');
+  failed.setAttribute('data-failed', '');
+  failed.appendChild(new TextNode(' 2 failed', failed));
+  label.textContent = '';
+  label.textNode = part;
+  label.appendChild(lines);
+  label.appendChild(failed);
+  row.appendChild(label);
+  row['__reactFiber$test'] = {
+    memoizedProps: { fold },
+    return: null,
+  };
+  return { row, label, part, lines, failed };
+}
+
 function scenario(parts) {
   const body = new Elem('body');
   const head = new Elem('head');
@@ -292,6 +378,7 @@ function scenario(parts) {
     documentElement: head,
     createElement: (t) => new Elem(t),
     createElementNS: (_ns, t) => new Elem(t),
+    createTextNode: (v) => new TextNode(v),
     getElementById: (id) => head.children.find((c) => c.getAttribute('id') === id) || null,
     addEventListener: () => {},
     querySelectorAll: (sel) => body.querySelectorAll(sel),
@@ -506,6 +593,40 @@ const settle = (ctx) => { ctx.timers.intervals[0](); ctx.settle(); };
   check('a row with no recognizable name stays mark-less',
     !noFiber.row.dataset.ccTool && marks(noFiber.row).length === 0,
     noFiber.row.dataset.ccTool);
+
+  // ---- the new look's multi-child label survives a React re-render -------
+  // The regression this guards: the fold sentence was written with
+  // `label.textContent = sentence`, which detached the host's own text node
+  // and `<i>` children in one go. React deletes those by reference on its
+  // next render, so the first one it reached was already gone and
+  // removeChild threw — the panel replaced the whole chat with
+  // "Something went wrong. Reload the window to continue."
+  const nl = newLookFoldRow({
+    messages: [{
+      msg: {
+        type: 'assistant',
+        content: [{ content: { type: 'tool_use', name: 'Read', input: { file_path: '/tmp/a.ts' } } }],
+      },
+    }],
+    toolCallCount: 1,
+    errorCount: 0,
+  });
+  const ctx3 = scenario([nl.row]);
+  ctx3.intersectAll();
+  ctx3.runFrames();
+  check('the new-look label prints the counted sentence',
+    nl.label.textContent === 'Read 1 file',
+    JSON.stringify(nl.label.textContent));
+  let deletion = null;
+  try {
+    // What React does on its next render: delete every node it rendered.
+    for (const node of [nl.part, nl.lines, nl.failed]) nl.label.removeChild(node);
+  } catch (e) {
+    deletion = e;
+  }
+  check('every node React rendered is still deletable after the sentence',
+    deletion === null,
+    deletion && deletion.message);
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);

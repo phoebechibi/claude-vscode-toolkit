@@ -1111,6 +1111,44 @@ function flushLines(): void {
   }
 }
 
+// Writing words into a node React rendered.
+//
+// `node.textContent = "…"` is the obvious call, and in the old look it is
+// safe: the label holds one text node and React replaces that whole label
+// when its words change. The new look is not that shape. Its fold row renders
+// the words from the run's own model — several children on one label (a text
+// node per part, `<i>` nodes for the line counts and for every outcome such as
+// "1 failed"), and React keeps a reference to EACH of them. A textContent
+// write detaches all of them in one go; on the next render React deletes its
+// remembered nodes one by one and the first one is already gone, so
+// `removeChild` throws NotFoundError and the panel-level error boundary
+// replaces the whole chat with "Something went wrong".
+//
+// Instead, the text goes into React's own text nodes, which stay parented
+// where React left them (a text node's value is not its position in the
+// child list, so React never reconciles it away). Element children are
+// emptied rather than removed for the same reason. A node with no text child
+// at all — our own markup, an empty span — gets one appended, which is still
+// the node we created and never one React deletes by reference.
+function writeTextInPlace(node: Element, text: string): void {
+  let placed = false;
+  const kids = Array.from(node.childNodes || []);
+  for (let i = 0; i < kids.length; i++) {
+    const kid = kids[i];
+    if (kid.nodeType === 3) {
+      const value = placed ? "" : text;
+      if (kid.nodeValue !== value) kid.nodeValue = value;
+      placed = true;
+    } else if (kid.nodeType === 1) {
+      // A nested element (the line counts and the outcome marks): React owns
+      // it and will remove it itself when its words go. Empty it so the
+      // sentence is the only thing printed, and never detach it here.
+      writeTextInPlace(kid as Element, "");
+    }
+  }
+  if (!placed) node.appendChild(document.createTextNode(text));
+}
+
 function dressFoldRow(row: HTMLElement, headerIndex: number): void {
   const fold = foldForRow(row, headerIndex);
   if (!fold) {
@@ -1146,16 +1184,27 @@ function dressFoldRow(row: HTMLElement, headerIndex: number): void {
   const label = row.querySelector("label");
   let changed = false;
   if (sentence && label && label.textContent !== sentence) {
-    label.textContent = sentence;
+    // The new look renders the label from its fold words: a run of tool calls
+    // becomes several children (`text`, `<i>` for the line counts, one `<i>`
+    // per outcome), and "·" separators are non-breaking spans. React deletes
+    // every one of those nodes by reference on its next render, so a
+    // `textContent` write here — which detaches all of them at once — made
+    // that render throw `removeChild ... is not a child of this node` and
+    // replaced the whole chat with the "Something went wrong" panel. Writing
+    // the words INTO React's own text nodes keeps every node React may
+    // delete still parented where it left it.
+    writeTextInPlace(label, sentence);
     changed = true;
   }
   if (sentence) {
     // The count is now inside the sentence: the collapsed header keeps a bare
     // number in a span, the focus fold row keeps "N tool calls" in one. The
     // chevron renders as an svg, so a plain-text span is always the count.
+    // The new look prints that count as its own span too (see writeTextInPlace
+    // for why it is emptied rather than removed).
     for (const child of Array.from(row.children)) {
       if (child.tagName === "SPAN" && (child.textContent || "").trim() !== "") {
-        child.textContent = "";
+        writeTextInPlace(child, "");
         changed = true;
       }
     }
@@ -1314,14 +1363,161 @@ function decorate(code: HTMLElement): void {
 
   if (raw.length > MAX_HIGHLIGHT) return;
   try {
-    const out = hljs.highlight(raw, { language: lang, ignoreIllegals: true });
-    code.innerHTML = out.value; // hljs output is entity-escaped; safe to assign
-    // The theme variables hang off .hljs; the official element carries only
-    // language-*, so without this the tokens render in the inherited color.
-    code.classList.add("hljs");
+    // Every `<code>` on the page belongs to React: the host renders the
+    // markdown, including a fence with one plain text child. Replacing that
+    // child with our token spans strands the node React still holds, and its
+    // next deletion throws "Failed to execute 'removeChild' on 'Node': The
+    // node to be removed is not a child of this node" — the "Something went
+    // wrong" panel. (In a trusted webview the browser also refuses the write.)
+    // The colours are therefore painted with CSS Custom Highlight API ranges,
+    // which leave the DOM exactly as React left it; a block that re-renders
+    // simply loses its ranges and is repainted on the next pass.
+    paintWithRanges(code, raw, lang);
     code.dataset.ccSig = sig;
   } catch {
     /* leave plain on any grammar failure */
+  }
+}
+
+// Token colours without touching the DOM.
+//
+// hljs runs normally; only its HTML output is dropped. The token list is
+// replayed onto the block's existing text nodes as CSS highlight ranges, named
+// `cc-hl-<scope>` and coloured by the stylesheet below. The walk checks every
+// slice against the token's own text, so a block whose painted text does not
+// read exactly like the source is left plain rather than mis-coloured.
+//
+// `CSS.highlights` holds ONE entry per name for the whole page, so a shared
+// bucket per scope holds every block's ranges. A block that is repainted
+// first takes ITS previous ranges out of those buckets: its old text nodes
+// are gone by then, and a stale range would keep a detached node alive.
+const RANGE_STYLE_ID = "cc-hl-range-style";
+// Which theme variable each hljs scope paints with (see the .hljs rules).
+const PAINT: Record<string, string> = {
+  keyword: "kw", "selector-tag": "kw", doctag: "kw", name: "kw",
+  string: "str", regexp: "str", char: "str",
+  number: "num", literal: "num", symbol: "num", bullet: "num",
+  title: "fn", section: "fn", type: "type", built_in: "type",
+  attr: "var", attribute: "var", variable: "var",
+  "template-variable": "var", property: "var", params: "var",
+  comment: "comment", quote: "comment", meta: "comment",
+};
+type RangeBucket = { add: (r: Range) => void; delete: (r: Range) => void };
+// The page's one bucket per scope, and the ranges each block put in them.
+const RANGE_TOPICS = new Map<string, RangeBucket>();
+const RANGE_OWNED = new WeakMap<Element, Array<{ scope: string; range: Range }>>();
+
+function rangeStyles(): void {
+  if (document.getElementById(RANGE_STYLE_ID)) return;
+  const el = document.createElement("style");
+  el.id = RANGE_STYLE_ID;
+  let css = "";
+  for (const scope of Object.keys(PAINT)) {
+    css += `::highlight(cc-hl-${scope}){color:var(--cc-hl-${PAINT[scope]},inherit)}`;
+  }
+  // A diff line keeps its text colour and takes the block tint.
+  css += "::highlight(cc-hl-addition){background-color:var(--cc-hl-add)}";
+  css += "::highlight(cc-hl-deletion){background-color:var(--cc-hl-del)}";
+  el.textContent = css;
+  (document.head || document.documentElement).appendChild(el);
+}
+
+function paintWithRanges(code: HTMLElement, raw: string, lang: string): void {
+  const api = (window as unknown as { CSS?: { highlights?: Map<string, unknown> } }).CSS;
+  const HighlightCtor = (window as unknown as { Highlight?: new () => RangeBucket }).Highlight;
+  if (!api || !api.highlights || typeof HighlightCtor !== "function") return;
+  if (typeof document.createRange !== "function") return;
+  const result = hljs.highlight(raw, { language: lang, ignoreIllegals: true });
+  // hljs's own tree, not its HTML: the emitter is private but stable (the
+  // package documents it as the minimal emitter interface).
+  const tree = ((result as unknown as { _emitter?: { root?: unknown } })._emitter || {}).root;
+  if (!tree) return;
+  const runs: Run[] = [];
+  flattenTree(tree as TreeNode, "", runs);
+  if (!runs.length) return;
+  const nodes: Text[] = [];
+  collectText(code, nodes);
+  if (!nodes.length) return;
+
+  // Walk the painted text and the token list together, one range per token.
+  // Nothing is written to the page until the whole block has lined up, so a
+  // mismatch leaves the block exactly as it was.
+  const made: Array<{ scope: string; range: Range }> = [];
+  let run = 0;
+  let runAt = 0;
+  for (let n = 0; n < nodes.length && run < runs.length; n++) {
+    const node = nodes[n];
+    const value = String(node.nodeValue || "");
+    let at = 0;
+    while (at < value.length && run < runs.length) {
+      const cur = runs[run];
+      const take = Math.min(value.length - at, cur.text.length - runAt);
+      if (value.slice(at, at + take) !== cur.text.slice(runAt, runAt + take)) return;
+      if (cur.scope && PAINT[cur.scope]) {
+        const range = document.createRange();
+        try {
+          range.setStart(node, at);
+          range.setEnd(node, at + take);
+        } catch {
+          return;
+        }
+        made.push({ scope: cur.scope, range });
+      }
+      at += take;
+      runAt += take;
+      if (runAt >= cur.text.length) {
+        run++;
+        runAt = 0;
+      }
+    }
+  }
+  if (!made.length) return;
+  rangeStyles();
+  // This block's previous ranges first: its old text nodes are gone, and a
+  // stale range would keep a detached node alive for nothing.
+  const previous = RANGE_OWNED.get(code);
+  if (previous) {
+    for (const { scope, range } of previous) {
+      const bucket = RANGE_TOPICS.get(scope);
+      if (bucket) bucket.delete(range);
+    }
+  }
+  for (const { scope, range } of made) {
+    let bucket = RANGE_TOPICS.get(scope);
+    if (!bucket) {
+      bucket = new HighlightCtor() as RangeBucket;
+      RANGE_TOPICS.set(scope, bucket);
+      api.highlights.set("cc-hl-" + scope, bucket);
+    }
+    bucket.add(range);
+  }
+  RANGE_OWNED.set(code, made);
+  // The palette variables hang off .hljs.
+  code.classList.add("hljs");
+}
+
+type Run = { text: string; scope: string };
+type TreeNode = string | { children?: TreeNode[]; scope?: string };
+
+function flattenTree(node: TreeNode, scope: string, out: Run[]): void {
+  if (typeof node === "string") {
+    if (node) out.push({ text: node, scope });
+    return;
+  }
+  // `language:x` is hljs's marker for the embedded language, not a paint
+  // scope; its words keep the colour of the construct they sit in.
+  const lang = !!node.scope && node.scope.indexOf("language:") === 0;
+  const inner = node.scope && !lang ? node.scope : scope;
+  const kids = node.children || [];
+  for (let i = 0; i < kids.length; i++) flattenTree(kids[i], inner, out);
+}
+
+function collectText(node: Node, out: Text[]): void {
+  const kids = node.childNodes || [];
+  for (let i = 0; i < kids.length; i++) {
+    const kid = kids[i];
+    if (kid.nodeType === 3) out.push(kid as Text);
+    else if (kid.nodeType === 1) collectText(kid, out);
   }
 }
 
