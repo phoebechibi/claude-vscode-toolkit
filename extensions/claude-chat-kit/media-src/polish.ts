@@ -516,6 +516,7 @@ const TOOL_KIND: Array<[RegExp, string]> = [
   [/^(TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet)$/i, "todo"],
   [/^(WebSearch|WebFetch)$/i, "web"],
   [/^Skill$/i, "skill"],
+  [/^mcp__/i, "mcp"],
 ];
 
 function toolKind(name: string): string | null {
@@ -523,6 +524,35 @@ function toolKind(name: string): string | null {
   if (!n) return null;
   for (let i = 0; i < TOOL_KIND.length; i++) {
     if (TOOL_KIND[i][0].test(n)) return TOOL_KIND[i][1];
+  }
+  return null;
+}
+
+// A Skill row prints the *skill's* name ("code-review") and " skill" beside
+// it, and an MCP row prints a humanised server + "[tool]" — neither text
+// matches the tool's real name ("Skill", "mcp__server__tool"). The raw name
+// lives on the row's React fiber (`props.content.name`), the same private
+// API the fold summary already reads; it is consulted only when the printed
+// text names no family, so the common rows cost nothing extra.
+function fiberToolName(row: HTMLElement): string | null {
+  try {
+    const key = Object.keys(row).find((k) => k.indexOf("__reactFiber$") === 0);
+    if (!key) return null;
+    let fiber = (row as unknown as Record<string, unknown>)[key] as
+      | { memoizedProps?: Record<string, unknown>; return?: unknown }
+      | null;
+    for (let hops = 0; fiber && hops < 6; hops++, fiber = fiber.return as typeof fiber) {
+      const props = fiber.memoizedProps;
+      if (!props || typeof props !== "object") continue;
+      const c = props.content as { type?: string; name?: string } | undefined;
+      if (c && c.type === "tool_use" && typeof c.name === "string") return c.name;
+      const t = props.toolUse as { name?: string } | undefined;
+      if (t && typeof t.name === "string") return t.name;
+      const n = props.name as unknown;
+      if (typeof n === "string" && n) return n;
+    }
+  } catch {
+    /* private API: text matching is the contract */
   }
   return null;
 }
@@ -583,7 +613,10 @@ function tagToolRows(scope: ParentNode): void {
       refreshMark(row);
       continue;
     }
-    const kind = toolKind(node.textContent || "");
+    const kind =
+      toolKind(node.textContent || "") ||
+      toolKind(fiberToolName(node) || "") ||
+      toolKind(fiberToolName(row) || "");
     if (!kind) continue;
     row.dataset.ccTool = kind;
     markRow(row);
@@ -639,6 +672,9 @@ const MARK_ICONS: Record<string, string[]> = {
   web: ["M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20Z", "M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20", "M2 12h20"],
   todo: ["M4 5h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z", "m3 17 2 2 4-4", "M13 6h8", "M13 12h8", "M13 18h8"],
   skill: ["M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z", "m3.3 7 8.7 5 8.7-5", "M12 22V12"],
+  // MCP: a plug — a foreign tool reached over a socket, drawn in the same
+  // stroke set as the rest (Lucide "plug").
+  mcp: ["M12 22v-5", "M9 8V2", "M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"],
   think: ["M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z", "M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z", "M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"],
   err: ["M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20Z", "m15 9-6 6", "m9 9 6 6"],
   warn: ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 20h16a2 2 0 0 0 1.73-2Z", "M12 9v4", "M12 17h.01"],
@@ -770,6 +806,7 @@ const FOLD_FAMILY: Array<[RegExp, string]> = [
   [/^TodoWrite$/i, "todos"],
   [/^(TaskCreate|TaskUpdate|TaskList|TaskGet)$/i, "tasks"],
   [/^Skill$/i, "skill"],
+  [/^mcp__/i, "mcp"],
 ];
 
 const FOLD_KIND: Record<string, string> = {
@@ -785,6 +822,9 @@ const FOLD_KIND: Record<string, string> = {
   todos: "todo",
   tasks: "todo",
   skill: "skill",
+  // MCP tools are matched by their raw `mcp__server__tool` name (the row
+  // prints a humanised server, which names no family).
+  mcp: "mcp",
 };
 
 function foldFamily(name: string): string {
@@ -834,6 +874,8 @@ function foldSentence(fold: FoldLike): string | null {
       case "fetched": return n === 1 ? "fetched a page" : "fetched " + n + " pages";
       case "todos": return "updated the todo list";
       case "tasks": return "managed tasks";
+      case "skill": return n === 1 ? "used a skill" : "used " + n + " skills";
+      case "mcp": return n === 1 ? "called a tool" : "called " + n + " tools";
       default: return n === 1 ? key : key + " (" + n + ")";
     }
   });
@@ -850,7 +892,7 @@ function foldKind(fold: FoldLike): string | null {
     for (const block of msg.content) {
       const use = block && block.content;
       if (!use || use.type !== "tool_use" || typeof use.name !== "string" || !use.name) continue;
-      return FOLD_KIND[foldFamily(use.name)] || null;
+      return FOLD_KIND[foldFamily(use.name)] || toolKind(use.name) || null;
     }
   }
   return null;
@@ -869,6 +911,7 @@ const SENTENCE_FAMILY: Array<[RegExp, string]> = [
   [/\b(fetched|web)\b/, "web"],
   [/\btodo\b/, "todo"],
   [/\bSkill\b/, "skill"],
+  [/\bMCP\b/, "mcp"],
 ];
 
 function sentenceMark(row: HTMLElement): void {
@@ -1077,6 +1120,16 @@ function dressFoldRow(row: HTMLElement, headerIndex: number): void {
     // list — that text still names what ran, so the row keeps its family
     // glyph instead of a bare gutter.
     sentenceMark(row);
+    // A printed sentence names no family when the run was Skill/MCP calls
+    // (or a mix): the raw tool name on the fiber still does.
+    if (!row.dataset.ccTool) {
+      const raw = fiberToolName(row);
+      const kind = raw ? toolKind(raw) || FOLD_KIND[foldFamily(raw)] || "" : "";
+      if (kind) {
+        row.dataset.ccTool = kind;
+        markRow(row);
+      }
+    }
     if (row.dataset.ccLine !== "1") {
       row.dataset.ccLine = "1";
       queueRowLine(row);

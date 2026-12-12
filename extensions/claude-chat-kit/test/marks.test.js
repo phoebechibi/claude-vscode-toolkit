@@ -475,6 +475,38 @@ const settle = (ctx) => { ctx.timers.intervals[0](); ctx.settle(); };
     marks(plain.row).length === 1 && rects === 2,
     marks(plain.row).length + ' / ' + rects);
 
+  // ---- Skill and MCP rows: the printed name is not the tool name ---------
+  // A Skill row prints the skill's own name ("code-review") and " skill"
+  // beside it; an MCP row prints a humanised server and "[tool]". Neither
+  // matches the raw tool name, so the glyph comes from the fiber's
+  // props.name / props.content.name.
+  const skillRow = toolRow('code-review');
+  skillRow.row['__reactFiber$test'] = {
+    memoizedProps: { name: 'Skill' },
+    return: null,
+  };
+  const mcpRow = toolRow('github [list issues]');
+  mcpRow.row['__reactFiber$test'] = {
+    memoizedProps: {},
+    return: {
+      memoizedProps: { content: { type: 'tool_use', name: 'mcp__github__list_issues' } },
+      return: null,
+    },
+  };
+  const noFiber = toolRow('some-unknown-tool');
+  const ctx2 = scenario([skillRow.row, mcpRow.row, noFiber.row]);
+  ctx2.intersectAll();
+  ctx2.runFrames();
+  check('a Skill row gets the skill glyph from its raw tool name',
+    skillRow.row.dataset.ccTool === 'skill' && marks(skillRow.row).length === 1,
+    skillRow.row.dataset.ccTool + ' / ' + marks(skillRow.row).length);
+  check('an MCP row gets the plug glyph from its mcp__ name',
+    mcpRow.row.dataset.ccTool === 'mcp' && marks(mcpRow.row).length === 1,
+    mcpRow.row.dataset.ccTool + ' / ' + marks(mcpRow.row).length);
+  check('a row with no recognizable name stays mark-less',
+    !noFiber.row.dataset.ccTool && marks(noFiber.row).length === 0,
+    noFiber.row.dataset.ccTool);
+
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);
 })();

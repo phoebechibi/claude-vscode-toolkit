@@ -1,3 +1,23 @@
+## [0.13.38] - 2026-12-12
+
+### Added
+
+- **Skill and MCP calls get a gutter glyph.** Their rows print the skill or
+  server name, not the tool name, so the text check found no family. The raw
+  tool name is now read from the row's React props (`Skill`,
+  `mcp__server__tool`): skills take the package glyph, MCP calls a plug.
+  Fold sentences also learn "used N skills" and "called N tools".
+
+### Fixed
+
+- **Host 2.1.341+ anchors.** The template kick anchor now accepts the
+  `noteBoxFilled()` call 2.1.341 inserted between filling and clearing the
+  composer, and the thinking-label anchor's body span is wide enough for
+  2.1.345-346. The anchor and re-minification suites pass on every installed
+  build (2.1.339-2.1.346).
+
+Patch generation is `gen98`; host case `v14`.
+
 ## [0.13.37] - 2026-12-11
 
 ### Changed

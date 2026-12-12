@@ -107,8 +107,12 @@ const THINK_FN =
 // strip restores this build's exact bytes without knowing its wording. The
 // comment is never evaluated: a webview's CSP forbids eval, and there is
 // nothing to evaluate — the expression is only for the strip.
+// The body span between the destructure and the label grew across 2.1.341–346
+// (effect hooks and scroll handling), so the gaps are wide enough for a
+// renamed build; the shape is still anchored on `thinkingBlock`/`durationMillis`
+// and the `"Thinking"` literal, which no minifier renames.
 const ANCHOR_THINK =
-  /\{thinkingBlock:([A-Za-z_$][\w$]*),[^{}]{0,300}?durationMillis:([A-Za-z_$][\w$]*)[^{}]{0,200}?\}\)\{[\s\S]{0,700}?(\2!==null\?[\s\S]{0,400}?:"Thinking")/;
+  /\{thinkingBlock:([A-Za-z_$][\w$]*),[^{}]{0,300}?durationMillis:([A-Za-z_$][\w$]*)[^{}]{0,300}?\}\)\{[\s\S]{0,1400}?(\2!==null\?[\s\S]{0,500}?:"Thinking")/;
 const THINK_FALLBACK = ':"Thinking"';
 const THINK_EXPR = (dur: string) =>
   dur + "!==null?`Thought for ${Math.round(" + dur + "/1000)}s`" + THINK_FALLBACK;
@@ -133,7 +137,7 @@ const THINK_MS_INSERT = (src: string) =>
  *  doctor can tell which generation a window is running. The webview's cache
  *  tag does NOT come from here: it follows the package version below, so a
  *  release cannot forget to refresh it. */
-const PATCH_GEN = "/*cc-changed-files-card-gen97*/";
+const PATCH_GEN = "/*cc-changed-files-card-gen98*/";
 /** The generation this build writes, for the doctor's report. */
 const PATCH_GEN_NAME = (/gen\d+/.exec(PATCH_GEN) || ["gen?"])[0];
 /** Every generation ever written, so no list has to grow each release. */
@@ -490,8 +494,12 @@ const tplCallReplace = (r: string, t: string, a: string, q: string, opts: string
 // which no longer intercepts anything, so a kicked send always really sends.
 // A missed anchor degrades to the official behavior: prefilled, waiting for
 // Enter.
+// 2.1.341 inserted `e.noteBoxFilled()` between the fill and the clear, so the
+// two halves of the kick are no longer adjacent. The middle call is optional
+// and never contains a brace; the three captures stay the component ref, the
+// prompt text and the store.
 const ANCHOR_TPL_KICK_SHAPE =
-  /([A-Za-z_$][\w$]*)\.current\?\.setInputText\(([A-Za-z_$][\w$]*)\),([A-Za-z_$][\w$]*)\.initialPrompt\.value=void 0/;
+  /([A-Za-z_$][\w$]*)\.current\?\.setInputText\(([A-Za-z_$][\w$]*)\),(?:[^{}]{0,80}?,)?([A-Za-z_$][\w$]*)\.initialPrompt\.value=void 0/;
 const tplKickInsert = (c: string, p: string, st: string): string =>
   MARKER_TPL_KICK +
   ";try{var _ccS=" + st + ",_ccP=" + p + ",_ccC=" + c + ";" +
