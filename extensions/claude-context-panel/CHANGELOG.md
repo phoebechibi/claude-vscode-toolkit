@@ -4,6 +4,14 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.39.2] - 2026-12-13
+
+### Fixed
+
+- Updated bundled `dompurify` (in `media/agent.js`) and dev dependencies
+  (`esbuild` and `@vscode/vsce` transitive packages) to resolve all high
+  severity `npm audit` / Dependabot advisories.
+
 ## [0.39.1] - 2026-12-10
 
 ### Fixed
