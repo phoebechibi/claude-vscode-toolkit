@@ -1,0 +1,39 @@
+name: Feature request
+description: Suggest an improvement or new capability for one of the extensions
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: extension
+    attributes:
+      label: Extension
+      options:
+        - Claude Cockpit (claude-context-panel)
+        - Claude Chat Kit (claude-chat-kit)
+        - Claude UI Tweaks (claude-ui-tweaks)
+        - Claude Actions (claude-actions)
+        - Claude Notify (claude-notify)
+        - Repository / Tooling
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What workflow or pain point does this address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: How should it work from the user's perspective?
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Screenshots, OS / editor details, or alternatives you considered.

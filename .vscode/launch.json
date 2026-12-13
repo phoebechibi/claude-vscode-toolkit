@@ -1,0 +1,60 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Claude Cockpit (claude-context-panel)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extensions/claude-context-panel"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/extensions/claude-context-panel/dist/**/*.js"
+      ]
+    },
+    {
+      "name": "Run Claude Chat Kit (claude-chat-kit)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extensions/claude-chat-kit"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/extensions/claude-chat-kit/dist/**/*.js"
+      ]
+    },
+    {
+      "name": "Run Claude UI Tweaks (claude-ui-tweaks)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extensions/claude-ui-tweaks"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/extensions/claude-ui-tweaks/dist/**/*.js"
+      ]
+    },
+    {
+      "name": "Run Claude Actions (claude-actions)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extensions/claude-actions"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/extensions/claude-actions/dist/**/*.js"
+      ]
+    },
+    {
+      "name": "Run Claude Notify (claude-notify)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extensions/claude-notify"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/extensions/claude-notify/dist/**/*.js"
+      ]
+    }
+  ]
+}
