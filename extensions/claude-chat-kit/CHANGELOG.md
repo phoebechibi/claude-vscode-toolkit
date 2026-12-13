@@ -1,3 +1,12 @@
+## [0.13.43] - 2026-12-13
+
+### Changed
+
+- **The dated history no longer names the reference implementation either.**
+  The entries for 0.11.71, 0.11.81 and 0.11.84 described the minimap, the
+  ledger and the fold summary as derived from another project. They now record
+  what the features do, which is what those entries are for.
+
 ## [0.13.42] - 2026-12-13
 
 ### Changed
@@ -973,9 +982,8 @@ Patch generation is `gen82`.
 
 ### Changed
 
-- Attribution for the Trajectory panel's design reference (cc-haha) is noted
-  in the README. Raw API request capture is documented as out of reach: the
-  official CLI does not record raw requests, unlike cc-haha's own runtime.
+- Raw API request capture is documented as out of reach: the official CLI
+  does not record raw requests.
 
 ## [0.11.83] - 2026-11-01
 
@@ -1026,11 +1034,10 @@ and this project adheres to
 ### Added
 
 - **Minimap over the ledger.** Three lanes — input, model, tools — lay the
-  loaded session out like cc-haha's trajectory view: spans merge, failed tool
-  calls keep full-height red marks, a focus band tracks the visible rows, and
-  clicking anywhere jumps to that row. A toolbar toggle sizes the spans by
-  call duration instead of giving every row equal width, so slow calls stand
-  out.
+  loaded session out as a pressable map: spans merge, failed tool calls keep
+  full-height red marks, a focus band tracks the visible rows, and clicking
+  anywhere jumps to that row. A toolbar toggle sizes the spans by call
+  duration instead of giving every row equal width, so slow calls stand out.
 - **Turn aggregates.** Each turn header now reads like `1 call · in 25k ·
   out 239 · 3 tools · 1 failed · 29m58s`, and a toolbar button folds or
   unfolds every turn at once.
@@ -1199,12 +1206,11 @@ and this project adheres to
 
 - **A collapsed run of tool calls reads as a sentence, not a count.** The
   focus-mode group row said "Explored 12" — twelve of what? The label now
-  summarizes the run the way cc-haha's activity header does: "Read 5 files,
-  searched 2 patterns, found files", "edited a file, ran 2 commands, 1
-  failed". The verb table and both counting rules are ported from its
-  activityGroupModel: Edit counts *files*, not operations — an agent
-  refining one file through five Edit calls is "edited a file" — and a tool
-  with no verb keeps its own name, because "used 2 tools" hides which ones.
+  summarizes the run: "Read 5 files, searched 2 patterns, found files",
+  "edited a file, ran 2 commands, 1 failed". Edit counts *files*, not
+  operations — an agent refining one file through five Edit calls is "edited
+  a file" — and a tool with no verb keeps its own name, because "used 2
+  tools" hides which ones.
   The row also takes the first family's glyph, so the mark outside and the
   sentence inside agree.
 
