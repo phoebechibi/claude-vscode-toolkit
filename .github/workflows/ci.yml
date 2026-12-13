@@ -65,7 +65,7 @@ jobs:
       - name: Verify packaged contents
         run: node ../../scripts/verify-vsix.mjs
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.extension }}
           path: extensions/${{ matrix.extension }}/*.vsix
