@@ -2,7 +2,7 @@
 	"name": "claude-context-panel",
 	"displayName": "Claude Cockpit",
 	"description": "A cockpit for Claude Code: live context-window usage, turn stats and cost, subagents, workflow runs and background tasks, following the active tab. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
-	"version": "0.39.2",
+	"version": "0.39.3",
 	"publisher": "phoebechibi",
 	"license": "MIT",
 	"author": {
@@ -37,7 +37,7 @@
 		"skills"
 	],
 	"engines": {
-		"vscode": "^1.94.0"
+		"vscode": "^1.140.0"
 	},
 	"categories": [
 		"Other"
@@ -196,7 +196,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^22.20.7",
-		"@types/vscode": "^1.94.0",
+		"@types/vscode": "~1.140.0",
 		"@vscode/vsce": "^4.1.1",
 		"dompurify": "^3.4.17",
 		"esbuild": "^0.28.2",
