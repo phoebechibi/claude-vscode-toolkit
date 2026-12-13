@@ -2,9 +2,9 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-// A read-only ledger over one Claude Code session transcript, modelled on the
-// trajectory view of cc-haha: one compact row per event (user prompt, injected
-// context, model response, tool call, compaction boundary), grouped into turns.
+// A read-only ledger over one Claude Code session transcript: one compact row
+// per event (user prompt, injected context, model response, tool call,
+// compaction boundary), grouped into turns.
 //
 // The reader is bounded on purpose. A poll reads only the bytes appended since
 // the last read, nothing is retained beyond the newest ROW_CAP rows, and every

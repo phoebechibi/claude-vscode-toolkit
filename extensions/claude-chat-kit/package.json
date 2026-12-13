@@ -2,7 +2,7 @@
   "name": "claude-chat-kit",
   "displayName": "Claude Chat Kit",
   "description": "Chat-window toolkit for the Claude Code VS Code native UI: one changed-files card per run with per-file diffs and line counts, history restored across compactions, a stair-step turn rail, in-conversation find, edit-and-rewind, one-line tool rows, a session trajectory panel, and highlight.js syntax highlighting with panel-tuned typography. VS Code native UI only.",
-  "version": "0.13.41",
+  "version": "0.13.42",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {

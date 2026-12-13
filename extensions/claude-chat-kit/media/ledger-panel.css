@@ -782,7 +782,7 @@ body {
 /* ---- narrow panels ---------------------------------------------------- */
 
 /* Below 760px the side-by-side layout would crush the ledger, so the detail
-   becomes a drawer overlaying the list (cc-haha does the same). */
+   becomes a drawer overlaying the list. */
 @media (max-width: 760px) {
   .main:has(.detail.open) {
     grid-template-columns: minmax(0, 1fr);

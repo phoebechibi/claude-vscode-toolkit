@@ -17,9 +17,9 @@ import {
   readRowDetail,
 } from "./session-ledger";
 
-// A split editor panel showing one session's ledger, modelled on cc-haha's
-// trajectory view: one line per event, grouped into turns, with per-response
-// tokens and tool results inline and a detail pane for the raw record.
+// A split editor panel showing one session's ledger: one line per event,
+// grouped into turns, with per-response tokens and tool results inline and a
+// detail pane for the raw record.
 //
 // Live like the context-panel's transcript reader: a 1s poll reads only the
 // bytes appended to the transcript, and the webview hears about what changed.

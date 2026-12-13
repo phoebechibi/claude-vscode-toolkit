@@ -660,8 +660,8 @@ function tagToolRows(scope: ParentNode): void {
   }
 }
 
-// Icon paths from Lucide (ISC license) — the same open set cc-haha renders
-// through lucide-react. Stroke-based, 24x24, drawn at 13px in the gutter.
+// Icon paths from Lucide (ISC license). Stroke-based, 24x24, drawn at 13px in
+// the gutter.
 const MARK_ICONS: Record<string, string[]> = {
   bash: ["m7 11 2-2-2-2", "M11 13h4", "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"],
   read: ["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", "M14 2v4a2 2 0 0 0 2 2h4", "M10 9H8", "M16 13H8", "M16 17H8"],
@@ -774,11 +774,10 @@ function injectMarkStyle(): void {
 // ---- fold-row summary: a counted sentence instead of "Explored N" ---------
 //
 // The focus-mode group row says "Explored 12" or "12 tool calls" — a count
-// with no shape. cc-haha's activity header summarizes the run as a sentence
-// instead: "Read 2 files, edited 3 files, ran 4 commands". The verb table and
-// the two rules that matter are ported from its activityGroupModel: Edit
-// counts *files*, not operations (an agent refining one file through five
-// Edit calls is one file edited), and tools with no verb keep their own name
+// with no shape. The sentence summarizes the run instead: "Read 2 files,
+// edited 3 files, ran 4 commands". Two rules matter: Edit counts *files*, not
+// operations (an agent refining one file through five Edit calls is one file
+// edited), and tools with no verb keep their own name
 // because "used 2 tools" hides which ones.
 //
 // The data comes from the fold object the host keeps on the row's React

@@ -1,3 +1,13 @@
+## [0.13.42] - 2026-12-13
+
+### Changed
+
+- **Code comments no longer name the reference implementation.** Several
+  comments said a rail, a minimap or a summary was `ported from` another
+  project's view. The panel is a from-scratch implementation sharing no code,
+  and the comments contradicted that; they now describe the design on its own
+  terms. Two of them shipped inside the VSIX.
+
 ## [0.13.41] - 2026-12-13
 
 ### Fixed

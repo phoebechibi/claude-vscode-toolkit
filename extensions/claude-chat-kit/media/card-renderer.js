@@ -2106,11 +2106,11 @@
   }
 
   // ---- turn rail ---------------------------------------------------------
-  // Ported from cc-haha's ConversationNavigator: one short bar per prompt on a
-  // vertically centred lane at the left edge. Bars share one edge and vary in
-  // length, and the pointer raises a wave across its two neighbours, so the
-  // column reads as a stair-step ramp instead of a uniform stack. The lit bar
-  // is the turn at the top of the view; clicking jumps, hovering opens a brief.
+  // One short bar per prompt on a vertically centred lane at the left edge.
+  // Bars share one edge and vary in length, and the pointer raises a wave
+  // across its two neighbours, so the column reads as a stair-step ramp
+  // instead of a uniform stack. The lit bar is the turn at the top of the
+  // view; clicking jumps, hovering opens a brief.
   var RAIL_ATTR = "data-ccf-rail";
   var RAIL_ITEM_H = 12;
   var RAIL_ITEM_GAP = 1;
@@ -2145,11 +2145,11 @@
     var style = document.createElement("style");
     style.id = "ccf-rail-style";
     style.textContent =
-      // Old look: the lane runs down the transcript's left gutter, mirroring
-      // cc-haha's navigator. New look: the left gutter is the dot column and
-      // the rows start there, so the same lane hangs over the prompt blocks;
-      // it runs down the right gutter instead. Data-side is written by
-      // placeRail on every pass, so a look switch in the same window repaints.
+      // Old look: the lane runs down the transcript's left gutter. New look:
+      // the left gutter is the dot column and the rows start there, so the
+      // same lane hangs over the prompt blocks; it runs down the right gutter
+      // instead. Data-side is written by placeRail on every pass, so a look
+      // switch in the same window repaints.
       "[data-ccf-rail]{display:flex;flex-direction:column;align-items:flex-start;overflow-y:auto;" +
       "overflow-x:hidden;padding:6px 0;box-sizing:border-box;scrollbar-width:none}" +
       "[data-ccf-rail][data-side='right']{align-items:flex-end}" +

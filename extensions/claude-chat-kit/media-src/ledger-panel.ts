@@ -7,12 +7,11 @@
 // row mutates when its result arrives). Rows only ever append or rewrite the
 // tail, so the list is rebuilt splices, never re-rendered wholesale.
 //
-// Above the ledger sits a three-lane minimap (input / model / tools) like
-// cc-haha's trajectory view: spans are bucketed so the DOM stays bounded,
-// failures keep full-height red marks, and a click jumps to the row. A toggle
-// widens slow calls by duration instead of giving every row equal width.
-// Task subagent transcripts stack on top of the session source with a Back
-// entry, mirroring cc-haha's agent drill-down.
+// Above the ledger sits a three-lane minimap (input / model / tools): spans
+// are bucketed so the DOM stays bounded, failures keep full-height red marks,
+// and a click jumps to the row. A toggle widens slow calls by duration instead
+// of giving every row equal width. Task subagent transcripts stack on top of
+// the session source with a Back entry.
 
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
@@ -768,8 +767,8 @@ function emptyState(title: string, sub?: string): void {
 }
 
 // ---- detail pane -----------------------------------------------------------
-// Tabs follow cc-haha's trajectory: Overview always, then Preview (text rows),
-// Input/Result (tool rows) and Raw, with a meta table up top.
+// Tabs: Overview always, then Preview (text rows), Input/Result (tool rows)
+// and Raw, with a meta table up top.
 
 interface RowDetail {
   model?: string;
