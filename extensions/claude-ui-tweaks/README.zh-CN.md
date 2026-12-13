@@ -225,4 +225,4 @@ monorepo 根目录有自己的 README 和构建说明。
 
 ## 许可证
 
-MIT。参见仓库根目录的 [LICENSE](../../LICENSE)。
+MIT。参见 [LICENSE](LICENSE)。

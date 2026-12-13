@@ -247,4 +247,4 @@ The monorepo root has its own README and build notes.
 
 ## License
 
-MIT. See [LICENSE](../../LICENSE) at the repository root.
+MIT. See [LICENSE](LICENSE).
