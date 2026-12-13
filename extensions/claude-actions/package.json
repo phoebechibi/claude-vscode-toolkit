@@ -260,7 +260,7 @@
     "test": "bash test/run.sh"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/vscode": "~1.140.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
