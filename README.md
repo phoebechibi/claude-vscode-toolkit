@@ -28,9 +28,28 @@ These extensions work by integrating with parts of VS Code and Claude Code that 
 
 Because these approaches depend on the exact contents and layout of files shipped by other projects, the extensions are version-fragile: a Claude Code or VS Code update can change the files they target and break or degrade the extensions until they are updated.
 
+## Platform support
+
+| Extension | macOS | Linux | Windows | Notes |
+| --- | --- | --- | --- | --- |
+| `claude-context-panel` | Yes | Partial | Partial | Core views are cross-platform; process liveness (`ps`/`pgrep`), macOS proxy auto-detection (`scutil`) and Computer Use degrade or are skipped where unavailable. |
+| `claude-chat-kit` | Yes | Yes | Yes | Requires the official `anthropic.claude-code` extension (VS Code native UI). |
+| `claude-ui-tweaks` | Yes | Yes | Yes | Requires `anthropic.claude-code`. Optional `workbenchLayout` needs write access to the VS Code installation. |
+| `claude-actions` | Yes | Yes | Yes | Requires the `claude` CLI on `PATH` (or configured via `claudeActions.cliPath`). |
+| `claude-notify` | Apple Silicon (macOS 27+ bundled helper) | No | No | macOS only. Local sessions only (SSH/WSL/container workspaces stay silent). |
+
 ## Privacy
 
-None of the extensions includes telemetry. Four run entirely locally and upload nothing; `claude-context-panel` makes one optional HTTPS request for a public model-price list, sends no session data, and can be switched off. `claude-notify` reads the tail of the session transcript only to put the last reply in the notification, and reads VS Code's window state to choose the click target. `claude-actions` is the exception to local-only: it sends the code and diffs it reads to Anthropic through the user's own Claude Code CLI and authentication, and nowhere else. Its README spells this out.
+None of the extensions includes telemetry. Three (`claude-chat-kit`, `claude-ui-tweaks`, `claude-notify`) make no network requests at all. `claude-context-panel` makes three non-session-data HTTPS GET requests: optional model prices (`openrouter.ai`, can be turned off), remote plugin catalogues (`api.github.com` / `raw.githubusercontent.com`) when you browse remote marketplaces, and `registry.npmjs.org` version checks when opening Computer Use / Browser Use. `claude-notify` reads the tail of the session transcript only to put the last reply in the notification, and reads VS Code's window state to choose the click target. `claude-actions` is the exception to local-only: it sends the code and diffs it reads to Anthropic through the user's own Claude Code CLI and authentication, and nowhere else. See [SECURITY.md](SECURITY.md) for the full disk and network surface.
+
+## Install
+
+Download a `.vsix` from [GitHub Releases](https://github.com/phoebechibi/claude-vscode-toolkit/releases) (or install from VS Code Marketplace / Open VSX where published), or build any extension locally:
+
+```sh
+cd extensions/claude-context-panel && npm ci && npm run package
+code --install-extension ./*.vsix --force
+```
 
 ## Development
 

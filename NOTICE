@@ -2,6 +2,16 @@
 
 This repository is distributed under the MIT License (see [LICENSE](LICENSE)). It also contains or derives from the following third-party material.
 
+## claude-context-panel
+
+`extensions/claude-context-panel` bundles [marked](https://marked.js.org)
+(MIT License), [DOMPurify](https://github.com/cure53/DOMPurify)
+(Apache-2.0 OR MPL-2.0, distributed under the Apache License, Version 2.0),
+[highlight.js](https://highlightjs.org) v11 (BSD-3-Clause License), and
+[https-proxy-agent](https://github.com/TooTallNate/proxy-agents) (MIT License).
+The full license texts ship with that extension at
+`extensions/claude-context-panel/media/third-party-licenses.txt`.
+
 ## claude-chat-kit
 
 `extensions/claude-chat-kit` bundles highlight.js v11, which is licensed under
@@ -15,7 +25,7 @@ under the ISC License. The full license texts ship with that extension at
 [terminal-notifier](https://github.com/julienXX/terminal-notifier) 3.1.0,
 licensed under the MIT License, Copyright (C) 2012-2016 Eloy Durán and Julien
 Blanchard. The bundled build is arm64 and declares macOS 27 as its minimum
-system version. The original icon has been replaced with one taken from the
-Claude Code Haha app; no Anthropic trademark license is granted here. The full
+system version. The original Terminal.app icon has been replaced with an
+original icon generated from this repository's `assets/icon.png`. The full
 terminal-notifier license text ships with that extension at
 `extensions/claude-notify/assets/plugin/third-party-licenses.txt`.

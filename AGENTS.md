@@ -65,7 +65,7 @@ npm ci                 # install (per-extension lockfile)
 npm run compile        # one-shot build → dist/ (+ media/ for webview bundles)
 npm run watch          # rebuild on change
 npm run typecheck      # tsc --noEmit
-npm test               # node suites; only chat-kit and actions have a test script
+npm test               # node suites; chat-kit, ui-tweaks, actions and notify have a test script
 npm test -- rail       # filter suites by name — see each test/run.sh header
 npm run package        # build the .vsix
 node ../../scripts/verify-vsix.mjs   # every manifest-referenced file made it in
@@ -257,7 +257,8 @@ Bumps to 0.12.0; webview generation gen59.
   entry. `media/` mixes two kinds — **generated output is ignored,
   hand-written files are tracked** — so check which one you are in before
   staging:
-  - `claude-chat-kit/media/chat-polish.js`,
+  - `claude-context-panel/media/agent.js`,
+    `claude-chat-kit/media/chat-polish.js`,
     `claude-chat-kit/media/ledger-panel.js`,
     `claude-ui-tweaks/media/session-tweaks.js` — esbuild output from
     `media-src/`, gitignored. `npm run compile` and `vscode:prepublish`

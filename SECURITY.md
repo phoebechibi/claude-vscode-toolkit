@@ -28,10 +28,16 @@ both documented in the extension that owns them:
 - **claude-actions** runs the Claude Code CLI, so the code, diff or diagnostic
   it reads is sent to Anthropic under your own credentials. Nothing is sent
   anywhere else, and the extension stores nothing.
-- **claude-context-panel** makes one optional HTTPS GET to a public model-price
-  list (`openrouter.ai` by default) when `claudeContextPanel.pricingFetch` is
-  on. It sends no session data and can be disabled to keep the extension
-  entirely offline.
+- **claude-context-panel** makes three explicit, non-session-data HTTPS GET
+  requests:
+  - a public model-price list (`openrouter.ai` by default) when
+    `claudeContextPanel.pricingFetch` is on (can be disabled);
+  - remote plugin marketplace catalogues (`api.github.com` and
+    `raw.githubusercontent.com`) only when you browse or refresh remote
+    marketplaces in the Plugins editor;
+  - `registry.npmjs.org` latest-version checks for `agent-desktop` and
+    `agent-browser` when you open the Computer Use or Browser Use editors.
+  None of these sends session transcripts, code, or credentials.
 
 The other three extensions make no network request.
 

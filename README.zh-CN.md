@@ -28,9 +28,28 @@
 
 由于这些方案依赖于其他项目所发布文件的确切内容和布局，这些扩展对版本较为敏感：一次 Claude Code 或 VS Code 更新就可能改变它们所针对的文件，导致扩展失效或功能降级，直至扩展随之更新。
 
+## 平台支持
+
+| 扩展 | macOS | Linux | Windows | 说明 |
+| --- | --- | --- | --- | --- |
+| `claude-context-panel` | 支持 | 部分支持 | 部分支持 | 核心视图跨平台；进程存活探测（`ps`/`pgrep`）、macOS 代理自动探测（`scutil`）与 Computer Use 在不支持的平台上会自动降级或跳过。 |
+| `claude-chat-kit` | 支持 | 支持 | 支持 | 依赖官方 `anthropic.claude-code` 扩展（仅 VS Code 原生 UI）。 |
+| `claude-ui-tweaks` | 支持 | 支持 | 支持 | 依赖 `anthropic.claude-code`。可选的 `workbenchLayout` 需要对 VS Code 安装目录有写权限。 |
+| `claude-actions` | 支持 | 支持 | 支持 | 依赖已安装并登录的 `claude` CLI（或通过 `claudeActions.cliPath` 指定路径）。 |
+| `claude-notify` | Apple Silicon（内置助手需 macOS 27+） | 不支持 | 不支持 | 仅限 macOS；仅本地会话通知（SSH/WSL/容器工作区静默）。 |
+
 ## 隐私
 
-五个扩展都不包含遥测。其中四个完全在本地运行，不上传任何内容；`claude-context-panel` 会发起一个可选的 HTTPS 请求来获取公开的模型价格表，不发送任何会话数据，也可以关闭。`claude-notify` 只读取会话 transcript 的尾部来把最后一句回复放进通知，并读取 VS Code 的窗口状态来选择点击目标。`claude-actions` 是本地运行的例外：它读取的代码和 diff 会通过用户自己的 Claude Code CLI 及其登录凭据发送给 Anthropic，除此之外不发送到任何地方。详见该扩展的 README。
+五个扩展都不包含遥测。其中三个（`claude-chat-kit`、`claude-ui-tweaks`、`claude-notify`）完全不发起网络请求。`claude-context-panel` 有三类不携带会话数据的 HTTPS GET 请求：可选的模型价格表（`openrouter.ai`，可关闭）、浏览远程插件市场目录时的 `api.github.com` / `raw.githubusercontent.com`，以及打开 Computer Use / Browser Use 时的 `registry.npmjs.org` 版本检查。`claude-notify` 只读取会话 transcript 的尾部来把最后一句回复放进通知，并读取 VS Code 的窗口状态来选择点击目标。`claude-actions` 是本地运行的例外：它读取的代码和 diff 会通过用户自己的 Claude Code CLI 及其登录凭据发送给 Anthropic，除此之外不发送到任何地方。完整的磁盘与网络访问面见 [SECURITY.md](SECURITY.md)。
+
+## 安装
+
+可从 [GitHub Releases](https://github.com/phoebechibi/claude-vscode-toolkit/releases) 下载对应扩展的 `.vsix`（或在已发布的 VS Code Marketplace / Open VSX 安装），也可以本地构建单个扩展：
+
+```sh
+cd extensions/claude-context-panel && npm ci && npm run package
+code --install-extension ./*.vsix --force
+```
 
 ## 开发
 
