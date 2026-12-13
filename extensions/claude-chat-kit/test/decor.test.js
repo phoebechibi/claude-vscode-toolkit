@@ -54,6 +54,12 @@ class EventEmitter {
   fire(v) { for (const f of this._f) f(v); }
   dispose() {}
 }
+// The doctor reads an installed Claude Code extension. CI has no VS Code, so
+// point it at a fixture instead of the developer's real extensions directory.
+const fakeExt = path.join(home, 'extensions', 'anthropic.claude-code-2.1.310');
+fs.mkdirSync(path.join(fakeExt, 'webview'), { recursive: true });
+fs.writeFileSync(path.join(fakeExt, 'webview', 'index.js'), '');
+fs.writeFileSync(path.join(fakeExt, 'extension.js'), '');
 const api = {
   EventEmitter,
   ThemeColor: class { constructor(id) { this.id = id; } },
@@ -63,10 +69,7 @@ const api = {
   extensions: {
     getExtension: (id) =>
       id === 'anthropic.claude-code'
-        ? { extensionPath: fs.readdirSync(path.join(os.homedir(), '.vscode/extensions'))
-            .filter((n) => n.startsWith('anthropic.claude-code-'))
-            .map((n) => path.join(os.homedir(), '.vscode/extensions', n))[0],
-            packageJSON: { version: '2.1.310' } }
+        ? { extensionPath: fakeExt, packageJSON: { version: '2.1.310' } }
         : undefined,
   },
 };
