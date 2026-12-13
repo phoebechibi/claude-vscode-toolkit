@@ -49,8 +49,10 @@ jobs:
         working-directory: extensions/${{ steps.tag.outputs.extension }}
         env:
           WANT: ${{ steps.tag.outputs.version }}
+          # claude-notify is macOS-only (os: ["darwin"]); see the CI note.
+          NPM_CI_FLAGS: ${{ steps.tag.outputs.extension == 'claude-notify' && '--force' || '' }}
         run: |
-          npm ci
+          npm ci $NPM_CI_FLAGS
           node -e "const v=require('./package.json').version; if (v!==process.env.WANT) { console.error('tag version '+process.env.WANT+' does not match package.json '+v); process.exit(1) }"
           npm run typecheck --if-present
           npm test --if-present

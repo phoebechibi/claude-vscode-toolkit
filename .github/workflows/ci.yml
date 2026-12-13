@@ -48,7 +48,10 @@ jobs:
           cache: npm
           cache-dependency-path: extensions/${{ matrix.extension }}/package-lock.json
 
-      - run: npm ci
+      # claude-notify is macOS-only (`os: ["darwin"]` in its manifest), so npm
+      # refuses to install it on the Linux runner. --force skips that manifest
+      # check; the committed lockfile still pins every dependency.
+      - run: npm ci ${{ matrix.extension == 'claude-notify' && '--force' || '' }}
 
       - name: Type check
         run: npm run typecheck --if-present
