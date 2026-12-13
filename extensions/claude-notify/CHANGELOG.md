@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.3] - 2026-12-13
+
+### Changed
+
+- The minimum VS Code version is now **1.140**: `engines.vscode` is
+  `^1.140.0` and `@types/vscode` is pinned to `~1.140.0`, so the API
+  surface compiles against the oldest supported editor instead of drifting
+  ahead of it.
+
 ## [0.1.2] - 2026-12-13
 
 ### Changed

@@ -2,7 +2,7 @@
   "name": "claude-notify",
   "displayName": "Claude Notify",
   "description": "macOS desktop notifications for Claude Code sessions in VS Code: task finished, permission needed, Claude asking a question. Clicking a notification focuses the window that already has the project open, even when the session runs in a subproject.",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -27,7 +27,7 @@
     "ai coding"
   ],
   "engines": {
-    "vscode": "^1.94.0"
+    "vscode": "^1.140.0"
   },
   "categories": [
     "Other"
@@ -91,7 +91,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "@types/vscode": "^1.94.0",
+    "@types/vscode": "~1.140.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
