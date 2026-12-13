@@ -142,3 +142,9 @@ Run **Claude Notify: Uninstall Plugin and Notifier**, then uninstall the
 extension. The command removes the plugin from Claude's config and moves
 `Claude Notifier.app` to the Trash. To stop notifications without removing
 anything, set `claudeNotify.enabled` to `false`.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Third-party license text for the bundled
+`terminal-notifier` helper is in
+[assets/plugin/third-party-licenses.txt](assets/plugin/third-party-licenses.txt).

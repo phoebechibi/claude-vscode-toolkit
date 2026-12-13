@@ -118,3 +118,8 @@ marketplace、维护一条安装记录和启用标记，并在发布内容变化
 先运行 **Claude Notify: Uninstall Plugin and Notifier**，再卸载扩展。该命令会
 从 Claude 配置中移除插件，并把 `Claude Notifier.app` 移入废纸篓。如果只想停止
 通知而保留文件，把 `claudeNotify.enabled` 设为 `false`。
+
+## 许可证
+
+MIT。参见 [LICENSE](LICENSE)。内置 `terminal-notifier` 的第三方许可证文本见
+[assets/plugin/third-party-licenses.txt](assets/plugin/third-party-licenses.txt)。

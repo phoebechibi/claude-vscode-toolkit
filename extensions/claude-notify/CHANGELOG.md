@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.2] - 2026-12-13
+
+### Changed
+
+- Replaced the bundled `Claude Notifier.app` icon (`icon.icns`) with an
+  original icon generated from this extension's own `assets/icon.png` and
+  re-signed the app bundle ad-hoc, removing the third-party app icon before
+  public release.
+- Added the License section to both `README.md` and `README.zh-CN.md`.
+
 ## [0.1.1] - 2026-12-09
 
 ### Fixed
