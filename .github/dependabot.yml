@@ -1,4 +1,7 @@
 version: 2
+# Minor and patch bumps are grouped per ecosystem so a routine sweep opens one
+# PR per extension, not one per dependency. Major bumps stay separate so each
+# can be reviewed and tested on its own.
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -6,6 +9,10 @@ updates:
       interval: weekly
     commit-message:
       prefix: "ci(repo)"
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: npm
     directory: /extensions/claude-context-panel
@@ -13,6 +20,17 @@ updates:
       interval: weekly
     commit-message:
       prefix: "build(context-panel)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # Must track engines.vscode (^1.94.0), not float ahead of it.
+      - dependency-name: "@types/vscode"
+      # CI and the extension host run Node 22; major type bumps would
+      # advertise APIs that do not exist at runtime.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /extensions/claude-chat-kit
@@ -20,6 +38,14 @@ updates:
       interval: weekly
     commit-message:
       prefix: "build(chat-kit)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/vscode"
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /extensions/claude-ui-tweaks
@@ -27,6 +53,14 @@ updates:
       interval: weekly
     commit-message:
       prefix: "build(ui-tweaks)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/vscode"
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /extensions/claude-actions
@@ -34,6 +68,14 @@ updates:
       interval: weekly
     commit-message:
       prefix: "build(actions)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/vscode"
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /extensions/claude-notify
@@ -41,3 +83,11 @@ updates:
       interval: weekly
     commit-message:
       prefix: "build(notify)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/vscode"
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
