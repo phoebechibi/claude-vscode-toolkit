@@ -148,3 +148,8 @@ anything, set `claudeNotify.enabled` to `false`.
 MIT. See [LICENSE](LICENSE). Third-party license text for the bundled
 `terminal-notifier` helper is in
 [assets/plugin/third-party-licenses.txt](assets/plugin/third-party-licenses.txt).
+
+The icon composes the Claude mark with the Visual Studio Code app icon;
+"Claude" is a trademark of Anthropic, PBC and the VS Code icon is a trademark
+of Microsoft Corporation. They identify the products this unofficial,
+unaffiliated extension integrates with. See [NOTICE](../../NOTICE).

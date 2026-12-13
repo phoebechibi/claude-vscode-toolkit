@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.4] - 2026-12-13
+
+### Changed
+
+- **New icon.** The extension icon and the bundled `Claude Notifier.app` icon
+  are now the Claude mark on the dark tile the other extensions use, with the
+  Visual Studio Code badge in the bottom-right corner — the app identifies the
+  editor it notifies for. Both are rendered from `assets/icon.svg`, and the
+  app bundle is re-signed ad-hoc with the new `icon.icns`. NOTICE records the
+  trademark position for both marks.
+
 ## [0.1.3] - 2026-12-13
 
 ### Changed

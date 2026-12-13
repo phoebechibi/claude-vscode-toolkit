@@ -123,3 +123,7 @@ marketplace、维护一条安装记录和启用标记，并在发布内容变化
 
 MIT。参见 [LICENSE](LICENSE)。内置 `terminal-notifier` 的第三方许可证文本见
 [assets/plugin/third-party-licenses.txt](assets/plugin/third-party-licenses.txt)。
+
+图标由 Claude 标志与 Visual Studio Code 应用图标合成；Claude 是 Anthropic, PBC
+的商标，VS Code 图标是 Microsoft Corporation 的商标。它们仅用于标识本非官方、
+无关联扩展所集成的产品。参见 [NOTICE](../../NOTICE)。
