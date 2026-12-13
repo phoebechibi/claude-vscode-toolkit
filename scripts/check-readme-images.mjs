@@ -1,53 +1,84 @@
-// READMEs reference screenshots by absolute raw.githubusercontent.com URL,
-// because vsce rewrites relative image links into blob URLs that browsers
-// render as a web page instead of an image. The cost of that choice is that a
-// typo or a moved file produces a broken image on the Marketplace listing,
-// which nothing else in CI would catch. This script resolves every such URL
-// back to a path in the working tree and fails when the file is missing.
+// Checks Markdown documentation across the repository:
+// 1. Every raw.githubusercontent.com image URL in READMEs resolves to a file
+//    in the working tree (vsce rewrites relative image links into blob URLs,
+//    so Marketplace listings use absolute raw URLs that nothing else checks).
+// 2. Every relative Markdown link across all docs resolves to a real path.
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 const root = process.cwd();
 const PREFIX = "https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/";
 
-/** Every README we publish or show on GitHub. */
-function readmes(dir) {
+/** Every Markdown file in the repository (skipping dependencies and build outputs). */
+function markdownFiles(dir) {
   const out = [];
   const names = readdirSync(dir, { withFileTypes: true });
   for (const entry of names) {
     if (entry.isDirectory()) {
-      if (entry.name === "node_modules" || entry.name === "dist" || entry.name === ".git") continue;
-      out.push(...readmes(path.join(dir, entry.name)));
-    } else if (/^README(\.zh-CN)?\.md$/.test(entry.name)) {
+      if (
+        entry.name === "node_modules" ||
+        entry.name === "dist" ||
+        entry.name === ".git" ||
+        entry.name === "plans" ||
+        entry.name === ".claude" ||
+        entry.name === ".vsix-archive"
+      ) {
+        continue;
+      }
+      out.push(...markdownFiles(path.join(dir, entry.name)));
+    } else if (entry.name.endsWith(".md")) {
       out.push(path.join(dir, entry.name));
     }
   }
   return out;
 }
 
-let failures = 0;
-let checked = 0;
+let imageFailures = 0;
+let imagesChecked = 0;
+let linkFailures = 0;
+let linksChecked = 0;
 
-for (const file of readmes(root)) {
-  const text = readFileSync(file, "utf8");
-  const urls = [...text.matchAll(/!\[[^\]]*\]\((https:\/\/raw\.githubusercontent\.com\/[^)\s]+)\)/g)];
-  for (const [, url] of urls) {
-    checked++;
-    if (!url.startsWith(PREFIX)) {
-      console.error(`${path.relative(root, file)}: image points outside this repository: ${url}`);
-      failures++;
-      continue;
+for (const file of markdownFiles(root)) {
+  const raw = readFileSync(file, "utf8");
+  const isReadme = /^README(\.zh-CN)?\.md$/.test(path.basename(file));
+
+  if (isReadme) {
+    const urls = [...raw.matchAll(/!\[[^\]]*\]\((https:\/\/raw\.githubusercontent\.com\/[^)\s]+)\)/g)];
+    for (const [, url] of urls) {
+      imagesChecked++;
+      if (!url.startsWith(PREFIX)) {
+        console.error(`${path.relative(root, file)}: image points outside this repository: ${url}`);
+        imageFailures++;
+        continue;
+      }
+      const target = decodeURIComponent(url.slice(PREFIX.length).split("?")[0]);
+      if (!existsSync(path.join(root, target))) {
+        console.error(`${path.relative(root, file)}: missing image file ${target}`);
+        imageFailures++;
+      }
     }
-    const target = decodeURIComponent(url.slice(PREFIX.length).split("?")[0]);
-    if (!existsSync(path.join(root, target))) {
-      console.error(`${path.relative(root, file)}: missing image file ${target}`);
-      failures++;
+  }
+
+  // Strip fenced code blocks before checking relative Markdown links.
+  const stripped = raw.replace(/```[\s\S]*?```/g, "");
+  for (const [, targetRaw] of stripped.matchAll(/!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+    if (/^(https?:|mailto:|#|vscode:)/.test(targetRaw)) continue;
+    const clean = targetRaw.split("#")[0].split("?")[0];
+    if (!clean) continue;
+    linksChecked++;
+    const resolved = path.resolve(path.dirname(file), decodeURIComponent(clean));
+    if (!existsSync(resolved)) {
+      console.error(`${path.relative(root, file)}: broken relative link ${targetRaw}`);
+      linkFailures++;
     }
   }
 }
 
-if (failures) {
-  console.error(`${failures} broken image reference(s) out of ${checked}`);
+if (imageFailures || linkFailures) {
+  console.error(
+    `${imageFailures} broken image reference(s) (of ${imagesChecked}), ` +
+      `${linkFailures} broken relative link(s) (of ${linksChecked})`,
+  );
   process.exit(1);
 }
-console.log(`${checked} image references resolve`);
+console.log(`${imagesChecked} image reference(s) and ${linksChecked} relative link(s) resolve`);

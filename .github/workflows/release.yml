@@ -15,7 +15,7 @@ on:
         required: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   publish:
@@ -37,14 +37,15 @@ jobs:
           test -d "extensions/$ext" || { echo "no such extension: $ext"; exit 1; }
           echo "extension=$ext" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=${ext}@${version}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: extensions/${{ steps.tag.outputs.extension }}/package-lock.json
 
-      - name: Install and build
+      - name: Install, test, and build
         working-directory: extensions/${{ steps.tag.outputs.extension }}
         env:
           WANT: ${{ steps.tag.outputs.version }}
@@ -52,16 +53,38 @@ jobs:
           npm ci
           node -e "const v=require('./package.json').version; if (v!==process.env.WANT) { console.error('tag version '+process.env.WANT+' does not match package.json '+v); process.exit(1) }"
           npm run typecheck --if-present
+          npm test --if-present
           npm run package
           node ../../scripts/verify-vsix.mjs
+
+      - name: Create GitHub Release
+        working-directory: extensions/${{ steps.tag.outputs.extension }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          EXT: ${{ steps.tag.outputs.extension }}
+          VER: ${{ steps.tag.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ./*.vsix --clobber
+          else
+            gh release create "$TAG" ./*.vsix \
+              --title "${EXT} ${VER}" \
+              --notes "Release \`${EXT}\` v${VER}. See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/extensions/${EXT}/CHANGELOG.md) for details."
+          fi
 
       - name: Publish to VS Code Marketplace
         working-directory: extensions/${{ steps.tag.outputs.extension }}
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
+          has_proposed=$(node -e "const p=require('./package.json'); console.log(Array.isArray(p.enabledApiProposals) && p.enabledApiProposals.length ? 'yes' : 'no')")
+          if [ "$has_proposed" = "yes" ]; then
+            echo "::notice::package.json declares enabledApiProposals; skipping VS Code Marketplace (rejected server-side for third-party publishers)"
+            exit 0
+          fi
           if [ -z "$VSCE_PAT" ]; then echo "::warning::VSCE_PAT is not configured; skipping Marketplace"; exit 0; fi
-          npx vsce publish --no-dependencies --packagePath ./*.vsix -p "$VSCE_PAT"
+          ./node_modules/.bin/vsce publish --no-dependencies --packagePath ./*.vsix -p "$VSCE_PAT"
 
       - name: Publish to Open VSX
         working-directory: extensions/${{ steps.tag.outputs.extension }}
@@ -69,4 +92,4 @@ jobs:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           if [ -z "$OVSX_PAT" ]; then echo "::warning::OVSX_PAT is not configured; skipping Open VSX"; exit 0; fi
-          npx --yes ovsx publish ./*.vsix -p "$OVSX_PAT"
+          npx --yes ovsx@0.10.10 publish ./*.vsix -p "$OVSX_PAT"
