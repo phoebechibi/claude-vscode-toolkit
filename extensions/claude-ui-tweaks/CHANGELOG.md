@@ -5,6 +5,15 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.3] - 2026-12-13
+
+### Changed
+
+- The minimum VS Code version is now **1.140**: `engines.vscode` is
+  `^1.140.0` and `@types/vscode` is pinned to `~1.140.0`, so the API
+  surface compiles against the oldest supported editor instead of drifting
+  ahead of it.
+
 ## [0.9.2] - 2026-12-09
 
 ### Changed
