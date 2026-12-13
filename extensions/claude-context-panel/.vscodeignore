@@ -1,5 +1,5 @@
-# Ship only what the running extension needs. The package otherwise includes
-# the TypeScript sources, build scripts and the throwaway prototype.
+# Ship only what the running extension needs. Sources, build scripts and docs
+# stay in the repository.
 src/**
 media-src/**
 docs/**
@@ -7,7 +7,6 @@ README.zh-CN.md
 assets/icon.svg
 tsconfig.json
 esbuild.js
-prototype.py
 package-lock.json
 
 **/*.map

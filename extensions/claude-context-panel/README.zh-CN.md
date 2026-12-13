@@ -118,7 +118,13 @@ transcript 必须已存在：至少要启动过一个 Claude Code 会话，才�
 
 只有在你使用编辑器时才会写入配置：即上面列出的子代理、技能、MCP、Hooks、命令和插件文件，包括删除某个子代理、技能或命令文件，以及移除某个 hook 处理器。除此之外，只会写入它自己缓存的模型价格列表和 token 用量缓存，存放在扩展的全局存储中。用量视图、Token usage 页面和知识视图都是只读的。
 
-它唯一的网络请求是在 `claudeContextPanel.pricingFetch` 开启时，向 `openrouter.ai` 发起一次 HTTPS GET 以获取公开的模型价格；该请求不发送任何会话数据，且可以关闭。除此之外没有任何数据离开本机。
+对外网络请求仅限以下三类，且均不发送任何会话数据、代码或凭证：
+
+- **模型价格**（默认 `openrouter.ai`）：在 `claudeContextPanel.pricingFetch` 开启时，每个刷新周期发起一次 HTTPS GET 获取公开价格表，可随时关闭。
+- **插件市场目录**（`api.github.com` 与 `raw.githubusercontent.com`）：仅在你在 Plugins 编辑器中浏览或刷新远程市场目录时发起（通过 `https-proxy-agent` 遵循系统代理）。
+- **配套工具版本检查**（`registry.npmjs.org`）：仅在你打开 Computer Use / Browser Use 编辑器时查询 `agent-desktop` / `agent-browser` 最新版本号。
+
+除此之外没有任何数据离开本机。
 
 ## 兼容性
 
@@ -141,4 +147,4 @@ npm run package    # vsce package --no-dependencies
 
 ## 许可证
 
-MIT。见 [../../LICENSE](../../LICENSE)。
+MIT。见 [LICENSE](LICENSE)。内联第三方库的许可证文本见 [media/third-party-licenses.txt](media/third-party-licenses.txt)。

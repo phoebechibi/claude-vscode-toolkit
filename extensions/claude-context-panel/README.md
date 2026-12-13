@@ -290,9 +290,20 @@ skill or command file and removal of a hook handler. Besides that, the only thin
 and token-usage cache in the extension's global storage. The usage and
 token-usage pages are read-only.
 
-Its only network call is one HTTPS GET to `openrouter.ai` for public model
-prices when `claudeContextPanel.pricingFetch` is on; it sends no session data
-and can be disabled. Nothing else leaves the machine.
+Outbound network calls are limited to three explicit, non-session-data paths:
+
+- **Model prices** (`openrouter.ai` by default): one HTTPS GET per refresh
+  period when `claudeContextPanel.pricingFetch` is on. Sends no session data
+  and can be disabled.
+- **Plugin marketplace catalogues** (`api.github.com` and
+  `raw.githubusercontent.com`): only when you browse or refresh remote
+  marketplaces in the Plugins editor (honouring your system proxy via
+  `https-proxy-agent`).
+- **Companion tool version checks** (`registry.npmjs.org`): checking the latest
+  `agent-desktop` / `agent-browser` package version when you open the Computer
+  Use or Browser Use editors.
+
+No session transcript, code, or credential ever leaves the machine.
 
 ## Compatibility
 
@@ -332,4 +343,5 @@ load order and the `node:sqlite` note are in
 
 ## License
 
-MIT. See [../../LICENSE](../../LICENSE).
+MIT. See [LICENSE](LICENSE). Third-party license texts for bundled libraries
+are in [media/third-party-licenses.txt](media/third-party-licenses.txt).
