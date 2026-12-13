@@ -25,7 +25,7 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
     ignore:
-      # Must track engines.vscode (^1.94.0), not float ahead of it.
+      # Pinned to engines.vscode; bump it by hand together with the floor.
       - dependency-name: "@types/vscode"
       # CI and the extension host run Node 22; major type bumps would
       # advertise APIs that do not exist at runtime.

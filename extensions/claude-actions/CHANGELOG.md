@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-13
+
+### Changed
+
+- The minimum VS Code version is now **1.140**: `engines.vscode` is
+  `^1.140.0` and `@types/vscode` is pinned to `~1.140.0`, so the API
+  surface compiles against the oldest supported editor instead of drifting
+  ahead of it.
+
 ## [0.4.4] - 2026-11-05
 
 ### Fixed

@@ -2,7 +2,7 @@
   "name": "claude-actions",
   "displayName": "Claude Actions",
   "description": "Claude where you already work: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, reviews and merge-conflict resolution, and terminal command explanations.",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -31,7 +31,7 @@
     "ai coding"
   ],
   "engines": {
-    "vscode": "^1.94.0"
+    "vscode": "^1.140.0"
   },
   "categories": [
     "Other"
@@ -261,7 +261,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "@types/vscode": "^1.94.0",
+    "@types/vscode": "~1.140.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
