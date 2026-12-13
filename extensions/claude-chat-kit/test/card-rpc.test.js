@@ -192,6 +192,18 @@ function scenario(opts) {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+// The renderer's card fetch resolves on a promise chain, so a single macrotask
+// is not always enough on a slow CI box: poll() returns before the `then` has
+// run and the assertion reads the state from before the fetch. Wait for the
+// effect instead of for one tick.
+async function until(fn, label, ms = 2000) {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) throw new Error('timed out waiting for ' + label);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 (async () => {
   // ---- a card the hook wrote arrives over RPC ------------------------------
   const ctx = scenario();
@@ -337,7 +349,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   // The second row is the run's final turn; the merged card belongs under it.
   merged.box.children[1].setAttribute('data-bookmark-uuid', 'a-run-2');
   merged.cards.poll();
-  await tick();
+  await until(() => merged.cards.hold.list().length === 2, 'the held segments');
   check('a mid-run card is held back, not mounted',
     merged.cards.hold.list().length === 2 && !merged.box.querySelector('[data-ccf-card-ts]'),
     String(merged.cards.hold.list().length));
@@ -345,7 +357,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   merged.cards.hold.at(Date.now() - merged.cards.hold.settle - 1000, Date.now() - merged.cards.hold.settle - 1000);
   merged.cards.state.at = 0;
   merged.cards.poll();
-  await tick();
+  await until(() => !!merged.box.querySelector('[data-ccf-card-ts="' + T2 + '"]'), 'the merged card');
   const mergedCard = merged.box.querySelector('[data-ccf-card-ts="' + T2 + '"]');
   check('the run settles into one card under its final turn',
     !!mergedCard && merged.box.children.indexOf(mergedCard) === 2,

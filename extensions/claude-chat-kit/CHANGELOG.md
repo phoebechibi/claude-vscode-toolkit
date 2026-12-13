@@ -1,3 +1,13 @@
+## [0.13.41] - 2026-12-13
+
+### Fixed
+
+- **The run-summary test no longer fails on a slow CI runner.** It polled the
+  card feed and waited exactly one macrotask, but the fetch resolves on a
+  promise chain that can still be pending there; the assertion then read the
+  state from before the fetch and the suite failed intermittently. The test now
+  waits for the effect (the held segments, the mounted card) with a deadline.
+
 ## [0.13.40] - 2026-12-13
 
 ### Changed
