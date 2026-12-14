@@ -1,3 +1,14 @@
+## [0.13.45] - 2026-12-14
+
+### Added
+
+- **Diagnostic:** the page now reports the live horizontal geometry of the
+  first marks it paints (row padding, `--dot-shift`, the glyph box, the
+  `::after` line) to the extension log, so a rail-alignment problem can be
+  settled from the real view instead of a stub.
+
+Patch generation is `gen101`; host case `v14`.
+
 ## [0.13.44] - 2026-12-14
 
 ### Fixed

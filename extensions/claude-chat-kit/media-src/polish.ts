@@ -1705,6 +1705,50 @@ function probeOnce(): void {
   }
 }
 let probeLeft = 3;
+// A horizontal-geometry snapshot of the rows actually painted in the panel.
+// The stub probe above agreed with the design while the real view disagreed,
+// so this one reports what the live DOM computes — padding, --dot-shift, the
+// mark's own box and the ::after line — and the numbers settle the question.
+function probeGeomOnce(): void {
+  try {
+    const rows = collect(document, '[class*="timelineMessage_"]');
+    const out: string[] = [];
+    for (let i = 0; i < rows.length && out.length < 6; i++) {
+      const row = rows[i] as HTMLElement;
+      if (!row.dataset || (!row.dataset.ccTool && !row.dataset.ccRow)) continue;
+      const mark = row.querySelector(":scope > svg.cc-mark") as SVGSVGElement | null;
+      if (!mark) continue;
+      const r = row.getBoundingClientRect();
+      const m = mark.getBoundingClientRect();
+      const rc = window.getComputedStyle(row);
+      const mc = window.getComputedStyle(mark);
+      const after = window.getComputedStyle(row, "::after");
+      out.push(
+        "cls=" + String(row.className).replace(/_[A-Za-z0-9]{6}\b/g, "").slice(0, 100) +
+        " fold=" + (row.dataset.inFold !== undefined ? "1" : "0") +
+        " idx=" + (row.dataset.inFold || "-") +
+        " padL=" + rc.paddingLeft +
+        " shift=" + (rc.getPropertyValue("--dot-shift") || "-") +
+        " pos=" + mc.position +
+        " ml=" + mc.marginLeft +
+        " markLeft=" + (m.left - r.left).toFixed(1) +
+        " markCx=" + (m.left + m.width / 2 - r.left).toFixed(1) +
+        " w=" + m.width.toFixed(1) +
+        " afterLeft=" + after.left +
+        " afterContent=" + after.content,
+      );
+    }
+    if (!out.length) return;
+    const conn = (window as unknown as {
+      __ccSession?: { connection?: { value?: { sendRequest?: (m: unknown) => unknown } } };
+    }).__ccSession?.connection?.value;
+    if (conn && typeof conn.sendRequest === "function") {
+      conn.sendRequest({ type: "cc_hist_report", data: { why: "cc_geom", rows: out } });
+    }
+  } catch {
+    /* diagnostic only */
+  }
+}
 function probeTick(): void {
   if (probeLeft <= 0) return;
   // A DOM stub without a viewport (the test harness) has no geometry worth
@@ -1712,6 +1756,7 @@ function probeTick(): void {
   if (typeof window.innerHeight !== "number") return;
   probeLeft--;
   probeOnce();
+  probeGeomOnce();
   setTimeout(probeTick, 4000);
 }
 
