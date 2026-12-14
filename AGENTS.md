@@ -4,9 +4,12 @@ Working rules for AI coding agents (and humans) in this repository. Read this
 before making changes. `CLAUDE.md` points here; if the two disagree, this file
 wins.
 
-For prose docs aimed at users see [README.md](README.md) and
-[CONTRIBUTING.md](CONTRIBUTING.md). This file is the *machine-facing* contract:
-what to run, what counts as done, and how to write a commit message.
+For prose docs aimed at users see [README.md](README.md),
+[CONTRIBUTING.md](CONTRIBUTING.md) and
+[docs/install-and-uninstall.md](docs/install-and-uninstall.md) (install,
+uninstall, and the copy-paste agent prompt; bilingual, so both files change
+together). This file is the *machine-facing* contract: what to run, what counts
+as done, and how to write a commit message.
 
 ## What this repo is
 
@@ -21,7 +24,7 @@ the Claude Code experience inside VS Code. Publisher id: `phoebechibi`.
 | `extensions/claude-actions` → `actions` | `phoebechibi.claude-actions` | Commit messages, explanations, fixes, reviews, conflicts, terminal | spawns the Claude Code CLI; uses proposed `scm/inputBox` API |
 | `extensions/claude-notify` → `notify` | `phoebechibi.claude-notify` | macOS notifications for finished tasks, permission prompts and questions; click focuses the existing project window | **owns** a Claude Code plugin and writes its marketplace/install records; reads VS Code `windowsState` |
 
-Cross-cutting files (root `README*`, `CONTRIBUTING.md`, `SECURITY.md`,
+Cross-cutting files (root `README*`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/`,
 `NOTICE`, `.github/`, `.vscode/`, `scripts/`) take the scope `repo`.
 
 ## Non-negotiables

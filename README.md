@@ -51,6 +51,50 @@ cd extensions/claude-context-panel && npm ci && npm run package
 code --install-extension ./*.vsix --force
 ```
 
+Each extension is installed and removed on its own. Requirements, the check that proves an install landed, uninstall order and per-extension cleanup are in [**Install, uninstall, or let an agent do it**](docs/install-and-uninstall.md).
+
+### Copy this to your AI agent
+
+Paste this into Claude Code, Codex, Cursor, Copilot agent mode, Gemini CLI or any other agent with shell access. It sends the agent to the install guide rather than having it guess:
+
+```text
+Install and configure the VS Code extensions in the claude-vscode-toolkit
+repository for my local VS Code.
+
+1. Read docs/install-and-uninstall.md in that repository first and follow it
+   as the source of truth, then the README.md of each extension you touch. Do
+   not guess ids, flags or paths. If you are not already in a clone, ask me for
+   access and clone https://github.com/phoebechibi/claude-vscode-toolkit.
+2. Check the environment and report it before changing anything:
+   code --version (needs 1.140 or newer), node --version (builds use Node 22),
+   the platform, and code --list-extensions.
+3. Name the extension(s) you are about to install and what each needs:
+   claude-chat-kit and claude-ui-tweaks need anthropic.claude-code;
+   claude-actions needs the claude CLI signed in; claude-notify is macOS only
+   and needs the bundled helper. Stop and tell me if a requirement is missing.
+4. Install from a published .vsix when one exists; otherwise build it:
+     cd extensions/<dir> && npm ci && npm run package
+     code --install-extension ./*.vsix --force
+   Then ask me to run "Developer: Reload Window".
+5. After the reload, prove each extension works with its own command:
+   Chat Kit and UI Tweaks have "Check Compatibility"; Claude Notify has
+   "Test Notification"; Claude Cockpit shows its Context view; the Claude
+   Actions message-box button is optional and needs argv.json plus a full
+   restart.
+6. Offer the settings that matter for my workflow, one extension at a time,
+   and change only what I confirm.
+
+Ask me before writing outside the extension directories, editing argv.json or
+~/.claude/settings.json, moving anything into /Applications, quitting VS Code,
+or uninstalling anything.
+
+Finish with: what was installed (name and version), what you changed outside
+the repository, the command that proves each extension works, and what is
+still left on disk.
+```
+
+The guide also carries a matching uninstall prompt.
+
 ## Development
 
 Each extension lives in its own directory under `extensions/`, with its own `package.json`, build scripts, and `CHANGELOG.md`. Build one extension at a time, for example:

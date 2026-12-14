@@ -10,9 +10,13 @@ highlighting and panel-tuned typography.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
+![Claude Chat Kit in the VS Code native chat: the turn rail, one-line tool rows and an expanded Changed files card under the reply](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/chat-overview.png)
+
 ## What it does
 
 ### Changed-files card
+
+![The Changed files card expanded below a reply, with the per-file line count and Review link](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/changed-files-card.png)
 
 Each run ends with a collapsed **Changed files (N)** card listing what Claude
 changed. A row shows an outline mark for its status (`+` added, a pencil for
@@ -290,7 +294,7 @@ not record raw requests.
 
 ## Install and requirements
 
-- **VS Code 1.94.0 or newer** (`engines.vscode`).
+- **VS Code 1.140.0 or newer** (`engines.vscode` is `^1.140.0`).
 - The official **Claude Code** extension, `anthropic.claude-code`, installed
   and enabled. It is declared as an `extensionDependency`: this extension
   patches that extension's webview and host bundles and cannot work without it.
@@ -312,7 +316,9 @@ code --install-extension claude-chat-kit-<version>.vsix
 Reload the window after installing, enabling or disabling the extension
 (**Developer: Reload Window**): the webview patch is read when the chat webview
 loads. Hooks are loaded when a session starts, so new cards appear in new
-sessions.
+sessions. To install, confirm, or later remove this extension, the repository's
+[install and uninstall guide](https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/docs/install-and-uninstall.md)
+collects the order to do it in.
 
 ## Settings
 
@@ -320,31 +326,31 @@ All settings live under `claudeChatKit`.
 
 | Setting | Default | What it does | Applies |
 | --- | --- | --- | --- |
-| `enabled` | `true` | Master switch for the card, plugin and patches. Off restores the original bundles and the polish layer too. | Reload |
-| `chatPolish` | `true` | Syntax highlighting, code folding and panel-tuned typography for assistant messages. Off leaves the activity marks installed. | Reload |
-| `compactToolRows` | `true` | Collapse each tool call to its header, duration and a one-line preview. | Reload |
-| `cardPerTurn` | `false` | Show a card after every reply instead of one card per run. | Reload |
-| `history` | `true` | Restore turns dropped by compaction and show the *Earlier conversation* fallback. | Next transcript load |
-| `historyRows` | `1200` | Row ceiling the transcript may hold before the view starts deleting rows. `600` keeps the official limit. | Reload |
-| `rewindEdit` | `true` | Add **Edit & rewind this turn** to a sent message's actions menu. | Reload |
-| `templateTab` | `true` | Let a pinned, empty Claude tab in a locked group launch a fresh conversation instead of running the prompt in place. | Immediately |
-| `revealContextPanel` | `true` | When that new conversation tab opens, reveal Claude Cockpit's Context view if the extension is installed and loaded, without taking keyboard focus. | Immediately |
-| `reviewDiagnostics` | `true` | Publish each reviewed hunk as an Information diagnostic in the Problems panel. | Per review |
-| `reviewFileList` | `true` | Enable VS Code's multi-diff file list so Review gets a clickable navigator. Only set when you have not configured that VS Code setting yourself. | Immediately |
-| `fileDecorations` | `true` | Mark files edited in the current turn with a `C` badge in the Explorer. | Immediately |
+| `claudeChatKit.enabled` | `true` | Master switch for the card, plugin and patches. Off restores the original bundles and the polish layer too. | Reload |
+| `claudeChatKit.chatPolish` | `true` | Syntax highlighting, code folding and panel-tuned typography for assistant messages. Off leaves the activity marks installed. | Reload |
+| `claudeChatKit.compactToolRows` | `true` | Collapse each tool call to its header, duration and a one-line preview. | Reload |
+| `claudeChatKit.cardPerTurn` | `false` | Show a card after every reply instead of one card per run. | Reload |
+| `claudeChatKit.history` | `true` | Restore turns dropped by compaction and show the *Earlier conversation* fallback. | Next transcript load |
+| `claudeChatKit.historyRows` | `1200` | Row ceiling the transcript may hold before the view starts deleting rows. `600` keeps the official limit. | Reload |
+| `claudeChatKit.rewindEdit` | `true` | Add **Edit & rewind this turn** to a sent message's actions menu. | Reload |
+| `claudeChatKit.templateTab` | `true` | Let a pinned, empty Claude tab in a locked group launch a fresh conversation instead of running the prompt in place. | Immediately |
+| `claudeChatKit.revealContextPanel` | `true` | When that new conversation tab opens, reveal Claude Cockpit's Context view if the extension is installed and loaded, without taking keyboard focus. | Immediately |
+| `claudeChatKit.reviewDiagnostics` | `true` | Publish each reviewed hunk as an Information diagnostic in the Problems panel. | Per review |
+| `claudeChatKit.reviewFileList` | `true` | Enable VS Code's multi-diff file list so Review gets a clickable navigator. Only set when you have not configured that VS Code setting yourself. | Immediately |
+| `claudeChatKit.fileDecorations` | `true` | Mark files edited in the current turn with a `C` badge in the Explorer. | Immediately |
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| **Chat Kit: Toggle Enabled** | Flip `claudeChatKit.enabled`. |
-| **Chat Kit: Toggle Chat Polish** | Flip the typography and highlighting layer alone. |
-| **Chat Kit: Re-apply After an Official Extension Update** | Re-sync the installed Claude Code bundles and report what was patched. Activation also checks automatically. |
-| **Chat Kit: Check Compatibility** | One-line verdict: applied, not applied yet, or incompatible with this Claude Code build. |
-| **Chat Kit: Doctor (Anchors, Generation, Backup)** | Report the installed Claude Code version, anchor hit counts, patch generation, backup state, settings and plugin state. Details go to the **Claude Chat Kit** output channel. |
-| **Chat Kit: Copy Session ID** | Copy the focused session's id. |
-| **Chat Kit: Open Session Trajectory** | Open the session trajectory ledger for the focused editor's workspace in a split panel. Also on every editor's title bar (`$(git-commit)`), the editor right-click menu, and the Claude panel's right-click menu. |
-| **Chat Kit: Disable and Restore Everything** | Turn the feature off, restore the bundles, and remove the plugin, cache, marketplace entry and state. |
+| **Chat Kit: Toggle Enabled** (`claudeChatKit.toggle`) | Flip `claudeChatKit.enabled`. |
+| **Chat Kit: Toggle Chat Polish** (`claudeChatKit.togglePolish`) | Flip the typography and highlighting layer alone. |
+| **Chat Kit: Re-apply After an Official Extension Update** (`claudeChatKit.reapply`) | Re-sync the installed Claude Code bundles and report what was patched. Activation also checks automatically. |
+| **Chat Kit: Check Compatibility** (`claudeChatKit.checkCompatibility`) | One-line verdict: applied, not applied yet, or incompatible with this Claude Code build. |
+| **Chat Kit: Doctor (Anchors, Generation, Backup)** (`claudeChatKit.doctor`) | Report the installed Claude Code version, anchor hit counts, patch generation, backup state, settings and plugin state. Details go to the **Claude Chat Kit** output channel. |
+| **Chat Kit: Copy Session ID** (`claudeChatKit.copySessionId`) | Copy the focused session's id. |
+| **Chat Kit: Open Session Trajectory** (`claudeChatKit.sessionHistory`) | Open the session trajectory ledger for the focused editor's workspace in a split panel. Also on every editor's title bar (`$(git-commit)`), the editor right-click menu, and the Claude panel's right-click menu. |
+| **Chat Kit: Disable and Restore Everything** (`claudeChatKit.restore`) | Turn the feature off, restore the bundles, and remove the plugin, cache, marketplace entry and state. |
 
 After a Claude Code update, run **Chat Kit: Re-apply After an Official Extension
 Update** (or reload the window). Activation re-runs automatically.

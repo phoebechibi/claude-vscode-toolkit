@@ -10,15 +10,15 @@
 
 | 动作 | 入口 | 结果 |
 | --- | --- | --- |
-| **Generate Commit Message** | Source Control 消息框内的闪光按钮、Source Control 的 `…` → **Claude**、命令面板 | 打开 Source Control，等待时在空消息框里显示提示动画，随后边生成边逐字写入，不会提交 |
-| **Review Changes** | Source Control 的 `…` → **Claude** | 在编辑器旁打开 Markdown 审阅报告 |
-| **Explain Selection** | 选中文本后右键 | 在编辑器旁打开 Markdown 解释 |
-| **Explain File** | 未选中时右键 | 在编辑器旁打开 Markdown 解释 |
-| **Explain This Change** | 在 Source Control 中右键改动的文件 | 面向审阅的 `HEAD` diff 解释 |
-| **Resolve Merge Conflicts** | 右键冲突文件、Source Control 的 `…` → **Claude**，或命令面板 | 用解析后的内容替换冲突文件并保存 |
+| **Generate Commit Message** (`claudeActions.generate`) | Source Control 消息框内的闪光按钮、Source Control 的 `…` → **Claude**、命令面板 | 打开 Source Control，等待时在空消息框里显示提示动画，随后边生成边逐字写入，不会提交 |
+| **Review Changes** (`claudeActions.reviewChanges`) | Source Control 的 `…` → **Claude** | 在编辑器旁打开 Markdown 审阅报告 |
+| **Explain Selection** (`claudeActions.explainSelection`) | 选中文本后右键 | 在编辑器旁打开 Markdown 解释 |
+| **Explain File** (`claudeActions.explainFile`) | 未选中时右键 | 在编辑器旁打开 Markdown 解释 |
+| **Explain This Change** (`claudeActions.explainChange`) | 在 Source Control 中右键改动的文件 | 面向审阅的 `HEAD` diff 解释 |
+| **Resolve Merge Conflicts** (`claudeActions.resolveConflicts`) | 右键冲突文件、Source Control 的 `…` → **Claude**，或命令面板 | 用解析后的内容替换冲突文件并保存 |
 | **Fix with Claude** | 错误/警告的灯泡菜单（<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>.</kbd>） | 重写诊断附近的代码块，可撤销 |
-| **Explain Last Command** | 在已启用 shell integration 的终端里右键 | 用 Markdown 解释上一条命令及其输出 |
-| **Fix Last Failed Command** | 在已启用 shell integration 的终端里右键 | 给出可能的原因和修正命令；不会执行任何命令 |
+| **Explain Last Command** (`claudeActions.explainTerminal`) | 在已启用 shell integration 的终端里右键 | 用 Markdown 解释上一条命令及其输出 |
+| **Fix Last Failed Command** (`claudeActions.fixTerminal`) | 在已启用 shell integration 的终端里右键 | 给出可能的原因和修正命令；不会执行任何命令 |
 
 提交信息和审阅使用的 diff：有暂存改动时用暂存区，否则用工作区加未跟踪文件；由 `claudeActions.scope` 控制。锁文件、压缩后的 bundle 和 source map 只会出现在文件名列表里，内容不发送，这样文件很多时真正需要描述的 diff 不会被挤掉。解释和修复只发送选中的代码，或诊断前后 `fixContextLines` 行。冲突解决发送整个冲突文件并要求返回完整结果；扩展不会替你执行暂存。
 
@@ -27,7 +27,22 @@
 ## 前提
 
 - 已安装并登录 [Claude Code CLI](https://docs.claude.com/en/docs/claude-code)。扩展会依次在 `PATH`、常见的 Homebrew 与本地安装位置、以及你的登录 shell 中查找 `claude`。
-- VS Code 1.94 或更高版本。
+- VS Code 1.140 或更高版本（`engines.vscode` 为 `^1.140.0`）。
+
+从 Marketplace 安装，或：
+
+```sh
+code --install-extension phoebechibi.claude-actions
+```
+
+## 卸载
+
+直接卸载扩展即可——它不保存任何自身状态。它可能写过的两处内容会保留：
+
+- `~/.vscode/argv.json` 中的 `"enable-proposed-api": ["phoebechibi.claude-actions"]`
+  条目（Insiders 为 `.vscode-insiders`，便携模式则位于应用目录旁）。没有扩展时它
+  不产生作用；想要干净的文件可手动删除。
+- `settings.json` 中的 `claudeActions.*` 设置。VS Code 会保留已卸载扩展的设置。
 
 ## 消息框内的按钮
 
@@ -39,7 +54,7 @@
 }
 ```
 
-运行 **Claude: Set Up the Message-Box Button (argv.json)** 并确认即可——扩展会保留注释和其他配置，只补上这一项。然后**完全退出 VS Code**（macOS 上为 <kbd>Cmd</kbd>+<kbd>Q</kbd>）再重新打开；仅重载窗口不够，因为 `argv.json` 只在启动时读取。
+运行 **Claude: Set Up the Message-Box Button (argv.json)**（`claudeActions.setupInputBox`）并确认即可——扩展会保留注释和其他配置，只补上这一项。然后**完全退出 VS Code**（macOS 上为 <kbd>Cmd</kbd>+<kbd>Q</kbd>）再重新打开；仅重载窗口不够，因为 `argv.json` 只在启动时读取。
 
 没有这一项时，提交命令仍可从 Source Control 菜单和命令面板使用。扩展在安装后会提示一次这项设置。
 

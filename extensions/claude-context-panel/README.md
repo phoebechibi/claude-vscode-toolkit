@@ -12,6 +12,8 @@ keys are unchanged, so existing installs keep working.*
 
 > This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
+![The Context view: context-window usage, the six-way split, cache hit rate and turn stats for the active session](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-panel.png)
+
 ## What it does
 
 Two activity-bar entries, both under **Claude Cockpit**:
@@ -23,6 +25,13 @@ Two activity-bar entries, both under **Claude Cockpit**:
 
 The Context view follows the active Claude Code tab, so switching tabs switches
 the data.
+
+![The Customize view: launcher cards for Subagents, Skills, MCP servers, Hooks, Commands, Plugins, Computer Use and Browser Use](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/customize-view.png)
+
+Each card opens its editor in its own tab. The Subagents editor, for example,
+lists user and built-in subagents with their model, tool access and prompt:
+
+![The Subagents editor: user and built-in subagents with model, tool access and toggle](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/customize-editor.png)
 
 A status-bar item at the right shows today's token usage for the current
 workspace; clicking it opens the full, machine-wide
@@ -215,12 +224,15 @@ second switch.
 | Entry | Command |
 |---|---|
 | Customize (activity bar) | Launcher: Subagents / Skills / MCP / Hooks / Commands open the configuration editor; Plugins opens the plugin editor; Computer Use and Browser Use open their settings pages |
-| Palette only | `Claude Cockpit: Edit Subagents` |
-| Palette only | `Claude Cockpit: Edit Skills` |
-| Palette only | `Claude Cockpit: Edit MCP Servers` |
-| Palette only | `Claude Cockpit: Edit Hooks` |
-| Palette only | `Claude Cockpit: Edit Commands` |
-| Palette only | `Claude Cockpit: Edit Plugins` |
+| Palette only | **Claude Cockpit: Edit Subagents** (`claudeContextPanel.editAgents`) |
+| Palette only | **Claude Cockpit: Edit Skills** (`claudeContextPanel.editSkills`) |
+| Palette only | **Claude Cockpit: Edit MCP Servers** (`claudeContextPanel.editMcp`) |
+| Palette only | **Claude Cockpit: Edit Hooks** (`claudeContextPanel.editHooks`) |
+| Palette only | **Claude Cockpit: Edit Commands** (`claudeContextPanel.editCommands`) |
+| Palette only | **Claude Cockpit: Edit Plugins** (`claudeContextPanel.editPlugins`) |
+| Palette only | **Claude Cockpit: Open Token Usage** (`claudeContextPanel.openTokenUsage`) |
+| View title bar | **Refresh** (`claudeContextPanel.refresh`) |
+| View title bar | **Select Session Manually** (`claudeContextPanel.pickSession`) |
 
 The editor details — scopes, frontmatter, tool pickers, plugin state and the
 webview handshake — are in [configuration.md](docs/configuration.md). Pricing
@@ -252,7 +264,7 @@ Development Host. The panel appears in the activity bar as **Claude Cockpit**.
 
 Requirements:
 
-- VS Code 1.94 or newer (`engines.vscode` is `^1.94.0`).
+- VS Code 1.140 or newer (`engines.vscode` is `^1.140.0`).
 - Claude Code used on the same machine. The panel reads the transcripts and
   configuration the CLI writes under `~/.claude`; it does not start sessions or
   call the API. Some features also read `~/.claude.json`.
@@ -264,6 +276,37 @@ Requirements:
 The transcript must exist: start at least one Claude Code session before
 expecting numbers. If the panel looks stuck, check View → Output → **Claude
 Cockpit**, then run *Select Session Manually* → *Follow active tab again*.
+
+## Uninstall
+
+Uninstalling the extension is enough: it patches nothing and runs no helper.
+What stays behind:
+
+- The `claudeContextPanel.*` settings in `settings.json`; VS Code keeps an
+  uninstalled extension's settings.
+- Its own price and token-usage caches in VS Code's global storage
+  (`~/.config/Code/User/globalStorage/phoebechibi.claude-context-panel` on
+  Linux, `~/Library/Application Support/Code/User/globalStorage/…` on macOS).
+  Delete the folder if you want them gone; they are rebuilt on the next
+  install.
+- Any file you edited through its editors (subagents, skills, MCP, hooks,
+  commands, plugins) — those are your configuration, not the extension's.
+
+## Settings
+
+All settings live under `claudeContextPanel`. The full table, with the same
+descriptions, is in [docs/configuration.md](docs/configuration.md#settings).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `claudeContextPanel.refreshIntervalBusy` | `1` | Seconds between refreshes while a session is busy. |
+| `claudeContextPanel.refreshIntervalIdle` | `5` | Seconds between refreshes while idle. |
+| `claudeContextPanel.claudeHome` | `~/.claude` | Claude config directory to read. |
+| `claudeContextPanel.showEstimates` | `true` | Show the estimated category breakdown in the Context view. |
+| `claudeContextPanel.pricingFile` | `~/.claude/context-panel-pricing.json` | Third-party prices, USD per MTok, keyed by model id. |
+| `claudeContextPanel.pricingFetch` | `true` | Fetch a public model price list and cache it on disk (one HTTPS request per refresh period). |
+| `claudeContextPanel.pricingUrl` | OpenRouter models API | Endpoint used by `pricingFetch`. |
+| `claudeContextPanel.pricingRefreshHours` | `24` | How long a fetched price list stays fresh. |
 
 ## Privacy
 
@@ -325,8 +368,8 @@ to 200K and says the window was assumed, and an unpriced model is shown as `?`
 rather than estimated.
 
 `node:sqlite` is only used for the tab-to-session mapping and has a documented
-fallback, which is why `engines.vscode` stays at `^1.94.0`. If the running VS
-Code does not expose it, tab following is unavailable but the other views work.
+fallback. If the running VS Code does not expose it, tab following is
+unavailable but the other views work.
 
 ## Development
 

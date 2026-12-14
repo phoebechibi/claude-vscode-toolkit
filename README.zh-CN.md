@@ -51,6 +51,42 @@ cd extensions/claude-context-panel && npm ci && npm run package
 code --install-extension ./*.vsix --force
 ```
 
+每个扩展都单独安装、单独卸载。前提条件、确认安装生效的检查、卸载顺序与各自的清理方式见 [**安装、卸载，或交给 AI Agent**](docs/install-and-uninstall.zh-CN.md)。
+
+### 复制给 AI Agent
+
+把下面的提示词粘贴给 Claude Code、Codex、Cursor、Copilot agent mode、Gemini CLI 或其他能访问终端与文件的 Agent。它让 Agent 去读安装指南，而不是自行猜测：
+
+```text
+为我的本地 VS Code 安装并配置 claude-vscode-toolkit 仓库中的扩展。
+
+1. 先读该仓库的 docs/install-and-uninstall.zh-CN.md 并严格照它执行，再读你要
+   改动的每个扩展的 README.zh-CN.md。不要猜 id、参数或路径。如果你还不在克隆
+   目录里，先向我确认权限并克隆
+   https://github.com/phoebechibi/claude-vscode-toolkit 。
+2. 改动前先检查并汇报环境：code --version（需要 1.140 或更高）、
+   node --version（构建使用 Node 22）、平台，以及 code --list-extensions。
+3. 说明你要安装哪些扩展、各自需要什么：claude-chat-kit 与 claude-ui-tweaks
+   需要 anthropic.claude-code；claude-actions 需要已登录的 claude CLI；
+   claude-notify 仅限 macOS 且需要内置辅助应用。缺少任一前提就停下告诉我。
+4. 有已发布的 .vsix 就安装它，否则自行构建：
+     cd extensions/<目录> && npm ci && npm run package
+     code --install-extension ./*.vsix --force
+   完成后让我手动执行 "Developer: Reload Window"。
+5. 重载后用各扩展自己的命令验证：Chat Kit 与 UI Tweaks 用 "Check Compatibility"，
+   Claude Notify 用 "Test Notification"，Claude Cockpit 打开 Context 视图；
+   Claude Actions 的消息框内按钮是可选的，需要 argv.json 并完全重启。
+6. 逐个扩展询问对我工作流有用的设置，只改我确认过的项。
+
+在扩展目录之外写文件、编辑 argv.json 或 ~/.claude/settings.json、把内容移入
+/Applications、退出 VS Code 或卸载任何东西之前，先征得我的同意。
+
+最后汇报：安装了哪些扩展及版本、你在仓库之外改了什么、证明每个扩展可用的命令，
+以及磁盘上还留下了什么。
+```
+
+安装指南里还有一段对应的卸载提示词。
+
 ## 开发
 
 每个扩展位于 `extensions/` 下各自的目录中，拥有自己的 `package.json`、构建脚本和 `CHANGELOG.md`。请一次构建一个扩展，例如：

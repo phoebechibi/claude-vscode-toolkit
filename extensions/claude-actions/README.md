@@ -10,15 +10,15 @@ This is an unofficial extension. It is not affiliated with, endorsed by, or spon
 
 | Action | Where you find it | Result |
 | --- | --- | --- |
-| **Generate Commit Message** | Sparkle button in the Source Control message box, the Source Control `…` → **Claude** menu, or the Command Palette | Opens Source Control, shows a waiting hint in an empty box, then types the message in as it is written; it does not commit |
-| **Review Changes** | Source Control `…` → **Claude** | Markdown review beside the editor |
-| **Explain Selection** | Right-click with text selected | Markdown explanation beside the editor |
-| **Explain File** | Right-click with nothing selected | Markdown explanation beside the editor |
-| **Explain This Change** | Right-click a changed file in Source Control | Review-oriented explanation of the diff against `HEAD` |
-| **Resolve Merge Conflicts** | Right-click a conflicted file, the Source Control `…` → **Claude** menu, or the Command Palette | Replaces each conflicted file with the resolved contents and saves it |
+| **Generate Commit Message** (`claudeActions.generate`) | Sparkle button in the Source Control message box, the Source Control `…` → **Claude** menu, or the Command Palette | Opens Source Control, shows a waiting hint in an empty box, then types the message in as it is written; it does not commit |
+| **Review Changes** (`claudeActions.reviewChanges`) | Source Control `…` → **Claude** | Markdown review beside the editor |
+| **Explain Selection** (`claudeActions.explainSelection`) | Right-click with text selected | Markdown explanation beside the editor |
+| **Explain File** (`claudeActions.explainFile`) | Right-click with nothing selected | Markdown explanation beside the editor |
+| **Explain This Change** (`claudeActions.explainChange`) | Right-click a changed file in Source Control | Review-oriented explanation of the diff against `HEAD` |
+| **Resolve Merge Conflicts** (`claudeActions.resolveConflicts`) | Right-click a conflicted file, the Source Control `…` → **Claude** menu, or the Command Palette | Replaces each conflicted file with the resolved contents and saves it |
 | **Fix with Claude** | Lightbulb (<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>.</kbd>) on an error or warning | Rewrites the block around the diagnostic as an undoable edit |
-| **Explain Last Command** | Right-click in a terminal with shell integration | Markdown explanation of the command and its output |
-| **Fix Last Failed Command** | Right-click in a terminal with shell integration | The likely cause plus a corrected command; nothing is executed |
+| **Explain Last Command** (`claudeActions.explainTerminal`) | Right-click in a terminal with shell integration | Markdown explanation of the command and its output |
+| **Fix Last Failed Command** (`claudeActions.fixTerminal`) | Right-click in a terminal with shell integration | The likely cause plus a corrected command; nothing is executed |
 
 The diff used by the commit message and the review is staged changes when there are any, otherwise the working tree plus untracked files; `claudeActions.scope` changes that. Lockfiles, minified bundles and source maps are named in the prompt but their contents are left out, so a change with many files does not crowd out the diff a message should be written from. Explanations and fixes send the selected code, or the block around the diagnostic (±`fixContextLines`), only. Conflict resolution sends the full conflicted file and asks for the full resolved file back; nothing is staged for you.
 
@@ -27,7 +27,25 @@ Terminal actions read the last command through **shell integration**, which VS C
 ## Requirements
 
 - The [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) installed and signed in. The extension looks for `claude` on `PATH`, then in the usual Homebrew and local-install locations, then through your login shell.
-- VS Code 1.94 or newer.
+- VS Code 1.140 or newer (`engines.vscode` is `^1.140.0`).
+
+Install from the Marketplace, or:
+
+```sh
+code --install-extension phoebechibi.claude-actions
+```
+
+## Uninstall
+
+Uninstalling the extension is enough — it stores no state of its own. Two
+things it may have written stay behind:
+
+- The `"enable-proposed-api": ["phoebechibi.claude-actions"]` entry in
+  `~/.vscode/argv.json` (`.vscode-insiders` on Insiders, or next to the app in
+  portable mode). It is inert without the extension; remove it by hand if you
+  want it gone.
+- The `claudeActions.*` settings in `settings.json`. VS Code keeps an
+  uninstalled extension's settings.
 
 ## The button inside the message box
 
@@ -39,7 +57,7 @@ A button *inside* the Source Control input box is only possible through a propos
 }
 ```
 
-Run **Claude: Set Up the Message-Box Button (argv.json)** and confirm — the extension adds that entry for you, preserving your comments and other settings. Then **quit VS Code completely** (<kbd>Cmd</kbd>+<kbd>Q</kbd> on macOS) and reopen it; a window reload is not enough, because `argv.json` is read at startup.
+Run **Claude: Set Up the Message-Box Button (argv.json)** (`claudeActions.setupInputBox`) and confirm — the extension adds that entry for you, preserving your comments and other settings. Then **quit VS Code completely** (<kbd>Cmd</kbd>+<kbd>Q</kbd> on macOS) and reopen it; a window reload is not enough, because `argv.json` is read at startup.
 
 Without that entry the commit command still works from the Source Control menu and the Command Palette. The extension offers the setup once after installation.
 

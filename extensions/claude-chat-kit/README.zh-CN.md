@@ -6,9 +6,13 @@
 
 本扩展为非官方扩展，与 Anthropic 或 Microsoft 无隶属、背书或赞助关系。
 
+![Claude Chat Kit 在 VS Code 原生聊天窗中的效果：轮次时间轴、单行工具调用，以及回复下方展开的变更文件卡片](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/chat-overview.png)
+
 ## 功能说明
 
 ### 变更文件卡片
+
+![回复下方展开的变更文件卡片，含逐文件行数与 Review 链接](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/changed-files-card.png)
 
 每次运行结束时会有一张折叠的 **Changed files (N)** 卡片，列出 Claude 改过的文件。每一行显示状态轮廓标记（`+` 新增、铅笔为修改、`×` 删除、箭头为重命名、`!` 为冲突）、文件名与行数增减（`+12 −3`）；被删除的文件名带删除线。
 
@@ -110,7 +114,7 @@ Claude 标签页的右键 / `···` 菜单里有 **Chat Kit: Copy Session ID**�
 
 ## 安装与要求
 
-- **VS Code 1.94.0 或更高版本**（`engines.vscode`）。
+- **VS Code 1.140.0 或更高版本**（`engines.vscode` 为 `^1.140.0`）。
 - 已安装并启用官方 **Claude Code** 扩展 `anthropic.claude-code`。它被声明为 `extensionDependency`：本扩展会修补该扩展的 Webview 与宿主 bundle，缺少它便无法工作。
 - 仅适用于 Claude Code 的 **VS Code 原生界面**。终端、桌面端和 SDK 会话不受影响。
 
@@ -126,7 +130,7 @@ code --install-extension phoebechibi.claude-chat-kit
 code --install-extension claude-chat-kit-<版本>.vsix
 ```
 
-安装、启用或禁用扩展后需重载窗口（**Developer: Reload Window**）：Webview 补丁只在聊天 Webview 加载时读取。Hooks 在会话启动时加载，因此新卡片会出现在新会话中。
+安装、启用或禁用扩展后需重载窗口（**Developer: Reload Window**）：Webview 补丁只在聊天 Webview 加载时读取。Hooks 在会话启动时加载，因此新卡片会出现在新会话中。安装、确认以及日后移除本扩展的顺序，见仓库中的[安装与卸载指南](https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/docs/install-and-uninstall.zh-CN.md)。
 
 ## 设置
 
@@ -134,31 +138,31 @@ code --install-extension claude-chat-kit-<版本>.vsix
 
 | 设置 | 默认值 | 作用 | 生效方式 |
 | --- | --- | --- | --- |
-| `enabled` | `true` | 卡片、插件与补丁的总开关。关闭会还原原始 bundle，并一并关掉排版层。 | 重载窗口 |
-| `chatPolish` | `true` | 助手消息的语法高亮、代码折叠与窄面板排版。关闭后活动标记仍然安装。 | 重载窗口 |
-| `compactToolRows` | `true` | 把每次工具调用压成标题行、耗时和一行预览。 | 重载窗口 |
-| `cardPerTurn` | `false` | 每条回复后都显示卡片，而不是每次运行一张。 | 重载窗口 |
-| `history` | `true` | 恢复被压缩丢掉的轮次，并显示 *Earlier conversation* 兜底区块。 | 下次加载转录 |
-| `historyRows` | `1200` | 视图开始删除行之前转录可保留的行数上限。`600` 保持官方原值。 | 重载窗口 |
-| `rewindEdit` | `true` | 在已发送消息的操作菜单里加入 **Edit & rewind this turn**。 | 重载窗口 |
-| `templateTab` | `true` | 让锁定组里固定且空白的 Claude 标签页启动新会话，而不是原地运行提示词。 | 立即 |
-| `revealContextPanel` | `true` | 新会话标签页打开时，如果已安装并加载 Claude Cockpit，就把它的 Context 视图切到前台，但不抢键盘焦点。 | 立即 |
-| `reviewDiagnostics` | `true` | 把审阅的每个 hunk 作为 Information 诊断发布到 Problems 面板。 | 每次审阅 |
-| `reviewFileList` | `true` | 开启 VS Code 的 multi-diff 文件列表，让 Review 带可点击的导航。仅在你没有自行配置该 VS Code 设置时写入。 | 立即 |
-| `fileDecorations` | `true` | 在本轮编辑过的文件上显示资源管理器 `C` 标记。 | 立即 |
+| `claudeChatKit.enabled` | `true` | 卡片、插件与补丁的总开关。关闭会还原原始 bundle，并一并关掉排版层。 | 重载窗口 |
+| `claudeChatKit.chatPolish` | `true` | 助手消息的语法高亮、代码折叠与窄面板排版。关闭后活动标记仍然安装。 | 重载窗口 |
+| `claudeChatKit.compactToolRows` | `true` | 把每次工具调用压成标题行、耗时和一行预览。 | 重载窗口 |
+| `claudeChatKit.cardPerTurn` | `false` | 每条回复后都显示卡片，而不是每次运行一张。 | 重载窗口 |
+| `claudeChatKit.history` | `true` | 恢复被压缩丢掉的轮次，并显示 *Earlier conversation* 兜底区块。 | 下次加载转录 |
+| `claudeChatKit.historyRows` | `1200` | 视图开始删除行之前转录可保留的行数上限。`600` 保持官方原值。 | 重载窗口 |
+| `claudeChatKit.rewindEdit` | `true` | 在已发送消息的操作菜单里加入 **Edit & rewind this turn**。 | 重载窗口 |
+| `claudeChatKit.templateTab` | `true` | 让锁定组里固定且空白的 Claude 标签页启动新会话，而不是原地运行提示词。 | 立即 |
+| `claudeChatKit.revealContextPanel` | `true` | 新会话标签页打开时，如果已安装并加载 Claude Cockpit，就把它的 Context 视图切到前台，但不抢键盘焦点。 | 立即 |
+| `claudeChatKit.reviewDiagnostics` | `true` | 把审阅的每个 hunk 作为 Information 诊断发布到 Problems 面板。 | 每次审阅 |
+| `claudeChatKit.reviewFileList` | `true` | 开启 VS Code 的 multi-diff 文件列表，让 Review 带可点击的导航。仅在你没有自行配置该 VS Code 设置时写入。 | 立即 |
+| `claudeChatKit.fileDecorations` | `true` | 在本轮编辑过的文件上显示资源管理器 `C` 标记。 | 立即 |
 
 ## 命令
 
 | 命令 | 作用 |
 | --- | --- |
-| **Chat Kit: Toggle Enabled** | 切换 `claudeChatKit.enabled`。 |
-| **Chat Kit: Toggle Chat Polish** | 单独切换排版与高亮层。 |
-| **Chat Kit: Re-apply After an Official Extension Update** | 重新同步已安装的 Claude Code bundle，并报告补了什么。激活时也会自动检查。 |
-| **Chat Kit: Check Compatibility** | 一行结论：已应用、尚未应用，或与该 Claude Code 构建不兼容。 |
-| **Chat Kit: Doctor (Anchors, Generation, Backup)** | 报告已安装的 Claude Code 版本、锚点命中次数、补丁代次、备份状态、设置与插件状态。详情写入 **Claude Chat Kit** 输出通道。 |
-| **Chat Kit: Copy Session ID** | 复制当前焦点会话的 id。 |
-| **Chat Kit: Open Session Trajectory** | 在分栏面板中打开焦点编辑器所属工作区的会话轨迹台账。也出现在每个编辑器标题栏（`$(git-commit)`）、编辑器右键菜单和 Claude 面板右键菜单里。 |
-| **Chat Kit: Disable and Restore Everything** | 关闭功能、还原 bundle，并删除插件、缓存、市场条目与状态。 |
+| **Chat Kit: Toggle Enabled** (`claudeChatKit.toggle`) | 切换 `claudeChatKit.enabled`。 |
+| **Chat Kit: Toggle Chat Polish** (`claudeChatKit.togglePolish`) | 单独切换排版与高亮层。 |
+| **Chat Kit: Re-apply After an Official Extension Update** (`claudeChatKit.reapply`) | 重新同步已安装的 Claude Code bundle，并报告补了什么。激活时也会自动检查。 |
+| **Chat Kit: Check Compatibility** (`claudeChatKit.checkCompatibility`) | 一行结论：已应用、尚未应用，或与该 Claude Code 构建不兼容。 |
+| **Chat Kit: Doctor (Anchors, Generation, Backup)** (`claudeChatKit.doctor`) | 报告已安装的 Claude Code 版本、锚点命中次数、补丁代次、备份状态、设置与插件状态。详情写入 **Claude Chat Kit** 输出通道。 |
+| **Chat Kit: Copy Session ID** (`claudeChatKit.copySessionId`) | 复制当前焦点会话的 id。 |
+| **Chat Kit: Open Session Trajectory** (`claudeChatKit.sessionHistory`) | 在分栏面板中打开焦点编辑器所属工作区的会话轨迹台账。也出现在每个编辑器标题栏（`$(git-commit)`）、编辑器右键菜单和 Claude 面板右键菜单里。 |
+| **Chat Kit: Disable and Restore Everything** (`claudeChatKit.restore`) | 关闭功能、还原 bundle，并删除插件、缓存、市场条目与状态。 |
 
 Claude Code 更新后，执行 **Chat Kit: Re-apply After an Official Extension
 Update**（或重载窗口）。激活时会自动重跑。

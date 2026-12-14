@@ -2,25 +2,59 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-A VS Code extension that adjusts the Claude Code session manager panel: a full-width Search button, a Group/Timeline switch with date grouping, a pinned Account & usage bar, placeholder dots that keep session rows aligned, separate backgrounds for the two Claude side panels, a cap on how many session tabs stay open, and New session reusing an empty conversation tab instead of opening another.
+A VS Code extension that adjusts the Claude Code session manager panel: a
+full-width Search button, a Group/Timeline switch with date grouping, a pinned
+Account & usage bar, placeholder dots that keep session rows aligned, separate
+backgrounds for the two Claude side panels, a cap on how many session tabs stay
+open, and New session reusing an empty conversation tab instead of opening
+another.
 
-This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
+This is an unofficial extension. It is not affiliated with, endorsed by, or
+sponsored by Anthropic or Microsoft.
+
+![The Claude Code session manager with the Group/Timeline switch set to Timeline, sessions grouped by date, and the pinned Account & usage bar](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-manager-after.png)
 
 ## What it does
 
-Most of this is applied to the Claude Code **session manager panel** in the VS Code native UI. Each adjustment can be turned off independently in settings (see [Settings](#settings)). The one exception is the [open-session-tab cap](#open-session-tab-cap), which works on the editor tabs themselves through the public tab API and patches nothing; the [New session reuse](#new-session-reuses-an-empty-conversation) reaches one level deeper, into the official host bundle.
+Most of this is applied to the Claude Code **session manager panel** in the VS
+Code native UI. Each adjustment can be turned off independently in settings (see
+[Settings](#settings)). The one exception is the [open-session-tab
+cap](#open-session-tab-cap), which works on the editor tabs themselves through
+the public tab API and patches nothing; the [New session
+reuse](#new-session-reuses-an-empty-conversation) reaches one level deeper, into
+the official host bundle.
 
 ### Claude Code's new look
 
-Claude Code can render its panel in a second look (`claudeCode.newLook`). The extension adapts that look instead of duplicating it: the Group/Timeline switch appears above the list (attached to the sessions body, since the new look has no header row), and the host's own filter, active-only and search controls are mirrored beside it on the **same line** — their host row is parked offscreen, so search and filter sit with the mode switch instead of on a separate strip, and the divider that row would leave is removed until search is opened. Rows without a status light get the same subdued dashed placeholder dot as before, drawn in the host's own dot column. Timeline evens out the host's deeper group indent while its group headers are hidden, so every title shares one column. The Account & usage footer stays the host's own (it is already pinned there), and the "Session manager" header, pinned bar and full-width Search button are old-look-only, since the new look has its own equivalents.
+Claude Code can render its panel in a second look (`claudeCode.newLook`). The
+extension adapts that look instead of duplicating it: the Group/Timeline switch
+appears above the list (attached to the sessions body, since the new look has no
+header row), and the host's own filter, active-only and search controls are
+mirrored beside it on the **same line** — their host row is parked offscreen, so
+search and filter sit with the mode switch instead of on a separate strip, and
+the divider that row would leave is removed until search is opened. Rows without
+a status light get the same subdued dashed placeholder dot as before, drawn in
+the host's own dot column. Timeline evens out the host's deeper group indent
+while its group headers are hidden, so every title shares one column. The
+Account & usage footer stays the host's own (it is already pinned there), and
+the "Session manager" header, pinned bar and full-width Search button are
+old-look-only, since the new look has its own equivalents.
 
-Session titles are rendered slightly larger than the panel text in both looks, so a row's subject stands out from its timestamp.
+Session titles are rendered slightly larger than the panel text in both looks,
+so a row's subject stands out from its timestamp.
 
 ### Full-width Search button
 
-Replaces the panel's small search icon with a full-width **Search** button directly under **New session**. The button is a visual twin of the "New session" row (same height, padding, hover background and font), with a search icon and label.
+Replaces the panel's small search icon with a full-width **Search** button
+directly under **New session**. The button is a visual twin of the "New session"
+row (same height, padding, hover background and font), with a search icon and
+label.
 
-Searching itself is unchanged: clicking the button delegates entirely to the panel's own search toggle and lets the host render and focus its real input. No search state is kept by this extension, so nothing can drift out of sync; the button stays in place and the panel owns the whole search interaction from there.
+Searching itself is unchanged: clicking the button delegates entirely to the
+panel's own search toggle and lets the host render and focus its real input. No
+search state is kept by this extension, so nothing can drift out of sync; the
+button stays in place and the panel owns the whole search interaction from
+there.
 
 ### Group / Timeline segmented control
 
@@ -29,7 +63,11 @@ Adds a two-button segmented control above the session list:
 - **Group** — keeps the panel's own session groups; the extra new-group button is available in this mode.
 - **Timeline** — merges every session into one global, newest-first date timeline.
 
-The panel's existing filter and "active only" buttons sit beside it in a single toolbar row (and new-group is mirrored as an icon in Group mode). Each is a mirror that forwards its click to the panel's real, never-moved button, so the host behaves exactly as before; the status-filter popup is anchored over the visible mirror so it opens in the right place.
+The panel's existing filter and "active only" buttons sit beside it in a single
+toolbar row (and new-group is mirrored as an icon in Group mode). Each is a
+mirror that forwards its click to the panel's real, never-moved button, so the
+host behaves exactly as before; the status-filter popup is anchored over the
+visible mirror so it opens in the right place.
 
 In **Timeline** mode, sessions are grouped by calendar date with these buckets, newest first:
 
@@ -41,53 +79,140 @@ In **Timeline** mode, sessions are grouped by calendar date with these buckets, 
 - Last month
 - Older
 
-Grouping is based on a calendar-day comparison (not a 24-hour division), so a session labelled "10h" at 09:00 is correctly placed in Yesterday. Within a bucket, sessions are ordered strictly newest-first. The panel's own group headers are hidden in Timeline, and any section the user had collapsed is expanded automatically so its sessions are not lost; those sections are re-collapsed when switching back to Group.
+Grouping is based on a calendar-day comparison (not a 24-hour division), so a
+session labelled "10h" at 09:00 is correctly placed in Yesterday. Within a
+bucket, sessions are ordered strictly newest-first. The panel's own group
+headers are hidden in Timeline, and any section the user had collapsed is
+expanded automatically so its sessions are not lost; those sections are
+re-collapsed when switching back to Group.
 
-The layout changes are done with attributes, CSS `order`, CSS `display:contents` and pseudo-elements only — no session row is inserted, removed or physically moved, which keeps React's reconciliation for the panel intact. Newer Claude Code builds wrap each session group in its own element (older builds only repeated the group's header), and CSS `order` sorts inside one parent only; in Timeline the wrapper is therefore taken out of the layout (`display:contents`) so every session joins one global date order, and it gets its box back in Group.
+The layout changes are done with attributes, CSS `order`, CSS `display:contents`
+and pseudo-elements only — no session row is inserted, removed or physically
+moved, which keeps React's reconciliation for the panel intact. Newer Claude
+Code builds wrap each session group in its own element (older builds only
+repeated the group's header), and CSS `order` sorts inside one parent only; in
+Timeline the wrapper is therefore taken out of the layout (`display:contents`)
+so every session joins one global date order, and it gets its box back in Group.
 
 ### Pinned Account & usage bar
 
-The panel's **Account & usage** section becomes a bar fixed to the bottom of the panel — it no longer sits above the list and scroll away with it. Clicking the bar expands the usage details upward as a floating overlay above it, so opening usage never pushes the session list down; clicking again folds it back. **View details** still opens the full usage dialog.
+The panel's **Account & usage** section becomes a bar fixed to the bottom of the
+panel — it no longer sits above the list and scroll away with it. Clicking the
+bar expands the usage details upward as a floating overlay above it, so opening
+usage never pushes the session list down; clicking again folds it back. **View
+details** still opens the full usage dialog.
 
-While the list is shorter than the panel, the bar rests on its floor; once the list overflows, the bar stays pinned and the list scrolls beneath it.
+While the list is shorter than the panel, the bar rests on its floor; once the
+list overflows, the bar stays pinned and the list scrolls beneath it.
 
-The **SESSION MANAGER** title above the list is hidden with it — **New session** and the toolbar are the top of the panel now. That header owns the list's only collapse toggle, so a session list the host has collapsed is expanded again through the same toggle; hiding the header can never leave the list unreachable.
+The **SESSION MANAGER** title above the list is hidden with it — **New session**
+and the toolbar are the top of the panel now. That header owns the list's only
+collapse toggle, so a session list the host has collapsed is expanded again
+through the same toggle; hiding the header can never leave the list unreachable.
 
-Both changes are made with attributes and CSS on the panel's own section rows — `order`, `position:sticky` and an out-of-flow overlay — so nothing is inserted into or moved inside the panel's React tree. They engage independently: the hidden header applies as soon as the panel renders, and the bar appears when the usage section does (right after a reload the host renders no usage section until the account data resolves). If the host renames the section labels or restructures the panel, the panel falls back to its original layout.
+Both changes are made with attributes and CSS on the panel's own section rows —
+`order`, `position:sticky` and an out-of-flow overlay — so nothing is inserted
+into or moved inside the panel's React tree. They engage independently: the
+hidden header applies as soon as the panel renders, and the bar appears when the
+usage section does (right after a reload the host renders no usage section until
+the account data resolves). If the host renames the section labels or
+restructures the panel, the panel falls back to its original layout.
 
 ### Aligned session rows (placeholder dots)
 
-Session titles in the panel are indented only on rows that have a real status light, so rows without one start at a different left edge. This extension draws a small hollow, dashed placeholder dot (8 px, same box as a real status light) in rows that have no status light, so every session title starts at the same left edge. Real status lights are never touched. It is deliberately subdued and unambiguous: dashed and semi-transparent, not a state.
+Session titles in the panel are indented only on rows that have a real status
+light, so rows without one start at a different left edge. This extension draws
+a small hollow, dashed placeholder dot (8 px, same box as a real status light)
+in rows that have no status light, so every session title starts at the same
+left edge. Real status lights are never touched. It is deliberately subdued and
+unambiguous: dashed and semi-transparent, not a state.
 
-The placeholder appears in both modes; Group mode uses the row's name span, Timeline mode uses a pseudo-element in the row gutter.
+The placeholder appears in both modes; Group mode uses the row's name span,
+Timeline mode uses a pseudo-element in the row gutter.
 
 ### Separate panel backgrounds
 
-The session-list panel paints itself with the theme's `panel.background` instead of `sideBar.background`, while the conversation panel keeps `sideBar.background`. A colour theme can therefore give the two Claude side panels different surfaces: changing `sideBar.background` recolours only the conversation panel and leaves the session list alone.
+The session-list panel paints itself with the theme's `panel.background` instead
+of `sideBar.background`, while the conversation panel keeps
+`sideBar.background`. A colour theme can therefore give the two Claude side
+panels different surfaces: changing `sideBar.background` recolours only the
+conversation panel and leaves the session list alone.
 
-The Claude webview paints its whole surface with its own `--app-primary-background` custom property, which its stylesheet defines as `sideBar.background` on every page — and VS Code has no colour id for the secondary side bar a theme could target instead. The patch remaps that one custom property on the session-list page only, so everything that paints with it follows together: the root container, the list, dialogs and overlays, and the pinned Account & usage bar. No `--vscode-*` theme variable is modified, and the conversation panel is untouched.
+The Claude webview paints its whole surface with its own
+`--app-primary-background` custom property, which its stylesheet defines as
+`sideBar.background` on every page — and VS Code has no colour id for the
+secondary side bar a theme could target instead. The patch remaps that one
+custom property on the session-list page only, so everything that paints with it
+follows together: the root container, the list, dialogs and overlays, and the
+pinned Account & usage bar. No `--vscode-*` theme variable is modified, and the
+conversation panel is untouched.
 
-The page is identified by the host's own `IS_SESSION_LIST_ONLY` flag, not by DOM features — the conversation page's DOM can contain session-list nodes, so a structural selector would match both sides. If the session-list panel is moved somewhere other than the secondary side bar (the views can be dragged), it keeps following `panel.background`, so its surface may then differ from the side bar that hosts it.
+The page is identified by the host's own `IS_SESSION_LIST_ONLY` flag, not by DOM
+features — the conversation page's DOM can contain session-list nodes, so a
+structural selector would match both sides. If the session-list panel is moved
+somewhere other than the secondary side bar (the views can be dragged), it keeps
+following `panel.background`, so its surface may then differ from the side bar
+that hosts it.
 
-Turn it off with `claudeUiTweaks.separatePanelBackgrounds`. A reload is required after changing this.
+Turn it off with `claudeUiTweaks.separatePanelBackgrounds`. A reload is required
+after changing this.
 
 ### New session reuses an empty conversation
 
-**New session** always opened another tab, so a few clicks could leave a stack of identical empty conversations. With `claudeUiTweaks.reuseEmptySession` (on by default), clicking it while an empty conversation is already open brings that tab to the front instead — the click behaves like "go to the empty conversation I already have", and no second tab is created.
+**New session** always opened another tab, so a few clicks could leave a stack
+of identical empty conversations. With `claudeUiTweaks.reuseEmptySession` (on by
+default), clicking it while an empty conversation is already open brings that tab
+to the front instead — the click behaves like "go to the empty conversation I
+already have", and no second tab is created.
 
-An empty conversation is the host's own placeholder title, `Claude Code`, on a tab with no message yet; the title is replaced from the transcript once the session has one. A session that happens to be titled "Claude Code" is not treated as empty.
+An empty conversation is the host's own placeholder title, `Claude Code`, on a
+tab with no message yet; the title is replaced from the transcript once the
+session has one. A session that happens to be titled "Claude Code" is not
+treated as empty.
 
-**How it is enforced.** The official host creates the tab itself and no public API can veto it, so the decision is made inside the host: a small marked snippet is spliced into the official extension's `extension.js`. When its panel factory is asked for a new conversation (no session id, no first prompt) and an empty conversation panel is already open, that panel is revealed instead of a second one being created. Right after a window reload the restored tabs are not yet live panels — VS Code deserializes a webview only when it is first shown — so the snippet's second tier works on the tabs themselves: a restored tab still carrying the placeholder title is brought to the front with the editor's own commands, which deserializes it on demand. Either way no second tab is created. Three callers keep their own path: **Open in New Window**, because that command promises a new window rather than a reveal; and any call that already carries the conversation's first prompt — the official fork and rewind flows, and Claude Chat Kit's template-tab handoff — which wants a new panel, where a reveal would swallow the prompt.
+**How it is enforced.** The official host creates the tab itself and no public
+API can veto it, so the decision is made inside the host: a small marked snippet
+is spliced into the official extension's `extension.js`. When its panel factory
+is asked for a new conversation (no session id, no first prompt) and an empty
+conversation panel is already open, that panel is revealed instead of a second
+one being created. Right after a window reload the restored tabs are not yet live
+panels — VS Code deserializes a webview only when it is first shown — so the
+snippet's second tier works on the tabs themselves: a restored tab still carrying
+the placeholder title is brought to the front with the editor's own commands,
+which deserializes it on demand. Either way no second tab is created. Three
+callers keep their own path: **Open in New Window**, because that command
+promises a new window rather than a reveal; and any call that already carries the
+conversation's first prompt — the official fork and rewind flows, and Claude Chat
+Kit's template-tab handoff — which wants a new panel, where a reveal would swallow
+the prompt.
 
-The snippet is the only mechanism, and the only part of this extension that writes `extension.js`. It is insert-only and marker-delimited: removal cuts exactly our own block, so **Claude Chat Kit**'s host patch in the same file is untouched, and the patched file is re-parsed before it is written — a build that moves the anchor is skipped, not guessed at, and New session then behaves exactly as shipped. It needs a window reload, like the panel patch.
+The snippet is the only mechanism, and the only part of this extension that
+writes `extension.js`. It is insert-only and marker-delimited: removal cuts
+exactly our own block, so **Claude Chat Kit**'s host patch in the same file is
+untouched, and the patched file is re-parsed before it is written — a build that
+moves the anchor is skipped, not guessed at, and New session then behaves
+exactly as shipped. It needs a window reload, like the panel patch.
 
 ### Open-session-tab cap
 
-Keeps at most `claudeUiTweaks.maxOpenSessionTabs` session tabs open (default 3). Only tabs that map to a real conversation of this window's workspace count: an empty session (placeholder title, no transcript) is skipped, and so is another project's conversation — it has no transcript under this window's folders. When you open one tab too many, the least recently active session tabs are closed until the count fits — the ones you have not looked at in the longest time go first.
+Keeps at most `claudeUiTweaks.maxOpenSessionTabs` session tabs open (default 3).
+Only tabs that map to a real conversation of this window's workspace count: an
+empty session (placeholder title, no transcript) is skipped, and so is another
+project's conversation — it has no transcript under this window's folders. When
+you open one tab too many, the least recently active session tabs are closed
+until the count fits — the ones you have not looked at in the longest time go
+first.
 
-The cap is per window, and a window is a project: the session manager's list is scoped to the window's workspace folder, so the session tabs a window can hold are that project's sessions. Windows of other projects are never affected.
+The cap is per window, and a window is a project: the session manager's list is
+scoped to the window's workspace folder, so the session tabs a window can hold
+are that project's sessions. Windows of other projects are never affected.
 
-This part of the extension patches nothing. It watches the public tab API (`vscode.window.tabGroups`), recognises a session tab by the official conversation panel's webview view type (`claudeVSCodePanel`, which the tab API reports with the main process's `mainThreadWebview-` handle prefix — both spellings are accepted), and applies immediately — changing the setting or the master switch takes effect without a reload.
+This part of the extension patches nothing. It watches the public tab API
+(`vscode.window.tabGroups`), recognises a session tab by the official
+conversation panel's webview view type (`claudeVSCodePanel`, which the tab API
+reports with the main process's `mainThreadWebview-` handle prefix — both
+spellings are accepted), and applies immediately — changing the setting or the
+master switch takes effect without a reload.
 
 Tabs in use are never closed:
 
@@ -97,11 +222,21 @@ Tabs in use are never closed:
 - a session that is still generating, or whose last turn has not finished. The sidebar's status light knows this, but it lives inside the official panel's webview where no other extension can reach it, so the proxy is the conversation's own transcript, read only: the cap joins a tab's title to its file under `~/.claude/projects` and checks two per-session signals — a write within the last 45 seconds (streaming text, thinking, a prompt just sent), and an unfinished last turn within ten minutes, taken from the transcript's own `stop_reason` so a long tool call that writes nothing for minutes is still protected. A prompt or tool result still waiting for its reply counts as unfinished too, so the wait for the model's first token — when the transcript's last line is your own message — is protected as well; only the CLI's `[Request interrupted by user…]` marker ends a turn from the user side. The join survives the host's title truncation (tab titles are cut at ~20 characters with an appended ellipsis, which is stripped before matching).
 - a tab it cannot identify at all. A tab whose title matches no transcript of this workspace (a brand-new conversation still showing its placeholder title, a renamed one the store has not caught up with) has no known state, so it is left alone rather than guessed at. A transcript that is hot while matching no open tab defers all closing until it is identified or goes quiet. When every tab past the cap is still running, the pass re-checks on its own every 8 seconds until one goes quiet.
 
-Only session tabs count. Other editors, the session manager panel in the sidebar, and the plan preview are untouched, and other settings such as `workbench.editor.limit.*` keep working beside it.
+Only session tabs count. Other editors, the session manager panel in the
+sidebar, and the plan preview are untouched, and other settings such as
+`workbench.editor.limit.*` keep working beside it.
 
-Closing a tab never closes another. The pass runs when you open a session tab or bring one to the front — but an activation that follows a close is the editor picking the neighbour, not you choosing a session, and it is ignored, so closing four tabs can never cascade. Tabs already open when the window loads are left alone, so a reload never closes tabs on its own. Setting the cap to `0` turns it off.
+Closing a tab never closes another. The pass runs when you open a session tab or
+bring one to the front — but an activation that follows a close is the editor
+picking the neighbour, not you choosing a session, and it is ignored, so closing
+four tabs can never cascade. Tabs already open when the window loads are left
+alone, so a reload never closes tabs on its own. Setting the cap to `0` turns it
+off.
 
-A closed session is not deleted: it stays in the session manager panel and can be reopened from there. A session that was in the middle of a response, though, loses that response when its tab closes — keep the cap above the number of sessions you keep running.
+A closed session is not deleted: it stays in the session manager panel and can
+be reopened from there. A session that was in the middle of a response, though,
+loses that response when its tab closes — keep the cap above the number of
+sessions you keep running.
 
 ### Modern workbench layout (off by default)
 
@@ -145,15 +280,35 @@ Works with any colour theme: it changes borders and seams, not colours.
 
 ### Commands
 
-- **UI Tweaks: Open Session Tabs…** (`claudeUiTweaks.listSessionTabs`) — lists every open session tab with the same verdict the cap uses (in use, running, unidentified, pinned, preview, unsaved, only tab in its group, idle) and closes the ones you select. With a hidden tab bar or modal editors this is the only way to see which sessions are actually open — a cap that seems to close a tab at random is usually counting sessions that are open but out of sight. Idle tabs are pre-selected; running and unidentified tabs are never closed by the cap.
-- **UI Tweaks: Check and Repair Workbench Styles** (`claudeUiTweaks.repairWorkbench`) — re-applies the workbench block or corrects a stale checksum, and reports what it found.
-- **UI Tweaks: Re-apply After an Official Extension Update** (`claudeUiTweaks.reapply`) — re-syncs the installed Claude Code webview with all tweaks forced on for this pass, and reports what was patched in the output channel.
-- **UI Tweaks: Disable and Restore Everything** (`claudeUiTweaks.restore`) — turns `claudeUiTweaks.enabled` off and splices this extension's segment out of the patched webview.
-- **UI Tweaks: Check Compatibility** (`claudeUiTweaks.checkCompatibility`) — reports the installed official extension's version, whether its `webview/index.js` exists, whether the patch marker is present, and whether the DOM anchors the renderer needs are still there. The result is a one-line verdict (fully applied, not applied yet, or incompatible with this Claude Code build); details go to the output channel.
+- **UI Tweaks: Open Session Tabs…** (`claudeUiTweaks.listSessionTabs`) — lists
+  every open session tab with the same verdict the cap uses (in use, running,
+  unidentified, pinned, preview, unsaved, only tab in its group, idle) and
+  closes the ones you select. With a hidden tab bar or modal editors this is the
+  only way to see which sessions are actually open — a cap that seems to close a
+  tab at random is usually counting sessions that are open but out of sight.
+  Idle tabs are pre-selected; running and unidentified tabs are never closed by
+  the cap.
+- **UI Tweaks: Check and Repair Workbench Styles**
+  (`claudeUiTweaks.repairWorkbench`) — re-applies the workbench block or corrects
+  a stale checksum, and reports what it found.
+- **UI Tweaks: Re-apply After an Official Extension Update**
+  (`claudeUiTweaks.reapply`) — re-syncs the installed Claude Code webview with all
+  tweaks forced on for this pass, and reports what was patched in the output
+  channel.
+- **UI Tweaks: Disable and Restore Everything** (`claudeUiTweaks.restore`) —
+  turns `claudeUiTweaks.enabled` off and splices this extension's segment out of
+  the patched webview.
+- **UI Tweaks: Check Compatibility** (`claudeUiTweaks.checkCompatibility`) —
+  reports the installed official extension's version, whether its
+  `webview/index.js` exists, whether the patch marker is present, and whether the
+  DOM anchors the renderer needs are still there. The result is a one-line
+  verdict (fully applied, not applied yet, or incompatible with this Claude Code
+  build); details go to the output channel.
 
-### Settings
+## Settings
 
-All settings live under `claudeUiTweaks`. Changing any of them re-applies or removes the patch and prompts for a window reload where needed.
+All settings live under `claudeUiTweaks`. Changing any of them re-applies or
+removes the patch and prompts for a window reload where needed.
 
 | Setting | Default | Description |
 | --- | --- | --- |
@@ -176,15 +331,35 @@ All settings live under `claudeUiTweaks`. Changing any of them re-applies or rem
 
 Requirements:
 
-- VS Code `^1.94.0` (the `engines.vscode` floor), or a compatible Cursor build. The extension host must be a desktop application: it needs filesystem access to the extension install directory and cannot run in `vscode.dev`.
+- VS Code `^1.140.0` (the `engines.vscode` floor), or a compatible Cursor build. The extension host must be a desktop application: it needs filesystem access to the extension install directory and cannot run in `vscode.dev`.
 - The Claude Code native UI. The terminal CLI, the standalone desktop app, and the JetBrains plugin do not use this webview and are unaffected.
 - The official Claude Code extension installed and enabled in VS Code. Its location is resolved through the Extension API, so Remote-SSH, portable installs and custom extension directories work too.
 
-The extension follows the panel, not the workspace: it is installed globally and applies to every window.
+The extension follows the panel, not the workspace: it is installed globally and
+applies to every window.
+
+## Uninstall
+
+Run **UI Tweaks: Disable and Restore Everything** first, then uninstall the
+extension and reload. The command turns `claudeUiTweaks.enabled` off and
+splices this extension's segments out of the patched webview and host bundle;
+when `workbenchLayout` was on, it also removes the workbench stylesheet block
+and recomputes `product.json`'s checksum.
+
+- **If you uninstall without restoring**, the guard block in the official host
+  removes all three segments on the next window start, so the interface still
+  comes back.
+- **The side bars stay moved.** Turning `workbenchLayout` off never moves them
+  back; put them where you want them in the settings it changed.
+- `claudeUiTweaks.*` settings stay in `settings.json`, including
+  `enabled: false`.
+- The diagnostic file `os.tmpdir()/claude-ui-tweaks-host.log` is left in place.
+- Nothing else is created: there is no `.ccbak`, no plugin, no cache.
 
 ## Privacy
 
-Everything runs locally. Nothing is uploaded, there is no telemetry, no analytics, and no network request of any kind.
+Everything runs locally. Nothing is uploaded, there is no telemetry, no
+analytics, and no network request of any kind.
 
 Files read:
 
@@ -201,11 +376,16 @@ Files written:
 - Your user (`global`) settings: `workbench.sideBar.location` and the build's secondary-side-bar position key when `claudeUiTweaks.workbenchLayout` is on, and `claudeUiTweaks.enabled: false` when you run **UI Tweaks: Disable and Restore Everything**.
 - A diagnostics temp file: the New session snippet appends one line per New-session-shaped open to `os.tmpdir()/claude-ui-tweaks-host.log` — the argument shape and the panel titles it saw — so a silent miss names itself. Nothing else is written outside the paths above.
 
-It never creates or reads a `.ccbak` backup file, and never writes to your workspace, your Claude Code transcripts, or any other location. Diagnostics go to the **Claude UI Tweaks** output channel in VS Code, not to a log file on disk.
+It never creates or reads a `.ccbak` backup file, and never writes to your
+workspace, your Claude Code transcripts, or any other location. Diagnostics go
+to the **Claude UI Tweaks** output channel in VS Code, not to a log file on
+disk.
 
 ## Compatibility
 
-This extension depends on details of the official Claude Code extension that are not a public API, and it is version-fragile by design. It is built for the VS Code native UI's webview bundle only.
+This extension depends on details of the official Claude Code extension that are
+not a public API, and it is version-fragile by design. It is built for the VS
+Code native UI's webview bundle only.
 
 What it relies on:
 
@@ -228,11 +408,15 @@ What you see when those change:
 - After a Claude Code update, run **UI Tweaks: Re-apply After an Official Extension Update** (or reload the window; activation re-runs automatically). A new version installs into a new folder, which is picked up on the next activation.
 - Removal is a splice of the marker-delimited segments — the webview tail, and the host block — so co-installed patchers, notably **Claude Chat Kit**, are unaffected: their segments and the `.ccbak` they own are never read, written, or disturbed. In `extension.js` both patchers splice only their own markers, and a file is re-parsed before it is written, so neither can leave the other's code broken.
 
-If an official build ever stops being patched, the safe outcome is an unmodified panel, not a broken one.
+If an official build ever stops being patched, the safe outcome is an unmodified
+panel, not a broken one.
 
 ## Development
 
-The extension is plain TypeScript with two esbuild bundles (`esbuild.js`): the extension host in `src/extension.ts` → `dist/extension.js`, and the injected IIFE in `media-src/session-tweaks.ts` → `media/session-tweaks.js` with the marker comments added as an esbuild banner/footer.
+The extension is plain TypeScript with two esbuild bundles (`esbuild.js`): the
+extension host in `src/extension.ts` → `dist/extension.js`, and the injected
+IIFE in `media-src/session-tweaks.ts` → `media/session-tweaks.js` with the
+marker comments added as an esbuild banner/footer.
 
 ```sh
 npm ci
@@ -241,7 +425,12 @@ npm run watch     # rebuild on change
 npm run package   # vsce package --no-dependencies
 ```
 
-Run it in an Extension Development Host (for example `code --extensionDevelopmentPath=extensions/claude-ui-tweaks` from the repo root, or an F5 launch configuration) and open the session manager panel. Note that development builds rewrite the real webview bundles of your installed Claude Code extension — use **UI Tweaks: Disable and Restore Everything** when you are done.
+Run it in an Extension Development Host (for example `code
+--extensionDevelopmentPath=extensions/claude-ui-tweaks` from the repo root, or
+an F5 launch configuration) and open the session manager panel. Note that
+development builds rewrite the real webview bundles of your installed Claude
+Code extension — use **UI Tweaks: Disable and Restore Everything** when you are
+done.
 
 The monorepo root has its own README and build notes.
 

@@ -8,6 +8,8 @@ Claude Code 的 VS Code 驾驶舱：看清上下文窗口都花在了哪里、�
 
 > 这是一个非官方扩展，与 Anthropic 或 Microsoft 不存在隶属关系，也未获得其认可或赞助。
 
+![Context 视图：当前会话的上下文用量、六路拆分、缓存命中率与轮次统计](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-panel.png)
+
 ## 功能概览
 
 活动栏中有两个入口，都属于 **Claude Cockpit**：
@@ -18,6 +20,12 @@ Claude Code 的 VS Code 驾驶舱：看清上下文窗口都花在了哪里、�
 | **Customize** | 配置编辑器（Subagents / Skills / MCP / Hooks / Commands）、插件编辑器（Plugins / Marketplace）与 Computer Use / Browser Use 设置页的启动器。它们都在各自的编辑器标签页中打开，而不是在侧边栏里，且不会自动打开任何内容。有已安装插件可更新时，Plugins 卡片右上角显示数量角标 |
 
 Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。
+
+![Customize 视图：Subagents、Skills、MCP servers、Hooks、Commands、Plugins、Computer Use 与 Browser Use 的启动卡片](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/customize-view.png)
+
+每张卡片会在自己的标签页中打开对应编辑器。例如 Subagents 编辑器会列出用户级与内置子代理及其模型、工具权限和提示词：
+
+![Subagents 编辑器：用户级与内置子代理，含模型、工具权限与开关](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/customize-editor.png)
 
 右侧状态栏会显示今天在当前工作区中的 token 用量；点击即可打开覆盖整台机器的完整 [Token usage 页面](#token-usage)。
 
@@ -39,7 +47,7 @@ Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即�
 
 ### Token usage
 
-状态栏会显示**当前工作区今日**的用量简讯：token 总量，以及有价格时的预估成本。悬停提示会显示项目名，并给出输入/输出/缓存拆分、请求数、会话数、模型数和缓存命中率。点击状态栏项（或在命令面板运行 `Claude Cockpit: Open Token Usage`）会打开一个覆盖整台机器的编辑器页面：
+状态栏会显示**当前工作区今日**的用量简讯：token 总量，以及有价格时的预估成本。悬停提示会显示项目名，并给出输入/输出/缓存拆分、请求数、会话数、模型数和缓存命中率。点击状态栏项（或在命令面板运行 `Claude Cockpit: Open Token Usage` (`claudeContextPanel.openTokenUsage`)）会打开一个覆盖整台机器的编辑器页面：
 
 | 区块 | 显示内容 |
 |---|---|
@@ -70,12 +78,15 @@ Subagents、skills、MCP 服务器、Hooks 和斜杠命令是**一个编辑器�
 | 入口 | 命令 |
 |---|---|
 | Customize（活动栏） | 启动器：Subagents / Skills / MCP / Hooks / Commands 打开配置编辑器；Plugins 打开插件编辑器；Computer Use 与 Browser Use 打开各自的设置页 |
-| 仅命令面板 | `Claude Cockpit: Edit Subagents` |
-| 仅命令面板 | `Claude Cockpit: Edit Skills` |
-| 仅命令面板 | `Claude Cockpit: Edit MCP Servers` |
-| 仅命令面板 | `Claude Cockpit: Edit Hooks` |
-| 仅命令面板 | `Claude Cockpit: Edit Commands` |
-| 仅命令面板 | `Claude Cockpit: Edit Plugins` |
+| 仅命令面板 | `Claude Cockpit: Edit Subagents` (`claudeContextPanel.editAgents`) |
+| 仅命令面板 | `Claude Cockpit: Edit Skills` (`claudeContextPanel.editSkills`) |
+| 仅命令面板 | `Claude Cockpit: Edit MCP Servers` (`claudeContextPanel.editMcp`) |
+| 仅命令面板 | `Claude Cockpit: Edit Hooks` (`claudeContextPanel.editHooks`) |
+| 仅命令面板 | `Claude Cockpit: Edit Commands` (`claudeContextPanel.editCommands`) |
+| 仅命令面板 | `Claude Cockpit: Edit Plugins` (`claudeContextPanel.editPlugins`) |
+| 仅命令面板 | `Claude Cockpit: Open Token Usage`（`claudeContextPanel.openTokenUsage`） |
+| 视图标题栏 | **Refresh**（`claudeContextPanel.refresh`） |
+| 视图标题栏 | **Select Session Manually**（`claudeContextPanel.pickSession`） |
 
 编辑器细节——作用域、frontmatter、工具选择器、插件状态和 webview 握手流程——见 [configuration.md](docs/configuration.md)。定价及模型费率的来源见 [pricing.md](docs/pricing.md)；会话解析见 [session-detection.md](docs/session-detection.md)；已知限制见 [limitations.md](docs/limitations.md)。
 
@@ -101,12 +112,40 @@ npm run package        # produces claude-context-panel-<version>.vsix
 
 要求：
 
-- VS Code 1.94 或更高版本（`engines.vscode` 为 `^1.94.0`）。
+- VS Code 1.140 或更高版本（`engines.vscode` 为 `^1.140.0`）。
 - 同一台机器上使用过 Claude Code。面板读取 CLI 在 `~/.claude` 下写入的 transcript 和配置；它不会启动会话，也不会调用 API。部分功能还会读取 `~/.claude.json`。
 - 不需要账号、token 或凭证。扩展永远不会碰你的凭证。
 - 官方 `anthropic.claude-code` 扩展是**可选的**，仅在“跟随当前激活标签页”功能中需要（见兼容性）。
 
 transcript 必须已存在：至少要启动过一个 Claude Code 会话，才可能看到数据。如果面板看起来卡住了，请查看 视图 → 输出 → **Claude Cockpit**，然后依次执行 *Select Session Manually* → *Follow active tab again*。
+
+## 卸载
+
+直接卸载扩展即可：它不修补任何文件，也不运行辅助进程。会保留的内容：
+
+- `settings.json` 中的 `claudeContextPanel.*` 设置；VS Code 会保留已卸载扩展的设置。
+- 它自己的价格列表与 token 用量缓存，位于 VS Code 的全局存储
+  （Linux 为 `~/.config/Code/User/globalStorage/phoebechibi.claude-context-panel`，
+  macOS 为 `~/Library/Application Support/Code/User/globalStorage/…`）。想要清除就
+  删除该目录；下次安装时会重新生成。
+- 你通过其编辑器改过的任何文件（子代理、技能、MCP、Hooks、命令、插件）——那是你的
+  配置，不属于扩展。
+
+## 设置
+
+所有设置都位于 `claudeContextPanel` 下。完整表格（说明文字相同）见
+[docs/configuration.md](docs/configuration.md#settings)。
+
+| 设置 | 默认值 | 作用 |
+| --- | --- | --- |
+| `claudeContextPanel.refreshIntervalBusy` | `1` | 会话忙碌时的刷新间隔（秒）。 |
+| `claudeContextPanel.refreshIntervalIdle` | `5` | 空闲时的刷新间隔（秒）。 |
+| `claudeContextPanel.claudeHome` | `~/.claude` | 要读取的 Claude 配置目录。 |
+| `claudeContextPanel.showEstimates` | `true` | 在 Context 视图中显示估算的分类拆分。 |
+| `claudeContextPanel.pricingFile` | `~/.claude/context-panel-pricing.json` | 第三方价格（USD / MTok），按模型 id 索引。 |
+| `claudeContextPanel.pricingFetch` | `true` | 拉取公开的模型价格表并缓存到磁盘（每个刷新周期一次 HTTPS 请求）。 |
+| `claudeContextPanel.pricingUrl` | OpenRouter models API | `pricingFetch` 使用的接口地址。 |
+| `claudeContextPanel.pricingRefreshHours` | `24` | 拉取到的价格表保持有效的时长。 |
 
 ## 隐私
 
@@ -132,7 +171,7 @@ transcript 必须已存在：至少要启动过一个 Claude Code 会话，才�
 
 面板依赖于私有且未公开的磁盘格式，这些格式可能随 Claude Code 和 VS Code 版本变化：`~/.claude/projects` 下的 transcript JSONL schema、`sessions`、`tasks` 和 `plans` 的目录结构、上面提到的配置文件与插件注册表，以及 VS Code 的 `workspaceStorage` `state.vscdb` 和持久化的 webview 标签页状态（`state.sessionID`、官方扩展的 `panelTabSessions`，以及 `memento/webviewView.claudeVSCodeSidebarSecondary` 的选中项）。格式发生变化时，面板会报告解析错误或直接略去受影响的数字，而不是编造一个数值；无法识别的模型窗口会回退到 200K 并说明窗口是假设的，没有定价的模型会显示为 `?` 而不是估算。
 
-`node:sqlite` 仅用于标签页到会话的映射，并有文档化的回退方案，这也是 `engines.vscode` 仍为 `^1.94.0` 的原因。如果运行中的 VS Code 没有暴露它，标签页跟随功能不可用，但其他视图仍可正常工作。
+`node:sqlite` 仅用于标签页到会话的映射，并有文档化的回退方案。如果运行中的 VS Code 没有暴露它，标签页跟随功能不可用，但其他视图仍可正常工作。
 
 ## 开发
 

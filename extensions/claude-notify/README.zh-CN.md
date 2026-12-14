@@ -1,6 +1,6 @@
 # Claude Notify
 
-**English** | 简体中文
+**[English](README.md)** | 简体中文
 
 在 VS Code 中运行 Claude Code 会话时的 macOS 系统通知：任务完成、等待授权、
 Claude 主动提问。点击通知会把**已经打开该项目的窗口**带到前台，而不是为子目录
@@ -14,8 +14,8 @@ Claude 主动提问。点击通知会把**已经打开该项目的窗口**带到
   `LSMinimumSystemVersion 27`，且是 **arm64** 构建。更旧的 macOS 或 Intel Mac 请
   用自己的 [terminal-notifier](https://github.com/julienXX/terminal-notifier)
   构建替换 `Claude Notifier.app`；插件本身与架构无关。
-- VS Code 1.94 或更新版本；也适用于 VS Code Insiders、VSCodium、Cursor、
-  Windsurf、Trae 和 ZCode。
+- VS Code 1.140 或更新版本（`engines.vscode` 为 `^1.140.0`）；也适用于 VS Code
+  Insiders、VSCodium、Cursor、Windsurf、Trae 和 ZCode。
 - Claude Code 会话必须从该编辑器启动。纯终端会话保持静默，远程工作区
   （SSH、WSL、容器）不通知。
 
@@ -35,11 +35,11 @@ Claude 主动提问。点击通知会把**已经打开该项目的窗口**带到
 
 | 命令 | 作用 |
 | --- | --- |
-| `Claude Notify: Set Up macOS Notifications` | 重新发布并启用插件，安装或修复通知应用，并报告权限状态。 |
-| `Claude Notify: Test Notification` | 发送一条 Hero 提示音的测试通知。 |
-| `Claude Notify: Show Status` | 把插件路径、安装/启用状态、应用路径和通知权限写入 **Claude Notify** 输出面板。 |
-| `Claude Notify: Toggle Enabled` | 切换 `claudeNotify.enabled`，同时启用或停用 Claude 插件。 |
-| `Claude Notify: Uninstall Plugin and Notifier` | 移除插件产物，并把通知应用移入废纸篓。 |
+| **Claude Notify: Set Up macOS Notifications** (`claudeNotify.setup`) | 重新发布并启用插件，安装或修复通知应用，并报告权限状态。 |
+| **Claude Notify: Test Notification** (`claudeNotify.test`) | 发送一条 Hero 提示音的测试通知。 |
+| **Claude Notify: Show Status** (`claudeNotify.status`) | 把插件路径、安装/启用状态、应用路径和通知权限写入 **Claude Notify** 输出面板。 |
+| **Claude Notify: Toggle Enabled** (`claudeNotify.toggle`) | 切换 `claudeNotify.enabled`，同时启用或停用 Claude 插件。 |
+| **Claude Notify: Uninstall Plugin and Notifier** (`claudeNotify.uninstall`) | 移除插件产物，并把通知应用移入废纸篓。 |
 
 ## 设置
 

@@ -17,8 +17,8 @@ sponsored by Anthropic or Microsoft.
   Intel Mac, replace `Claude Notifier.app` with your own
   [terminal-notifier](https://github.com/julienXX/terminal-notifier) build. The
   plugin itself is architecture-neutral.
-- VS Code 1.94 or newer. It also runs in VS Code Insiders, VSCodium, Cursor,
-  Windsurf, Trae and ZCode.
+- VS Code 1.140 or newer (`engines.vscode` is `^1.140.0`). It also runs in VS
+  Code Insiders, VSCodium, Cursor, Windsurf, Trae and ZCode.
 - Claude Code sessions started from that editor. Terminal sessions stay silent,
   and remote workspaces (SSH, WSL, containers) do not notify.
 
@@ -40,11 +40,11 @@ Use **Claude Notify: Test Notification** to confirm the setup.
 
 | Command | What it does |
 | --- | --- |
-| `Claude Notify: Set Up macOS Notifications` | Re-publishes/enables the plugin, installs or repairs the notifier app, and reports the permission state. |
-| `Claude Notify: Test Notification` | Sends one notification with the Hero sound. |
-| `Claude Notify: Show Status` | Writes plugin paths, install/enable state, app path and notification permission to the **Claude Notify** output channel. |
-| `Claude Notify: Toggle Enabled` | Flips `claudeNotify.enabled`; the Claude plugin is enabled or disabled with it. |
-| `Claude Notify: Uninstall Plugin and Notifier` | Removes the plugin artifacts and moves the notifier app to the Trash. |
+| **Claude Notify: Set Up macOS Notifications** (`claudeNotify.setup`) | Re-publishes/enables the plugin, installs or repairs the notifier app, and reports the permission state. |
+| **Claude Notify: Test Notification** (`claudeNotify.test`) | Sends one notification with the Hero sound. |
+| **Claude Notify: Show Status** (`claudeNotify.status`) | Writes plugin paths, install/enable state, app path and notification permission to the **Claude Notify** output channel. |
+| **Claude Notify: Toggle Enabled** (`claudeNotify.toggle`) | Flips `claudeNotify.enabled`; the Claude plugin is enabled or disabled with it. |
+| **Claude Notify: Uninstall Plugin and Notifier** (`claudeNotify.uninstall`) | Removes the plugin artifacts and moves the notifier app to the Trash. |
 
 ## Setting
 

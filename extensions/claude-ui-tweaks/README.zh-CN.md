@@ -6,6 +6,8 @@
 
 这是一个非官方扩展。它与 Anthropic 或 Microsoft 没有隶属关系，也未获得其认可或赞助。
 
+![Claude Code 会话管理面板：Group/Timeline 切换设为 Timeline、会话按日期分组，底部固定 Account & usage 栏](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-manager-after.png)
+
 ## 功能
 
 这里的多数调整都作用于 VS Code 原生 UI 中的 Claude Code **会话管理面板**。每项调整都可以在设置中单独关闭（见[设置](#设置)）。唯一的例外是[打开的会话标签页上限](#打开的会话标签页上限)，它通过公开的标签页 API 直接作用于编辑器标签页，不做任何补丁；[New session 复用空白对话](#new-session-复用空白对话)则更深一层，写入官方宿主 bundle。
@@ -121,7 +123,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 
 可与任何配色主题搭配：它改的是边框和接缝，不是颜色。
 
-### 命令
+## 命令
 
 - **UI Tweaks: Open Session Tabs…**（`claudeUiTweaks.listSessionTabs`）——列出所有打开的会话标签页，并显示与上限相同的判定（使用中、运行中、无法识别、已固定、预览、未保存、分组内唯一、空闲），可勾选关闭。隐藏标签栏或使用模态编辑器时，这是唯一能看到"到底开了哪些会话"的方式——上限看起来随机关标签页，通常是因为它在统计你看不见但确实打开的会话。空闲标签页会预先勾选；运行中和无法识别的标签页上限永远不会关闭。
 - **UI Tweaks: Check and Repair Workbench Styles**（`claudeUiTweaks.repairWorkbench`）—— 重新应用工作台样式，或修正过期的校验和，并报告检查结果。
@@ -129,7 +131,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 - **UI Tweaks: Disable and Restore Everything**（`claudeUiTweaks.restore`）——关闭 `claudeUiTweaks.enabled`，并从已修补的 webview 中剪除本扩展的片段。
 - **UI Tweaks: Check Compatibility**（`claudeUiTweaks.checkCompatibility`）——报告已安装的官方扩展版本、其 `webview/index.js` 是否存在、补丁标记是否存在，以及渲染器所需的 DOM 锚点是否仍然存在。结果是一行结论（fully applied、not applied yet 或 incompatible with this Claude Code build），详细信息写入输出通道。
 
-### 设置
+## 设置
 
 所有设置都位于 `claudeUiTweaks` 下。更改任意设置都会重新应用或移除补丁，并在需要时提示重载窗口。
 
@@ -154,11 +156,26 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 
 要求：
 
-- VS Code `^1.94.0`（`engines.vscode` 的下限），或兼容的 Cursor 构建。扩展宿主必须是一个桌面应用：它需要访问扩展安装目录的文件系统，无法在 `vscode.dev` 中运行。
+- VS Code `^1.140.0`（`engines.vscode` 的下限），或兼容的 Cursor 构建。扩展宿主必须是一个桌面应用：它需要访问扩展安装目录的文件系统，无法在 `vscode.dev` 中运行。
 - Claude Code 原生 UI。终端 CLI、独立桌面应用和 JetBrains 插件不使用此 webview，因此不受影响。
 - 已在 VS Code 中安装并启用官方 Claude Code 扩展。其位置通过 Extension API 解析，因此 Remote-SSH、便携安装和自定义扩展目录同样可用。
 
 本扩展跟随面板，而不是工作区：它以全局方式安装，并作用于每个窗口。
+
+## 卸载
+
+先运行 **UI Tweaks: Disable and Restore Everything**，再卸载扩展并重载窗口。该命令
+会关闭 `claudeUiTweaks.enabled`，并把本扩展的片段从已修补的 webview 与宿主 bundle
+中剪除；若开启过 `workbenchLayout`，还会移除 workbench 样式表块并重算
+`product.json` 的校验和。
+
+- **若不还原直接卸载**，官方宿主中的守卫块会在下一个窗口启动时移除全部三段内容，
+  界面依然会恢复。
+- **侧边栏不会移回原位。** 关闭 `workbenchLayout` 从不移动侧边栏；请在它改过的设置里
+  自行放回。
+- `claudeUiTweaks.*` 设置会留在 `settings.json` 中，包括 `enabled: false`。
+- 诊断文件 `os.tmpdir()/claude-ui-tweaks-host.log` 会保留。
+- 不产生其他内容：没有 `.ccbak`、没有插件、没有缓存。
 
 ## 隐私
 
