@@ -1224,7 +1224,7 @@ and this project adheres to
   whatever the theme's font had for those code points and read as two marks
   stacked where one was meant. Each mark is now an inline SVG from Lucide,
   the same open icon set (ISC-licensed, credited in
-  `media/third-party-licenses.txt`) the reference implementation uses:
+  `media/third-party-licenses.txt`):
   SquareTerminal, FileText, FilePlus, FilePen, Search, Bot, Globe, ListTodo,
   Box, and Brain for thinking. Failure and running borrow the set too —
   CircleX in red, LoaderCircle in blue, spinning — replacing the character

@@ -244,11 +244,16 @@ are in [limitations.md](docs/limitations.md).
 
 ## Install and requirements
 
-From the Marketplace, search for **Claude Cockpit**, or:
+From a packaged VSIX: download it from
+[GitHub Releases](https://github.com/phoebechibi/claude-vscode-toolkit/releases)
+and use **Extensions: Install from VSIX…**, or:
 
 ```bash
-code --install-extension phoebechibi.claude-context-panel
+code --install-extension claude-context-panel-<version>.vsix
 ```
+
+Once the extension is listed in the Marketplace or Open VSX,
+`code --install-extension phoebechibi.claude-context-panel` does the same.
 
 From source:
 

@@ -118,17 +118,14 @@ Claude 标签页的右键 / `···` 菜单里有 **Chat Kit: Copy Session ID**�
 - 已安装并启用官方 **Claude Code** 扩展 `anthropic.claude-code`。它被声明为 `extensionDependency`：本扩展会修补该扩展的 Webview 与宿主 bundle，缺少它便无法工作。
 - 仅适用于 Claude Code 的 **VS Code 原生界面**。终端、桌面端和 SDK 会话不受影响。
 
-从 Marketplace 搜索 **Claude Chat Kit**，或：
-
-```sh
-code --install-extension phoebechibi.claude-chat-kit
-```
-
 从打包好的 VSIX 安装（扩展视图 → **... → 从 VSIX 安装...**），或：
 
 ```sh
 code --install-extension claude-chat-kit-<版本>.vsix
 ```
+
+各版本的 `.vsix` 见 [GitHub Releases](https://github.com/phoebechibi/claude-vscode-toolkit/releases)。
+在 Marketplace 或 Open VSX 上架后，`code --install-extension phoebechibi.claude-chat-kit` 效果相同。
 
 安装、启用或禁用扩展后需重载窗口（**Developer: Reload Window**）：Webview 补丁只在聊天 Webview 加载时读取。Hooks 在会话启动时加载，因此新卡片会出现在新会话中。安装、确认以及日后移除本扩展的顺序，见仓库中的[安装与卸载指南](https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/docs/install-and-uninstall.zh-CN.md)。
 

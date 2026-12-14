@@ -29,10 +29,12 @@
 - 已安装并登录 [Claude Code CLI](https://docs.claude.com/en/docs/claude-code)。扩展会依次在 `PATH`、常见的 Homebrew 与本地安装位置、以及你的登录 shell 中查找 `claude`。
 - VS Code 1.140 或更高版本（`engines.vscode` 为 `^1.140.0`）。
 
-从 Marketplace 安装，或：
+从 [GitHub Releases](https://github.com/phoebechibi/claude-vscode-toolkit/releases)
+安装 `.vsix`；在 Open VSX 上架后也可从那里安装。它无法上架 VS Code Marketplace：
+第三方扩展不允许使用 proposed API，而消息框内按钮需要 `scm/inputBox`。
 
 ```sh
-code --install-extension phoebechibi.claude-actions
+code --install-extension claude-actions-<版本>.vsix
 ```
 
 ## 卸载

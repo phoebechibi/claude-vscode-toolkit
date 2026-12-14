@@ -29,10 +29,14 @@ Terminal actions read the last command through **shell integration**, which VS C
 - The [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) installed and signed in. The extension looks for `claude` on `PATH`, then in the usual Homebrew and local-install locations, then through your login shell.
 - VS Code 1.140 or newer (`engines.vscode` is `^1.140.0`).
 
-Install from the Marketplace, or:
+Install the `.vsix` from
+[GitHub Releases](https://github.com/phoebechibi/claude-vscode-toolkit/releases),
+or from Open VSX once the extension is listed there. It cannot go on the VS
+Code Marketplace: third-party extensions may not use proposed APIs, and the
+in-box button needs `scm/inputBox`.
 
 ```sh
-code --install-extension phoebechibi.claude-actions
+code --install-extension claude-actions-<version>.vsix
 ```
 
 ## Uninstall

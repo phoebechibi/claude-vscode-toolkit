@@ -154,7 +154,7 @@ VS Code 用同一个浮岛边框变量同时绘制编辑区与侧边栏，所以
 ## 安装与要求
 
 1. 安装官方 **Claude Code** 扩展（`anthropic.claude-code`）。本扩展将其声明为扩展依赖，没有它就不会激活。
-2. 从 Marketplace 安装 **Claude UI Tweaks**，或者通过 **Extensions: Install from VSIX…** 从 `.vsix` 文件安装。
+2. 通过 **Extensions: Install from VSIX…** 从 `.vsix` 安装 **Claude UI Tweaks**（或 `code --install-extension claude-ui-tweaks-<版本>.vsix`）；在 Marketplace / Open VSX 上架后也可以从那里安装。
 3. 首次激活时会修补已安装的 Claude Code webview。如果改动了该 bundle，它会提示 **Reload Window**——接受该提示，以便打开的面板加载修补后的 bundle。
 4. 打开 Claude Code 会话管理面板（会话列表）即可看到这些调整。
 

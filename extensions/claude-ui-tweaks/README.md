@@ -330,7 +330,7 @@ removes the patch and prompts for a window reload where needed.
 ## Install and requirements
 
 1. Install the official **Claude Code** extension (`anthropic.claude-code`). This extension declares it as an extension dependency and will not activate without it.
-2. Install **Claude UI Tweaks** from the Marketplace, or from a `.vsix` via **Extensions: Install from VSIX…**.
+2. Install **Claude UI Tweaks** from a `.vsix` via **Extensions: Install from VSIX…** (or `code --install-extension claude-ui-tweaks-<version>.vsix`), or from the Marketplace / Open VSX once it is listed there.
 3. The first activation patches the installed Claude Code webview. If it changed the bundle it offers **Reload Window** — accept it so the open panel loads the patched bundle.
 4. Open the Claude Code session manager panel (the session list) to see the tweaks.
 

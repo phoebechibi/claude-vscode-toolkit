@@ -305,17 +305,16 @@ not record raw requests.
 - The Claude Code **VS Code native UI**. Terminal, desktop and SDK sessions are
   not affected.
 
-From the Marketplace, search for **Claude Chat Kit**, or:
-
-```sh
-code --install-extension phoebechibi.claude-chat-kit
-```
-
 From a packaged VSIX (Extensions view → **... → Install from VSIX...**), or:
 
 ```sh
 code --install-extension claude-chat-kit-<version>.vsix
 ```
+
+Each release's `.vsix` is on
+[GitHub Releases](https://github.com/phoebechibi/claude-vscode-toolkit/releases).
+Once the extension is listed in the Marketplace or Open VSX,
+`code --install-extension phoebechibi.claude-chat-kit` does the same.
 
 Reload the window after installing, enabling or disabling the extension
 (**Developer: Reload Window**): the webview patch is read when the chat webview

@@ -94,11 +94,15 @@ Subagents、skills、MCP 服务器、Hooks 和斜杠命令是**一个编辑器�
 
 ## 安装与要求
 
-在 Marketplace 中搜索 **Claude Cockpit**，或：
+从打包好的 VSIX 安装：从
+[GitHub Releases](https://github.com/phoebechibi/claude-vscode-toolkit/releases)
+下载后使用 **Extensions: Install from VSIX…**，或：
 
 ```bash
-code --install-extension phoebechibi.claude-context-panel
+code --install-extension claude-context-panel-<版本>.vsix
 ```
+
+在 Marketplace 或 Open VSX 上架后，`code --install-extension phoebechibi.claude-context-panel` 效果相同。
 
 从源码安装：
 
