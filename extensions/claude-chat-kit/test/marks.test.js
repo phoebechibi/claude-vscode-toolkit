@@ -67,6 +67,14 @@ check('the fold-row pad follows the host indent',
 check('the new look rail follows the glyph column',
   /body\[data-look="new"\] \[class\*="timelineMessage_"\]:after\{[^}]*left:calc\(6px \+ var\(--dot-shift,0px\)\)/
     .test(code));
+// A working group's fold row carries [role][data-words], and the host sizes
+// its svg with margin-inline-start -13px at specificity (0,4,1) — higher than
+// our (0,3,2) rule, so the glyph sat 7px right of the rail in the real view
+// (live probe: centre 13.5 vs line at 6) while the stub, which lacked the
+// attribute, measured clean. The booster repeats the host's condition.
+check('the data-words fold row keeps its gutter margin',
+  /body\[data-look="new"\] \[data-testid="focus-fold-row"\]\[role\]\[data-words\] > \.cc-mark,[^{]*\{\s*margin:0 7px 0 -20px/
+    .test(code));
 // The new-look fold row used to hide its glyph on hover so the host chevron
 // could take the slot, but that chevron never painted in this look: the
 // gutter went empty under the pointer. The new-look group keeps its mark.

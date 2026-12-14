@@ -1,3 +1,19 @@
+## [0.13.46] - 2026-12-14
+
+### Fixed
+
+- **New look: a working group's glyph sits on the rail again.** A fold row
+  that did work carries `[role][data-words]`, and the host sizes its svg
+  with `margin-inline-start: calc(-1px - var(--app-icon-small))` (-13px) at
+  specificity (0,4,1) — higher than our gutter rule, so the glyph landed at
+  centre 13.5px against a line at 6px. The live geometry probe measured
+  this in the real view after the stub page (which lacked `data-words`)
+  reported a clean alignment. A booster repeating the host's own condition
+  restores `margin: 0 7px 0 -20px`; verified against the real newLook.css:
+  both rows now centre at 6.5px on the 6px rail.
+
+Patch generation is `gen102`; host case `v14`.
+
 ## [0.13.45] - 2026-12-14
 
 ### Added

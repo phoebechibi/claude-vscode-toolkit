@@ -383,6 +383,18 @@ body[data-look="new"] [class*="collapsibleToolCallsHeader_"] > .cc-mark{
   width:13px;height:13px;
   margin:0 7px 0 -20px;
 }
+/* A group that did work carries [data-words] on its fold row, and the host
+   sizes the row's svg with
+   .focusFoldRow_x[role][data-words]>svg{margin-inline-start:calc(-1px - var(--app-icon-small))}
+   — -13px, at specificity (0,4,1), which outranks the rule above and pulled
+   every working group's glyph 7px right of the rail (live probe: mark centre
+   13.5 against the line at 6). The booster repeats the host's own condition
+   and wins on one more class. */
+body[data-look="new"] [data-testid="focus-fold-row"][role][data-words] > .cc-mark,
+body[data-look="new"] [class*="focusFoldRow_"][role][data-words] > .cc-mark,
+body[data-look="new"] [class*="collapsibleToolCallsHeader_"][role][data-words] > .cc-mark{
+  margin:0 7px 0 -20px;
+}
 [data-testid="focus-fold-row"] > svg:not(.cc-mark),
 [class*="collapsibleToolCallsHeader_"] > svg:not(.cc-mark){
   position:absolute;
@@ -1709,7 +1721,10 @@ let probeLeft = 3;
 // The stub probe above agreed with the design while the real view disagreed,
 // so this one reports what the live DOM computes — padding, --dot-shift, the
 // mark's own box and the ::after line — and the numbers settle the question.
+// Once per boot: one snapshot is enough to answer "is the glyph on the rail".
+let probeGeomDone = false;
 function probeGeomOnce(): void {
+  if (probeGeomDone) return;
   try {
     const rows = collect(document, '[class*="timelineMessage_"]');
     const out: string[] = [];
@@ -1739,6 +1754,7 @@ function probeGeomOnce(): void {
       );
     }
     if (!out.length) return;
+    probeGeomDone = true;
     const conn = (window as unknown as {
       __ccSession?: { connection?: { value?: { sendRequest?: (m: unknown) => unknown } } };
     }).__ccSession?.connection?.value;
