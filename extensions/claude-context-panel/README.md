@@ -72,6 +72,8 @@ project and adds the input/output/cache split, requests, sessions, models and
 cache hit rate. Clicking it — or running `Claude Cockpit: Open Token
 Usage` from the Command Palette — opens a machine-wide editor page:
 
+![The Token Usage page: all-time total, the Today card with its cost and cache split, and the daily chart](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/token-usage.png)
+
 | Block | What it shows |
 |---|---|
 | **Today** | Today's tokens split into input, output, cache writes and cache reads, with cost, requests, sessions, models, cache hit rate and tool calls |
@@ -276,6 +278,24 @@ Requirements:
 The transcript must exist: start at least one Claude Code session before
 expecting numbers. If the panel looks stuck, check View → Output → **Claude
 Cockpit**, then run *Select Session Manually* → *Follow active tab again*.
+
+## Features that are off or hidden until something else is true
+
+Nothing here needs enabling to see the core views, but these parts of the
+extension only appear or only work when their condition holds:
+
+| Feature | When it appears or works |
+| --- | --- |
+| **Token Usage page** | Always available, but it stays empty until one transcript exists. Open it from the status-bar item or `Claude Cockpit: Open Token Usage`. |
+| **Follow the active tab** | Needs the official `anthropic.claude-code` extension **and** a VS Code whose Node build exposes `node:sqlite`. Without either, the panel falls back to live sessions and manual session picking; nothing else changes. |
+| **Memory files row** | Hidden for a project with no memory. It is collapsed by default even when present. |
+| **Workflow and Background sections** | Hidden while empty. Background only lists processes launched with `run_in_background`; its **Stop** button is macOS/Linux only. |
+| **Estimated category split** | Shown by default; `claudeContextPanel.showEstimates: false` hides the six-way breakdown and leaves the measured total. |
+| **Model prices and cost figures** | Cost needs a price for the model. The built-in table covers common models; `pricingFile` adds your own, and `pricingFetch: false` turns the price-list download off entirely (cost then shows `—` for models it does not know). |
+| **Remote plugin marketplaces** | The Marketplace tab fetches catalogues only when you open or refresh it; browsing is offline until you do. |
+| **Computer Use / Browser Use pages** | Each reports the tool it manages (`agent-desktop`, `agent-browser`) and offers **Install** when the CLI is absent. Nothing is downloaded until you confirm. Their Skills entries appear read-only, without a switch. |
+| **Plugin count badge** | Appears only when an installed plugin has a newer version in a marketplace you have fetched. |
+| **Session trajectories / subagent transcripts** | Open in an editor tab from a row; they are not a sidebar view and nothing opens by itself. |
 
 ## Uninstall
 

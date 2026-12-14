@@ -45,6 +45,8 @@ so a row's subject stands out from its timestamp.
 
 ### Full-width Search button
 
+*Classic look only — the new look keeps its own search control (see above).*
+
 Replaces the panel's small search icon with a full-width **Search** button
 directly under **New session**. The button is a visual twin of the "New session"
 row (same height, padding, hover background and font), with a search icon and
@@ -96,8 +98,11 @@ so every session joins one global date order, and it gets its box back in Group.
 
 ### Pinned Account & usage bar
 
+*Classic look only — the new look already pins its own Account & usage footer
+at the bottom of the panel.*
+
 The panel's **Account & usage** section becomes a bar fixed to the bottom of the
-panel — it no longer sits above the list and scroll away with it. Clicking the
+panel instead of sitting above the list and scrolling away with it. Clicking the
 bar expands the usage details upward as a floating overlay above it, so opening
 usage never pushes the session list down; clicking again folds it back. **View
 details** still opens the full usage dialog.

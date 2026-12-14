@@ -49,6 +49,8 @@ Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即�
 
 状态栏会显示**当前工作区今日**的用量简讯：token 总量，以及有价格时的预估成本。悬停提示会显示项目名，并给出输入/输出/缓存拆分、请求数、会话数、模型数和缓存命中率。点击状态栏项（或在命令面板运行 `Claude Cockpit: Open Token Usage` (`claudeContextPanel.openTokenUsage`)）会打开一个覆盖整台机器的编辑器页面：
 
+![Token Usage 页面：历史总量、今日卡片（含成本与缓存拆分）与每日柱状图](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/token-usage.png)
+
 | 区块 | 显示内容 |
 |---|---|
 | **Today** | 今日 token 按输入、输出、缓存写入和缓存读取拆分，并显示成本、请求数、会话数、模型数、缓存命中率和工具调用次数 |
@@ -118,6 +120,23 @@ npm run package        # produces claude-context-panel-<version>.vsix
 - 官方 `anthropic.claude-code` 扩展是**可选的**，仅在“跟随当前激活标签页”功能中需要（见兼容性）。
 
 transcript 必须已存在：至少要启动过一个 Claude Code 会话，才可能看到数据。如果面板看起来卡住了，请查看 视图 → 输出 → **Claude Cockpit**，然后依次执行 *Select Session Manually* → *Follow active tab again*。
+
+## 默认关闭或需要条件才出现的功能
+
+核心视图无需任何开关即可使用，但下面这些功能只在条件满足时出现或生效：
+
+| 功能 | 出现或生效的条件 |
+| --- | --- |
+| **Token Usage 页面** | 始终可打开，但要有至少一份 transcript 才有数据。从状态栏项或 `Claude Cockpit: Open Token Usage` 打开。 |
+| **跟随当前激活标签页** | 需要官方 `anthropic.claude-code` 扩展，且运行中的 VS Code 暴露 `node:sqlite`。缺任意一个，面板回退到实时会话与手动选择，其他功能不受影响。 |
+| **Memory files 行** | 项目没有 memory 时不显示；即使存在，也默认收起。 |
+| **Workflow 与 Background 区块** | 为空时隐藏。Background 只列出用 `run_in_background` 启动的进程，其 **Stop** 按钮仅 macOS/Linux 可用。 |
+| **估算的分类拆分** | 默认显示；`claudeContextPanel.showEstimates: false` 会隐藏六路拆分，只保留实测总量。 |
+| **模型价格与成本** | 成本需要该模型有价格。内置表覆盖常见模型；`pricingFile` 可补充自定义价格，`pricingFetch: false` 会完全关闭价格表下载（此时未知模型显示 `—`）。 |
+| **远程插件市场** | Marketplace 标签页只在你打开或刷新时请求目录；在此之前浏览是离线的。 |
+| **Computer Use / Browser Use 页面** | 各自显示它所管理的工具（`agent-desktop`、`agent-browser`），CLI 不存在时提供 **Install**。未确认前不会下载任何内容。它们的 Skills 条目以只读方式出现，不带开关。 |
+| **插件更新徽标** | 仅当已安装插件在你已拉取的某个市场里有新版本时出现。 |
+| **会话轨迹 / 子代理 transcript** | 从某一行在编辑器标签页中打开；它们不是侧栏视图，也不会自动打开。 |
 
 ## 卸载
 

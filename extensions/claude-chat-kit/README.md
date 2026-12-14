@@ -52,15 +52,15 @@ and its line counts (`+12 −3`); deleted files keep a struck-through name.
 
 The card is delivered by the local hook, not by the model: the payload is
 written beside the session's edit state and the patched page fetches it, so no
-extra model turn is spent asking the model to echo a JSON block. The old fenced
-payload remains as a fallback for a page that cannot fetch. On a page that can,
-a stale fence the model writes from old context is folded away instead of
+extra model turn is spent asking the model to echo a JSON block. A fenced
+payload is kept only as a fallback for a page that cannot fetch. On a page that
+can, a stale fence the model writes from old context is folded away instead of
 becoming a second card.
 
 ### Restored history across compactions
 
-A long session used to reopen with only the turns after its last compaction.
-The webview patch reads the missing turns back from the session's transcript
+A long session can reopen with only the turns after its last compaction. The
+webview patch reads the missing turns back from the session's transcript
 whatever the transcript's size — Claude Code 2.1.332 ends its own backward walk
 at the compaction boundary, so a session under 5 MB loses its older half too —
 and splices them in front of the messages the host returned, so React paints them as
@@ -131,11 +131,11 @@ two arrows over one composer said the same thing twice.
 
 ### Prompt bubbles
 
-A sent prompt hugs its text and sits at the right edge of the transcript, the
-way a sent message reads in a chat, instead of spanning the full width (up to
-85% of the panel). The prompt row no longer sticks to the top with the
-official gradient cap, so the bubble stays in the flow of the conversation.
-Its action row sits underneath the bubble and fades in on
+In the classic look, a sent prompt hugs its text and sits at the right edge of
+the transcript, the way a sent message reads in a chat, instead of spanning the
+full width (up to 85% of the panel). The prompt row is taken out of the official
+sticky header and its gradient cap, so the bubble stays in the flow of the
+conversation. Its action row sits underneath the bubble and fades in on
 hover or keyboard focus: **Copy**, the official `↰` message actions, and
 **Expand** when the prompt scrolls inside its height cap. The space under the
 bubble is reserved for the row, so it never paints over the first line of the
@@ -146,11 +146,15 @@ of it — and confirms on the button itself. Expand lifts the cap so the whole
 prompt is readable; a prompt that already fits keeps the slot empty. The `↰`
 menu keeps its fork / rewind entries and opens below the footer.
 
-Those actions used to live in a 20px circle pinned to the bubble's top-right
-corner. The circle hung outside the bubble's box, and the rule that skips
-off-screen rows (`content-visibility:auto`) clipped it in half, leaving a
-visible half that no longer took clicks. Prompt rows are excluded from that
-rule now, so the circle — and the menu it opens — is whole again.
+The **new look** keeps the official prompt as shipped: its rounded full-width
+"document" with the stamp and sender line, and the official action row that
+comes with it. A right-hugging bubble was tried there and dropped — the
+document's text is a shrink-wrapped block span, so a fit-content hug collapses
+to one CJK character per line. Only two layout facts are applied there: the row
+leaves the official sticky header (so the prompt scrolls with the conversation
+instead of floating over the reply), and the sender line is not sticky inside
+the document. **Copy** and **Expand** are part of the classic-look bubble layer
+and do not appear in the new look.
 
 ### Edit & rewind this turn
 
