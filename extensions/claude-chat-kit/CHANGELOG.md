@@ -1,3 +1,16 @@
+## [0.13.44] - 2026-12-14
+
+### Fixed
+
+- **New look: the connector line runs through the gutter glyph.** Fold rows
+  kept the old look's solid line at 12px while the glyph sits in the step
+  module's 6px dot column, and a nested group's 16px `--dot-shift` moved the
+  glyph while the line stayed put (measured: glyph centre 6.5 and 22.5
+  against a line at 12). The new-look rail now follows
+  `6px + var(--dot-shift)`, the same column as the mark.
+
+Patch generation is `gen100`; host case `v14`.
+
 ## [0.13.43] - 2026-12-13
 
 ### Changed

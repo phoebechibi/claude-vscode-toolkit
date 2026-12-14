@@ -267,6 +267,18 @@ body[data-look="new"] [class*="timelineMessage_"] .cc-mark{
 /* The new look's connecting rail (:after gradient at left:6px) is kept: it is
    what makes a run of steps read as one group. It is drawn well left of the
    glyph column, behind the dots, so the two never collide. */
+/* Every new-look row draws its connector in the dot's own column. The step
+   module's gradient rail already sits at 6px, but fold rows (aL1B9w) keep the
+   old look's solid line at 12px — so their glyph, centred at 6.5px plus the
+   host's indent, sat beside the line instead of on it, and a nested group's
+   16px --dot-shift moved the glyph while the line stayed put. Measured with
+   the real newLook.css: top-level fold glyph centre 6.5 vs line 12, nested
+   22.5 vs 12. The rule follows the host's own indent, so the line runs
+   through the glyph in every row for both looks (the old look's 12px column
+   is its dot centre and is left untouched). */
+body[data-look="new"] [class*="timelineMessage_"]:after{
+  left:calc(6px + var(--dot-shift,0px));
+}
 .cc-mark-err{color:var(--app-error-foreground,var(--vscode-errorForeground,#c74e39))!important}
 .cc-mark-warn{color:var(--vscode-editorWarning-foreground,var(--vscode-charts-yellow,#e1c08d))!important}
 .cc-mark-run{color:var(--vscode-progressBar-background,var(--app-accent-color,#3b82f6))!important;animation:cc-mark-spin 1s linear infinite}

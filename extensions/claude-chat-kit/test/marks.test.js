@@ -59,6 +59,14 @@ check('the new look fold-row glyph is in flow',
 check('the fold-row pad follows the host indent',
   /body\[data-look="new"\] [^{]*focus-fold-row[^{]*\{[^}]*padding-left:calc\(20px \+ var\(--dot-shift,0px\)\)/
     .test(code));
+// The connector line must run through the glyph. The step module's rail sits
+// at 6px, but fold rows kept the old look's 12px line, and a nested group's
+// 16px --dot-shift moved the glyph while the line stayed — measured with the
+// real newLook.css, the glyph centre was 6.5 (top level) and 22.5 (nested)
+// against a line at 12. The rail now follows the host's own indent.
+check('the new look rail follows the glyph column',
+  /body\[data-look="new"\] \[class\*="timelineMessage_"\]:after\{[^}]*left:calc\(6px \+ var\(--dot-shift,0px\)\)/
+    .test(code));
 // The new-look fold row used to hide its glyph on hover so the host chevron
 // could take the slot, but that chevron never painted in this look: the
 // gutter went empty under the pointer. The new-look group keeps its mark.
