@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Claude where you already work: a commit message from the Source Control box, an explanation of the code you selected, a quick fix from a diagnostic, and a review of the change you are about to commit. Each action is one `claude -p` run; nothing stays resident.
+Claude where you already work: a commit message from the Source Control box, an explanation of the code you selected, a quick fix from a diagnostic, a review of the change you are about to commit, a resolved merge conflict, and an explanation or fix of the command you last ran in a terminal. Each action is one `claude -p` run; nothing stays resident.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
@@ -82,6 +82,28 @@ Proposed APIs are unstable by definition. If a future VS Code release changes th
 | `claudeActions.fixContextLines` | `30` | Lines above and below a diagnostic that a fix may rewrite. |
 | `claudeActions.timeoutSeconds` | `180` | How long the CLI may go without producing anything before the request is cancelled. An answer that keeps arriving is allowed to finish. |
 | `claudeActions.keepExisting` | `false` | Keep text already in the message box below the generated message instead of replacing it. |
+
+## Development
+
+This extension lives in the `claude-vscode-toolkit` monorepo. From this
+directory:
+
+```sh
+npm ci
+npm run compile    # production build -> dist/extension.js
+npm run watch      # rebuild on change
+npm run typecheck
+npm test           # node suites, no VS Code needed
+npm run package    # vsce package --no-dependencies
+node ../../scripts/verify-vsix.mjs   # every manifest-referenced file made it in
+```
+
+Install the packaged `.vsix` with
+`code --install-extension claude-actions-<version>.vsix --force` and reload the
+window. The install guide in the repository root —
+[install and uninstall](https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/docs/install-and-uninstall.md) —
+collects the full order, including the `argv.json` step this extension needs
+for its in-box button.
 
 ## Privacy
 

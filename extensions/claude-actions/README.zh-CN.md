@@ -2,7 +2,7 @@
 
 **[English](README.md)** | 简体中文
 
-在你已经在工作的地方使用 Claude：在 Source Control 消息框里生成提交信息、解释选中的代码、根据诊断给出快速修复、在提交前审阅改动。每个动作都是一次独立的 `claude -p` 调用，没有常驻进程。
+在你已经在工作的地方使用 Claude：在 Source Control 消息框里生成提交信息、解释选中的代码、根据诊断给出快速修复、在提交前审阅改动、解决合并冲突，以及解释或修复你在终端里刚运行过的命令。每个动作都是一次独立的 `claude -p` 调用，没有常驻进程。
 
 这是一个非官方扩展，与 Anthropic 或 Microsoft 无关联，亦未获得其认可或赞助。
 
@@ -77,6 +77,24 @@ code --install-extension claude-actions-<版本>.vsix
 | `claudeActions.fixContextLines` | `30` | 修复时允许重写的诊断上下行数。 |
 | `claudeActions.timeoutSeconds` | `180` | CLI 多久没有任何输出就取消请求；只要还在持续返回内容就会允许继续完成。 |
 | `claudeActions.keepExisting` | `false` | 消息框已有内容时保留在生成结果下方，而不是覆盖。 |
+
+## 开发
+
+本扩展位于 `claude-vscode-toolkit` monorepo 中。在此目录下执行：
+
+```sh
+npm ci
+npm run compile    # 生产构建 -> dist/extension.js
+npm run watch      # 改动后重建
+npm run typecheck
+npm test           # Node 测试套件，不需要 VS Code
+npm run package    # vsce package --no-dependencies
+node ../../scripts/verify-vsix.mjs   # 清单引用的文件都在包里
+```
+
+用 `code --install-extension claude-actions-<版本>.vsix --force` 安装打包好的
+`.vsix` 并重载窗口。完整的安装顺序——包括本扩展消息框内按钮所需的 `argv.json`
+步骤——见仓库中的[安装与卸载指南](https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/docs/install-and-uninstall.zh-CN.md)。
 
 ## 隐私
 
