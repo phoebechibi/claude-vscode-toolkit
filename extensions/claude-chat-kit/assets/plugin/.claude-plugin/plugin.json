@@ -1,10 +1,11 @@
 {
   "name": "claude-chat-kit",
-  "version": "1.1.3",
-  "description": "Records the files each turn changes and asks the model to echo them as a fenced block, which the Claude Chat Kit VS Code extension renders as a collapsible card. Silent in terminal and desktop sessions and when the extension is disabled.",
+  "version": "1.1.4",
+  "description": "Records the files each turn edits and hands them to the Claude Chat Kit VS Code extension, which draws the collapsible changed-files card under the reply. The payload is written beside the hook state for the page to fetch; only a page that cannot fetch falls back to a fenced echo. Silent in terminal and desktop sessions and when the extension is disabled.",
   "author": {
     "name": "Phoebe Chibi"
   },
+  "homepage": "https://github.com/phoebechibi/claude-vscode-toolkit/tree/main/extensions/claude-chat-kit",
   "keywords": [
     "vscode",
     "ui",

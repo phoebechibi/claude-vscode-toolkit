@@ -1,3 +1,26 @@
+# Changelog
+
+All notable changes to the Claude Chat Kit extension are documented in this
+file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.13.48] - 2026-12-15
+
+### Changed
+
+- **The plugin manifest describes how the card is actually delivered.** Its
+  `description` — the line `/plugin` shows — still said the model was asked to
+  echo a fenced block, which stopped being the main path when the hook began
+  writing the payload beside its state for the page to fetch; the fence is now
+  only the fallback for a page that cannot fetch. It also gains the `homepage`
+  the manifest reference asks for. Plugin 1.1.4.
+- The Development section lists every bundle `npm run compile` writes —
+  `media/ledger-panel.js` was missing — and the trajectory docs name the tool
+  chip that jumps from a reply's Preview tab to the call.
+
 ## [0.13.47] - 2026-12-15
 
 ### Changed
@@ -1071,14 +1094,6 @@ Patch generation is `gen82`.
 - **Toolbar buttons carry text and tooltips.** Reload, Duration and Fold all
   now read as words with glyphs, the Tools toggle has a hover background, and
   every control states what it does on hover.
-# Changelog
-
-All notable changes to the Claude Chat Kit extension are documented in this
-file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.11.81] - 2026-11-01
 

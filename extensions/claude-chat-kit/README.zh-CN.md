@@ -6,7 +6,7 @@
 
 本扩展为非官方扩展，与 Anthropic 或 Microsoft 无隶属、背书或赞助关系。
 
-![Claude Chat Kit 在 VS Code 原生聊天窗中的效果：轮次时间轴、单行工具调用，以及回复下方展开的变更文件卡片](docs/images/chat-overview.png)
+![Claude Chat Kit 在 VS Code 原生聊天窗中的效果：一轮对话的回复、收起的单行工具调用，以及展开的 math.js（+11）变更文件卡片](docs/images/chat-overview.png)
 
 ## 功能说明
 
@@ -307,7 +307,7 @@ node ~/.claude/hooks/chat-kit-cleanup.cjs
 
 ```sh
 npm ci
-npm run compile    # 打包 dist/extension.js 与 media/chat-polish.js
+npm run compile    # 打包 dist/extension.js、media/chat-polish.js 与 media/ledger-panel.js
 npm run watch      # 改动后重建
 npm run typecheck
 npm test           # Node 测试套件，不需要 VS Code
@@ -315,8 +315,8 @@ npm run package    # vsce package --no-dependencies
 ```
 
 `vscode:prepublish` 会在打包前自动运行生产构建。打包必须在编译之后执行，以保证
-`media/chat-polish.js` 和 `dist/extension.js` 是最新的。请一次只构建一个扩展；仓库没有
-workspace 工具。
+`media/chat-polish.js`、`media/ledger-panel.js` 和 `dist/extension.js` 是最新的。请
+一次只构建一个扩展；仓库没有 workspace 工具。
 
 ## 许可证
 

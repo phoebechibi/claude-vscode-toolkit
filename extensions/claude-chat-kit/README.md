@@ -10,7 +10,7 @@ highlighting and panel-tuned typography.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
-![Claude Chat Kit in the VS Code native chat: the turn rail, one-line tool rows and an expanded Changed files card under the reply](docs/images/chat-overview.png)
+![Claude Chat Kit in the VS Code native chat: one turn of a conversation, its collapsed one-line tool row, and an expanded Changed files card for math.js (+11)](docs/images/chat-overview.png)
 
 ## What it does
 
@@ -270,9 +270,10 @@ out. A stats line totals the responses and tokens, the filter box shows
 Enter, and a toggle folds the tool rows away. Click a row for the full record
 in the pane on the right: **Overview** (a meta table plus a body preview),
 **Input** and **Result** for tool calls, **Preview** for response text with
-the thinking folded above it, and **Raw** — the JSONL record exactly as
-stored. The tab set follows the row kind, Esc closes the pane, and the
-minimap names the row under the cursor as you hover it. A dropdown at the top picks
+the thinking folded above it — a tool chip there jumps to the call — and
+**Raw**, the JSONL record exactly as stored. The tab set follows the row
+kind, Esc closes the pane, and the minimap names the row under the cursor as
+you hover it. A dropdown at the top picks
 between the workspace's recent sessions — newest conversation first, by the
 time the conversation itself last moved rather than by the file's timestamp —
 and the panel opens on the session whose Claude tab is in front; when no Claude
@@ -567,7 +568,7 @@ directory:
 
 ```sh
 npm ci
-npm run compile    # bundles dist/extension.js and media/chat-polish.js
+npm run compile    # bundles dist/extension.js, media/chat-polish.js and media/ledger-panel.js
 npm run watch      # rebuild on change
 npm run typecheck
 npm test           # node suites, no VS Code needed
@@ -575,9 +576,9 @@ npm run package    # vsce package --no-dependencies
 ```
 
 `vscode:prepublish` runs the production build automatically before packaging.
-Packaging must follow a compile so `media/chat-polish.js` and
-`dist/extension.js` are current. Build one extension at a time; there is no
-workspace tooling.
+Packaging must follow a compile so `media/chat-polish.js`,
+`media/ledger-panel.js` and `dist/extension.js` are current. Build one
+extension at a time; there is no workspace tooling.
 
 ## License
 
