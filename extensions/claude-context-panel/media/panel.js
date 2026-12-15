@@ -1207,11 +1207,13 @@
           }),
         );
         body.appendChild(
-          row("Whole turn", fmtRate(tim.turnTokensPerSec), {
+          row("Whole turn", fmtRate(tim.speedSamples >= 20 ? tim.turnTokensPerSec : 0), {
             title:
               "Same tokens over generation plus tool execution — what you " +
               "actually waited for per turn. Main conversation only; a Task " +
-              "call's tool time already includes the subagent's runtime.",
+              "call's tool time already includes the subagent's runtime. Shown " +
+              "once there are 20 measurable requests: fewer, and the number says " +
+              "more about one slow prompt than about the session.",
           }),
         );
         body.appendChild(
@@ -1223,18 +1225,22 @@
           }),
         );
 
-        // Model time comes from record timestamps and covers every request,
-        // unlike the old thinkingDurationMs sum which covered 22% of them.
+        // Model time comes from record timestamps and covers every request;
+        // thinkingDurationMs is sparse, and now feeds the Response estimate
+        // rather than being reported as a duration.
         body.appendChild(
           row("Model time", fmtSecs(tim.modelTimeSec), {
             title:
               "API request time — from the request record to the message's " +
               "final record — for all " +
               (tim.speedSamples || 0) +
-              " measurable requests. Includes prompt processing. (" +
+              " measurable requests. Includes prompt processing, which is why " +
+              "Response is fitted from the same requests rather than divided " +
+              "out of this figure. (" +
               (t.modelTimeSamples || 0) +
-              " requests also reported thinkingDurationMs; it is diagnostic " +
-              "only.) Main conversation only.",
+              " requests also reported their thinking time; it feeds the " +
+              "Response estimate where it covers enough of the output.) Main " +
+              "conversation only.",
           }),
         );
         body.appendChild(

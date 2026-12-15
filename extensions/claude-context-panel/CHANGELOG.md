@@ -4,6 +4,16 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.1] - 2026-12-15
+
+### Fixed
+
+- **Whole turn shows an em dash below 20 measurable requests.** It divided by
+  one request's time on a new conversation and printed `~0 tok/s`, asserting the
+  same non-measurement the Response row had already stopped claiming.
+- **The Model time tooltip no longer calls thinking time diagnostic.** It feeds
+  the Response estimate where it covers enough of the output.
+
 ## [0.40.0] - 2026-12-15
 
 ### Changed
@@ -21,7 +31,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   figure moves into the tooltip.
 - **A session with too few requests shows an em dash.** One request and two
   output tokens used to render as `~0 tok/s`, which asserted a measurement that
-  was never taken; below 20 requests nothing is claimed.
+  was never taken; below 20 requests neither rate row claims one.
 - **The Turn stats section badge carries the same figure as the Response row**
   instead of the whole-turn rate, which additionally divides by tool time and is
   not a model speed at all.
