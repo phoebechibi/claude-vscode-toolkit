@@ -1,3 +1,36 @@
+# Changelog
+
+All notable changes to this extension are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.9.5] - 2026-12-15
+
+### Changed
+
+- The README's Commands, Settings, Privacy and Development sections agree
+  across English and Chinese: `Commands` is a top-level section in both, the
+  `workbenchLayout` row sits in the same place in both Settings tables, and
+  the Development section lists `npm run typecheck`, `npm test`, the package
+  step with `verify-vsix`, the `--force` install and reload, and the install
+  guide.
+
+### Fixed
+
+- **The Privacy section now states every file the extension writes.** It said
+  the extension never creates a `.ccbak` and that diagnostics never reach
+  disk, but `claudeUiTweaks.workbenchLayout` keeps
+  `workbench.desktop.main.css.ccbak` and `product.json.ccbak` beside the two
+  files it edits (written only when the live file changed since the last
+  copy, never read back), and the guard snippet logs its one window-start
+  restore to `os.tmpdir()/claude-ui-tweaks-selfheal.log`. The `.ccbak`
+  sentence now says the Claude Code bundle's backup — the other patching
+  extension's file — is the one never touched.
+- **The restore command's description matches what it restores**: the patched
+  webview, the official host's `extension.js`, and the workbench stylesheet
+  with its checksum, not the webview alone.
+
 ## [0.9.4] - 2026-12-15
 
 ### Changed
@@ -7,13 +40,6 @@
   to anyone without a session while the repository stayed private. `vsce`'s
   `--baseImagesUrl` rewrites the relative path back to a raw URL inside the
   packaged README.
-
-# Changelog
-
-All notable changes to this extension are documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.9.3] - 2026-12-13
 

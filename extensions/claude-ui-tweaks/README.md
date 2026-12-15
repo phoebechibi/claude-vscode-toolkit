@@ -283,7 +283,7 @@ It is the only part of this extension that writes outside Claude Code:
 
 Works with any colour theme: it changes borders and seams, not colours.
 
-### Commands
+## Commands
 
 - **UI Tweaks: Open Session Tabs…** (`claudeUiTweaks.listSessionTabs`) — lists
   every open session tab with the same verdict the cap uses (in use, running,
@@ -301,8 +301,10 @@ Works with any colour theme: it changes borders and seams, not colours.
   tweaks forced on for this pass, and reports what was patched in the output
   channel.
 - **UI Tweaks: Disable and Restore Everything** (`claudeUiTweaks.restore`) —
-  turns `claudeUiTweaks.enabled` off and splices this extension's segment out of
-  the patched webview.
+  turns `claudeUiTweaks.enabled` off, then splices this extension's segments
+  out of all three places it writes: the patched webview, the official host's
+  `extension.js`, and — if it was on — the workbench stylesheet, whose
+  `product.json` checksum is recomputed so the install stays valid.
 - **UI Tweaks: Check Compatibility** (`claudeUiTweaks.checkCompatibility`) —
   reports the installed official extension's version, whether its
   `webview/index.js` exists, whether the patch marker is present, and whether the
@@ -379,12 +381,10 @@ Files written:
 - The same `webview/index.js` file. The extension appends `window.__ccStweaksOpts={…};` plus one IIFE delimited by `/*cc-session-tweaks-start*/` and `/*cc-session-tweaks-end*/` at the very end of the file. When the feature is disabled or a setting changes, it removes only that trailing segment.
 - The official extension's `extension.js`, for New session reuse only: one statement list delimited by `/*cc-stw-host-start*/` and `/*cc-stw-host-end*/`, inserted at the top of the host's panel factory. Removal cuts exactly that block; every other patcher's text in the file is neither read nor rewritten beyond the insertion point. A second block, `/*cc-stw-guard*/` … `/*cc-stw-guard-end*/`, is appended after it as a separate top-level statement: it checks once per window start whether this extension is still enabled, and if it is not (VS Code's Disable never runs an extension's `deactivate()`), it removes all three segments — webview, host and workbench stylesheet — and recomputes the stylesheet checksum. That is what makes Disabling the extension actually restore the original interface on the next window.
 - Your user (`global`) settings: `workbench.sideBar.location` and the build's secondary-side-bar position key when `claudeUiTweaks.workbenchLayout` is on, and `claudeUiTweaks.enabled: false` when you run **UI Tweaks: Disable and Restore Everything**.
-- A diagnostics temp file: the New session snippet appends one line per New-session-shaped open to `os.tmpdir()/claude-ui-tweaks-host.log` — the argument shape and the panel titles it saw — so a silent miss names itself. Nothing else is written outside the paths above.
+- With `claudeUiTweaks.workbenchLayout`, the VS Code installation itself: VS Code's workbench stylesheet gains one block delimited by `/*cc-flat-secondary-border-start*/` and `/*cc-flat-secondary-border-end*/`, and `product.json`'s checksum for that stylesheet is rewritten to match. Before either file is first changed, a copy is kept beside it as `workbench.desktop.main.css.ccbak` and `product.json.ccbak`; that backup is written only when the live file changed since the last one, and is never read back — removal splices the block out and recomputes the checksum from the live file.
+- Two diagnostics files in `os.tmpdir()`: the New session snippet appends one line per New-session-shaped open to `claude-ui-tweaks-host.log` — the argument shape and the panel titles it saw — so a silent miss names itself, and the guard snippet appends one line per window start to `claude-ui-tweaks-selfheal.log` while the extension is disabled or uninstalled — what it restored, or that it found nothing. Nothing else is written outside the paths above.
 
-It never creates or reads a `.ccbak` backup file, and never writes to your
-workspace, your Claude Code transcripts, or any other location. Diagnostics go
-to the **Claude UI Tweaks** output channel in VS Code, not to a log file on
-disk.
+It never creates or reads the Claude Code bundle's `.ccbak` backup — that name belongs to the other patching extension — and never writes to your workspace or your Claude Code transcripts. Everywhere else, diagnostics go to the **Claude UI Tweaks** output channel in VS Code.
 
 ## Compatibility
 
@@ -425,19 +425,27 @@ marker comments added as an esbuild banner/footer.
 
 ```sh
 npm ci
-npm run compile   # production build of both bundles
-npm run watch     # rebuild on change
-npm run package   # vsce package --no-dependencies
+npm run compile    # production build of both bundles
+npm run watch      # rebuild on change
+npm run typecheck
+npm test           # node suites, no VS Code needed
+npm run package    # vsce package --no-dependencies
+node ../../scripts/verify-vsix.mjs   # every manifest-referenced file made it in
 ```
 
-Run it in an Extension Development Host (for example `code
+Install the packaged `.vsix` with
+`code --install-extension claude-ui-tweaks-<version>.vsix --force` and reload
+the window, or run it in an Extension Development Host (`code
 --extensionDevelopmentPath=extensions/claude-ui-tweaks` from the repo root, or
-an F5 launch configuration) and open the session manager panel. Note that
-development builds rewrite the real webview bundles of your installed Claude
-Code extension — use **UI Tweaks: Disable and Restore Everything** when you are
+an F5 launch configuration), then open the session manager panel. Either way
+the extension rewrites the real webview bundles of your installed Claude Code
+extension — use **UI Tweaks: Disable and Restore Everything** when you are
 done.
 
-The monorepo root has its own README and build notes.
+To install, confirm, or later remove the extension, the repository's
+[install and uninstall guide](https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/docs/install-and-uninstall.md)
+collects the order to do it in. The monorepo root has its own README and build
+notes.
 
 ## License
 

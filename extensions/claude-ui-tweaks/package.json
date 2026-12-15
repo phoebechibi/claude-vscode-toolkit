@@ -2,7 +2,7 @@
   "name": "claude-ui-tweaks",
   "displayName": "Claude UI Tweaks",
   "description": "Claude Code UI tweaks: a full-width Search button, a Group/Timeline session switch, aligned session rows, a cap on open session tabs, reuse of an open empty session tab, and optional flat workbench borders (VS Code native UI only).",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
