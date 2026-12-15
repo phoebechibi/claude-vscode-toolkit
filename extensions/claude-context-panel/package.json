@@ -215,5 +215,8 @@
 	},
 	"dependencies": {
 		"https-proxy-agent": "^9.1.0"
+	},
+	"overrides": {
+		"minimatch": "^11.0.13"
 	}
 }
