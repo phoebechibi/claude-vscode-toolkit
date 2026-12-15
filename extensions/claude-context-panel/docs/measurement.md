@@ -107,10 +107,12 @@ to matter.
 
 Both come from requests that timed their own thinking — the same measurement
 Response prefers. Latest Rate is the newest such request; the window pools
-thinking tokens over thinking time across the last ten requests. When the
-newest request did not time its thinking, Latest Rate falls back to that
-request's end-to-end rate and the tooltip says so, because the figure then
-includes prompt processing.
+thinking tokens over thinking time across the last ten requests. A session that
+has not made that measurement yet — a new conversation, or a model that reports
+no thinking tokens — is not left blank: the newest request's end-to-end rate,
+the window's end-to-end rate and the session's output-over-request-time are
+shown instead, each labelled in its tooltip as including prompt processing. A
+rate under one token per second renders as an em dash rather than a figure.
 
 No per-request correction is applied to requests that did not time their
 thinking. Subtracting an estimated prefill from a request's total time was
