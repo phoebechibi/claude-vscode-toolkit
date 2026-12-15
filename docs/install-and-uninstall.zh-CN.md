@@ -80,7 +80,7 @@ code --install-extension ./*.vsix --force
 | Claude Chat Kit | **Chat Kit: Disable and Restore Everything** | `code --uninstall-extension phoebechibi.claude-chat-kit` | 它安装的内容都会清除。若不还原直接卸载，被修补的官方宿主中的守卫会在下一个窗口还原聊天界面；之后可用 `node ~/.claude/hooks/chat-kit-cleanup.cjs` 移除休眠的插件文件。 |
 | Claude UI Tweaks | **UI Tweaks: Disable and Restore Everything** | `code --uninstall-extension phoebechibi.claude-ui-tweaks` | 全局设置中会留下 `claudeUiTweaks.enabled: false`；侧边栏仍停在 `workbenchLayout` 放置的位置——关闭它不会把侧边栏移回去。若不还原直接卸载，同一守卫会在下一个窗口还原 webview、宿主片段与样式表。 |
 | Claude Actions | — | `code --uninstall-extension phoebechibi.claude-actions` | `~/.vscode/argv.json` 中的 `"enable-proposed-api": ["phoebechibi.claude-actions"]` 会保留，需要的话手动删除。除此之外不保存任何状态。 |
-| Claude Notify | **Claude Notify: Uninstall Plugin and Notifier** | `code --uninstall-extension phoebechibi.claude-notify` | 该命令会移除 Claude 插件记录并把 `Claude Notifier.app` 移入废纸篓。`claudeNotify.enabled` 设置会保留，与下面提到的其他设置一样。 |
+| Claude Notify | **Claude Notify: Uninstall Plugin and Notifier** | `code --uninstall-extension phoebechibi.claude-notify` | 该命令会移除 Claude 插件记录并把 `Claude Notifier for VS Code.app` 移入废纸篓。`claudeNotify.enabled` 设置会保留，与下面提到的其他设置一样。 |
 
 设置项就是普通的 VS Code 配置：卸载扩展不会把它自己的 `claude*.*` 键从
 `settings.json` 中删掉。想要干净的文件就手动删除。
