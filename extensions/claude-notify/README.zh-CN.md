@@ -13,7 +13,7 @@ Claude 主动提问。点击通知会把**已经打开该项目的窗口**带到
 - 自带的通知辅助应用要求 Apple Silicon + macOS 27 或更新版本：它声明了
   `LSMinimumSystemVersion 27`，且是 **arm64** 构建。更旧的 macOS 或 Intel Mac 请
   用自己的 [terminal-notifier](https://github.com/julienXX/terminal-notifier)
-  构建替换 `Claude Notifier.app`；插件本身与架构无关。
+  构建替换 `Claude Notifier for VS Code.app`；插件本身与架构无关。
 - VS Code 1.140 或更新版本（`engines.vscode` 为 `^1.140.0`）；也适用于 VS Code
   Insiders、VSCodium、Cursor、Windsurf、Trae 和 ZCode。
 - Claude Code 会话必须从该编辑器启动。纯终端会话保持静默，远程工作区
@@ -37,9 +37,9 @@ code --install-extension claude-notify-<版本>.vsix
 1. 首次激活时，扩展会把 `claude-notify@personal` Claude Code 插件发布到本地
    marketplace 并启用，不需要另外安装插件。
 2. 运行一次 **Claude Notify: Set Up macOS Notifications**。它会把
-   `Claude Notifier.app` 复制到 `/Applications`、注册 LaunchServices，并在
+   `Claude Notifier for VS Code.app` 复制到 `/Applications`、注册 LaunchServices，并在
    通知权限未开启时打开系统设置。
-3. 在系统设置 → 通知 → Claude Notifier 中允许通知。
+3. 在系统设置 → 通知 → Claude Notifier for VS Code 中允许通知。
 
 用 **Claude Notify: Test Notification** 验证。
 
@@ -107,7 +107,7 @@ marketplace、维护一条安装记录和启用标记，并在发布内容变化
 - `~/.claude/plugins/installed_plugins.json`（`claude-notify@personal` 条目）
 - `~/.claude/plugins/cache/personal/claude-notify/<version>/**`
 - `~/.claude/settings.json`（`enabledPlugins` 与 `extraKnownMarketplaces`）
-- 运行 setup 命令时的 `/Applications/Claude Notifier.app`
+- 运行 setup 命令时的 `/Applications/Claude Notifier for VS Code.app`
 
 已存在的共享 JSON 文件如果无法解析，会保持原样而不是被默认对象覆盖；所有写入均为
 原子写。
@@ -137,18 +137,18 @@ node ../../scripts/verify-vsix.mjs   # 清单引用的文件都在包里
 
 ### 内置通知应用的来源
 
-`assets/plugin/assets/Claude Notifier.app` 不由本仓库构建，而是从公开来源一次性
+`assets/plugin/assets/Claude Notifier for VS Code.app` 不由本仓库构建，而是从公开来源一次性
 制作后作为二进制提交：
 
 1. 下载 terminal-notifier 3.1.0 发行版
    （[github.com/julienXX/terminal-notifier](https://github.com/julienXX/terminal-notifier)），
    取出其中的 `terminal-notifier.app`。
-2. 改名为 `Claude Notifier.app`，在 `Contents/Info.plist` 中修改
+2. 改名为 `Claude Notifier for VS Code.app`，在 `Contents/Info.plist` 中修改
    `CFBundleName`、`CFBundleDisplayName` 与 `CFBundleIdentifier`
    （`fr.julienxx.oss.terminal-notifier.claude`），并用 `assets/icon.svg` 渲染的
    `icon.icns` 替换 `Contents/Resources/icon.icns`（各 iconset 尺寸用
    `rsvg-convert` 渲染，再用 `iconutil -c icns` 合成）。
-3. ad-hoc 重签：`codesign --force --deep --sign - "Claude Notifier.app"`。
+3. ad-hoc 重签：`codesign --force --deep --sign - "Claude Notifier for VS Code.app"`。
    ad-hoc 签名无法弹出系统授权框，所以 setup 命令会打开系统设置让你手动开启。
 
 换成你自己的 terminal-notifier 构建也是同样的做法；插件与扩展只认 bundle
@@ -157,7 +157,7 @@ identifier 和可执行文件名。
 ## 故障排查
 
 - **没有通知。** 运行 **Test Notification**。如果测试也没有反应，检查系统设置 →
-  通知 → Claude Notifier，然后运行 **Show Status**。
+  通知 → Claude Notifier for VS Code，然后运行 **Show Status**。
 - **只有部分项目通知。** 宿主编辑器在前台时会静音，通知是为后台场景准备的。
 - **远程会话。** SSH、WSL 和容器会话运行在另一台机器上，按设计保持静默。
 - **调试日志。** 在扩展宿主环境中设置 `NOTIFY_DEBUG=1` 启动 Claude 会话，静音
@@ -166,7 +166,7 @@ identifier 和可执行文件名。
 ## 卸载
 
 先运行 **Claude Notify: Uninstall Plugin and Notifier**，再卸载扩展。该命令会
-从 Claude 配置中移除插件，并把 `Claude Notifier.app` 移入废纸篓。如果只想停止
+从 Claude 配置中移除插件，并把 `Claude Notifier for VS Code.app` 移入废纸篓。如果只想停止
 通知而保留文件，把 `claudeNotify.enabled` 设为 `false`。
 
 ## 许可证

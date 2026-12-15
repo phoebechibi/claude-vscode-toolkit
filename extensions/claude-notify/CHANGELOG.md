@@ -5,6 +5,21 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.7] - 2026-12-15
+
+### Changed
+
+- **The notifier is called "Claude Notifier for VS Code".** "Claude Notifier"
+  named a general-purpose tool; the app exists to notify for one editor. The
+  bundle directory, `CFBundleName`, `CFBundleDisplayName`, every path in the
+  extension and the plugin scripts, and the name shown in
+  System Settings → Notifications all use the new name. The bundle identifier
+  stays `fr.julienxx.oss.terminal-notifier.claude` so an existing notification
+  permission survives the rename; the app is re-signed ad-hoc after the plist
+  edit. Setup moves a leftover `/Applications/Claude Notifier.app` to the
+  Trash before installing the new one — two copies sharing a bundle id can
+  reopen the old app — and uninstall removes either name.
+
 ## [0.1.6] - 2026-12-15
 
 ### Fixed

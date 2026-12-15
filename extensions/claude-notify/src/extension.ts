@@ -12,7 +12,7 @@ import {
   uninstallPluginArtifacts,
 } from "./plugin-sync";
 
-const APP = "/Applications/Claude Notifier.app";
+const APP = "/Applications/Claude Notifier for VS Code.app";
 const TN = path.join(APP, "Contents", "MacOS", "terminal-notifier");
 const OUTPUT = "Claude Notify";
 const SETUP_PROMPTED = "setupPrompted";
@@ -101,7 +101,7 @@ async function setup(
   const incompatible = helperIncompatibility();
   if (incompatible) {
     const pick = await vscode.window.showWarningMessage(
-      `The bundled Claude Notifier helper was built for arm64 and macOS 27 (this Mac: ${incompatible}). Install it anyway only if you plan to replace the app with your own terminal-notifier build.`,
+      `The bundled Claude Notifier for VS Code helper was built for arm64 and macOS 27 (this Mac: ${incompatible}). Install it anyway only if you plan to replace the app with your own terminal-notifier build.`,
       { modal: true },
       "Install Anyway",
     );
@@ -147,7 +147,7 @@ async function setup(
   }
   void vscode.window
     .showWarningMessage(
-      `Claude Notify: the notifier app is installed, but macOS notification permission is "${auth}". Allow it in System Settings → Notifications → Claude Notifier.`,
+      `Claude Notify: the notifier app is installed, but macOS notification permission is "${auth}". Allow it in System Settings → Notifications → Claude Notifier for VS Code.`,
       "Open Settings",
     )
     .then((pick) => {
@@ -239,7 +239,7 @@ async function uninstall(
   log: (m: string) => void,
 ): Promise<void> {
   const pick = await vscode.window.showWarningMessage(
-    "Remove the claude-notify Claude Code plugin and move Claude Notifier.app to the Trash? Notifications stop immediately.",
+    "Remove the claude-notify Claude Code plugin and move Claude Notifier for VS Code.app to the Trash? Notifications stop immediately.",
     { modal: true },
     "Uninstall",
   );

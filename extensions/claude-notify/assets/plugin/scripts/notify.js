@@ -20,7 +20,7 @@
 // （单文件夹或 .code-workspace 里的某个 folder），worktree 再先归并回它所属的
 // 仓库根，最后打开那个根，已存在的窗口就被聚焦。一个窗口都对不上时只激活编辑器。
 //
-// 依赖：/Applications/Claude Notifier.app（首次安装跑 scripts/setup-macos.sh）。
+// 依赖：/Applications/Claude Notifier for VS Code.app（首次安装跑 scripts/setup-macos.sh）。
 // 调试：NOTIFY_FORCE=1 绕过前台/宿主门控强制弹；NOTIFY_DEBUG=1 写 /tmp 调试日志。
 // 安全：纯副作用，任何情况 exit 0、不向 stdout 写 JSON，不阻断 PreToolUse/授权流。
 "use strict";
@@ -34,7 +34,7 @@ const path = require("path");
 // 必须在 /Applications：点击回调靠 LaunchServices 唤起所属 .app。
 const TN =
   process.env.NOTIFY_TN_BIN ||
-  "/Applications/Claude Notifier.app/Contents/MacOS/terminal-notifier";
+  "/Applications/Claude Notifier for VS Code.app/Contents/MacOS/terminal-notifier";
 
 // 受支持的 VS Code 系编辑器（祖先进程链中出现这些 bundle 才生效）
 const EDITOR_BUNDLES = new Set([

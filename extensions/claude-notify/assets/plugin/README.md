@@ -71,7 +71,7 @@ echo '{"hook_event_name":"Stop","cwd":"'"$PWD"'","stop_hook_active":false}' \
 
 ## How it works
 
-- Notifications are sent by `/Applications/Claude Notifier.app`, a renamed,
+- Notifications are sent by `/Applications/Claude Notifier for VS Code.app`, a renamed,
   ad-hoc re-signed build of **terminal-notifier 3.1.0**. The app has to live in
   `/Applications` or the click callback cannot bring the editor forward. The
   bundled build is arm64 and declares `LSMinimumSystemVersion 27`; on an older

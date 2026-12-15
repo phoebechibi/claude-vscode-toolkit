@@ -14,7 +14,7 @@ sponsored by Anthropic or Microsoft.
 
 - macOS 27 or newer on Apple Silicon for the bundled helper. It declares
   `LSMinimumSystemVersion 27` and is an **arm64** build; on older macOS or an
-  Intel Mac, replace `Claude Notifier.app` with your own
+  Intel Mac, replace `Claude Notifier for VS Code.app` with your own
   [terminal-notifier](https://github.com/julienXX/terminal-notifier) build. The
   plugin itself is architecture-neutral.
 - VS Code 1.140 or newer (`engines.vscode` is `^1.140.0`). It also runs in VS
@@ -44,9 +44,9 @@ Then:
    Claude Code plugin to the local marketplace and enables it. No separate
    plugin install is needed.
 2. Run **Claude Notify: Set Up macOS Notifications** once. It copies
-   `Claude Notifier.app` into `/Applications`, registers it with LaunchServices,
+   `Claude Notifier for VS Code.app` into `/Applications`, registers it with LaunchServices,
    and opens System Settings when notification permission is still off.
-3. Allow notifications for **Claude Notifier** in
+3. Allow notifications for **Claude Notifier for VS Code** in
    System Settings → Notifications.
 
 Use **Claude Notify: Test Notification** to confirm the setup.
@@ -130,7 +130,7 @@ The extension writes only what it needs to manage this one plugin:
 - `~/.claude/plugins/installed_plugins.json` (the `claude-notify@personal` entry)
 - `~/.claude/plugins/cache/personal/claude-notify/<version>/**`
 - `~/.claude/settings.json` (`enabledPlugins` and `extraKnownMarketplaces`)
-- `/Applications/Claude Notifier.app` when you run the setup command
+- `/Applications/Claude Notifier for VS Code.app` when you run the setup command
 
 An existing shared JSON file that cannot be parsed is left untouched rather
 than replaced; all writes are atomic.
@@ -163,18 +163,18 @@ window.
 
 ### The bundled notifier app
 
-`assets/plugin/assets/Claude Notifier.app` is not built by this repository. It
+`assets/plugin/assets/Claude Notifier for VS Code.app` is not built by this repository. It
 was produced once, from public sources, and is committed as a binary:
 
 1. Download the terminal-notifier 3.1.0 release
    ([github.com/julienXX/terminal-notifier](https://github.com/julienXX/terminal-notifier))
    and copy its `terminal-notifier.app`.
-2. Rename it to `Claude Notifier.app`, change `CFBundleName`,
+2. Rename it to `Claude Notifier for VS Code.app`, change `CFBundleName`,
    `CFBundleDisplayName` and `CFBundleIdentifier`
    (`fr.julienxx.oss.terminal-notifier.claude`) in `Contents/Info.plist`, and
    replace `Contents/Resources/icon.icns` with one rendered from
    `assets/icon.svg` (`rsvg-convert` each iconset size, then `iconutil -c icns`).
-3. Re-sign it ad-hoc: `codesign --force --deep --sign - "Claude Notifier.app"`.
+3. Re-sign it ad-hoc: `codesign --force --deep --sign - "Claude Notifier for VS Code.app"`.
    An ad-hoc signature cannot pop the notification prompt, so the setup command
    opens System Settings for the manual permission.
 
@@ -185,7 +185,7 @@ name.
 ## Troubleshooting
 
 - **No notification.** Run **Test Notification**. If the test also does
-  nothing, check System Settings → Notifications → Claude Notifier, then
+  nothing, check System Settings → Notifications → Claude Notifier for VS Code, then
   **Show Status**.
 - **Only some projects notify.** Notifications are suppressed while the host
   editor is frontmost; the notification is for the background case.
@@ -199,7 +199,7 @@ name.
 
 Run **Claude Notify: Uninstall Plugin and Notifier**, then uninstall the
 extension. The command removes the plugin from Claude's config and moves
-`Claude Notifier.app` to the Trash. To stop notifications without removing
+`Claude Notifier for VS Code.app` to the Trash. To stop notifications without removing
 anything, set `claudeNotify.enabled` to `false`.
 
 ## License
