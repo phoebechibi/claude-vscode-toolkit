@@ -14,9 +14,11 @@ red past 85%.
 **Turn stats** — response/whole-turn token rate, elapsed, model time, tool time,
 *your* time, idle, tokens in/out, cache hit rate, cost and request count.
 
-**Context sources** — the skills the model is actually shown (including ones
-enabled plugins contribute), MCP servers from user/project config and enabled
-plugins, and how many plugins are enabled out of installed.
+**Context sources** — the skills enabled for the session, including ones
+enabled plugins contribute (active out of found, counted the way the Skills
+editor counts them; the tooltip gives the narrower number the model is shown),
+MCP servers from user/project config and enabled plugins (active out of
+defined), and plugins enabled out of installed.
 
 
 ## Token Usage page
@@ -36,7 +38,7 @@ dominate a heavy agentic workload and make the raw total hard to compare by eye.
 A model with no price still counts toward tokens but adds no cost, and the page
 says so rather than presenting a partial total as complete.
 
-The heatmap has three modes, matching the reference page: **Daily** shades each
+The heatmap has three modes: **Daily** shades each
 cell by that day's tokens; **Weekly** makes each column a bar whose height is
 the week's total; **Cumulative** makes each column a bar whose height is the
 running total through that week. Weekly and cumulative bars are drawn with the

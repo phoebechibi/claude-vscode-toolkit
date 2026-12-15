@@ -10,23 +10,26 @@ Known limits and the fallbacks when something is unavailable.
 - Two transcript fields are unreliable and are therefore not shown:
   `output_tokens_details.thinking_tokens` is always 0 in this build, and
   `cache_creation_input_tokens` was 0 for every request observed.
-- Gaps longer than 600s are discarded as clock jumps or a closed laptop, so
-  model/tool/human time sums to somewhat less than elapsed on a session that
-  was left open overnight.
+- A request, tool wait or human gap longer than its sanity cap (one hour, one
+  hour, ten minutes) is treated as a clock jump or a closed laptop. The time is
+  not dropped: it lands in the **Idle** row, so model + tool + your time +
+  idle equals Elapsed. See [measurement.md](measurement.md).
 - Claude writes each assistant message several times as the stream redraws
   (same `message.id`, different `uuid`, identical usage). All totals are deduped
   on `message.id`; without this, totals inflate about 2.8x.
-- The usage panel is read-only; the Subagents and Skills editors write files by
-  design. It never touches your credentials. Its only network call is the
-  public model-price list (`claudeContextPanel.pricingFetch`, on by default):
-  one GET per refresh period, no session data or identifiers, cached on disk.
-  Set it to `false` to keep the extension entirely offline.
 - Depends on the on-disk layout of `~/.claude/` and VS Code's
   `workspaceStorage`. If either changes, the panel reports a parse error rather
   than showing invented numbers.
-- Only the usage panel is read-only; the Subagents and Skills editors write
-  files, by design. Deleting a subagent or skill is confirmed before it happens,
-  and neither editor touches your credentials.
+- The usage views (Context and Token Usage) are read-only. Every editor the
+  extension opens — Subagents, Skills, MCP, Hooks, Commands, Plugins and the
+  Computer Use / Browser Use pages — writes files by design; deletions are
+  confirmed before they happen, and none of them touches your credentials.
+- Network access is three explicit, non-session-data requests: the public
+  model-price list (`claudeContextPanel.pricingFetch`, on by default, one GET
+  per refresh period), remote marketplace catalogues only when you open or
+  refresh them, and npm version checks only when you open the Computer Use or
+  Browser Use pages. Turning `pricingFetch` off stops the price pull; it does
+  not turn the other two off. No request carries session data or identifiers.
 - Pinning is manual and intentional: while pinned, switching tabs does not
   change the panel. The panel says so in a warning box, and the picker offers
   "Follow active tab again". A pin to a session that has since exited is

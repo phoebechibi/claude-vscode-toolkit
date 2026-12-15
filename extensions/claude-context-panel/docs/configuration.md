@@ -105,7 +105,7 @@ do use `.claude/settings.local.json`.
   `opusplan`, and the `[1m]` variants (`opus[1m]`, `sonnet[1m]`, `fable[1m]`).
 - **The markdown body is the subagent's system prompt.**
 - The editor opens as a normal editor tab. Whether it appears as a **floating
-  modal** ("浮窗") is decided entirely by VS Code's global policy:
+  modal** is decided entirely by VS Code's global policy:
   - `workbench.editor.useModal` = `off` | `some` | `all` (a window/user setting,
     not per extension or per command). `off` never uses the overlay; `some`
     (the default) sends **Settings and Keyboard Shortcuts** to the overlay and
@@ -139,7 +139,7 @@ do use `.claude/settings.local.json`.
   card carry a chunky control competing with its own name. Built-in rows are
   inert (no pointer, no hover lift) because they cannot be edited.
 - **New and Reload are icon buttons on the first group heading** (the
-  "User subagents 2" row), matching the reference's `Installed 8` row. They appear
+  "User subagents 2" row). They appear
   once, not on every group: both act on the whole list, so three copies of the
   same button would just be noise. Skills get Reload only — a skill is a
   scaffolded directory and this panel has never created one.
@@ -222,10 +222,20 @@ Code's three MCP storage scopes, and each row also carries its own scope chip:
   save or delete writes to the owning store rather than the selected view.
   Rows were previously inert when their tier differed from the selector, which
   left an MCP tab opened on Local showing no clickable or hoverable server.
-- **Enable / disable is per project**, which is what Claude Code itself does:
-  - User, local and plugin servers are toggled by writing
-    `disabledMcpServers` into this project's record in `~/.claude.json` — the
-    same key `/mcp disable <server>` writes. There is no global disable key.
+- **Enable / disable follows the row's scope.**
+  - Project and local rows, and plugin servers, are toggled per project by
+    writing `disabledMcpServers` into this project's record in `~/.claude.json`
+    — the same key `/mcp disable <server>` writes.
+  - A **user-scope row's own switch is global**: it moves the definition from
+    `mcpServers` to `mcpServersOff` in `~/.claude.json`, a key Claude Code does
+    not read, so no project loads it. Nothing is deleted — env, headers and
+    OAuth config survive — and switching back moves it home. A project that
+    still needs it can opt back in from its own Project or Local view, which
+    copies the parked definition into that project's private record; the User
+    row then reports *on in this project only* / *off everywhere* instead of
+    claiming a global off while a project still runs it. `deniedMcpServers`
+    would be closer to a CLI-native "off everywhere" but is absolute, so a
+    project could never opt back in.
   - `.mcp.json` servers use the approval lists in
     `.claude/settings.local.json` (`enabledMcpjsonServers` /
     `disabledMcpjsonServers`). An unapproved server shows a **needs approval**
@@ -283,7 +293,7 @@ hooks.<Event>[]            matcher group
     .type                  command | http | mcp_tool | prompt | agent
 ```
 
-- **The list groups by event**, in the reference's event order, and each card
+- **The list groups by event**, in the order Claude Code documents, and each card
   is one **handler**, not one group. A handler's `N in group` chip says how
   many siblings share its matcher; deleting it leaves them alone, and the group
   (and event key) is removed only when the last handler goes.
@@ -595,9 +605,10 @@ OS grant, and no desktop app either. The facts it reports are:
   system Chrome. The row shows whichever one `doctor` reports, and a **Download**
   button appears when none is installed. **Sessions** is the CLI's own
   `session list`: live session names, or "None".
-- **Skill** — `agent-browser` in `~/.claude/skills` (or `~/.agents/skills` on
-  this machine, whose `~/.claude/skills` is a symlink to it), installed by the
-  skills.sh installer. Unlike Computer Use the skill gets no card of its own:
+- **Skill** — `agent-browser` in `~/.claude/skills`, or in `~/.agents/skills`
+  when the skills directory is shared (the switch description says so when it
+  is), installed by the skills.sh installer. Unlike Computer Use the skill
+  gets no card of its own:
   the switch's description already changes when it is missing, unlinked, shared
   with other agents or switched off, so a card would only restate the path.
   **Install skill** runs the installer in a terminal when the skill is missing.

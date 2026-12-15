@@ -2,7 +2,7 @@
 	"name": "claude-context-panel",
 	"displayName": "Claude Cockpit",
 	"description": "A cockpit for Claude Code: live context-window usage, turn stats and cost, subagents, workflow runs and background tasks, following the active tab. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
-	"version": "0.39.4",
+	"version": "0.39.5",
 	"publisher": "phoebechibi",
 	"license": "MIT",
 	"author": {
@@ -83,47 +83,56 @@
 			{
 				"command": "claudeContextPanel.refresh",
 				"title": "Refresh",
-				"icon": "$(refresh)"
+				"icon": "$(refresh)",
+				"category": "Claude Cockpit"
 			},
 			{
 				"command": "claudeContextPanel.pickSession",
 				"title": "Select Session Manually",
-				"icon": "$(list-selection)"
+				"icon": "$(list-selection)",
+				"category": "Claude Cockpit"
 			},
 			{
 				"command": "claudeContextPanel.editAgents",
 				"title": "Edit Subagents",
-				"icon": "$(robot)"
+				"icon": "$(robot)",
+				"category": "Claude Cockpit"
 			},
 			{
 				"command": "claudeContextPanel.editSkills",
 				"title": "Edit Skills",
-				"icon": "$(sparkle)"
+				"icon": "$(sparkle)",
+				"category": "Claude Cockpit"
 			},
 			{
 				"command": "claudeContextPanel.editMcp",
 				"title": "Edit MCP Servers",
-				"icon": "$(plug)"
+				"icon": "$(plug)",
+				"category": "Claude Cockpit"
 			},
 			{
 				"command": "claudeContextPanel.editPlugins",
 				"title": "Edit Plugins",
-				"icon": "$(package)"
+				"icon": "$(package)",
+				"category": "Claude Cockpit"
 			},
 			{
 				"command": "claudeContextPanel.editHooks",
 				"title": "Edit Hooks",
-				"icon": "$(zap)"
+				"icon": "$(zap)",
+				"category": "Claude Cockpit"
 			},
 			{
 				"command": "claudeContextPanel.editCommands",
 				"title": "Edit Commands",
-				"icon": "$(terminal)"
+				"icon": "$(terminal)",
+				"category": "Claude Cockpit"
 			},
 			{
 				"command": "claudeContextPanel.openTokenUsage",
 				"title": "Open Token Usage",
-				"icon": "$(graph)"
+				"icon": "$(graph)",
+				"category": "Claude Cockpit"
 			}
 		],
 		"menus": {
@@ -170,7 +179,7 @@
 				"claudeContextPanel.pricingFetch": {
 					"type": "boolean",
 					"default": true,
-					"description": "Fetch third-party model prices from a public model list and cache them on disk. One HTTPS request per refresh period; no session data is sent. Disable to keep the extension entirely offline."
+					"description": "Fetch third-party model prices from a public model list and cache them on disk. One HTTPS request per refresh period; no session data is sent. Turning this off stops the automatic price pull only; remote marketplace catalogues and the Computer Use / Browser Use version checks are still HTTP GETs, made only when you open those pages."
 				},
 				"claudeContextPanel.pricingUrl": {
 					"type": "string",

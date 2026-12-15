@@ -26,7 +26,9 @@ Prices come from, in order:
    refreshed every `pricingRefreshHours`.
 3. **The built-in Anthropic table.**
 
-It sends one public HTTPS GET per refresh period (no session data); set
-`pricingFetch: false` to keep the extension offline. Unpriced models are left as
-`?` rather than estimated; the Cost tooltip names them and where to add a rate.
+It sends one public HTTPS GET per refresh period (no session data). Setting
+`pricingFetch: false` stops this automatic pull (and nothing else — the remote
+marketplace catalogues and the npm version checks are separate, on-demand
+requests). Unpriced models are left as `?` rather than estimated; the Cost
+tooltip names them and where to add a rate.
 

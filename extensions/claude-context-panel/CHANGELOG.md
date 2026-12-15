@@ -1,3 +1,24 @@
+# Changelog
+
+All notable changes to this extension are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.39.5] - 2026-12-15
+
+### Changed
+
+- **Commands carry the `Claude Cockpit` category**, so the palette reads
+  `Claude Cockpit: Open Token Usage` instead of a bare `Open Token Usage` and
+  the README and the palette finally agree.
+- **`pricingFetch` is described accurately.** Its description claimed the
+  setting kept the extension "entirely offline"; turning it off stops the
+  automatic price pull only, while the marketplace catalogues and the
+  Computer Use / Browser Use version checks remain on-demand requests.
+- **The bundled `agent-base`, `debug`, `ms` and `proxy-agent-negotiate`
+  licence texts ship with the VSIX.** `https-proxy-agent` pulls them into
+  `dist/extension.js`, but only its own licence was reproduced.
+
 ## [0.39.4] - 2026-12-15
 
 ### Changed
@@ -7,12 +28,6 @@
   to anyone without a session while the repository stayed private. `vsce`'s
   `--baseImagesUrl` rewrites the relative paths back to raw URLs inside the
   packaged README.
-
-# Changelog
-
-All notable changes to this extension are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
-adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.39.3] - 2026-12-13
 

@@ -12,15 +12,18 @@ npm run compile        # or: npm run watch
 npm run package        # produces claude-context-panel-<version>.vsix
 ```
 
-Then either:
+Then install the produced `.vsix` and reload the window:
 
 ```bash
+code --install-extension claude-context-panel-<version>.vsix --force
+# macOS, if `code` is not on PATH:
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
-  --install-extension claude-context-panel-<version>.vsix
+  --install-extension claude-context-panel-<version>.vsix --force
 ```
 
-or open the project folder in VS Code and press `F5` to launch an Extension
-Development Host.
+Alternatively, open the project folder in VS Code and press `F5` to launch an
+Extension Development Host — enough to read the views, but the extension only
+sees your real transcripts and settings when installed.
 
 The panel appears in the activity bar as **Claude Cockpit**.
 
@@ -28,28 +31,42 @@ The panel appears in the activity bar as **Claude Cockpit**.
 ## Development notes
 
 ```
-src/
-  extension.ts   activation, the view's lifecycle, refresh loops, config editors
-  tabTracker.ts  active-tab resolution, workspace state access
-  scanner.ts     incremental transcript parsing and metric aggregation
-  usage-parse.ts per-transcript daily/model token counts and cache shape
-  token-usage.ts machine-wide usage service, disk cache and snapshot builder
-  token-usage-view.ts  current-project status-bar brief and Token Usage page
-  estimate.ts    category estimation, skill/MCP enumeration
-  pricing.ts     per-model token pricing
-  knowledge.ts   memory file reader, workflow artifacts, subagent transcripts
-  knowledge-parse.ts  incremental transcript parse -> workflow/background signals
-  processes.ts   background-task process matching and group kill
-  types.ts       shared types
-media/
-  shared.css        shell, section chrome, theme vars, widget primitives
-  panel.css         Context view styles, using VS Code theme variables
-  panel.js          Context view renderer (no framework)
-  knowledge-section.css  Workflow/Background section styles
-  knowledge-section.js   Workflow/Background renderers, published on `window`
-  token-usage.css  Token Usage page styles (editor area)
-  token-usage.js   Token Usage page renderer
-  icon.svg             Context view icon
+src/                      extension host (TypeScript, bundled by esbuild)
+  extension.ts            activation, view lifecycle, refresh loops, actions
+  tabTracker.ts           active-tab resolution, workspace state access
+  scanner.ts              incremental transcript parsing and metric aggregation
+  usage-parse.ts          per-transcript daily/model token counts and cache shape
+  token-usage.ts          machine-wide usage service, disk cache, snapshots
+  token-usage-view.ts     status-bar brief and the Token Usage page
+  estimate.ts             category estimation, skill/MCP enumeration
+  pricing.ts              per-model token pricing
+  pricing-source.ts       price-list fetch and cache
+  knowledge.ts            memory files, workflow artifacts, subagent transcripts
+  knowledge-parse.ts      incremental parse -> workflow/background signals
+  mcp-config.ts           MCP servers: read, edit, per-project and global switches
+  mcp-tools.ts            tool definitions recovered from the transcript
+  subagent-usage.ts       per-subagent token and cost totals
+  hooks-config.ts         hooks editor
+  commands-config.ts      slash-command editor
+  plugin-config.ts        installed-plugin records and toggles
+  plugin-remote.ts        marketplace catalogues and update checks
+  agent-desktop.ts        Computer Use page: CLI detection, permissions, skill
+  browser-use.ts          Browser Use page: CLI, doctor, sessions, skill override
+  provider-support.ts     shared helpers for the two pages above
+  processes.ts            background-task process matching and group kill
+  json-file.ts, config.ts file IO and settings helpers
+  types.ts                shared types
+media-src/
+  agent.ts                transcript-panel renderer source (bundled to media/agent.js)
+media/                    webview assets; agent.js is generated, the rest is hand-written
+  shared.css              shell, section chrome, theme vars, widget primitives
+  panel.css / panel.js    Context view
+  knowledge-section.*     Workflow and Background sections
+  agents.css / agents.js  configuration editor
+  plugins.css / plugins.js, settings.css, browser-use.js, computer-use.js
+  token-usage.css / token-usage.js   Token Usage page (editor area)
+  icon.svg, customize-icon.svg        view icons
+  third-party-licenses.txt            bundled licence texts
 ```
 
 `knowledge-section.js` must be loaded **before** `panel.js` in the Context

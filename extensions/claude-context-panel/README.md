@@ -72,7 +72,7 @@ project and adds the input/output/cache split, requests, sessions, models and
 cache hit rate. Clicking it — or running `Claude Cockpit: Open Token
 Usage` from the Command Palette — opens a machine-wide editor page:
 
-![The Token Usage page: all-time total, the Today card with its cost and cache split, and the daily chart](docs/images/token-usage.png)
+![The Token Usage page: the all-time total and the Today card, with its cost estimate, request count and cache hit rate](docs/images/token-usage.png)
 
 | Block | What it shows |
 |---|---|
@@ -80,7 +80,7 @@ Usage` from the Command Palette — opens a machine-wide editor page:
 | **Daily tokens** | The last 90 days as one column per day stacked by model; toggle **Total** / **Fresh** (fresh excludes cache reads), hover a day for its breakdown, click to pin the detail card |
 | **Token activity** | A 12-month heatmap with **Daily**, **Weekly** and **Cumulative** modes: per-day cells, one bar per week, or a running total through each week |
 | **Models** | All-time tokens, share and estimated cost per model; the four largest get their own color and the rest fold into **Other** |
-| **Most used plugins & skills** | Installed skills and MCP servers by invocation count, matching the reference page |
+| **Most used plugins & skills** | Installed skills and MCP servers by invocation count |
 
 The page reads every transcript under `~/.claude/projects`, including subagent
 transcripts, so the figure covers the whole machine rather than the current
@@ -260,14 +260,27 @@ From source:
 ```bash
 git clone https://github.com/phoebechibi/claude-vscode-toolkit.git
 cd claude-vscode-toolkit/extensions/claude-context-panel
-npm install
+npm ci
 npm run compile        # or: npm run watch
 npm run package        # produces claude-context-panel-<version>.vsix
 ```
 
-Then install the produced `.vsix` with `code --install-extension <file>.vsix`,
-or open the extension folder in VS Code and press `F5` to launch an Extension
-Development Host. The panel appears in the activity bar as **Claude Cockpit**.
+Then install the produced `.vsix` with `code --install-extension <file>.vsix --force`
+(or the `code` binary inside the app bundle, below), and reload the window. The
+full sequence — including uninstall and what it leaves behind — is in the
+repository's [install and uninstall guide](https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/docs/install-and-uninstall.md).
+
+If `code` is not on your PATH:
+
+```bash
+"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+  --install-extension <file>.vsix --force
+```
+
+You can also open the extension folder in VS Code and press `F5` to launch an
+Extension Development Host — enough to read the views, but the extension only
+does its real work against your installed transcripts and settings. The panel
+appears in the activity bar as **Claude Cockpit**.
 
 Requirements:
 
@@ -330,7 +343,7 @@ descriptions, is in [docs/configuration.md](docs/configuration.md#settings).
 | `claudeContextPanel.showEstimates` | `true` | Show the estimated category breakdown in the Context view. |
 | `claudeContextPanel.pricingFile` | `~/.claude/context-panel-pricing.json` | Third-party prices, USD per MTok, keyed by model id. |
 | `claudeContextPanel.pricingFetch` | `true` | Fetch a public model price list and cache it on disk (one HTTPS request per refresh period). |
-| `claudeContextPanel.pricingUrl` | OpenRouter models API | Endpoint used by `pricingFetch`. |
+| `claudeContextPanel.pricingUrl` | `https://openrouter.ai/api/v1/models` | Endpoint used by `pricingFetch`. |
 | `claudeContextPanel.pricingRefreshHours` | `24` | How long a fetched price list stays fresh. |
 
 ## Privacy
@@ -399,10 +412,12 @@ unavailable but the other views work.
 ## Development
 
 ```bash
-npm install
+npm ci
 npm run watch      # rebuild on change
 npm run compile    # production build
+npm run typecheck
 npm run package    # vsce package --no-dependencies
+node ../../scripts/verify-vsix.mjs
 ```
 
 Press `F5` for an Extension Development Host. Source layout, the webview script
