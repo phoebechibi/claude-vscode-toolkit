@@ -87,6 +87,12 @@ export interface IngestedMessage {
   cacheCreation: number;
   /** Per-request cache hit ratio, or null when the denominator was zero. */
   cacheRatio: number | null;
+  /** Tokens the request had to process before its first token (the prompt). */
+  promptTokens: number;
+  /** Largest `thinkingDurationMs` seen for this message, 0 when absent. */
+  thinkMs: number;
+  /** `output_tokens_details.thinking_tokens` for this message, 0 when absent. */
+  thinkTok: number;
   /** `requestRef` of the API request that produced this message, when recorded. */
   requestRef: string | null;
   /** Timestamp of the message's final record, epoch ms (0 when unknown). */
@@ -163,6 +169,44 @@ export interface LastUsage {
   windowAssumed: boolean;
 }
 
+/**
+ * Where a decode rate came from, so the UI can label it rather than presenting
+ * every provenance as the same kind of measurement.
+ *
+ * - `fit` — regressed from this session's per-request durations and outputs
+ *   (the normal case once a session has `DECODE_FIT_MIN_SAMPLES` requests).
+ * - `thinking` — the requests that timed their own thinking: thinking tokens
+ *   over thinking milliseconds. Direct, but only some requests carry it.
+ * - `overall` — the aggregate output ÷ request time, used only for a session
+ *   too short to fit and with no thinking measurement. It includes prompt
+ *   processing, so it reads low.
+ * - `none` — nothing measurable yet.
+ */
+export type DecodeSource = "fit" | "thinking" | "overall" | "none";
+
+/**
+ * Separates "how fast the model emitted" from "how long the request took".
+ *
+ * `rate` is null when no method produced a trustworthy figure; callers must
+ * treat that as "unknown", never as zero. `overheadSec` is the fitted fixed
+ * cost of one request (prompt processing included) and is 0 when no fit ran.
+ */
+export interface DecodeEstimate {
+  rate: number | null;
+  overheadSec: number;
+  /** Requests behind `rate` (fitted pairs, thinking samples, or all requests). */
+  samples: number;
+  /** Mean prompt tokens per request, main conversation. */
+  promptTokens: number;
+  /** Output ÷ request time over the same requests, for comparison. */
+  aggregateRate: number;
+  /** Share of the session's output that sat in measured thinking blocks. */
+  thinkingCoverage: number;
+  totalSec: number;
+  totalOut: number;
+  source: DecodeSource;
+}
+
 /** Timing metrics derived from record timestamps. */
 export interface TimingStats {
   /** Session wall-clock span in seconds. */
@@ -204,11 +248,14 @@ export interface TimingStats {
    *
    * Request time is the `api-request` to final-record interval. It covers
    * every request and includes prompt processing, so this is end-to-end
-   * response throughput, not a decode-only rate.
+   * response throughput, not a decode-only rate. `decode` carries the decode
+   * estimate that the UI shows as the headline figure.
    */
   tokensPerSec: number;
   /** Output tokens per second including tool execution, per whole turn. */
   turnTokensPerSec: number;
+  /** Decode-rate estimate and its provenance; see `DecodeEstimate`. */
+  decode: DecodeEstimate;
   /** Requests that contributed to tokensPerSec. */
   speedSamples: number;
 }

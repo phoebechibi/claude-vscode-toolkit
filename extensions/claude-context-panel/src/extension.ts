@@ -5592,6 +5592,17 @@ function emptyTiming() {
     idleSec: 0,
     tokensPerSec: 0,
     turnTokensPerSec: 0,
+    decode: {
+      rate: null,
+      overheadSec: 0,
+      samples: 0,
+      promptTokens: 0,
+      aggregateRate: 0,
+      thinkingCoverage: 0,
+      totalSec: 0,
+      totalOut: 0,
+      source: "none" as const,
+    },
     speedSamples: 0,
   };
 }

@@ -59,9 +59,43 @@ session the old code reported 2h14m of "tool time", of which **1h26m was the
 user typing**. An earlier build also measured generation by summing
 `thinkingDurationMs`, which is sparse and is not wall-clock generation time.
 
-**Response rate** is output tokens over model request time (prompt processing
-included, tool execution excluded); **Whole turn** divides the same tokens by
-request time plus tool execution, i.e. what you actually waited for per turn.
+**Response** is a decode estimate: how many output tokens the model emitted per
+second *while it was emitting*, not how many the whole request time bought.
+Every request first processes its prompt, and on a long session that prompt is
+150–250K tokens and takes about ten seconds, while the median reply is a few
+hundred tokens and streams in two or three. Dividing the session's output by
+its request time therefore measures prompt processing as much as generation:
+one 26-hour session read **50 tok/s** end to end while the same session's
+thinking intervals read **113 tok/s**, and the fitted per-request slope read
+**111 tok/s**. The aggregate also falls as the context grows, which is why the
+same session read 76 tok/s over its first hundred requests and 35 over its last
+sixty even though the model was no faster or slower.
+
+The estimate is taken, in order of preference, from:
+
+1. **Thinking intervals** — `output_tokens_details.thinking_tokens` over
+   `thinkingDurationMs`. This is the CLI's own wall-clock timing of emission, so
+   it is used whenever the measured requests carry at least 20% of the
+   session's output (and at least 20 requests). Below that coverage the sample
+   is not representative — one session's 28 thinking requests carried 1% of its
+   output and read three times the fitted rate.
+2. **A per-request fit** — least squares of request duration on output tokens,
+   after dropping the 10% of requests that bought their output most slowly. The
+   intercept is the request's fixed cost (prompt processing) and the slope's
+   reciprocal is the marginal cost of one more token. Trimming before fitting
+   matters: a stalled retry or a congested afternoon makes a request slower
+   without making it longer, and even two such points can flip an unfiltered
+   slope negative. At least 20 requests are needed, and a fit outside 5–5000
+   tok/s is reported as no estimate.
+3. **The end-to-end rate** (output over request time) — only for a session with
+   at least 20 requests and neither measurement. Below that the row shows an em
+   dash rather than a near-zero speed.
+
+The end-to-end figure stays in the row's tooltip for comparison, since it is the
+number earlier builds showed. **Whole turn** divides output by request time plus
+tool execution, i.e. what you actually waited for per turn; it stays end-to-end
+on purpose. The estimate covers the main conversation only; subagent generation
+is counted inside tool time and shown per subagent.
 
 **Tokens** is the whole session's consumption: every request's uncached input,
 output, cache read and cache write, plus the subagent transcripts the session

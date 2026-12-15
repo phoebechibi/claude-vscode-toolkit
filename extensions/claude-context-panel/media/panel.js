@@ -222,12 +222,94 @@
     return h + "h " + (m % 60) + "m";
   }
 
-  function fmtRate(rps) {
-    if (!rps || rps <= 0) {
+  /**
+   * A rate row's figure. "—" for absent, never "0 tok/s": a session with two
+   * output tokens has no speed, and rendering one asserted a measurement that
+   * was not taken.
+   */
+  function fmtRate(rate) {
+    if (typeof rate !== "number" || !isFinite(rate) || rate <= 0) {
       return "—";
     }
-    return "~" + Math.round(rps) + " tok/s";
+    return "~" + Math.round(rate) + " tok/s";
   }
+
+  /**
+   * The decode estimate, with a fallback for a host that predates it.
+   *
+   * `rate` is null when nothing was measurable, which must render as an em dash
+   * rather than a confident `0`. The fallback keeps an older host's snapshot
+   * renderable: its only rate is the end-to-end one.
+   */
+  function decodeOf(p) {
+    var tim = (p && p.timing) || {};
+    var d = tim.decode;
+    if (d && typeof d === "object") {
+      return d;
+    }
+    return {
+      rate: tim.tokensPerSec > 0 ? tim.tokensPerSec : null,
+      overheadSec: 0,
+      samples: tim.speedSamples || 0,
+      promptTokens: 0,
+      aggregateRate: tim.tokensPerSec || 0,
+      thinkingCoverage: 0,
+      source: tim.tokensPerSec > 0 ? "overall" : "none",
+    };
+  }
+
+  /** Hover/pin text for the Response row: what the rate does and does not include. */
+  function decodeTip(d) {
+    var lines = [];
+    if (d.source === "fit") {
+      lines.push("Estimated decode rate: output tokens per second while the model is emitting.");
+      lines.push(
+        "Fitted from " +
+          d.samples +
+          " requests, separating each one's fixed cost (prompt processing, ~" +
+          fmtSecs(d.overheadSec) +
+          " at ~" +
+          fmtTokens(d.promptTokens) +
+          " prompt tokens) from the time each extra output token took.",
+      );
+      lines.push(
+        "End to end, including that prompt processing: ~" +
+          Math.round(d.aggregateRate) +
+          " tok/s — the request-time figure, and what falls as the context grows.",
+      );
+    } else if (d.source === "thinking") {
+      lines.push("Decode rate measured from thinking blocks:");
+      lines.push(
+        "thinking tokens over thinking time, for " +
+          d.samples +
+          " requests that recorded both" +
+          (d.thinkingCoverage > 0
+            ? " (" + pct(d.thinkingCoverage) + " of this session's output)"
+            : "") +
+          ".",
+      );
+      if (d.aggregateRate > 0) {
+        lines.push(
+          "End to end: ~" +
+            Math.round(d.aggregateRate) +
+            " tok/s (includes prompt processing on every request).",
+        );
+      }
+    } else if (d.source === "overall") {
+      lines.push(
+        "Output tokens over model request time for " +
+          (d.samples || 0) +
+          " requests — end to end, so it includes prompt processing on every request.",
+      );
+      lines.push("Not enough requests yet to separate decoding from prompt processing.");
+    } else {
+      lines.push("No measurable request yet.");
+    }
+    lines.push("Main conversation only; subagent generation is counted inside tool time and shown per subagent under Subagents.");
+    lines.push("Click to pin.");
+    return lines.join("\n");
+  }
+
 
   /** "1.4 KB" for a memory file's size; one decimal below 10 units only. */
   function fmtBytes(n) {
@@ -1111,19 +1193,17 @@
     }
 
     app.appendChild(
-      section("turnStats", "Turn stats", fmtRate(p.timing && p.timing.turnTokensPerSec), function (body) {
+      section("turnStats", "Turn stats", fmtRate(decodeOf(p).rate), function (body) {
         var t = p.totals || {};
         var tim = p.timing || {};
+        var dec = decodeOf(p);
         body.appendChild(
-          row("Response", fmtRate(tim.tokensPerSec), {
-            title: tim.speedSamples
-              ? "Output tokens over model request time, for " +
-                  tim.speedSamples +
-                  " requests with a measurable request boundary. Includes " +
-                  "prompt processing; excludes tool execution. Main conversation " +
-                  "only; subagent generation is counted inside tool time and " +
-                  "shown per subagent under Subagents."
-              : undefined,
+          row("Response", fmtRate(dec.rate), {
+            // The end-to-end figure stays in the tooltip: two rate rows on one
+            // panel invite reading whichever number is larger, and this section
+            // already carries one primary figure per row.
+            estimated: dec.source === "fit" || dec.source === "thinking",
+            title: decodeTip(dec),
           }),
         );
         body.appendChild(

@@ -4,6 +4,35 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.0] - 2026-12-15
+
+### Changed
+
+- **Response reports how fast the model emitted, not how long a request took.**
+  The old figure divided output tokens by the whole request interval, prompt
+  processing included, so on a long session it measured prompt processing more
+  than generation and fell as the context grew: one 26-hour session read
+  `~50 tok/s` while the same session's own thinking timings read `~113 tok/s`
+  and a per-request regression read `~111 tok/s`, and it sank from 76 tok/s over
+  the first hundred requests to 35 over the last sixty with no change in model
+  speed. The rate now comes from thinking intervals where those cover at least
+  20% of the output, otherwise from the slope of request time against output
+  tokens with the slowest-buying 10% of requests trimmed, and the end-to-end
+  figure moves into the tooltip.
+- **A session with too few requests shows an em dash.** One request and two
+  output tokens used to render as `~0 tok/s`, which asserted a measurement that
+  was never taken; below 20 requests nothing is claimed.
+- **The Turn stats section badge carries the same figure as the Response row**
+  instead of the whole-turn rate, which additionally divides by tool time and is
+  not a model speed at all.
+
+### Fixed
+
+- **A stalled request no longer distorts the rate.** A retry, a suspended
+  machine or a congested afternoon can triple a request's time with no extra
+  output; those requests are now trimmed before the fit rather than after, which
+  also closes the case where two of them flipped an unfiltered slope negative.
+
 ## [0.39.5] - 2026-12-15
 
 ### Changed

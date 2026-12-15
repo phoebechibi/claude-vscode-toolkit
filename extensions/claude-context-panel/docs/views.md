@@ -11,8 +11,9 @@ red past 85%.
 
 **Context windows** — the six-way split of what is occupying the window, sorted by share, a **Memory files** disclosure in that list (aligned with the categories, above the cache footnote, collapsed by default; sourcing below), and the token-weighted cache hit rate (cache reads over the whole prompt, main and subagents; the per-request mean is in the tooltip). The table and the measurement notes are in [measurement.md](measurement.md).
 
-**Turn stats** — response/whole-turn token rate, elapsed, model time, tool time,
-*your* time, idle, tokens in/out, cache hit rate, cost and request count.
+**Turn stats** — a decode-rate estimate (how fast the model emitted), the whole-
+turn rate, elapsed, model time, tool time, *your* time, idle, tokens in/out,
+cache hit rate, cost and request count.
 
 **Context sources** — the skills enabled for the session, including ones
 enabled plugins contribute (active out of found, counted the way the Skills

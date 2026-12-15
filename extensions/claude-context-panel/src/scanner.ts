@@ -3,6 +3,7 @@ import * as os from "os";
 import * as path from "path";
 import type {
   CostBreakdown,
+  DecodeEstimate,
   IngestedMessage,
   LastUsage,
   ParseState,
@@ -304,6 +305,17 @@ function emptyTiming(): TimingStats {
     idleSec: 0,
     tokensPerSec: 0,
     turnTokensPerSec: 0,
+    decode: {
+      rate: null,
+      overheadSec: 0,
+      samples: 0,
+      promptTokens: 0,
+      aggregateRate: 0,
+      thinkingCoverage: 0,
+      totalSec: 0,
+      totalOut: 0,
+      source: "none",
+    },
     speedSamples: 0,
   };
 }
@@ -566,6 +578,12 @@ function ingestRecord(state: ParseState, d: any): void {
 
   const requestedModel = String(d.requestedModel ?? msg?.model ?? "unknown");
   const servedModel = typeof msg?.model === "string" ? msg.model : undefined;
+  // Thinking time is a per-request measurement of decode speed — it is the one
+  // interval the transcript times while the model is producing tokens. It is
+  // sparse (only requests that reasoned carry it) but exact, and it lets a
+  // short session report a real decode rate before enough requests exist to
+  // fit one. Kept per message, outside the timing-specific maps.
+  const thinkTok = num(usage.output_tokens_details?.thinking_tokens);
   // A router reports the alias it was asked for and the model that actually
   // ran. Bill the served model: pricing a DeepSeek turn at Claude rates is a
   // wrong number, not a conservative one.
@@ -586,6 +604,12 @@ function ingestRecord(state: ParseState, d: any): void {
     cacheRead,
     cacheCreation,
     cacheRatio: denom > 0 ? cacheRead / denom : null,
+    // The prompt this request had to process before its first token. Every
+    // request re-reads the whole context, which is why warm requests carry it
+    // as cache reads rather than uncached input.
+    promptTokens: denom,
+    thinkMs: thinkingMs,
+    thinkTok,
     model: billedAs,
     cost: estimateModelCost(billedAs, { input, output, cacheRead, cacheCreation }),
   };
@@ -598,6 +622,9 @@ function ingestRecord(state: ParseState, d: any): void {
       cacheRead: 0,
       cacheCreation: 0,
       cacheRatio: null,
+      promptTokens: 0,
+      thinkMs: 0,
+      thinkTok: 0,
       requestRef,
       lastTs: ts ?? 0,
       model: null,
@@ -649,6 +676,9 @@ type UsageUpdate = {
   cacheRead: number;
   cacheCreation: number;
   cacheRatio: number | null;
+  promptTokens: number;
+  thinkMs: number;
+  thinkTok: number;
   model: string;
   cost: number | null;
 };
@@ -716,6 +746,16 @@ function applyUsage(state: ParseState, entry: IngestedMessage, next: UsageUpdate
   entry.cacheRead = next.cacheRead;
   entry.cacheCreation = next.cacheCreation;
   entry.cacheRatio = next.cacheRatio;
+  entry.promptTokens = next.promptTokens;
+  // A redraw may carry the thinking figure or drop it; keep the largest seen,
+  // the same rule as `state.modelDurations`, so the final fragment does not
+  // erase the only measurement.
+  if (next.thinkMs > entry.thinkMs) {
+    entry.thinkMs = next.thinkMs;
+  }
+  if (next.thinkTok > entry.thinkTok) {
+    entry.thinkTok = next.thinkTok;
+  }
   entry.model = next.model;
   entry.cost = next.cost;
 }
@@ -771,6 +811,214 @@ function isToolResult(d: any): boolean {
  * equals `elapsedSec`.
  */
 const MAX_REQUEST_SEC = 3600;
+
+/**
+ * The smallest request count the per-request fit may answer from.
+ *
+ * Below this the slope of `duration = overhead + output / rate` is dominated by
+ * the spread of prompt processing rather than by output, so a session that has
+ * sent a handful of requests gets no fit and falls back to the aggregate rate.
+ */
+export const DECODE_FIT_MIN_SAMPLES = 20;
+
+/**
+ * Sanity bounds for a fitted decode rate, in output tokens per second.
+ *
+ * A fit outside this range is not a measurement — it is what a session with a
+ * handful of requests, or one whose durations are mostly prefill, produces. The
+ * UI treats "no fit" as "fall back", never as "0 tok/s".
+ */
+const DECODE_FIT_MIN_RATE = 5;
+const DECODE_FIT_MAX_RATE = 5000;
+
+/** Smaller than this standard deviation and the fit has no usable slope. */
+const DECODE_FIT_MIN_SPREAD = 50;
+
+/** Share of requests kept for the second pass of the fit; see `fitDecodeRate`. */
+const DECODE_FIT_TRIM = 0.9;
+
+/**
+ * Estimate the decode rate from the per-request pairs, rather than dividing
+ * totals.
+ *
+ * `output / total request time` is honest arithmetic and a misleading number:
+ * every request first processes its whole prompt, and on a long session that
+ * prompt is 150–250K tokens and takes ~10s, while the median reply is a few
+ * hundred tokens and streams in 2–3s. The aggregate therefore divides the
+ * session's output by prefill plus generation and falls as the context grows —
+ * on one 26-hour session it read 50 tok/s while the same session's thinking
+ * intervals (2.6M thinking tokens over measured thinking time) read 113 tok/s.
+ *
+ * Regressing duration on output separates the two: the intercept is the fixed
+ * per-request cost (prompt processing and latency) and the slope's reciprocal
+ * is the marginal cost of one more output token — the decode rate. The fit is
+ * least squares, repeated once over the points whose residual is inside a
+ * median-absolute-deviation band, so a stalled retry or a suspended machine
+ * stops dragging the answer. Thinking time is not parsed here: requests that
+ * emitted a thinking block are slow at the same slope, so leaving them in
+ * widens the spread without biasing the slope.
+ */
+function fitDecodeRate(
+  samples: Array<{ out: number; sec: number; prompt: number }>,
+): DecodeEstimate {
+  const empty: DecodeEstimate = {
+    rate: null,
+    overheadSec: 0,
+    samples: 0,
+    promptTokens: 0,
+    aggregateRate: 0,
+    thinkingCoverage: 0,
+    totalSec: 0,
+    totalOut: 0,
+    source: "none",
+  };
+  if (samples.length === 0) {
+    return empty;
+  }
+  let totalSec = 0;
+  let totalOut = 0;
+  let promptSum = 0;
+  for (const s of samples) {
+    totalSec += s.sec;
+    totalOut += s.out;
+    promptSum += s.prompt;
+  }
+  empty.aggregateRate = totalSec > 0 ? totalOut / totalSec : 0;
+  empty.totalSec = totalSec;
+  empty.totalOut = totalOut;
+  empty.promptTokens = Math.round(promptSum / samples.length);
+  if (samples.length < DECODE_FIT_MIN_SAMPLES) {
+    return empty;
+  }
+
+  const fit = (points: Array<{ out: number; sec: number }>) => {
+    const n = points.length;
+    let sx = 0;
+    let sy = 0;
+    let sxx = 0;
+    let sxy = 0;
+    for (const p of points) {
+      sx += p.out;
+      sy += p.sec;
+      sxx += p.out * p.out;
+      sxy += p.out * p.sec;
+    }
+    const den = n * sxx - sx * sx;
+    if (!(den > 0)) {
+      return null;
+    }
+    const slope = (n * sxy - sx * sy) / den;
+    if (!(slope > 0)) {
+      return null;
+    }
+    return { slope, intercept: (sy - slope * sx) / n };
+  };
+
+  // Refit on the requests that bought their output cheapest. Prompt processing,
+  // a retry or a busy afternoon all make a request's seconds-per-token worse
+  // and never make it better, so the fastest-served requests are the ones
+  // where fixed costs are least able to hide the slope — a median-absolute-
+  // deviation filter was too generous for exactly this reason, keeping the 4x
+  // slowdowns a session on a congested afternoon carries. Trim first, then
+  // fit: a stalled request is slow whatever its output, so even two of them can
+  // flip the first pass' slope negative and make every later point look like an
+  // outlier. Trimming by cost first has no such blind spot.
+  let line = null;
+  if (samples.length >= DECODE_FIT_MIN_SAMPLES) {
+    const scored = samples
+      .map((s) => ({ s, eps: s.sec / (s.out + 1) }))
+      .sort((a, b) => a.eps - b.eps);
+    const keep = scored
+      .slice(0, Math.max(DECODE_FIT_MIN_SAMPLES, Math.floor(scored.length * DECODE_FIT_TRIM)))
+      .map((x) => x.s);
+    line = fit(keep);
+  }
+  if (!line) {
+    line = fit(samples);
+  }
+  if (!line) {
+    return empty;
+  }
+
+  const rate = 1 / line.slope;
+  // A slope this flat means the durations barely moved with output: the pairs
+  // are noise, not a measurement. Report no fit rather than a huge rate.
+  const meanOut = samples.reduce((s, p) => s + p.out, 0) / samples.length;
+  const meanSec = totalSec / samples.length;
+  const varOut = samples.reduce((s, p) => s + (p.out - meanOut) ** 2, 0) / samples.length;
+  if (
+    !(rate >= DECODE_FIT_MIN_RATE) ||
+    rate > DECODE_FIT_MAX_RATE ||
+    Math.sqrt(varOut) < DECODE_FIT_MIN_SPREAD ||
+    meanSec <= 0
+  ) {
+    return empty;
+  }
+  return {
+    rate,
+    overheadSec: line.intercept,
+    samples: samples.length,
+    promptTokens: empty.promptTokens,
+    aggregateRate: empty.aggregateRate,
+    thinkingCoverage: 0,
+    totalSec,
+    totalOut,
+    source: "fit",
+  };
+}
+
+/**
+ * The share of a session's output that has to be inside measured thinking
+ * blocks before the thinking rate speaks for the session.
+ *
+ * A model that reasons briefly, or a run of requests that never emitted a
+ * thinking block, leaves the measured sample unrepresentative — one session
+ * measured 28 thinking requests carrying 1% of its output, and their rate was
+ * three times the fit's. Requiring coverage, not just a count, keeps the direct
+ * measurement to sessions whose thinking really is the bulk of the emission.
+ */
+const THINKING_COVERAGE = 0.2;
+const THINKING_MIN_SAMPLES = 20;
+
+/**
+ * Decode rate from requests that measured their own thinking time.
+ *
+ * `thinkingDurationMs` is wall-clock time spent producing thinking tokens, and
+ * `output_tokens_details.thinking_tokens` counts those tokens. Both are written
+ * by the CLI for the requests that reasoned, so their ratio is a direct
+ * measurement of how fast the model emitted — no regression, no assumption
+ * about what the rest of the request time contains. It is preferred over the
+ * fit whenever it covers enough of the output, because it cannot be dragged by
+ * the fixed cost the fit has to separate out.
+ */
+function thinkingDecodeRate(
+  state: ParseState,
+  totalOut: number,
+): { rate: number | null; samples: number; coverage: number } {
+  let tok = 0;
+  let ms = 0;
+  let samples = 0;
+  for (const entry of state.messages.values()) {
+    if (entry.thinkMs > 0 && entry.thinkTok > 0) {
+      tok += entry.thinkTok;
+      ms += entry.thinkMs;
+      samples++;
+    }
+  }
+  const coverage = totalOut > 0 ? tok / totalOut : 0;
+  if (
+    samples < THINKING_MIN_SAMPLES ||
+    ms <= 0 ||
+    coverage < THINKING_COVERAGE
+  ) {
+    return { rate: null, samples: 0, coverage };
+  }
+  const rate = tok / (ms / 1000);
+  if (!(rate >= DECODE_FIT_MIN_RATE) || rate > DECODE_FIT_MAX_RATE) {
+    return { rate: null, samples: 0, coverage };
+  }
+  return { rate, samples, coverage };
+}
 
 function recomputeTiming(state: ParseState): void {
   const ev = state.events;
@@ -878,6 +1126,50 @@ function recomputeTiming(state: ParseState): void {
   // what the user actually waited for.
   state.timing.turnTokensPerSec =
     genSec + toolSec > 0 ? genOut / (genSec + toolSec) : 0;
+
+  // The headline rate is the decode estimate, not the aggregate above: the
+  // aggregate answers "how many output tokens did each second of request time
+  // buy", which on a long session is mostly prompt processing. The two
+  // measurements run in order of how directly they observe emission — the
+  // requests that timed their own thinking, then a regression over the
+  // per-request pairs — and the end-to-end aggregate is the fallback for a
+  // session too short for either. The UI names which one it is showing.
+  const pairs: Array<{ out: number; sec: number; prompt: number }> = [];
+  for (const [mid, dur] of requestSec) {
+    const entry = state.messages.get(mid);
+    pairs.push({
+      out: entry?.outputTokens ?? 0,
+      sec: dur,
+      prompt: entry?.promptTokens ?? 0,
+    });
+  }
+  const fitted = fitDecodeRate(pairs);
+  const think = thinkingDecodeRate(state, genOut);
+  if (think.rate !== null) {
+    // A direct measurement of emission wins over a regression that has to
+    // separate prompt processing from decoding.
+    state.timing.decode = {
+      ...fitted,
+      rate: think.rate,
+      samples: think.samples,
+      thinkingCoverage: think.coverage,
+      source: "thinking",
+    };
+  } else if (fitted.rate !== null) {
+    state.timing.decode = { ...fitted, source: "fit" };
+  } else if (genSamples >= DECODE_FIT_MIN_SAMPLES && state.timing.tokensPerSec > 0) {
+    // Only the end-to-end figure is available. Below the sample minimum even
+    // that is not worth naming — a session of one long prompt reads ~0 tok/s
+    // and says nothing about the model — so the row renders an em dash.
+    state.timing.decode = {
+      ...fitted,
+      rate: state.timing.tokensPerSec,
+      samples: genSamples,
+      source: "overall",
+    };
+  } else {
+    state.timing.decode = { ...fitted, source: "none" };
+  }
 
   // thinkingDurationMs is diagnostic only: it is sparse and is not wall-clock
   // generation time. Count each deduped message once, taking the largest value
