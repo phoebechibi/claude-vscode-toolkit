@@ -8,7 +8,7 @@ Claude Code 的 VS Code 驾驶舱：看清上下文窗口都花在了哪里、�
 
 > 这是一个非官方扩展，与 Anthropic 或 Microsoft 不存在隶属关系，也未获得其认可或赞助。
 
-![Context 视图：当前会话的上下文用量、六路拆分、缓存命中率与轮次统计](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-panel.png)
+![Context 视图：当前会话的上下文用量、六路拆分、缓存命中率与轮次统计](docs/images/context-panel.png)
 
 ## 功能概览
 
@@ -21,11 +21,11 @@ Claude Code 的 VS Code 驾驶舱：看清上下文窗口都花在了哪里、�
 
 Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即切换数据。
 
-![Customize 视图：Subagents、Skills、MCP servers、Hooks、Commands、Plugins、Computer Use 与 Browser Use 的启动卡片](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/customize-view.png)
+![Customize 视图：Subagents、Skills、MCP servers、Hooks、Commands、Plugins、Computer Use 与 Browser Use 的启动卡片](docs/images/customize-view.png)
 
 每张卡片会在自己的标签页中打开对应编辑器。例如 Subagents 编辑器会列出用户级与内置子代理及其模型、工具权限和提示词：
 
-![Subagents 编辑器：用户级与内置子代理，含模型、工具权限与开关](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/customize-editor.png)
+![Subagents 编辑器：用户级与内置子代理，含模型、工具权限与开关](docs/images/customize-editor.png)
 
 右侧状态栏会显示今天在当前工作区中的 token 用量；点击即可打开覆盖整台机器的完整 [Token usage 页面](#token-usage)。
 
@@ -49,7 +49,7 @@ Context 视图跟随当前激活的 Claude Code 标签页，切换标签页即�
 
 状态栏会显示**当前工作区今日**的用量简讯：token 总量，以及有价格时的预估成本。悬停提示会显示项目名，并给出输入/输出/缓存拆分、请求数、会话数、模型数和缓存命中率。点击状态栏项（或在命令面板运行 `Claude Cockpit: Open Token Usage` (`claudeContextPanel.openTokenUsage`)）会打开一个覆盖整台机器的编辑器页面：
 
-![Token Usage 页面：历史总量、今日卡片（含成本与缓存拆分）与每日柱状图](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/token-usage.png)
+![Token Usage 页面：历史总量、今日卡片（含成本与缓存拆分）与每日柱状图](docs/images/token-usage.png)
 
 | 区块 | 显示内容 |
 |---|---|

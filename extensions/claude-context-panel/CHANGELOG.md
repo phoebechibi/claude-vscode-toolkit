@@ -1,3 +1,13 @@
+## [0.39.4] - 2026-12-15
+
+### Changed
+
+- **README images are linked relatively, so they render in a private
+  repository too.** The absolute `raw.githubusercontent.com` URLs answered 404
+  to anyone without a session while the repository stayed private. `vsce`'s
+  `--baseImagesUrl` rewrites the relative paths back to raw URLs inside the
+  packaged README.
+
 # Changelog
 
 All notable changes to this extension are documented here. The format follows

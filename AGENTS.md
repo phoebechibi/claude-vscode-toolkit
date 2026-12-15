@@ -82,8 +82,14 @@ node ../../scripts/verify-vsix.mjs   # every manifest-referenced file made it in
 Repo-wide check (run from the repository root):
 
 ```bash
-node scripts/check-readme-images.mjs   # raw.githubusercontent image URLs + all relative Markdown links
+node scripts/check-readme-images.mjs   # every README image reference and relative Markdown link resolves
 ```
+
+README images use relative paths (`docs/images/x.png`), never absolute
+`raw.githubusercontent.com` URLs: a private repository answers raw URLs with
+404 for anonymous readers. `vsce`'s `--baseImagesUrl` rewrites the relative
+paths to raw URLs inside the packaged README, so the VSIX and Marketplace copy
+still works.
 
 `scripts/verify-vsix.mjs` is *not* repo-wide: it reads `package.json` in the
 current working directory, so run it from inside an extension directory after

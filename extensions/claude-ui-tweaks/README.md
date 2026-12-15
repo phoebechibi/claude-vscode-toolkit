@@ -12,7 +12,7 @@ another.
 This is an unofficial extension. It is not affiliated with, endorsed by, or
 sponsored by Anthropic or Microsoft.
 
-![The Claude Code session manager with the Group/Timeline switch set to Timeline, sessions grouped by date, and the pinned Account & usage bar](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-manager-after.png)
+![The Claude Code session manager with the Group/Timeline switch set to Timeline, sessions grouped by date, and the pinned Account & usage bar](docs/images/session-manager-after.png)
 
 ## What it does
 

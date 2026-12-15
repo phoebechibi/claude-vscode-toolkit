@@ -12,7 +12,7 @@ keys are unchanged, so existing installs keep working.*
 
 > This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
-![The Context view: context-window usage, the six-way split, cache hit rate and turn stats for the active session](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/context-panel.png)
+![The Context view: context-window usage, the six-way split, cache hit rate and turn stats for the active session](docs/images/context-panel.png)
 
 ## What it does
 
@@ -26,12 +26,12 @@ Two activity-bar entries, both under **Claude Cockpit**:
 The Context view follows the active Claude Code tab, so switching tabs switches
 the data.
 
-![The Customize view: launcher cards for Subagents, Skills, MCP servers, Hooks, Commands, Plugins, Computer Use and Browser Use](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/customize-view.png)
+![The Customize view: launcher cards for Subagents, Skills, MCP servers, Hooks, Commands, Plugins, Computer Use and Browser Use](docs/images/customize-view.png)
 
 Each card opens its editor in its own tab. The Subagents editor, for example,
 lists user and built-in subagents with their model, tool access and prompt:
 
-![The Subagents editor: user and built-in subagents with model, tool access and toggle](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/customize-editor.png)
+![The Subagents editor: user and built-in subagents with model, tool access and toggle](docs/images/customize-editor.png)
 
 A status-bar item at the right shows today's token usage for the current
 workspace; clicking it opens the full, machine-wide
@@ -72,7 +72,7 @@ project and adds the input/output/cache split, requests, sessions, models and
 cache hit rate. Clicking it — or running `Claude Cockpit: Open Token
 Usage` from the Command Palette — opens a machine-wide editor page:
 
-![The Token Usage page: all-time total, the Today card with its cost and cache split, and the daily chart](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-context-panel/docs/images/token-usage.png)
+![The Token Usage page: all-time total, the Today card with its cost and cache split, and the daily chart](docs/images/token-usage.png)
 
 | Block | What it shows |
 |---|---|

@@ -6,6 +6,10 @@
 
 **本项目与 Anthropic 或 Microsoft 无关联，亦未获得其认可或赞助。**
 
+![一个 VS Code 窗口里的五个扩展：聊天窗中的 Claude Chat Kit 轮次时间轴与 Changed files 卡片、右侧的 Claude Cockpit Context 与 Customize 面板，以及 Claude UI Tweaks 的 Group/Timeline 会话管理器](docs/images/overview.png)
+
+一个窗口说明全部：**Claude Chat Kit** 在聊天窗里加上轮次时间轴和 Changed files 卡片，**Claude Cockpit** 在右侧显示上下文、缓存与成本，**Claude UI Tweaks** 调整会话管理器。每个扩展都单独安装、单独卸载。
+
 ## 扩展
 
 | 扩展 | 功能 | 状态 |

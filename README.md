@@ -6,6 +6,10 @@ A monorepo of five independent, unofficial VS Code extensions that extend the Cl
 
 **Not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.**
 
+![The extensions at work in one VS Code window: Claude Chat Kit's turn rail and Changed files card in the chat window, Claude Cockpit's Context and Customize panels, and Claude UI Tweaks' Group/Timeline session manager](docs/images/overview.png)
+
+Five extensions, one window: **Claude Chat Kit** adds the turn rail and the Changed files card to the chat; **Claude Cockpit** shows context, cache and cost beside it; **Claude UI Tweaks** shapes the session manager. Each is installed and removed on its own.
+
 ## Extensions
 
 | Extension | What it does | Status |

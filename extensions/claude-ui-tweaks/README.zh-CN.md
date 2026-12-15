@@ -6,7 +6,7 @@
 
 这是一个非官方扩展。它与 Anthropic 或 Microsoft 没有隶属关系，也未获得其认可或赞助。
 
-![Claude Code 会话管理面板：Group/Timeline 切换设为 Timeline、会话按日期分组，底部固定 Account & usage 栏](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-ui-tweaks/docs/images/session-manager-after.png)
+![Claude Code 会话管理面板：Group/Timeline 切换设为 Timeline、会话按日期分组，底部固定 Account & usage 栏](docs/images/session-manager-after.png)
 
 ## 功能
 

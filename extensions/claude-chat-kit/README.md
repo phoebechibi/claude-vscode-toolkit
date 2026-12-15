@@ -10,13 +10,13 @@ highlighting and panel-tuned typography.
 
 This is an unofficial extension. It is not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.
 
-![Claude Chat Kit in the VS Code native chat: the turn rail, one-line tool rows and an expanded Changed files card under the reply](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/chat-overview.png)
+![Claude Chat Kit in the VS Code native chat: the turn rail, one-line tool rows and an expanded Changed files card under the reply](docs/images/chat-overview.png)
 
 ## What it does
 
 ### Changed-files card
 
-![The Changed files card expanded below a reply, with the per-file line count and Review link](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/changed-files-card.png)
+![The Changed files card expanded below a reply, with the per-file line count and Review link](docs/images/changed-files-card.png)
 
 Each run ends with a collapsed **Changed files (N)** card listing what Claude
 changed. A row shows an outline mark for its status (`+` added, a pencil for

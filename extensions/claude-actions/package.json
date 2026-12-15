@@ -255,7 +255,7 @@
     "vscode:prepublish": "node esbuild.js --production",
     "compile": "node esbuild.js --production",
     "watch": "node esbuild.js --watch",
-    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-actions",
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/extensions/claude-actions --baseImagesUrl https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-actions",
     "typecheck": "tsc --noEmit",
     "test": "bash test/run.sh"
   },

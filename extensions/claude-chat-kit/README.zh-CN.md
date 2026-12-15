@@ -6,13 +6,13 @@
 
 本扩展为非官方扩展，与 Anthropic 或 Microsoft 无隶属、背书或赞助关系。
 
-![Claude Chat Kit 在 VS Code 原生聊天窗中的效果：轮次时间轴、单行工具调用，以及回复下方展开的变更文件卡片](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/chat-overview.png)
+![Claude Chat Kit 在 VS Code 原生聊天窗中的效果：轮次时间轴、单行工具调用，以及回复下方展开的变更文件卡片](docs/images/chat-overview.png)
 
 ## 功能说明
 
 ### 变更文件卡片
 
-![回复下方展开的变更文件卡片，含逐文件行数与 Review 链接](https://raw.githubusercontent.com/phoebechibi/claude-vscode-toolkit/main/extensions/claude-chat-kit/docs/images/changed-files-card.png)
+![回复下方展开的变更文件卡片，含逐文件行数与 Review 链接](docs/images/changed-files-card.png)
 
 每次运行结束时会有一张折叠的 **Changed files (N)** 卡片，列出 Claude 改过的文件。每一行显示状态轮廓标记（`+` 新增、铅笔为修改、`×` 删除、箭头为重命名、`!` 为冲突）、文件名与行数增减（`+12 −3`）；被删除的文件名带删除线。
 

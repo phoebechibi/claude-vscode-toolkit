@@ -1,7 +1,9 @@
 // Checks Markdown documentation across the repository:
-// 1. Every raw.githubusercontent.com image URL in READMEs resolves to a file
-//    in the working tree (vsce rewrites relative image links into blob URLs,
-//    so Marketplace listings use absolute raw URLs that nothing else checks).
+// 1. Every image reference in a README — relative (`docs/images/x.png`) or an
+//    absolute raw.githubusercontent.com URL — resolves to a file in the working
+//    tree. A private repository answers raw.githubusercontent.com with 404 for
+//    anonymous readers, so README images are linked relatively and vsce's
+//    --baseImagesUrl rewrites them to raw URLs for Marketplace/VSIX readers.
 // 2. Every relative Markdown link across all docs resolves to a real path.
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -54,6 +56,18 @@ for (const file of markdownFiles(root)) {
       const target = decodeURIComponent(url.slice(PREFIX.length).split("?")[0]);
       if (!existsSync(path.join(root, target))) {
         console.error(`${path.relative(root, file)}: missing image file ${target}`);
+        imageFailures++;
+      }
+    }
+
+    // Relative image references: GitHub renders them for every reader (private
+    // or public), which absolute raw URLs cannot do while the repository is
+    // private.
+    for (const [, targetRaw] of raw.matchAll(/!\[[^\]]*\]\((?!https?:)([^)\s]+)\)/g)) {
+      imagesChecked++;
+      const clean = targetRaw.split("#")[0].split("?")[0];
+      if (!existsSync(path.resolve(path.dirname(file), decodeURIComponent(clean)))) {
+        console.error(`${path.relative(root, file)}: missing image file ${clean}`);
         imageFailures++;
       }
     }
