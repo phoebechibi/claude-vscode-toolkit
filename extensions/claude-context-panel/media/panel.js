@@ -350,7 +350,7 @@
     return lines.join("\n");
   }
 
-  /** Hover text for the 10 Step Window row. */
+  /** Hover text for the Recent (10) row. */
   function windowTip(d) {
     var lines = [];
     if (d.windowRate === null) {
@@ -1260,11 +1260,16 @@
       );
     }
 
-    app.appendChild(
-      // The badge is the live figure, so a collapsed section still answers
-      // "is it slow right now" — the reason to collapse one is to stop reading
-      // history, not to lose the state.
-      section("turnStats", "Turn stats", fmtRate(decodeOf(p).latestRate), function (body) {
+    // The badge is the live figure, so a collapsed section still answers "is it
+    // slow right now". Expanded it would only repeat the Latest Rate row, so
+    // `hide-badge-open` drops it there: the labelled row carries the figure with
+    // the hover/pin tooltip a native badge title cannot, while the badge keeps a
+    // native title for the collapsed state.
+    var turnStats = section(
+      "turnStats",
+      "Turn stats",
+      { text: fmtRate(decodeOf(p).latestRate), title: latestTip(decodeOf(p)) },
+      function (body) {
         var t = p.totals || {};
         var tim = p.timing || {};
         var dec = decodeOf(p);
@@ -1277,7 +1282,7 @@
           }),
         );
         body.appendChild(
-          row("10 Step Window", fmtRate(dec.windowRate), {
+          row("Recent (10)", fmtRate(dec.windowRate), {
             estimated: dec.windowRate !== null && dec.windowSamples > 0,
             title: windowTip(dec),
           }),
@@ -1367,8 +1372,10 @@
               (subReq ? " · subagents " + subReq : ""),
           }),
         );
-      }),
+      },
     );
+    turnStats.classList.add("hide-badge-open");
+    app.appendChild(turnStats);
 
     // Task subagents. They write their own transcripts, so without this section
     // a long delegated task looks like a frozen panel: the main conversation

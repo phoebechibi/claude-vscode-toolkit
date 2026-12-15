@@ -99,14 +99,14 @@ is counted inside tool time and shown per subagent.
 
 ### The live figures
 
-**Latest Rate** and **10 Step Window** answer a different question: is it slow
+**Latest Rate** and **Recent (10)** answer a different question: is it slow
 *right now*. The session figures above weight every request ever sent, so a
 session that runs at 150 tok/s and falls to 40 on a congested afternoon still
 reports something in between, and an agentic session lasts long enough for that
 to matter.
 
 Both come from requests that timed their own thinking — the same measurement
-Response prefers. Latest Rate is the newest such request; the window pools
+Response prefers. Latest Rate is the newest such request; Recent (10) pools
 thinking tokens over thinking time across the last ten requests. A session that
 has not made that measurement yet — a new conversation, or a model that reports
 no thinking tokens — is not left blank: the newest request's end-to-end rate,

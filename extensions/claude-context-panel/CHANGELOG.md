@@ -4,6 +4,20 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.2] - 2026-12-15
+
+### Changed
+
+- **The Turn stats badge no longer duplicates a row.** The collapsed badge
+  carries Latest Rate; expanded it now hides, because the Latest Rate row
+  already shows that figure with its hover/pin tooltip — the badge could only
+  repeat the number behind a less reliable native title. The badge keeps a
+  native tooltip for the collapsed state.
+- **`10 Step Window` is now `Recent (10)`.** "Step" was a misnomer — the window
+  pools the last ten *requests*, not tool steps — and "Window" was jargon. The
+  new label keeps the sample count and reads as the recent average beside
+  Latest Rate (newest) and Response (whole session).
+
 ## [0.41.1] - 2026-12-15
 
 ### Fixed

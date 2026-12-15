@@ -160,6 +160,16 @@
   color: var(--muted);
 }
 
+/* Turn stats' badge is the Latest Rate row's own number, so it earns its place
+   only while the section is collapsed. Expanded, the labelled row carries the
+   figure with the hover/pin tooltip a native badge title cannot, and showing
+   both would print the same rate twice. Scoped to this one section: Workflow,
+   Background and Context sources keep badges that summarise rather than repeat
+   a row, so theirs stay visible expanded. */
+.section.hide-badge-open:not(.collapsed) .section-badge {
+  display: none;
+}
+
 /* ---------- rows ---------- */
 
 .row {
