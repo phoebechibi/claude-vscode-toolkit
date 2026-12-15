@@ -6,18 +6,21 @@ A monorepo of five independent, unofficial VS Code extensions that extend the Cl
 
 **Not affiliated with, endorsed by, or sponsored by Anthropic or Microsoft.**
 
-![The extensions at work in one VS Code window: Claude Chat Kit's turn rail and Changed files card in the chat window, Claude Cockpit's Context and Customize panels, and Claude UI Tweaks' Group/Timeline session manager](docs/images/overview.png)
+![A VS Code window running one Claude Code turn: Claude Chat Kit's turn rail and Changed files card in the chat, Claude Cockpit's Context panel beside it, and below, close-ups of the Cockpit Context view, the UI Tweaks session manager, and the Cockpit Customize launcher](docs/images/overview.png)
 
-Five extensions, one window: **Claude Chat Kit** adds the turn rail and the Changed files card to the chat; **Claude Cockpit** shows context, cache and cost beside it; **Claude UI Tweaks** shapes the session manager. Each is installed and removed on its own.
+Three of the five, shown together: **Claude Chat Kit** adds the turn rail and
+the Changed files card to the chat window, **Claude Cockpit** shows context,
+cache and cost beside it (and supplies the Customize launcher), and **Claude UI
+Tweaks** shapes the session manager. Each is installed and removed on its own.
 
 ## Extensions
 
 | Extension | What it does | Status |
 | --- | --- | --- |
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | **Claude Cockpit**: context-window breakdown, turn stats and cost, subagents, workflow runs and background tasks, a status-bar token brief and Token Usage page, and editors for subagents, skills, MCP servers, hooks, slash commands, plugins and Computer Use. | First public release. |
-| [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | Chat-window toolkit: one changed-files card per run with per-file diffs and line counts, history restored across compactions, a turn rail, in-conversation find, edit-and-rewind, one-line tool rows, and syntax highlighting with panel-tuned typography. | Pre-release. |
-| [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | Session-manager tweaks: full-width Search button, Group/Timeline date grouping, aligned session rows, a pinned Account & usage bar, an open-session-tab cap, New session reusing an open empty conversation, and optional flat workbench borders. | Pre-release. |
-| [`extensions/claude-actions`](extensions/claude-actions) | Claude in place: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, reviews, merge-conflict resolution, and terminal command explanations and fixes. | Pre-release. |
+| [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | **Claude Chat Kit**: chat-window toolkit: one changed-files card per run with per-file diffs and line counts, history restored across compactions, a turn rail, in-conversation find, edit-and-rewind, one-line tool rows, and syntax highlighting with panel-tuned typography. | Pre-release. |
+| [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | **Claude UI Tweaks**: session-manager tweaks: full-width Search button, Group/Timeline date grouping, aligned session rows, a pinned Account & usage bar, an open-session-tab cap, New session reusing an open empty conversation, and optional flat workbench borders. | Pre-release. |
+| [`extensions/claude-actions`](extensions/claude-actions) | **Claude Actions**: Claude in place: commit messages from the Source Control box, code and change explanations, quick fixes from diagnostics, reviews, merge-conflict resolution, and terminal command explanations and fixes. | Pre-release. |
 | [`extensions/claude-notify`](extensions/claude-notify) | **Claude Notify**: macOS desktop notifications when a task finishes, a permission is waiting, or Claude asks a question; clicking one focuses the window that already has the project open. | Pre-release. |
 
 ## How these work
@@ -67,8 +70,8 @@ repository for my local VS Code.
 
 1. Read docs/install-and-uninstall.md in that repository first and follow it
    as the source of truth, then the README.md of each extension you touch. Do
-   not guess ids, flags or paths. If you are not already in a clone, ask me for
-   access and clone https://github.com/phoebechibi/claude-vscode-toolkit.
+   not guess ids, flags or paths. If you are not already in a clone, clone
+   https://github.com/phoebechibi/claude-vscode-toolkit.
 2. Check the environment and report it before changing anything:
    code --version (needs 1.140 or newer), node --version (builds use Node 22),
    the platform, and code --list-extensions.

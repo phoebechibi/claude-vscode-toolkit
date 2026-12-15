@@ -106,8 +106,8 @@ repository for my local VS Code.
 
 1. Read docs/install-and-uninstall.md in that repository first and follow it
    as the source of truth, then the README.md of each extension you touch. Do
-   not guess ids, flags or paths. If you are not already in a clone, ask me for
-   access and clone https://github.com/phoebechibi/claude-vscode-toolkit.
+   not guess ids, flags or paths. If you are not already in a clone, clone
+   https://github.com/phoebechibi/claude-vscode-toolkit.
 2. Check the environment and report it before changing anything:
    code --version (needs 1.140 or newer), node --version (builds use Node 22),
    the platform, and code --list-extensions.
@@ -136,7 +136,8 @@ the repository, the command that proves each extension works, and what is
 still left on disk.
 ```
 
-To remove extensions instead, replace the first step of the prompt above with this block:
+To remove extensions instead, use this separate prompt. It is a complete
+uninstall instruction on its own — do not paste it into the install prompt:
 
 ```text
 Uninstall the claude-vscode-toolkit extension(s) I name, following
@@ -149,6 +150,10 @@ docs/install-and-uninstall.md:
 3. Report what remains (global-storage caches, the argv.json
    enable-proposed-api entry, the chat-kit cleanup helper) and offer to remove
    it. Do not delete anything outside the paths the guide names.
+
+Ask me before moving anything into the Trash, editing argv.json or
+~/.claude/settings.json, quitting VS Code, or deleting anything outside the
+paths the guide names.
 ```
 
 The agent will run shell commands and can rewrite installed VS Code files.

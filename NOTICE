@@ -8,7 +8,10 @@ This repository is distributed under the MIT License (see [LICENSE](LICENSE)). I
 (MIT License), [DOMPurify](https://github.com/cure53/DOMPurify)
 (Apache-2.0 OR MPL-2.0, distributed under the Apache License, Version 2.0),
 [highlight.js](https://highlightjs.org) v11 (BSD-3-Clause License), and
-[https-proxy-agent](https://github.com/TooTallNate/proxy-agents) (MIT License).
+[https-proxy-agent](https://github.com/TooTallNate/proxy-agents) (MIT License),
+which pulls in its own MIT dependencies `agent-base`, `debug`, `ms` and
+`proxy-agent-negotiate` (versions per
+`extensions/claude-context-panel/package-lock.json`).
 The full license texts ship with that extension at
 `extensions/claude-context-panel/media/third-party-licenses.txt`.
 

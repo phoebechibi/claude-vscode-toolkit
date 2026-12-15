@@ -7,12 +7,14 @@ Each extension is self-contained under `extensions/` with its own
 work inside one directory at a time.
 
 ```
-extensions/claude-context-panel      TypeScript, esbuild
-extensions/claude-chat-kit        TypeScript, esbuild, bundles a Claude Code plugin
-extensions/claude-ui-tweaks     TypeScript, esbuild, patches a webview bundle
-extensions/claude-actions       TypeScript, esbuild, spawns the Claude Code CLI
-extensions/claude-notify        TypeScript, esbuild, bundles a Claude Code plugin
-                                and a macOS notifier app
+extensions/claude-context-panel   TypeScript, esbuild
+extensions/claude-chat-kit        TypeScript, esbuild, bundles a Claude Code plugin,
+                                  patches the Claude Code webview and host bundles
+extensions/claude-ui-tweaks       TypeScript, esbuild, patches the webview and host
+                                  bundles and VS Code's workbench stylesheet
+extensions/claude-actions         TypeScript, esbuild, spawns the Claude Code CLI
+extensions/claude-notify          TypeScript, esbuild, bundles a Claude Code plugin
+                                  and a macOS notifier app
 ```
 
 ## Build and run
@@ -23,13 +25,17 @@ npm ci
 npm run compile          # one-shot build into dist/ and media/
 npm run watch            # rebuild on change
 npm run typecheck
+npm test                 # node suites (where present)
 ```
 
 Then open the repository in VS Code and press <kbd>F5</kbd>. The Extension
 Development Host starts with only that extension loaded.
 
-`npm run package` builds a VSIX; `scripts/verify-vsix.mjs` checks that every
-file the manifest references actually made it into the archive. CI runs both.
+`npm run package` builds a VSIX. Run `node ../../scripts/verify-vsix.mjs` from
+inside the same extension directory afterwards: it checks that every file the
+manifest references actually made it into the archive, and it reads the
+`package.json` in the current working directory, so it is not repo-wide. CI
+runs both.
 
 ## Install into your own VS Code to see a change
 
@@ -56,9 +62,10 @@ If `code` is not on your PATH, use the binary inside the app bundle:
 ```
 
 **Never leave two copies active.** `claude-chat-kit` and
-`claude-ui-tweaks` both own a marker block in the same webview bundle and
-each removes the other's block and appends its own. When you change the
-publisher or the version, uninstall the old id first:
+`claude-ui-tweaks` both own a marker block in the same webview bundle and in
+the same host `extension.js`, and each removes **only its own** block — never
+the other file's or the other extension's. When you change the publisher or
+the version, uninstall the old id first:
 
 ```bash
 code --uninstall-extension phoebechibi.claude-chat-kit

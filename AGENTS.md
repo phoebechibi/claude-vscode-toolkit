@@ -34,8 +34,11 @@ Cross-cutting files (root `README*`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/`,
    is run from inside that directory. Never add root-level build tooling that
    tries to drive all five.
 2. **Bilingual docs.** Any change to a `README.md` must be mirrored in the
-   sibling `README.zh-CN.md` in the same commit. Same for user-visible setting
-   descriptions and command titles.
+   sibling `README.zh-CN.md` in the same commit. Same for what the READMEs say
+   about a user-visible setting or command: the extensions carry no
+   `package.nls*.json`, so the README pair *is* the bilingual surface, and an
+   English-only setting description or command title in a README is a missing
+   translation, not a style choice.
 3. **Never commit generated or third-party state.** `dist/`, `*.vsix`,
    `*.ccbak`, `node_modules/`, `test/.artifacts/` are gitignored, as are the
    esbuild webview payloads under `media/` — but `media/card-renderer.js` is
@@ -101,7 +104,10 @@ Mirror CI locally before pushing:
 
 ```bash
 for e in claude-context-panel claude-chat-kit claude-ui-tweaks claude-actions claude-notify; do
-  (cd "extensions/$e" && npm ci && npm run typecheck --if-present \
+  # claude-notify declares os: ["darwin"], so npm refuses it on Linux; CI and
+  # this loop pass --force there, which skips the manifest check only.
+  force=""; [ "$e" = claude-notify ] && [ "$(uname -s)" != "Darwin" ] && force="--force"
+  (cd "extensions/$e" && npm ci $force && npm run typecheck --if-present \
     && npm test --if-present && npm run package \
     && node ../../scripts/verify-vsix.mjs) || echo "FAILED $e"
 done

@@ -6,18 +6,20 @@
 
 **本项目与 Anthropic 或 Microsoft 无关联，亦未获得其认可或赞助。**
 
-![一个 VS Code 窗口里的五个扩展：聊天窗中的 Claude Chat Kit 轮次时间轴与 Changed files 卡片、右侧的 Claude Cockpit Context 与 Customize 面板，以及 Claude UI Tweaks 的 Group/Timeline 会话管理器](docs/images/overview.png)
+![一个 VS Code 窗口里的一轮 Claude Code 对话：聊天窗中的 Claude Chat Kit 轮次时间轴与 Changed files 卡片、右侧的 Claude Cockpit Context 面板；下方并排展示 Cockpit Context 视图、UI Tweaks 会话管理器与 Cockpit Customize 启动器的特写](docs/images/overview.png)
 
-一个窗口说明全部：**Claude Chat Kit** 在聊天窗里加上轮次时间轴和 Changed files 卡片，**Claude Cockpit** 在右侧显示上下文、缓存与成本，**Claude UI Tweaks** 调整会话管理器。每个扩展都单独安装、单独卸载。
+五个中的三个同时展示：**Claude Chat Kit** 在聊天窗里加上轮次时间轴和 Changed
+files 卡片，**Claude Cockpit** 在右侧显示上下文、缓存与成本（并提供 Customize
+启动器），**Claude UI Tweaks** 调整会话管理器。每个扩展都单独安装、单独卸载。
 
 ## 扩展
 
 | 扩展 | 功能 | 状态 |
 | --- | --- | --- |
 | [`extensions/claude-context-panel`](extensions/claude-context-panel) | **Claude Cockpit**：上下文窗口用量明细、轮次统计与成本、子代理/工作流/后台任务、状态栏当日 token 用量与 Token Usage 页面，以及 subagents、skills、MCP、hooks、斜杠命令、plugins 与 Computer Use 的编辑器。 | 首次公开发布。 |
-| [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | 聊天窗工具集：每次运行一张变更文件卡片（逐文件 diff 与行数）、跨压缩恢复历史、轮次时间轴、会话内查找、就地编辑并回退、单行工具调用，以及语法高亮与窄面板排版。 | 预发布。 |
-| [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | 会话管理器调整：全宽搜索按钮、Group/Timeline 按日期分组、会话行对齐、固定 Account & usage 栏、打开会话标签数上限、New session 复用已打开的空白对话，以及可选的扁平化 workbench 边框。 | 预发布。 |
-| [`extensions/claude-actions`](extensions/claude-actions) | 就地使用 Claude：Source Control 消息框生成提交信息、解释代码与改动、根据诊断快速修复、提交前审阅、解决合并冲突，以及解释与修复终端命令。 | 预发布。 |
+| [`extensions/claude-chat-kit`](extensions/claude-chat-kit) | **Claude Chat Kit**：聊天窗工具集：每次运行一张变更文件卡片（逐文件 diff 与行数）、跨压缩恢复历史、轮次时间轴、会话内查找、就地编辑并回退、单行工具调用，以及语法高亮与窄面板排版。 | 预发布。 |
+| [`extensions/claude-ui-tweaks`](extensions/claude-ui-tweaks) | **Claude UI Tweaks**：会话管理器调整：全宽搜索按钮、Group/Timeline 按日期分组、会话行对齐、固定 Account & usage 栏、打开会话标签数上限、New session 复用已打开的空白对话，以及可选的扁平化 workbench 边框。 | 预发布。 |
+| [`extensions/claude-actions`](extensions/claude-actions) | **Claude Actions**：就地使用 Claude：Source Control 消息框生成提交信息、解释代码与改动、根据诊断快速修复、提交前审阅、解决合并冲突，以及解释与修复终端命令。 | 预发布。 |
 | [`extensions/claude-notify`](extensions/claude-notify) | **Claude Notify**：任务完成、等待授权或 Claude 提问时发送 macOS 系统通知；点击通知聚焦已打开该项目的窗口。 | 预发布。 |
 
 ## 工作原理
@@ -66,7 +68,7 @@ code --install-extension ./*.vsix --force
 
 1. 先读该仓库的 docs/install-and-uninstall.zh-CN.md 并严格照它执行，再读你要
    改动的每个扩展的 README.zh-CN.md。不要猜 id、参数或路径。如果你还不在克隆
-   目录里，先向我确认权限并克隆
+   目录里，克隆
    https://github.com/phoebechibi/claude-vscode-toolkit 。
 2. 改动前先检查并汇报环境：code --version（需要 1.140 或更高）、
    node --version（构建使用 Node 22）、平台，以及 code --list-extensions。

@@ -96,7 +96,7 @@ Agent 应当照做而不是自行发挥。
 
 1. 先读该仓库的 docs/install-and-uninstall.zh-CN.md 并严格照它执行，再读你要
    改动的每个扩展的 README.zh-CN.md。不要猜 id、参数或路径。如果你还不在克隆
-   目录里，先向我确认权限并克隆
+   目录里，克隆
    https://github.com/phoebechibi/claude-vscode-toolkit 。
 2. 改动前先检查并汇报环境：code --version（需要 1.140 或更高）、
    node --version（构建使用 Node 22）、平台，以及 code --list-extensions。
@@ -119,7 +119,8 @@ Agent 应当照做而不是自行发挥。
 以及磁盘上还留下了什么。
 ```
 
-若要卸载扩展，把上面提示词的第一步替换为下面这段：
+若要卸载扩展，请使用下面这段独立的提示词。它本身就是一条完整的卸载指令，
+不要把它拼接到安装提示词里：
 
 ```text
 卸载我指定的 claude-vscode-toolkit 扩展，并遵循
@@ -131,6 +132,9 @@ docs/install-and-uninstall.zh-CN.md：
 2. 再执行 code --uninstall-extension <id>，并提醒我重载窗口。
 3. 汇报残留项（全局存储缓存、argv.json 中的 enable-proposed-api 条目、
    chat-kit 清理脚本），并询问是否清除。不要删除指南未点名的任何路径。
+
+把任何内容移入废纸篓、编辑 argv.json 或 ~/.claude/settings.json、退出 VS Code，
+或删除指南未点名的任何路径之前，先征得我的同意。
 ```
 
 Agent 会执行 shell 命令，并可能改写已安装的 VS Code 文件。请先看一眼它要做什么，
