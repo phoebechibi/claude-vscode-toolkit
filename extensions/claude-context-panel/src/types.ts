@@ -205,6 +205,29 @@ export interface DecodeEstimate {
   totalSec: number;
   totalOut: number;
   source: DecodeSource;
+  /**
+   * Decode rate of the most recent request whose rate could be estimated — the
+   * "is it slow right now" figure. Null when that request had too little
+   * output for its residual time to mean anything.
+   */
+  latestRate: number | null;
+  /** Prompt tokens of the request behind `latestRate`, for the tooltip. */
+  latestPromptTokens: number;
+  /** True when the latest figure is an end-to-end rate rather than a decode estimate. */
+  latestEndToEnd: boolean;
+  /** Whole request time of the request behind `latestRate`, seconds. */
+  latestSec: number;
+  /** The part of that request the rate was computed over, seconds. */
+  latestDecodeSec: number;
+  /**
+   * Pooled decode rate over the last `DECODE_WINDOW` requests that had a
+   * usable estimate: their output over their decode time. Null when none did.
+   */
+  windowRate: number | null;
+  /** Requests that contributed to `windowRate`. */
+  windowSamples: number;
+  /** Output ÷ request time over the same window, for comparison. */
+  windowEndToEnd: number | null;
 }
 
 /** Timing metrics derived from record timestamps. */

@@ -4,6 +4,33 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.0] - 2026-12-15
+
+### Added
+
+- **Latest Rate and 10 Step Window answer "is it slow right now".** Both are
+  measured from the requests that time their own thinking — thinking tokens
+  over thinking time — so neither is diluted by prompt processing. Latest Rate
+  is the newest measurable request and follows a throttled gateway request by
+  request; the window pools the last ten so one estimate cannot swing it. The
+  section's collapsed badge carries Latest Rate. When the newest request timed
+  no thinking, Latest Rate falls back to its end-to-end rate and the tooltip
+  says so.
+- **A per-request prompt correction was built and removed before shipping.** The
+  interval from the request record to a message's first assistant record is
+  prompt processing only when the reply starts with text; when it starts with a
+  thinking block it is the block itself, and nothing in the transcript
+  separates the two. On real sessions the correction explained seconds that
+  were never prefill and overstated the rate, so the live figures now report
+  only what was measured.
+
+### Changed
+
+- **Every tooltip in Turn stats is one to three lines.** A paragraph of method
+  in a hover reads as a disclaimer; the measurement doc carries the detail.
+- **The section badge is no longer the whole-turn rate**, which is not a model
+  speed at all.
+
 ## [0.40.1] - 2026-12-15
 
 ### Fixed

@@ -228,7 +228,9 @@
    * was not taken.
    */
   function fmtRate(rate) {
-    if (typeof rate !== "number" || !isFinite(rate) || rate <= 0) {
+    // Below one token per second the number rounds to "~0 tok/s", which reads
+    // as a measurement of zero rather than an absent one.
+    if (typeof rate !== "number" || !isFinite(rate) || rate < 1) {
       return "—";
     }
     return "~" + Math.round(rate) + " tok/s";
@@ -255,61 +257,122 @@
       aggregateRate: tim.tokensPerSec || 0,
       thinkingCoverage: 0,
       source: tim.tokensPerSec > 0 ? "overall" : "none",
+      latestRate: null,
+      latestPromptTokens: 0,
+      latestEndToEnd: false,
+      latestSec: 0,
+      latestDecodeSec: 0,
+      windowRate: null,
+      windowSamples: 0,
+      windowEndToEnd: null,
     };
   }
 
-  /** Hover/pin text for the Response row: what the rate does and does not include. */
-  function decodeTip(d) {
+  // The two tooltips below are deliberately short. Everything the reader needs
+  // to trust the number — which requests it came from, what was divided out,
+  // where the end-to-end figure went — fits in two or three lines; a paragraph
+  // of method is what the measurement doc is for, and an eight-line tooltip
+  // reads as a disclaimer rather than a number.
+
+  /** Hover text for the session-wide Response estimate. */
+  function sessionTip(d) {
     var lines = [];
-    if (d.source === "fit") {
-      lines.push("Estimated decode rate: output tokens per second while the model is emitting.");
+    if (d.source === "thinking") {
       lines.push(
-        "Fitted from " +
+        "Session decode rate: thinking tokens over thinking time, " +
           d.samples +
-          " requests, separating each one's fixed cost (prompt processing, ~" +
+          " requests (" +
+          pct(d.thinkingCoverage) +
+          " of output).",
+      );
+    } else if (d.source === "fit") {
+      lines.push(
+        "Session decode rate: the slope of request time against output over " +
+          d.samples +
+          " requests. Fixed cost, ~" +
           fmtSecs(d.overheadSec) +
-          " at ~" +
-          fmtTokens(d.promptTokens) +
-          " prompt tokens) from the time each extra output token took.",
+          " a request at the mean prompt, is excluded.",
       );
-      lines.push(
-        "End to end, including that prompt processing: ~" +
-          Math.round(d.aggregateRate) +
-          " tok/s — the request-time figure, and what falls as the context grows.",
-      );
-    } else if (d.source === "thinking") {
-      lines.push("Decode rate measured from thinking blocks:");
-      lines.push(
-        "thinking tokens over thinking time, for " +
-          d.samples +
-          " requests that recorded both" +
-          (d.thinkingCoverage > 0
-            ? " (" + pct(d.thinkingCoverage) + " of this session's output)"
-            : "") +
-          ".",
-      );
-      if (d.aggregateRate > 0) {
-        lines.push(
-          "End to end: ~" +
-            Math.round(d.aggregateRate) +
-            " tok/s (includes prompt processing on every request).",
-        );
-      }
     } else if (d.source === "overall") {
       lines.push(
-        "Output tokens over model request time for " +
+        "Session rate, end to end over " +
           (d.samples || 0) +
-          " requests — end to end, so it includes prompt processing on every request.",
+          " requests — prompt processing included, so it reads low.",
       );
-      lines.push("Not enough requests yet to separate decoding from prompt processing.");
     } else {
       lines.push("No measurable request yet.");
     }
-    lines.push("Main conversation only; subagent generation is counted inside tool time and shown per subagent under Subagents.");
+    if (d.aggregateRate >= 1 && d.source !== "overall") {
+      lines.push("End to end (what used to be shown): ~" + Math.round(d.aggregateRate) + " tok/s.");
+    }
+    lines.push("Main conversation only. Click to pin.");
+    return lines.join("\n");
+  }
+
+  /**
+   * Hover text for the Latest Rate row.
+   *
+   * Two different things can sit behind it: a measured rate from the request's
+   * own thinking interval, or — when no recent request timed one — that
+   * request's end-to-end rate. The tooltip has to say which, because the second
+   * includes prompt processing and reads low.
+   */
+  function latestTip(d) {
+    var lines = [];
+    if (d.latestRate === null) {
+      lines.push("No request has produced a measurable rate yet.");
+    } else if (d.latestEndToEnd && d.latestRate < 1) {
+      lines.push(
+        "No recent request timed its thinking, and the newest one is too small " +
+          "against its " + fmtTokens(d.latestPromptTokens) + " prompt for an end-to-end rate to mean anything.",
+      );
+    } else if (d.latestEndToEnd) {
+      lines.push(
+        "No recent request timed its thinking, so this is the newest request " +
+          "end to end (~" + fmtTokens(d.latestPromptTokens) + " prompt): prompt processing included, reads low.",
+      );
+    } else {
+      if (d.latestDecodeSec > 0) {
+        lines.push(
+          fmtSecs(d.latestDecodeSec) +
+            " of thinking across a " +
+            fmtSecs(d.latestSec) +
+            " request (" +
+            fmtTokens(d.latestPromptTokens) +
+            " prompt excluded).",
+        );
+      } else {
+        lines.push("Measured from the newest request's own thinking time.");
+      }
+      lines.push("Follows a slowdown request by request; the session figure does not.");
+    }
     lines.push("Click to pin.");
     return lines.join("\n");
   }
 
+  /** Hover text for the 10 Step Window row. */
+  function windowTip(d) {
+    var lines = [];
+    if (d.windowRate === null) {
+      lines.push("No request in the last 10 timed its thinking, so there is nothing to pool.");
+    } else {
+      lines.push(
+        "Thinking tokens over thinking time, pooled across the last 10 requests (" +
+          d.windowSamples +
+          " timed their thinking).",
+      );
+      if (d.windowEndToEnd !== null && d.windowEndToEnd >= 1) {
+        lines.push(
+          "Those same requests end to end: ~" + Math.round(d.windowEndToEnd) + " tok/s.",
+        );
+      }
+      if (d.windowSamples < 5) {
+        lines.push("Few samples; treat it as a pointer, not a figure.");
+      }
+    }
+    lines.push("Steadier than Latest Rate. Click to pin.");
+    return lines.join("\n");
+  }
 
   /** "1.4 KB" for a memory file's size; one decimal below 10 units only. */
   function fmtBytes(n) {
@@ -1193,35 +1256,47 @@
     }
 
     app.appendChild(
-      section("turnStats", "Turn stats", fmtRate(decodeOf(p).rate), function (body) {
+      // The badge is the live figure, so a collapsed section still answers
+      // "is it slow right now" — the reason to collapse one is to stop reading
+      // history, not to lose the state.
+      section("turnStats", "Turn stats", fmtRate(decodeOf(p).latestRate), function (body) {
         var t = p.totals || {};
         var tim = p.timing || {};
         var dec = decodeOf(p);
         body.appendChild(
+          row("Latest Rate", fmtRate(dec.latestRate), {
+            // Every rate in this section that comes from a model is an
+            // estimate; the colour marks it so the reader does not take the
+            // live figure for a direct measurement either.
+            estimated: dec.latestRate !== null,
+            title: latestTip(dec),
+          }),
+        );
+        body.appendChild(
+          row("10 Step Window", fmtRate(dec.windowRate), {
+            estimated: dec.windowRate !== null,
+            title: windowTip(dec),
+          }),
+        );
+        body.appendChild(
           row("Response", fmtRate(dec.rate), {
-            // The end-to-end figure stays in the tooltip: two rate rows on one
-            // panel invite reading whichever number is larger, and this section
-            // already carries one primary figure per row.
             estimated: dec.source === "fit" || dec.source === "thinking",
-            title: decodeTip(dec),
+            title: sessionTip(dec),
           }),
         );
         body.appendChild(
           row("Whole turn", fmtRate(tim.speedSamples >= 20 ? tim.turnTokensPerSec : 0), {
             title:
-              "Same tokens over generation plus tool execution — what you " +
-              "actually waited for per turn. Main conversation only; a Task " +
-              "call's tool time already includes the subagent's runtime. Shown " +
-              "once there are 20 measurable requests: fewer, and the number says " +
-              "more about one slow prompt than about the session.",
+              "Output over request time plus tool time — what you actually " +
+              "waited for, not how fast the model emitted. Shown from 20 " +
+              "requests.",
           }),
         );
         body.appendChild(
           row("Elapsed", fmtSecs(tim.elapsedSec), {
             title:
-              "Wall clock between the first and last transcript record. The " +
-              "in-flight part of a turn appears under Tool time and as each " +
-              "running subagent's own timer.",
+              "First to last transcript record. The in-flight part of a turn " +
+              "appears under Tool time.",
           }),
         );
 
@@ -1231,40 +1306,30 @@
         body.appendChild(
           row("Model time", fmtSecs(tim.modelTimeSec), {
             title:
-              "API request time — from the request record to the message's " +
-              "final record — for all " +
+              "Request record to final record, " +
               (tim.speedSamples || 0) +
-              " measurable requests. Includes prompt processing, which is why " +
-              "Response is fitted from the same requests rather than divided " +
-              "out of this figure. (" +
-              (t.modelTimeSamples || 0) +
-              " requests also reported their thinking time; it feeds the " +
-              "Response estimate where it covers enough of the output.) Main " +
-              "conversation only.",
+              " requests. Includes prompt processing, which is why Response " +
+              "is fitted rather than divided out of it.",
           }),
         );
         body.appendChild(
           row("Tool time", fmtSecs(tim.toolTimeSec), {
             title:
-              "Time from an assistant message to the tool result that follows " +
-              "it, including waiting for async Task subagents and in-flight " +
-              "tool calls. Excludes your own typing, reported separately.",
+              "Assistant message to the next tool result, including waits on " +
+              "Task subagents.",
           }),
         );
         body.appendChild(
           row("Your time", fmtSecs(tim.humanTimeSec), {
             title:
-              "Time between the last assistant message and your next prompt. " +
-              "Previously counted as tool time.",
+              "Last assistant message to your next prompt — your own typing.",
           }),
         );
         body.appendChild(
           row("Idle", fmtSecs(tim.idleSec), {
             title:
-              "Wall-clock time not attributed to a model request, tool " +
-              "execution or your replies: absences longer than the sanity " +
-              "caps, clock jumps, and records outside a turn. Model + tool + " +
-              "your time + idle equals Elapsed.",
+              "The remainder: absences, clock jumps and records outside a " +
+              "turn. Model + tool + your time + idle equals Elapsed.",
           }),
         );
         var tk = tokensOf(p);

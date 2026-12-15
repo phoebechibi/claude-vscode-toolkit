@@ -43,7 +43,7 @@ workspace; clicking it opens the full, machine-wide
 |---|---|
 | **Context** | Current context size as a share of the model's window. The bar is the six-way split stacked in the categories' own colours, with the unfilled remainder as a track; the percentage turns amber past 60% and red past 85%. The live figure is the most recent real request, never the placeholder Claude Code writes when a reply starts streaming |
 | **Context windows** | The six-way split, largest share first — messages are derived from the transcript and rescaled to fit the measured context, so they are approximate; system prompt, system tools, MCP tools, skills and meta context are estimated — each row carrying its colour swatch, plus the cache hit rate — cache reads over the whole prompt, main conversation and subagents, the same token-weighted figure `/cost` reports (the per-request mean and the main/subagent split are in the tooltip). **Memory files** is one more line in that list, aligned with the categories and collapsed by default: the instruction files this session loaded (filled dot), then the rest of the project's memory directory (hollow dot), each with its file size (write time in the tooltip); the badge counts loaded / total, clicking a row opens it, right-clicking one offers open, reveal in the OS file manager (Reveal in Finder on macOS) and delete — behind a confirmation, moving the file to the trash — and the row is absent for a project with no memory |
-| **Turn stats** | A decode-rate estimate — how fast the model emitted, not how long a request took — plus whole-turn rate, elapsed, model time, tool time, *your* time, idle, tokens in/out, cache hit rate, cost and request count |
+| **Turn stats** | Latest Rate and a 10 Step Window — how fast the model is emitting right now, from the requests that timed their own thinking — plus a session-wide decode estimate, whole-turn rate, elapsed, model time, tool time, *your* time, idle, tokens in/out, cache hit rate, cost and request count. The collapsed badge carries Latest Rate |
 | **Context sources** | The skills enabled for the session, including ones enabled plugins contribute: active out of found, counted the way the Skills editor counts them — a skill whose frontmatter sets `disable-model-invocation` still counts, because it runs as a slash command, and the row's tooltip gives the narrower number the model is actually shown plus the names left out. MCP servers from user/project config and enabled plugins show active out of defined, so a server switched off for the project or awaiting `.mcp.json` approval is visible rather than silently missing; plugins show enabled out of installed. Each row's tooltip also lists what this session *used* of that source, with the context that use occupied: a skill's injected body, an MCP call's input and result, falling back to call counts where the transcript recorded no size |
 | **Subagents** | One row per Task subagent, read incrementally from its own transcript: tier, live timer, requests, tokens, cost and context. Context and wall-clock time stay per subagent; tokens, cost, requests and cache are true totals. Clicking a row opens that subagent's transcript in a live editor view: the panel polls the file once a second, keeps to the bottom while you are there (a "N new messages" pill otherwise), renders tool calls as cards with their result folded inside, thinking blocks as foldable previews, marks Edit/Write with a +N −M badge over a tinted unified diff, opens a path a tool named in the editor on click, and renders assistant prose as markdown with highlighted code — the same typography, code-block chrome, fold-at-20-lines behaviour, curated language set and theme palette as the chat-kit extension's Chat Polish |
 | **Workflow** | A `Workflow(...)` run as a three-level tree (run → phases → subagents), with status derived from the artifact journal; clicking a subagent opens its full transcript in an editor |
@@ -52,13 +52,13 @@ workspace; clicking it opens the full, machine-wide
 The turn-stats split is deliberately disjoint: model time is API request time,
 tool time is execution, your time is the gap between turns, and idle is the
 remainder, so the four rows add up to elapsed instead of leaving most of a long
-session unaccounted. Response is a decode estimate: every request re-reads its
-whole prompt before emitting, so output ÷ request time measures prompt
-processing as much as generation and falls as the context grows. It is taken
-from the requests that timed their own thinking where those cover enough of the
-output, otherwise from the slope of request time against output tokens; the
-end-to-end figure is in the tooltip. Tokens are session consumption, not a
-context size. The full method, including which figures are
+session unaccounted. Every request re-reads its whole prompt before emitting, so
+output ÷ request time measures prompt processing as much as generation and
+falls as the context grows; the rate rows report decoding instead, from the
+requests that timed their own thinking, or from the slope of request time
+against output tokens for the session figure. Latest Rate follows a slowdown as
+it happens, the window steadies it, and the end-to-end figure stays in the
+tooltip. Tokens are session consumption, not a context size. The full method, including which figures are
 exact and which are reconstructed, is in
 [measurement.md](docs/measurement.md).
 

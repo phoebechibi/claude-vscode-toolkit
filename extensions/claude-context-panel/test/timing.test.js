@@ -5,6 +5,12 @@
 // actually emitting. These fixtures encode both shapes so a future change that
 // quietly goes back to `output / request time` fails here.
 //
+// The live figures (Latest Rate, 10 Step Window) come only from requests that
+// timed their own thinking. A per-request correction fitted from prompt size
+// was implemented and removed: on real sessions it explained seconds of the
+// request that were not prefill at all, and no fixture could tell the two
+// apart. These tests pin the live figures to the measured intervals.
+//
 //   bash test/run.sh timing
 const fs = require('fs');
 const os = require('os');
@@ -26,7 +32,7 @@ const PROMPT = 180000;
 // and `thinkTokens` are written only when the fixture wants a measured
 // thinking interval; `padMs` is the fixed prompt-processing cost.
 let seq = 0;
-function request(file, { at, out, overheadMs, streamMs, thinkMs, thinkTokens }) {
+function request(file, { at, out, overheadMs, streamMs, thinkMs, thinkTokens, prompt }) {
   const id = 'req' + seq++;
   const lines = [];
   const start = at;
@@ -43,7 +49,7 @@ function request(file, { at, out, overheadMs, streamMs, thinkMs, thinkTokens }) 
       content,
       usage: {
         input_tokens: 0,
-        cache_read_input_tokens: PROMPT,
+        cache_read_input_tokens: prompt === undefined ? PROMPT : prompt,
         cache_creation_input_tokens: 0,
         output_tokens: out,
         output_tokens_details: { thinking_tokens: thinkTokens || 0 },
@@ -132,11 +138,15 @@ const emptyFile = path.join(dir, 'empty.jsonl');
 fs.writeFileSync(emptyFile, '');
 const e = newParseState(emptyFile);
 parseIncremental(e);
-check('an empty transcript has no rate', e.timing.decode.rate === null && e.timing.decode.source === 'none', e.timing.decode.source);
+check(
+  'an empty transcript has no rate',
+  e.timing.decode.rate === null && e.timing.decode.source === 'none',
+  e.timing.decode.source,
+);
 
 // A stalled request (a retry or a suspended machine that the transcript does
 // not mark) must not drag the fitted rate down. Two of forty requests take ten
-// times as long as their output warrants; the robust pass drops them.
+// times as long as their output warrants; the cost-ordered trim drops them.
 const stalled = path.join(dir, 'stalled.jsonl');
 fs.writeFileSync(stalled, '');
 {
@@ -150,9 +160,131 @@ fs.writeFileSync(stalled, '');
 const st = newParseState(stalled);
 parseIncremental(st);
 const sd = st.timing.decode;
-// The stalled pair is slow with no extra output, so the fit must not read it
-// as "every request costs ~25% more" — which would have reported ~78 tok/s.
 check('a stalled request does not drag the rate', sd.rate !== null && sd.rate >= 108, String(sd.rate));
+
+// A session whose context grows, with thinking recorded on every request. The
+// live figures read the thinking intervals directly and so follow the model's
+// real speed, while the session figure fits the whole history.
+const growing = path.join(dir, 'growing.jsonl');
+fs.writeFileSync(growing, '');
+{
+  const RATE = 150;
+  let at = Date.parse('2026-05-01T00:00:00Z');
+  for (let i = 0; i < 40; i++) {
+    const out = 200 + ((i * 7) % 11) * 180;
+    const thinkTokens = Math.round(out * 0.7);
+    at =
+      request(growing, {
+        at,
+        out,
+        prompt: 20000 + i * 4600,
+        overheadMs: 4000,
+        streamMs: Math.round((out / RATE) * 1000),
+        thinkMs: Math.round((thinkTokens / RATE) * 1000),
+        thinkTokens,
+      }) + 60000;
+  }
+}
+const g = newParseState(growing);
+parseIncremental(g);
+const gd = g.timing.decode;
+check(
+  'the newest request reports its measured rate',
+  gd.latestRate !== null && near(gd.latestRate, 150, 5),
+  String(gd.latestRate),
+);
+check(
+  'the window pools the recent requests',
+  gd.windowRate !== null && near(gd.windowRate, 150, 10) && gd.windowSamples === 10,
+  'window=' + gd.windowRate + ' samples=' + gd.windowSamples + ' out=' + gd.windowEndToEnd,
+);
+
+// A slowdown partway through: the live figures must follow it while the
+// session figure stays where the history puts it. This is the case the whole
+// change exists for — an agentic session that gets throttled.
+const throttled = path.join(dir, 'throttled.jsonl');
+fs.writeFileSync(throttled, '');
+{
+  let at = Date.parse('2026-06-01T00:00:00Z');
+  for (let i = 0; i < 40; i++) {
+    const out = 200 + ((i * 5) % 9) * 260;
+    const rate = i < 30 ? 200 : 40; // throttled for the last ten requests
+    const thinkTokens = Math.round(out * 0.7);
+    at =
+      request(throttled, {
+        at,
+        out,
+        overheadMs: 4000,
+        streamMs: Math.round((out / rate) * 1000),
+        thinkMs: Math.round((thinkTokens / rate) * 1000),
+        thinkTokens,
+      }) + 60000;
+  }
+}
+const th = newParseState(throttled);
+parseIncremental(th);
+const thd = th.timing.decode;
+check(
+  'the window follows a real slowdown',
+  thd.windowRate !== null && near(thd.windowRate, 40, 6),
+  String(thd.windowRate),
+);
+check(
+  'the latest figure follows it too',
+  thd.latestRate !== null && near(thd.latestRate, 40, 6),
+  String(thd.latestRate),
+);
+// The session figure is a fit over all 40 requests, so it lands between the
+// two speeds — the point is that it does not follow the throttle down.
+check(
+  '…while the session figure stays with the history',
+  thd.rate !== null && thd.rate > thd.windowRate * 1.8,
+  'session=' + thd.rate + ' window=' + thd.windowRate,
+);
+
+// A session that never records thinking time gets no live rate at all: the
+// transcript is not enough to measure one request's decode time, and a
+// corrected guess was tried and rejected.
+const noThink = path.join(dir, 'nothink.jsonl');
+fs.writeFileSync(noThink, '');
+{
+  let at = Date.parse('2026-06-15T00:00:00Z');
+  for (let i = 0; i < 30; i++) {
+    at = request(noThink, { at, out: 600 + i * 20, overheadMs: 5000, streamMs: 4000 }) + 60000;
+  }
+}
+const nt = newParseState(noThink);
+parseIncremental(nt);
+const ntd = nt.timing.decode;
+// With nothing measured, the newest request's end-to-end rate is shown and
+// labelled as such — an honest floor, not a decode figure.
+check(
+  'no thinking time leaves only an end-to-end figure',
+  ntd.latestRate !== null && ntd.latestEndToEnd === true,
+  JSON.stringify({ rate: ntd.latestRate, e2e: ntd.latestEndToEnd }),
+);
+check('…and no window', ntd.windowRate === null, String(ntd.windowRate));
+check('…while the session fit still works', ntd.rate !== null, String(ntd.rate));
+
+// Too little output to separate from prefill: the live figures must decline to
+// guess rather than printing a rate for a prompt that simply took a while.
+const tiny = path.join(dir, 'tiny.jsonl');
+fs.writeFileSync(tiny, '');
+{
+  let at = Date.parse('2026-07-01T00:00:00Z');
+  for (let i = 0; i < 30; i++) {
+    at = request(tiny, { at, out: 5, overheadMs: 20000, streamMs: 200 }) + 60000;
+  }
+}
+const ti = newParseState(tiny);
+parseIncremental(ti);
+const tid = ti.timing.decode;
+check(
+  'a session of tiny replies gets no decode estimate for the newest request',
+  tid.latestRate === null || tid.latestEndToEnd,
+  JSON.stringify({ latest: tid.latestRate, e2e: tid.latestEndToEnd }),
+);
+check('…and no window', tid.windowRate === null, String(tid.windowRate));
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(fails === 0 ? '\nall timing checks passed' : '\n' + fails + ' timing check(s) failed');

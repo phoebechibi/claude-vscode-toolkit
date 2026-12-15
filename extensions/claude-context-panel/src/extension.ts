@@ -5602,6 +5602,15 @@ function emptyTiming() {
       totalSec: 0,
       totalOut: 0,
       source: "none" as const,
+      latestRate: null,
+      latestPromptTokens: 0,
+      latestEndToEnd: false,
+      latestSec: 0,
+      latestDecodeSec: 0,
+      windowRate: null,
+      windowSamples: 0,
+      windowEndToEnd: null,
+
     },
     speedSamples: 0,
   };

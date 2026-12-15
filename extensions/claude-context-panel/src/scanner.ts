@@ -315,6 +315,14 @@ function emptyTiming(): TimingStats {
       totalSec: 0,
       totalOut: 0,
       source: "none",
+      latestRate: null,
+      latestPromptTokens: 0,
+      latestEndToEnd: false,
+      latestSec: 0,
+      latestDecodeSec: 0,
+      windowRate: null,
+      windowSamples: 0,
+      windowEndToEnd: null,
     },
     speedSamples: 0,
   };
@@ -837,6 +845,29 @@ const DECODE_FIT_MIN_SPREAD = 50;
 /** Share of requests kept for the second pass of the fit; see `fitDecodeRate`. */
 const DECODE_FIT_TRIM = 0.9;
 
+/** How many recent requests the rolling window covers. */
+export const DECODE_WINDOW = 10;
+/**
+ * Below this much output a request's residual is dominated by queueing jitter
+ * rather than generation, and its rate would swing on a second either way.
+ */
+const DECODE_MIN_OUTPUT = 100;
+
+
+/** One completed request, as the timing estimators see it. */
+interface TimingSample {
+  /** Output tokens. */
+  out: number;
+  /** Whole request time, `api-request` to final record, seconds. */
+  sec: number;
+  /** Prompt tokens the request had to process before emitting. */
+  prompt: number;
+  /** Measured thinking time for this request, ms (0 when not recorded). */
+  thinkMs: number;
+  /** Thinking tokens for this request (0 when not recorded). */
+  thinkTok: number;
+}
+
 /**
  * Estimate the decode rate from the per-request pairs, rather than dividing
  * totals.
@@ -851,15 +882,14 @@ const DECODE_FIT_TRIM = 0.9;
  *
  * Regressing duration on output separates the two: the intercept is the fixed
  * per-request cost (prompt processing and latency) and the slope's reciprocal
- * is the marginal cost of one more output token — the decode rate. The fit is
- * least squares, repeated once over the points whose residual is inside a
- * median-absolute-deviation band, so a stalled retry or a suspended machine
- * stops dragging the answer. Thinking time is not parsed here: requests that
- * emitted a thinking block are slow at the same slope, so leaving them in
- * widens the spread without biasing the slope.
+ * is the marginal cost of one more output token — the decode rate. The fit runs
+ * over the cheapest-served 90% of requests so a stalled retry or a suspended
+ * machine cannot drag it. Thinking time is not excluded: requests that emitted
+ * a thinking block are slow at the same slope, so leaving them in widens the
+ * spread without biasing the slope.
  */
 function fitDecodeRate(
-  samples: Array<{ out: number; sec: number; prompt: number }>,
+  samples: TimingSample[],
 ): DecodeEstimate {
   const empty: DecodeEstimate = {
     rate: null,
@@ -871,6 +901,14 @@ function fitDecodeRate(
     totalSec: 0,
     totalOut: 0,
     source: "none",
+    latestRate: null,
+    latestPromptTokens: 0,
+    latestEndToEnd: false,
+    latestSec: 0,
+    latestDecodeSec: 0,
+    windowRate: null,
+    windowSamples: 0,
+    windowEndToEnd: null,
   };
   if (samples.length === 0) {
     return empty;
@@ -887,11 +925,29 @@ function fitDecodeRate(
   empty.totalSec = totalSec;
   empty.totalOut = totalOut;
   empty.promptTokens = Math.round(promptSum / samples.length);
-  if (samples.length < DECODE_FIT_MIN_SAMPLES) {
-    return empty;
-  }
 
-  const fit = (points: Array<{ out: number; sec: number }>) => {
+  const fitted = fitSessionRate(samples, empty);
+  return withLatestAndWindow(fitted ?? empty, samples);
+}
+
+/**
+ * The session-wide decode rate: regression of duration on output alone.
+ *
+ * Prompt size deliberately stays out of this model. It is the right predictor
+ * for one request's cost, but in a real session the prompt grows monotonically
+ * while output does not, so the two predictors are nearly collinear and a
+ * two-predictor fit either splits the slope arbitrarily or refuses to fit at
+ * all. The session figure is a summary of the whole history; collinearity there
+ * costs it more than the prompt term gains.
+ */
+function fitSessionRate(
+  samples: TimingSample[],
+  empty: DecodeEstimate,
+): DecodeEstimate | null {
+  if (samples.length < DECODE_FIT_MIN_SAMPLES) {
+    return null;
+  }
+  const fit = (points: TimingSample[]) => {
     const n = points.length;
     let sx = 0;
     let sy = 0;
@@ -916,35 +972,27 @@ function fitDecodeRate(
 
   // Refit on the requests that bought their output cheapest. Prompt processing,
   // a retry or a busy afternoon all make a request's seconds-per-token worse
-  // and never make it better, so the fastest-served requests are the ones
-  // where fixed costs are least able to hide the slope — a median-absolute-
-  // deviation filter was too generous for exactly this reason, keeping the 4x
-  // slowdowns a session on a congested afternoon carries. Trim first, then
-  // fit: a stalled request is slow whatever its output, so even two of them can
-  // flip the first pass' slope negative and make every later point look like an
+  // and never make it better, so the fastest-served requests are the ones where
+  // fixed costs are least able to hide the slope. Trim first, then fit: a
+  // stalled request is slow whatever its output, so even two of them can flip
+  // an unfiltered slope negative and make every later point look like an
   // outlier. Trimming by cost first has no such blind spot.
-  let line = null;
-  if (samples.length >= DECODE_FIT_MIN_SAMPLES) {
-    const scored = samples
-      .map((s) => ({ s, eps: s.sec / (s.out + 1) }))
-      .sort((a, b) => a.eps - b.eps);
-    const keep = scored
-      .slice(0, Math.max(DECODE_FIT_MIN_SAMPLES, Math.floor(scored.length * DECODE_FIT_TRIM)))
-      .map((x) => x.s);
-    line = fit(keep);
-  }
+  const scored = samples
+    .map((s) => ({ s, eps: s.sec / (s.out + 1) }))
+    .sort((a, b) => a.eps - b.eps);
+  const keep = scored
+    .slice(0, Math.max(DECODE_FIT_MIN_SAMPLES, Math.floor(scored.length * DECODE_FIT_TRIM)))
+    .map((x) => x.s);
+  let line = fit(keep) ?? fit(samples);
   if (!line) {
-    line = fit(samples);
-  }
-  if (!line) {
-    return empty;
+    return null;
   }
 
   const rate = 1 / line.slope;
   // A slope this flat means the durations barely moved with output: the pairs
   // are noise, not a measurement. Report no fit rather than a huge rate.
   const meanOut = samples.reduce((s, p) => s + p.out, 0) / samples.length;
-  const meanSec = totalSec / samples.length;
+  const meanSec = empty.totalSec / samples.length;
   const varOut = samples.reduce((s, p) => s + (p.out - meanOut) ** 2, 0) / samples.length;
   if (
     !(rate >= DECODE_FIT_MIN_RATE) ||
@@ -952,19 +1000,45 @@ function fitDecodeRate(
     Math.sqrt(varOut) < DECODE_FIT_MIN_SPREAD ||
     meanSec <= 0
   ) {
-    return empty;
+    return null;
   }
   return {
+    ...empty,
     rate,
     overheadSec: line.intercept,
     samples: samples.length,
-    promptTokens: empty.promptTokens,
-    aggregateRate: empty.aggregateRate,
-    thinkingCoverage: 0,
-    totalSec,
-    totalOut,
     source: "fit",
   };
+}
+
+/**
+ * A request's decode rate, measured where the transcript measured it.
+ *
+ * `output_tokens_details.thinking_tokens` over `thinkingDurationMs` is the
+ * CLI's own wall-clock timing of emission: for a request that streamed a
+ * reasoning block, it is the time the model spent producing tokens, with no
+ * prompt processing and no queueing in it. Nothing else in the transcript can
+ * be turned into a per-request rate — subtracting a modelled prefill was tried
+ * at length, and on real sessions the correction was consistently larger than
+ * the effect it was meant to remove (the interval from the request record to
+ * the first assistant record is prefill for a request that starts with text,
+ * but for one that starts with a reasoning block it is prefill plus the
+ * block's own duration, and the two are not separable from timestamps alone).
+ *
+ * So the live figures cover only the requests that measured themselves, and a
+ * session whose requests never record a thinking block gets no live rate
+ * rather than a corrected guess. The end-to-end figure in the tooltip still
+ * covers every request.
+ */
+function inferDecode(sample: TimingSample): { rate: number } | null {
+  if (sample.thinkMs <= 0 || sample.thinkTok < 100 || sample.out < DECODE_MIN_OUTPUT) {
+    return null;
+  }
+  const rate = sample.thinkTok / (sample.thinkMs / 1000);
+  if (!(rate >= DECODE_FIT_MIN_RATE) || rate > DECODE_FIT_MAX_RATE) {
+    return null;
+  }
+  return { rate };
 }
 
 /**
@@ -981,16 +1055,86 @@ const THINKING_COVERAGE = 0.2;
 const THINKING_MIN_SAMPLES = 20;
 
 /**
- * Decode rate from requests that measured their own thinking time.
+ * Latest and rolling-window decode rates over the session's requests.
  *
- * `thinkingDurationMs` is wall-clock time spent producing thinking tokens, and
- * `output_tokens_details.thinking_tokens` counts those tokens. Both are written
- * by the CLI for the requests that reasoned, so their ratio is a direct
- * measurement of how fast the model emitted — no regression, no assumption
- * about what the rest of the request time contains. It is preferred over the
- * fit whenever it covers enough of the output, because it cannot be dragged by
- * the fixed cost the fit has to separate out.
+ * Both answer "is it slow right now", which the session-wide figures cannot:
+ * they weight every request ever sent, so a session that starts at 150 tok/s
+ * and falls to 40 on a congested afternoon still reports something between. The
+ * latest figure is the newest request with a usable estimate; the window is the
+ * median over the last `DECODE_WINDOW` such requests, because one request's
+ * residual after prefill is still an estimate and a median of ten drops the
+ * noise without losing a real slowdown.
  */
+function withLatestAndWindow(
+  estimate: DecodeEstimate,
+  samples: TimingSample[],
+): DecodeEstimate {
+  let latestRate: number | null = null;
+  let latestPromptTokens = 0;
+  let latestEndToEnd = false;
+  // Only the newest request is quoted, and the tooltip quotes its thinking
+  // interval: an abstract rate is less convincing than "8.5s of thinking".
+  let latestSec = 0;
+  let latestDecodeSec = 0;
+  for (let i = samples.length - 1; i >= 0; i--) {
+    const inferred = inferDecode(samples[i]);
+    if (inferred) {
+      latestRate = inferred.rate;
+      latestPromptTokens = samples[i].prompt;
+      latestSec = samples[i].sec;
+      latestDecodeSec = samples[i].thinkMs / 1000;
+      break;
+    }
+  }
+  if (latestRate === null && samples.length > 0) {
+    // Nothing could be separated from prefill. The newest request's end-to-end
+    // rate is still an honest floor, and it is labelled as such rather than
+    // passed off as a decode rate.
+    const last = samples[samples.length - 1];
+    if (last.out > 0 && last.sec > 0) {
+      latestRate = last.out / last.sec;
+      latestPromptTokens = last.prompt;
+      latestEndToEnd = true;
+    }
+  }
+
+  // The window pools its requests rather than averaging their rates: one
+  // small reply at 8 tok/s and a large one at 120 are the same turn's work, and
+  // the pooled figure weighs each by the time it actually took. It pools
+  // thinking TOKENS over thinking time — the same quantities each measured
+  // rate is built from — because only the thinking tokens were timed; pooling
+  // the whole output over that time would credit the unmeasured part of each
+  // call to the measured interval.
+  const window = samples.slice(-DECODE_WINDOW);
+  let windowOut = 0;
+  let windowSec = 0;
+  let windowDecodeTok = 0;
+  let windowDecodeSec = 0;
+  let windowSamples = 0;
+  for (const sample of window) {
+    windowOut += sample.out;
+    windowSec += sample.sec;
+    if (inferDecode(sample) !== null) {
+      windowDecodeTok += sample.thinkTok;
+      windowDecodeSec += sample.thinkMs / 1000;
+      windowSamples++;
+    }
+  }
+  const windowRate =
+    windowSamples > 0 && windowDecodeSec > 0 ? windowDecodeTok / windowDecodeSec : null;
+  return {
+    ...estimate,
+    latestRate,
+    latestPromptTokens,
+    latestEndToEnd,
+    latestSec,
+    latestDecodeSec,
+    windowRate,
+    windowSamples,
+    windowEndToEnd: windowSec > 0 ? windowOut / windowSec : null,
+  };
+}
+
 function thinkingDecodeRate(
   state: ParseState,
   totalOut: number,
@@ -1134,14 +1278,27 @@ function recomputeTiming(state: ParseState): void {
   // requests that timed their own thinking, then a regression over the
   // per-request pairs — and the end-to-end aggregate is the fallback for a
   // session too short for either. The UI names which one it is showing.
-  const pairs: Array<{ out: number; sec: number; prompt: number }> = [];
+  const pairs: TimingSample[] = [];
+  const ordered: Array<{ start: number; sample: TimingSample }> = [];
   for (const [mid, dur] of requestSec) {
     const entry = state.messages.get(mid);
-    pairs.push({
-      out: entry?.outputTokens ?? 0,
-      sec: dur,
-      prompt: entry?.promptTokens ?? 0,
+    const start = entry?.requestRef ? state.apiRequests.get(entry.requestRef) : undefined;
+    ordered.push({
+      start: start ?? 0,
+      sample: {
+        out: entry?.outputTokens ?? 0,
+        sec: dur,
+        prompt: entry?.promptTokens ?? 0,
+        thinkMs: entry?.thinkMs ?? 0,
+        thinkTok: entry?.thinkTok ?? 0,
+      },
     });
+  }
+  // The window is the newest requests, so the pairs follow the transcript, not
+  // Map insertion order (which a redraw can leave out of sequence).
+  ordered.sort((a, b) => a.start - b.start);
+  for (const o of ordered) {
+    pairs.push(o.sample);
   }
   const fitted = fitDecodeRate(pairs);
   const think = thinkingDecodeRate(state, genOut);

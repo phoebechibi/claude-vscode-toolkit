@@ -97,6 +97,30 @@ tool execution, i.e. what you actually waited for per turn; it stays end-to-end
 on purpose. The estimate covers the main conversation only; subagent generation
 is counted inside tool time and shown per subagent.
 
+### The live figures
+
+**Latest Rate** and **10 Step Window** answer a different question: is it slow
+*right now*. The session figures above weight every request ever sent, so a
+session that runs at 150 tok/s and falls to 40 on a congested afternoon still
+reports something in between, and an agentic session lasts long enough for that
+to matter.
+
+Both come from requests that timed their own thinking — the same measurement
+Response prefers. Latest Rate is the newest such request; the window pools
+thinking tokens over thinking time across the last ten requests. When the
+newest request did not time its thinking, Latest Rate falls back to that
+request's end-to-end rate and the tooltip says so, because the figure then
+includes prompt processing.
+
+No per-request correction is applied to requests that did not time their
+thinking. Subtracting an estimated prefill from a request's total time was
+tried and removed: the interval from the `api-request` record to a message's
+first assistant record is prompt processing only when the reply starts with
+text — when it starts with a reasoning block, that interval is the block
+itself, and nothing in the timestamps separates the two. The correction ended
+up explaining seconds that were never prefill and overstating the rate, and a
+live speed that is wrong is worse than none.
+
 **Tokens** is the whole session's consumption: every request's uncached input,
 output, cache read and cache write, plus the subagent transcripts the session
 spawned. It is *not* a context size — each request re-reads the whole
