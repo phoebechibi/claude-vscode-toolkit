@@ -69,7 +69,9 @@ function run(
 async function authorization(): Promise<string> {
   if (!fs.existsSync(TN)) return "not installed";
   const r = await run(TN, ["-diagnose"], 10_000);
-  const m = r.stdout.match(/^\s*authorization:\s*(\S+)/m);
+  // terminal-notifier prints `authorization       authorized` — aligned with
+  // spaces, no colon — so accept the colon only when a version adds one.
+  const m = r.stdout.match(/^\s*authorization\s*:?\s*(\S+)/m);
   if (m) return m[1];
   return r.code === 0 ? "unknown" : "unavailable";
 }
