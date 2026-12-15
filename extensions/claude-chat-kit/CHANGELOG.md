@@ -7,6 +7,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.50] - 2026-12-15
+
+### Fixed
+
+- **New look: a long prompt no longer paints over the reply above it.** A
+  prompt tall enough to fold carries `[data-folds][data-tall]`, and the host
+  then sets `top: calc(var(--pinned-height) + 20px - var(--header-height))` —
+  a large negative offset written for the row's official `position: sticky`
+  header. chat-kit takes the row out of sticky so the prompt scrolls with the
+  conversation, but left that offset in place, so it became a real upward
+  shift: on a 150px-tall prompt the row computed `top: -75px` and its own
+  text covered the last lines of the assistant reply before it. The row now
+  pins `top: auto !important`, which beats the host's tie on specificity even
+  where a later sheet loads after ours. Measured against the real 2.1.346
+  `index.css` and `newLook.css`, not a stub.
+
+Patch generation is `gen103`; host case `v14`.
+
 ## [0.13.48] - 2026-12-15
 
 ### Changed

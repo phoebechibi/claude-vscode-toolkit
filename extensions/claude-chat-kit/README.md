@@ -153,8 +153,11 @@ document's text is a shrink-wrapped block span, so a fit-content hug collapses
 to one CJK character per line. Only two layout facts are applied there: the row
 leaves the official sticky header (so the prompt scrolls with the conversation
 instead of floating over the reply), and the sender line is not sticky inside
-the document. **Copy** and **Expand** are part of the classic-look bubble layer
-and do not appear in the new look.
+the document. Taking the row out of sticky also means dropping the pin offset
+the host pins onto a long, folded prompt, so a prompt that runs past its fold
+height cannot climb up over the tail of the reply above it. **Copy** and
+**Expand** are part of the classic-look bubble layer and do not appear in the
+new look.
 
 ### Edit & rewind this turn
 

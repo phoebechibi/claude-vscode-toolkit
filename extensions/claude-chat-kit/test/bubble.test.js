@@ -277,10 +277,21 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
       ":not([data-ccf-summary]) > div{width:100%;max-width:none;margin-left:0"),
     'new-look prompt rule');
   check('the new look prompt does not float pinned',
-    /body\[data-look='new'\][^{]*userMessageContainer_[^{]*\{position:relative;background-image:none\}/.test(bubbleCss) &&
+    /body\[data-look='new'\][^{]*userMessageContainer_[^{]*\{position:relative;top:auto!important;background-image:none\}/.test(bubbleCss) &&
       /body\[data-look='new'\][^{]*> \[data-pinned-line\]\{display:none!important\}/.test(bubbleCss) &&
       /userMessageContainer_[^{]*> div > \[data-sender\]\{position:static\}/.test(bubbleCss),
     'row, pinned-line and sender rules');
+  // A prompt long enough to fold carries [data-folds][data-tall], and the host
+  // then offsets the row upward with a `top` written for its `position:sticky`
+  // header (`calc(var(--pinned-height) + 20px - var(--header-height))`). The
+  // row is out of sticky here, so that offset became a real upward shift: on
+  // the real 2.1.346 sheets a 150px-tall prompt computed top:-75px and painted
+  // over the tail of the reply above it. It is `!important` because the host's
+  // pin rules tie with this selector, so a later sheet could restore it.
+  check('the new look prompt drops the host pin offset',
+    /body\[data-look='new'\][^{]*userMessageContainer_[^{]*\{position:relative;top:auto!important;/
+      .test(bubbleCss),
+    'new-look row rule');
   check('the bubble keeps a thin outline',
     bubbleCss.includes('padding:10px 14px;border:1px solid var(--app-input-border'),
     bubbleCss.slice(0, 240));

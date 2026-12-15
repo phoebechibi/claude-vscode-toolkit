@@ -3468,7 +3468,19 @@
     var nrow = "body[data-look='new'] [data-transcript-message]" +
       "[class*='userMessageContainer_'][class]:not([data-ccf-summary])";
     style.textContent +=
-      nrow + "{position:relative;background-image:none}" +
+      // `top:auto` neutralises the host's pin offsets. A prompt long enough to
+      // fold carries `[data-folds][data-tall]`, and the host then sets
+      // `top:calc(var(--pinned-height) + 20px - var(--header-height))` — a
+      // large negative number that only ever made sense on the
+      // `position:sticky` row it was written for: it holds the row that far
+      // above the scrollport so the one-line clone can show. With the row back
+      // in flow (relative) the same offset became a real upward shift, and a
+      // long prompt painted over the tail of the reply above it. It is
+      // `!important` because the host's own pin rules (`[data-tall]`,
+      // `[data-unpinned]`) tie with this selector on specificity, so a sheet
+      // that loads after ours would otherwise move the row again. `auto`, not
+      // `0`: the row keeps the exact place the transcript gave it.
+      nrow + "{position:relative;top:auto!important;background-image:none}" +
       nrow + " > div{width:100%;max-width:none;margin-left:0}" +
       // The turn header portals a one-line clone of the prompt into the row
       // while it counts as pinned (`[data-pinned-line]`); with the row back
