@@ -2,7 +2,7 @@
   "name": "claude-notify",
   "displayName": "Claude Notify",
   "description": "macOS desktop notifications for Claude Code sessions in VS Code: task finished, permission needed, Claude asking a question. Clicking a notification focuses the window that already has the project open, even when the session runs in a subproject.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "phoebechibi",
   "license": "MIT",
   "author": {
@@ -48,6 +48,30 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "claudeNotify.setup",
+          "when": "isMac"
+        },
+        {
+          "command": "claudeNotify.test",
+          "when": "isMac"
+        },
+        {
+          "command": "claudeNotify.status",
+          "when": "isMac"
+        },
+        {
+          "command": "claudeNotify.toggle",
+          "when": "isMac"
+        },
+        {
+          "command": "claudeNotify.uninstall",
+          "when": "isMac"
+        }
+      ]
+    },
     "configuration": {
       "title": "Claude Notify",
       "properties": {

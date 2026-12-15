@@ -33,8 +33,10 @@ original icon generated from this repository's `assets/icon.png`. The full
 terminal-notifier license text ships with that extension at
 `extensions/claude-notify/assets/plugin/third-party-licenses.txt`.
 
-The icon in `extensions/claude-notify/assets/icon.svg` composes the Claude mark
-with the Visual Studio Code app icon. "Claude" and the Claude mark are
-trademarks of Anthropic, PBC; the Visual Studio Code icon is a trademark of
-Microsoft Corporation. Both are used only to identify the products this
-unofficial, unaffiliated extension integrates with. No code is reproduced.
+The icon in `extensions/claude-notify/assets/icon.svg` is an original
+geometric drawing — a bell in this repository's icon palette — and contains no
+third-party mark. The extension and the notifier app name the products they
+notify for in text only. "Claude" is a trademark of Anthropic, PBC and Visual
+Studio Code is a trademark of Microsoft Corporation; they are used only to
+identify the products this unofficial, unaffiliated extension integrates with.
+No code or artwork is reproduced.

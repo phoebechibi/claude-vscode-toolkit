@@ -21,20 +21,39 @@ sponsored by Anthropic or Microsoft.
   Code Insiders, VSCodium, Cursor, Windsurf, Trae and ZCode.
 - Claude Code sessions started from that editor. Terminal sessions stay silent,
   and remote workspaces (SSH, WSL, containers) do not notify.
+- macOS. The extension declares `"os": ["darwin"]`, but that field does not stop
+  VS Code installing it elsewhere — so on Windows and Linux it installs and
+  stays inert (`activate()` returns before it registers anything), and its
+  commands are hidden from the Command Palette with a `when: isMac` condition
+  rather than offered and failing. The bundled notifier app is still on disk;
+  it is simply never run.
 
 ## Install
 
-1. Install this extension.
-2. On first activation it publishes the `claude-notify@personal` Claude Code
-   plugin to the local marketplace and enables it. No separate plugin install
-   is needed.
-3. Run **Claude Notify: Set Up macOS Notifications** once. It copies
+Install the `.vsix` from
+[GitHub Releases](https://github.com/phoebechibi/claude-vscode-toolkit/releases),
+or from Open VSX once the extension is listed there:
+
+```sh
+code --install-extension claude-notify-<version>.vsix
+```
+
+Then:
+
+1. On first activation the extension publishes the `claude-notify@personal`
+   Claude Code plugin to the local marketplace and enables it. No separate
+   plugin install is needed.
+2. Run **Claude Notify: Set Up macOS Notifications** once. It copies
    `Claude Notifier.app` into `/Applications`, registers it with LaunchServices,
    and opens System Settings when notification permission is still off.
-4. Allow notifications for **Claude Notifier** in
+3. Allow notifications for **Claude Notifier** in
    System Settings → Notifications.
 
 Use **Claude Notify: Test Notification** to confirm the setup.
+
+To install, confirm, or later remove this extension, the repository's
+[install and uninstall guide](https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/docs/install-and-uninstall.md)
+collects the order to do it in.
 
 ## Commands
 
@@ -123,6 +142,46 @@ the session transcript to put the last assistant sentence in the completion
 notification, and reads the editor's `windowsState` to choose the click target.
 Nothing is uploaded.
 
+## Development
+
+This extension lives in the `claude-vscode-toolkit` monorepo. From this
+directory:
+
+```sh
+npm ci
+npm run compile    # production build -> dist/extension.js
+npm run watch      # rebuild on change
+npm run typecheck
+npm test           # node suite, no VS Code needed
+npm run package    # vsce package --no-dependencies
+node ../../scripts/verify-vsix.mjs   # every manifest-referenced file made it in
+```
+
+Install the packaged `.vsix` with
+`code --install-extension claude-notify-<version>.vsix --force` and reload the
+window.
+
+### The bundled notifier app
+
+`assets/plugin/assets/Claude Notifier.app` is not built by this repository. It
+was produced once, from public sources, and is committed as a binary:
+
+1. Download the terminal-notifier 3.1.0 release
+   ([github.com/julienXX/terminal-notifier](https://github.com/julienXX/terminal-notifier))
+   and copy its `terminal-notifier.app`.
+2. Rename it to `Claude Notifier.app`, change `CFBundleName`,
+   `CFBundleDisplayName` and `CFBundleIdentifier`
+   (`fr.julienxx.oss.terminal-notifier.claude`) in `Contents/Info.plist`, and
+   replace `Contents/Resources/icon.icns` with one rendered from
+   `assets/icon.svg` (`rsvg-convert` each iconset size, then `iconutil -c icns`).
+3. Re-sign it ad-hoc: `codesign --force --deep --sign - "Claude Notifier.app"`.
+   An ad-hoc signature cannot pop the notification prompt, so the setup command
+   opens System Settings for the manual permission.
+
+Replacing the app with your own terminal-notifier build works the same way; the
+plugin and the extension only look for the bundle identifier and the executable
+name.
+
 ## Troubleshooting
 
 - **No notification.** Run **Test Notification**. If the test also does
@@ -149,7 +208,9 @@ MIT. See [LICENSE](LICENSE). Third-party license text for the bundled
 `terminal-notifier` helper is in
 [assets/plugin/third-party-licenses.txt](assets/plugin/third-party-licenses.txt).
 
-The icon composes the Claude mark with the Visual Studio Code app icon;
-"Claude" is a trademark of Anthropic, PBC and the VS Code icon is a trademark
-of Microsoft Corporation. They identify the products this unofficial,
-unaffiliated extension integrates with. See [NOTICE](../../NOTICE).
+The icon is an original geometric drawing — a bell on the same dark tile and
+orange the other extensions use — and reproduces no third-party mark. "Claude"
+is a trademark of Anthropic, PBC and Visual Studio Code is a trademark of
+Microsoft Corporation; they identify the products this unofficial,
+unaffiliated extension integrates with. See the repository's
+[NOTICE](https://github.com/phoebechibi/claude-vscode-toolkit/blob/main/NOTICE).

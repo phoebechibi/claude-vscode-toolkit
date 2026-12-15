@@ -1,5 +1,34 @@
 # Changelog
 
+All notable changes to this extension are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.5] - 2026-12-15
+
+### Changed
+
+- **The icons are original drawings.** The extension icon and the notifier
+  app's `icon.icns` were a composited Claude mark and VS Code app icon; both
+  are now a bell drawn in this repository's icon palette (dark tile, Claude
+  orange, cream), rendered from `assets/icon.svg`, with the app bundle
+  re-signed ad-hoc. NOTICE and both READMEs say so, and `assets/icon.svg` no
+  longer ships in the VSIX.
+- **The commands are hidden where the extension cannot work.** `"os":
+  ["darwin"]` does not stop VS Code installing an extension elsewhere; on
+  Windows and Linux it installed, appeared inert, and left five palette
+  commands that failed with "command not found". A `menus.commandPalette`
+  `when: isMac` condition now hides them; `activate()` still returns early and
+  the notifier is never run. Both READMEs state the behaviour.
+- **The README documents the bundled notifier.** Its source (terminal-notifier
+  3.1.0), the rename and bundle-id change, the icon replacement and the
+  ad-hoc re-sign are written down, so the binary in the repository can be
+  reproduced without it. The plugin's own README is now English and matches
+  the extension README's facts; the Install section gained the Releases link,
+  the `code --install-extension` line and the install-guide link, and a
+  Development section lists the build, test and packaging commands.
+
 ## [0.1.4] - 2026-12-13
 
 ### Changed

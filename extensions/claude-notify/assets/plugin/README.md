@@ -1,76 +1,94 @@
 # claude-notify
 
-Claude Code 插件：在 **VS Code 系编辑器**内跑会话时，以下事件立刻发 macOS 系统通知
-（Claude 星花图标、不同提示音、按项目分组替换，点击聚焦已打开该项目的窗口）：
+A Claude Code plugin that sends a macOS system notification the moment one of
+these happens in a session running inside a **VS Code-family editor**:
 
-| 事件 | 提示 | 时机 |
+| Event | Notification | When |
 |---|---|---|
-| Stop | ✅ 任务完成（Hero 音，附最后一句回复摘要） | 回答结束立即 |
-| PermissionRequest | ❗ 需要授权（Glass 音，显示命令/文件） | 需要人工点允许时立即 |
-| PreToolUse:AskUserQuestion | ❓ Claude 提问（Funk 音，显示问题） | Claude 主动提问时立即 |
+| `Stop` | ✅ Task finished (Hero sound, with the last assistant sentence) | As soon as the answer ends |
+| `PermissionRequest` | ❗ Permission needed (Glass sound, showing the command or file) | As soon as Claude is blocked on an approval |
+| `PreToolUse: AskUserQuestion` | ❓ Claude is asking a question (Funk sound, showing the question) | As soon as Claude asks |
 
-宿主编辑器在前台时自动静音；宿主在后台/被其他应用盖住时才弹。
+The host editor being in the foreground is itself a suppression: notifications
+are for the background case, and they are grouped per project so a later one
+replaces the earlier one instead of piling up.
 
-这个插件由 **Claude Notify** VS Code 扩展自动发布和启用。扩展会把它写入本地
-`personal` marketplace（`~/.agents/claude-plugins/personal-marketplace`）并在
-`~/.claude` 下登记；你也可以按下面的方式手动安装。
+The **Claude Notify** VS Code extension publishes and enables this plugin
+automatically: it writes it into the local `personal` marketplace
+(`~/.agents/claude-plugins/personal-marketplace`) and registers it under
+`~/.claude`. You can also install it by hand, as described below.
 
-## 生效范围（只在 VS Code 模式生效）
+## Where it fires
 
-脚本沿祖先进程链识别宿主：命中受支持的编辑器才发通知，命中其他 .app
-（iTerm / Ghostty / Terminal 等）或探测不到时**静默退出**，不影响其他端。
+The script walks the process ancestry to identify the host: it notifies only
+when the process tree ends in a supported editor, and exits silently when it
+ends in another `.app` (iTerm, Ghostty, Terminal, …) or when it cannot tell.
+That is what keeps terminal and desktop sessions quiet.
 
-受支持：Visual Studio Code（Stable/Insiders）、VSCodium、ZCode、Trae（含国内版）、
-Cursor、Windsurf。远程工作区（SSH/WSL/容器）不通知。
+Supported: Visual Studio Code (Stable and Insiders), VSCodium, ZCode, Trae
+(including the China build), Cursor, Windsurf. Remote workspaces (SSH, WSL,
+containers) do not notify.
 
-## 手动安装
+## Install by hand
 
 ```bash
 claude plugin marketplace add ~/.agents/claude-plugins/personal-marketplace
 claude plugin install claude-notify@personal
 ```
 
-macOS 侧一次性初始化（装通知应用 + 引导授权）：
+One-time macOS setup (installs the notifier app and walks through the
+permission):
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT:-$HOME/.agents/claude-plugins/personal-marketplace/plugins/claude-notify}/scripts/setup-macos.sh"
 ```
 
-## 启用 / 禁用 / 卸载
+## Enable, disable, uninstall
 
-- 临时开关：Claude Code 会话里 `/plugin` → claude-notify → Enable/Disable。
-- 卸载插件：`claude plugin uninstall claude-notify@personal`。
-- 连 macOS 通知应用一起清：`bash scripts/uninstall-macos.sh`（移入废纸篓，可恢复）。
+- Temporary switch: in a Claude Code session, `/plugin` → claude-notify →
+  Enable/Disable.
+- Uninstall the plugin: `claude plugin uninstall claude-notify@personal`.
+- Remove the macOS notifier app too: `bash scripts/uninstall-macos.sh` (moves it
+  to the Trash, so it can be restored).
 
-## 调试
+## Debugging
 
-终端里模拟事件（在终端直接跑会被“非编辑器宿主”门控拦住，需加 `NOTIFY_FORCE=1`）：
+Simulate an event from a terminal (a terminal is gated as "not an editor", so
+add `NOTIFY_FORCE=1`):
 
 ```bash
 echo '{"hook_event_name":"Stop","cwd":"'"$PWD"'","stop_hook_active":false}' \
   | NOTIFY_FORCE=1 node scripts/notify.js
 ```
 
-- `NOTIFY_FORCE=1`：绕过前台压制和宿主门控。
-- `NOTIFY_DEBUG=1`：压制/跳过原因与点击目标写入 `/tmp/claude-notify-debug.log`。
-- `NOTIFY_EDITOR_BUNDLE=...`：手动指定宿主 bundle id。
-- `NOTIFY_EDITOR_APP=...`：手动指定宿主 `.app` 路径。
-- `NOTIFY_USER_DATA_DIR=...`：手动指定编辑器的用户数据目录
-  （正常从扩展宿主进程的 `--user-data-dir` 推导）。
+- `NOTIFY_FORCE=1` — bypass the foreground suppression and the host gate.
+- `NOTIFY_DEBUG=1` — write suppression/skip reasons and the click target to
+  `/tmp/claude-notify-debug.log`.
+- `NOTIFY_EDITOR_BUNDLE=...` — name the host bundle id yourself.
+- `NOTIFY_EDITOR_APP=...` — name the host `.app` path yourself.
+- `NOTIFY_USER_DATA_DIR=...` — name the editor's user data directory yourself
+  (normally derived from the extension host process's `--user-data-dir`).
 
-## 实现说明
+## How it works
 
-- 通知由 `/Applications/Claude Notifier.app`（terminal-notifier 3.1.0 的换标
-  ad-hoc 重签克隆）发出。该应用必须位于 `/Applications`，否则点击回调无法唤起。
-  自带 build 是 arm64、`LSMinimumSystemVersion 27`；更旧的 macOS 或 Intel Mac
-  请用自己的 terminal-notifier 构建替换。
-- 点击执行 `open -b <宿主bundle> <窗口根>`：编辑器已在运行时由 LaunchServices
-  发送打开事件，**不启动新进程**，聚焦已有窗口。不用 `code -r` 的原因是 CLI
-  启动器会派生瞬时 Electron 转发进程，视觉上“闪一个新 VS Code 又消失”。
-- “窗口根”从宿主的 `windowsState`（`<用户数据目录>/User/globalStorage/storage.json`）
-  里查：取包含会话 cwd 的已打开文件夹；cwd 落在多根 `.code-workspace` 的某个
-  folder 里时打开工作区文件。cwd 是 Claude Code 派生的 `.claude/worktrees/<name>`
-  （或它下面的子目录）时，先归并回仓库根再匹配，命中仓库窗口。
-  VS Code 只按“文件夹完全相等”匹配已有窗口，所以**一个窗口都对不上时只激活
-  编辑器**，绝不把 cwd 交给它——交出去的路径不是任何窗口的根，它就会当成新
-  文件夹另开一窗。
+- Notifications are sent by `/Applications/Claude Notifier.app`, a renamed,
+  ad-hoc re-signed build of **terminal-notifier 3.1.0**. The app has to live in
+  `/Applications` or the click callback cannot bring the editor forward. The
+  bundled build is arm64 and declares `LSMinimumSystemVersion 27`; on an older
+  macOS or an Intel Mac replace it with your own terminal-notifier build. The
+  repository's `extensions/claude-notify/README.md` documents how it was
+  produced and re-signed.
+- The click action runs `open -b <host bundle> <window root>`: when the editor
+  is running, LaunchServices delivers an open event and **no new process
+  starts**, so the existing window just comes forward. `code -r` is
+  deliberately not used — the CLI launcher spawns a transient Electron
+  forwarder and the screen shows a new VS Code appearing and vanishing.
+- The "window root" is resolved from the host's `windowsState`
+  (`<user data dir>/User/globalStorage/storage.json`): the open folder that
+  contains the session's cwd; when the cwd sits inside a folder of a
+  multi-root `.code-workspace`, the workspace file is opened instead. A cwd
+  inside a Claude Code–derived `.claude/worktrees/<name>` (or below it) is
+  folded back to the repository root before matching. VS Code matches existing
+  windows by exact folder only, so when no window contains the cwd the click
+  **only activates the editor** — never hand it the cwd, because a path that
+  is not any window's root opens as a new folder in a new window.
