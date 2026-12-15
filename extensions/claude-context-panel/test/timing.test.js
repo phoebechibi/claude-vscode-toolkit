@@ -263,7 +263,13 @@ check(
   ntd.latestRate !== null && ntd.latestEndToEnd === true,
   JSON.stringify({ rate: ntd.latestRate, e2e: ntd.latestEndToEnd }),
 );
-check('…and no window', ntd.windowRate === null, String(ntd.windowRate));
+// The window still answers "how fast is it going" with the same requests' end
+// to end rate, marked as such by a zero thinking sample count.
+check(
+  '…and the window falls back to end to end',
+  ntd.windowRate !== null && ntd.windowSamples === 0,
+  'window=' + ntd.windowRate + ' samples=' + ntd.windowSamples,
+);
 check('…while the session fit still works', ntd.rate !== null, String(ntd.rate));
 
 // Too little output to separate from prefill: the live figures must decline to

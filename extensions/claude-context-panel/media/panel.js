@@ -354,7 +354,12 @@
   function windowTip(d) {
     var lines = [];
     if (d.windowRate === null) {
-      lines.push("No request in the last 10 timed its thinking, so there is nothing to pool.");
+      lines.push("Nothing measurable in the last 10 requests yet.");
+    } else if (d.windowSamples === 0) {
+      lines.push(
+        "No request in the last 10 timed its thinking, so this is their " +
+          "end-to-end rate: prompt processing included, reads low.",
+      );
     } else {
       lines.push(
         "Thinking tokens over thinking time, pooled across the last 10 requests (" +
@@ -1265,16 +1270,15 @@
         var dec = decodeOf(p);
         body.appendChild(
           row("Latest Rate", fmtRate(dec.latestRate), {
-            // Every rate in this section that comes from a model is an
-            // estimate; the colour marks it so the reader does not take the
-            // live figure for a direct measurement either.
-            estimated: dec.latestRate !== null,
+            // An estimated figure is coloured; a plain end-to-end reading is
+            // not, so the styling never claims a measurement that is absent.
+            estimated: dec.latestRate !== null && !dec.latestEndToEnd,
             title: latestTip(dec),
           }),
         );
         body.appendChild(
           row("10 Step Window", fmtRate(dec.windowRate), {
-            estimated: dec.windowRate !== null,
+            estimated: dec.windowRate !== null && dec.windowSamples > 0,
             title: windowTip(dec),
           }),
         );
@@ -1285,11 +1289,10 @@
           }),
         );
         body.appendChild(
-          row("Whole turn", fmtRate(tim.speedSamples >= 20 ? tim.turnTokensPerSec : 0), {
+          row("Whole turn", fmtRate(tim.turnTokensPerSec), {
             title:
               "Output over request time plus tool time — what you actually " +
-              "waited for, not how fast the model emitted. Shown from 20 " +
-              "requests.",
+              "waited for, not how fast the model emitted.",
           }),
         );
         body.appendChild(

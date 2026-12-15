@@ -1120,8 +1120,16 @@ function withLatestAndWindow(
       windowSamples++;
     }
   }
+  // With no measured thinking in the window there is no decode rate to pool.
+  // The window's end-to-end rate is still the honest answer to "how fast is it
+  // going", and `windowSamples: 0` tells the UI it is not a decode figure.
+  const windowE2E = windowSec > 0 ? windowOut / windowSec : null;
   const windowRate =
-    windowSamples > 0 && windowDecodeSec > 0 ? windowDecodeTok / windowDecodeSec : null;
+    windowSamples > 0 && windowDecodeSec > 0
+      ? windowDecodeTok / windowDecodeSec
+      : windowE2E !== null && windowE2E >= 1
+        ? windowE2E
+        : null;
   return {
     ...estimate,
     latestRate,
@@ -1314,10 +1322,10 @@ function recomputeTiming(state: ParseState): void {
     };
   } else if (fitted.rate !== null) {
     state.timing.decode = { ...fitted, source: "fit" };
-  } else if (genSamples >= DECODE_FIT_MIN_SAMPLES && state.timing.tokensPerSec > 0) {
-    // Only the end-to-end figure is available. Below the sample minimum even
-    // that is not worth naming — a session of one long prompt reads ~0 tok/s
-    // and says nothing about the model — so the row renders an em dash.
+  } else if (state.timing.tokensPerSec >= 1) {
+    // Only the end-to-end figure is available. It is a real answer — what each
+    // second of request time bought — so it is shown and labelled; below one
+    // token per second it is not worth naming and the row stays an em dash.
     state.timing.decode = {
       ...fitted,
       rate: state.timing.tokensPerSec,

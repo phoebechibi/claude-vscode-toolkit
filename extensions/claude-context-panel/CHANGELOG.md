@@ -4,6 +4,20 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.1] - 2026-12-15
+
+### Fixed
+
+- **A young session no longer shows three em dashes.** Rate rows that need a
+  measurement the session has not made yet fell back to nothing at all, which
+  read as a broken panel: a new conversation showed `Latest Rate`, `10 Step
+  Window`, `Response` and `Whole turn` all as `—` while the badge claimed a
+  rate. Each now falls back to the throughput that is measurable — the newest
+  request's end-to-end rate, the window's end-to-end rate, the session's output
+  over request time — and the tooltip says the figure includes prompt
+  processing. Only a rate under one token per second still renders as `—`, and
+  end-to-end rows are no longer styled as estimates.
+
 ## [0.41.0] - 2026-12-15
 
 ### Added
