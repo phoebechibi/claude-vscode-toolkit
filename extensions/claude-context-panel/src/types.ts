@@ -228,6 +228,17 @@ export interface DecodeEstimate {
   windowSamples: number;
   /** Output ÷ request time over the same window, for comparison. */
   windowEndToEnd: number | null;
+  /**
+   * The served model's rated maximum decode rate, tok/s, when known.
+   *
+   * The transcript's token counts come from the API's tokenizer, which can
+   * count a stream higher than the model's own rating; a figure above this
+   * ceiling cannot be a decode rate in the model's units, so the UI shows it
+   * at the ceiling rather than quoting an impossible number.
+   */
+  rateCeiling: number | null;
+  /** True when at least one displayed rate was capped at `rateCeiling`. */
+  rateCapped: boolean;
 }
 
 /** Timing metrics derived from record timestamps. */

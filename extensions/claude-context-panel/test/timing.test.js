@@ -32,7 +32,7 @@ const PROMPT = 180000;
 // and `thinkTokens` are written only when the fixture wants a measured
 // thinking interval; `padMs` is the fixed prompt-processing cost.
 let seq = 0;
-function request(file, { at, out, overheadMs, streamMs, thinkMs, thinkTokens, prompt }) {
+function request(file, { at, out, overheadMs, streamMs, thinkMs, thinkTokens, prompt, model }) {
   const id = 'req' + seq++;
   const lines = [];
   const start = at;
@@ -44,7 +44,7 @@ function request(file, { at, out, overheadMs, streamMs, thinkMs, thinkTokens, pr
     apiBlockIndex: blockIndex,
     message: {
       id: 'msg_' + id,
-      model: 'test-model',
+      model: model || 'test-model',
       stop_reason: 'tool_use',
       content,
       usage: {
@@ -334,6 +334,49 @@ check(
   '…nor into the session measurement',
   bud.rate !== null && near(bud.rate, 100, 8) && bud.source === 'thinking',
   bud.source + ' ' + bud.rate,
+);
+
+// A router's usage can count a stream higher than the model's own rating: the
+// API tokenizer and the model's tokenizer are not the same unit. The displayed
+// rate must be capped at the model's rated maximum, and the cap must be marked
+// so the tooltip can say the raw figures overstate it.
+const rated = path.join(dir, 'rated.jsonl');
+fs.writeFileSync(rated, '');
+{
+  const RATE = 300; // measured, above the model's rated 220
+  let at = Date.parse('2026-09-01T00:00:00Z');
+  for (let i = 0; i < 30; i++) {
+    const out = 400 + i * 20;
+    const thinkTokens = Math.round(out * 0.8);
+    at =
+      request(rated, {
+        at,
+        out,
+        overheadMs: 4000,
+        streamMs: Math.round((out / RATE) * 1000),
+        thinkMs: Math.round((thinkTokens / RATE) * 1000),
+        thinkTokens,
+        model: 'deepseek-v4.1-flash',
+      }) + 60000;
+  }
+}
+const ra = newParseState(rated);
+parseIncremental(ra);
+const rad = ra.timing.decode;
+check(
+  'a rate above the model\'s rating is capped',
+  rad.rate !== null && rad.rate <= 220 && rad.rateCapped === true && rad.rateCeiling === 220,
+  JSON.stringify({ rate: rad.rate, ceiling: rad.rateCeiling, capped: rad.rateCapped }),
+);
+check(
+  '…and the live figures are capped too',
+  rad.latestRate !== null && rad.latestRate <= 220 && rad.windowRate !== null && rad.windowRate <= 220,
+  'latest=' + rad.latestRate + ' window=' + rad.windowRate,
+);
+check(
+  '…while a model without a known ceiling is left alone',
+  d.rateCapped === false && d.rateCeiling === null,
+  JSON.stringify({ rate: d.rate, ceiling: d.rateCeiling, capped: d.rateCapped }),
 );
 
 fs.rmSync(dir, { recursive: true, force: true });

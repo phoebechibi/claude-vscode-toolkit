@@ -5610,7 +5610,8 @@ function emptyTiming() {
       windowRate: null,
       windowSamples: 0,
       windowEndToEnd: null,
-
+      rateCeiling: null,
+      rateCapped: false,
     },
     speedSamples: 0,
   };

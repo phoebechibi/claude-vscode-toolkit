@@ -265,6 +265,8 @@
       windowRate: null,
       windowSamples: 0,
       windowEndToEnd: null,
+      rateCeiling: null,
+      rateCapped: false,
     };
   }
 
@@ -273,6 +275,25 @@
   // where the end-to-end figure went — fits in two or three lines; a paragraph
   // of method is what the measurement doc is for, and an eight-line tooltip
   // reads as a disclaimer rather than a number.
+
+  /**
+   * One line for a rate that hit the model's rated ceiling.
+   *
+   * The transcript's token counts are the API tokenizer's; when they divide
+   * out above the model's own maximum, the displayed figure is capped and the
+   * tooltip says so, so a capped number is never passed off as a measurement.
+   */
+  function ceilingNote(d) {
+    if (!d.rateCapped || !d.rateCeiling) {
+      return null;
+    }
+    return (
+      "Capped at the model's rated ~" +
+      d.rateCeiling +
+      " tok/s: the token counts here divide out faster than it can emit, " +
+      "so the raw figures overstate it."
+    );
+  }
 
   /** Hover text for the session-wide Response estimate. */
   function sessionTip(d) {
@@ -304,6 +325,10 @@
     }
     if (d.aggregateRate >= 1 && d.source !== "overall") {
       lines.push("End to end (what used to be shown): ~" + Math.round(d.aggregateRate) + " tok/s.");
+    }
+    var cap = ceilingNote(d);
+    if (cap) {
+      lines.push(cap);
     }
     lines.push("Main conversation only. Click to pin.");
     return lines.join("\n");
@@ -346,6 +371,10 @@
       }
       lines.push("Follows a slowdown request by request; the session figure does not.");
     }
+    var cap = ceilingNote(d);
+    if (cap) {
+      lines.push(cap);
+    }
     lines.push("Click to pin.");
     return lines.join("\n");
   }
@@ -374,6 +403,10 @@
       if (d.windowSamples < 5) {
         lines.push("Few samples; treat it as a pointer, not a figure.");
       }
+    }
+    var cap = ceilingNote(d);
+    if (cap) {
+      lines.push(cap);
     }
     lines.push("Steadier than Latest Rate. Click to pin.");
     return lines.join("\n");

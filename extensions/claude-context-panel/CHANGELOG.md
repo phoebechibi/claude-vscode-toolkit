@@ -4,6 +4,21 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.4] - 2026-12-17
+
+### Fixed
+
+- **Rates could exceed the model's physical maximum.** A session on
+  `deepseek-v4.1-flash` showed `Latest Rate ~753 tok/s` against a model rated
+  at ~220, and even the long thinking blocks that are timed most reliably work
+  out to ~295 in the transcript's units. Three independent estimators (thinking
+  pool, regression, and the response-window method coralline uses) all agree on
+  ~295–305, so the cause is the router's tokenizer: `output_tokens` counts more
+  tokens for the same stream than the model's own units. Rates above the served
+  model's rated maximum are now capped there, and the tooltip says the raw
+  token counts overstate the model's own speed. Models without a known rating
+  are left uncapped.
+
 ## [0.41.3] - 2026-12-16
 
 ### Fixed

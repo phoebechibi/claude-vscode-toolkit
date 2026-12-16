@@ -128,6 +128,21 @@ itself, and nothing in the timestamps separates the two. The correction ended
 up explaining seconds that were never prefill and overstating the rate, and a
 live speed that is wrong is worse than none.
 
+A rate can also come out above the model's physical maximum, and then the
+number is capped at the model's rated speed. The token counts in the
+transcript are the API's, not the model's own: a router that serves a model
+through the Anthropic-shaped API counts with its own tokenizer, and on a real
+`deepseek-v4.1-flash` session every estimator — the thinking pool, the
+regression, and the response-window method used by the coralline statusline —
+agreed on ~295 tok/s where the model is rated at ~220. Since no per-request
+timing can exceed the model's own emission rate, the displayed figure is
+clamped at the rating and the tooltip says the transcript's counts overstate
+it. This is the same compromise other transcript-based tools make; for Claude
+Code, hook-based tools such as llm-speed-bench can only report turn-level
+`tokens ÷ total seconds`, which understates decode because it includes prompt
+processing, and statusline tools that do report a decode rate rely on the
+thinking block's recorded duration the same way this panel does.
+
 **Tokens** is the whole session's consumption: every request's uncached input,
 output, cache read and cache write, plus the subagent transcripts the session
 spawned. It is *not* a context size — each request re-reads the whole

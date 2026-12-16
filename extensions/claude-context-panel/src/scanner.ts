@@ -323,6 +323,8 @@ function emptyTiming(): TimingStats {
       windowRate: null,
       windowSamples: 0,
       windowEndToEnd: null,
+      rateCeiling: null,
+      rateCapped: false,
     },
     speedSamples: 0,
   };
@@ -867,6 +869,71 @@ const DECODE_MIN_OUTPUT = 100;
  */
 const DECODE_THINK_MIN_MS = 500;
 
+/**
+ * Rated ceiling for a model's decode rate, in output tokens per second.
+ *
+ * A figure above the ceiling cannot be a decode rate in the model's own units:
+ * the tokenizer that produced `output_tokens` counted more tokens for the same
+ * text than the model's rated maximum allows. The rates are capped there
+ * rather than quoting a number the model cannot reach, and the UI's tooltip
+ * says so. Models not listed are left uncapped — an unknown ceiling is not
+ * evidence of one.
+ */
+const DECODE_CEILING_BY_MODEL: Array<{ match: RegExp; max: number }> = [
+  { match: /deepseek-v4\.1-flash/i, max: 220 },
+];
+
+function decodeCeilingForModel(model: string): number | null {
+  for (const c of DECODE_CEILING_BY_MODEL) {
+    if (c.match.test(model)) {
+      return c.max;
+    }
+  }
+  return null;
+}
+
+/** The model of the newest message, for the per-model ceiling. */
+function latestModelOf(state: ParseState): string {
+  let model = "";
+  let last = -1;
+  for (const entry of state.messages.values()) {
+    if (entry.model && entry.lastTs > last) {
+      last = entry.lastTs;
+      model = entry.model;
+    }
+  }
+  return model;
+}
+
+/**
+ * Cap the displayed rates at the model's rated maximum.
+ *
+ * Only the reported figures are capped; the raw numbers are what the pool and
+ * the fit measured, and leaving them intact keeps the estimate honest for a
+ * future model whose ceiling is higher or unknown. `capped` tells the UI that
+ * at least one figure hit the ceiling, so the tooltip can say the model is
+ * emitting at its maximum rather than presenting the cap as a measurement.
+ */
+function capDecodeToModel(
+  estimate: DecodeEstimate,
+  model: string,
+): DecodeEstimate {
+  const ceiling = decodeCeilingForModel(model);
+  if (ceiling === null) {
+    return { ...estimate, rateCeiling: null, rateCapped: false };
+  }
+  const cap = (x: number | null): number | null =>
+    x !== null && x > ceiling ? ceiling : x;
+  const rate = cap(estimate.rate);
+  const latestRate = cap(estimate.latestRate);
+  const windowRate = cap(estimate.windowRate);
+  const capped =
+    (estimate.rate !== null && rate !== estimate.rate) ||
+    (estimate.latestRate !== null && latestRate !== estimate.latestRate) ||
+    (estimate.windowRate !== null && windowRate !== estimate.windowRate);
+  return { ...estimate, rate, latestRate, windowRate, rateCeiling: ceiling, rateCapped: capped };
+}
+
 
 /** One completed request, as the timing estimators see it. */
 interface TimingSample {
@@ -923,6 +990,8 @@ function fitDecodeRate(
     windowRate: null,
     windowSamples: 0,
     windowEndToEnd: null,
+    rateCeiling: null,
+    rateCapped: false,
   };
   if (samples.length === 0) {
     return empty;
@@ -1159,6 +1228,8 @@ function withLatestAndWindow(
     windowRate,
     windowSamples,
     windowEndToEnd: windowSec > 0 ? windowOut / windowSec : null,
+    rateCeiling: null,
+    rateCapped: false,
   };
 }
 
@@ -1354,6 +1425,12 @@ function recomputeTiming(state: ParseState): void {
   } else {
     state.timing.decode = { ...fitted, source: "none" };
   }
+  // The transcript's token counts are the API tokenizer's, not necessarily the
+  // model's; a rate above the model's rating is capped before it is shown.
+  state.timing.decode = capDecodeToModel(
+    state.timing.decode,
+    latestModelOf(state),
+  );
 
   // thinkingDurationMs is diagnostic only: it is sparse and is not wall-clock
   // generation time. Count each deduped message once, taking the largest value
