@@ -870,29 +870,61 @@ const DECODE_MIN_OUTPUT = 100;
 const DECODE_THINK_MIN_MS = 500;
 
 /**
- * Rated ceiling for a model's decode rate, in output tokens per second.
+ * Rated output speeds, in tokens/s, keyed by normalised model id.
  *
- * A figure above the ceiling cannot be a decode rate in the model's own units:
- * the tokenizer that produced `output_tokens` counted more tokens for the same
- * text than the model's rated maximum allows. The rates are capped there
- * rather than quoting a number the model cannot reach, and the UI's tooltip
- * says so. Models not listed are left uncapped — an unknown ceiling is not
- * evidence of one.
+ * The transcript's token counts come from whatever tokenizer the serving
+ * gateway used, and a router in front of a third-party model can count ~1.3x
+ * more tokens for the same stream than the model's own units. No arrival time
+ * can exceed the model's physical emission rate, so a measured figure above
+ * the model's rating is a unit mismatch, not a fast model.
+ *
+ * The rating is not knowable from the transcript and differs per model, so it
+ * is configuration, not a table in this file: the `ratedOutputSpeed` setting
+ * supplies it, and a model without an entry is shown at its measured rate.
+ * That way switching models needs one settings line, not a code change.
  */
-const DECODE_CEILING_BY_MODEL: Array<{ match: RegExp; max: number }> = [
-  { match: /deepseek-v4\.1-flash/i, max: 220 },
-];
+let ratedSpeeds: Record<string, number> = {};
 
-function decodeCeilingForModel(model: string): number | null {
-  for (const c of DECODE_CEILING_BY_MODEL) {
-    if (c.match.test(model)) {
-      return c.max;
+export function setRatedSpeeds(next: Record<string, number>): boolean {
+  // Index provider-prefixed ids (`vendor/model`) under both the full and the
+  // bare id: a transcript records whatever the API served, while a user is
+  // likely to write the model's plain name.
+  const indexed: Record<string, number> = {};
+  for (const [rawId, speed] of Object.entries(next ?? {})) {
+    if (typeof speed !== "number" || !(speed > 0)) {
+      continue;
+    }
+    const id = normalizeModelId(rawId);
+    indexed[id] = speed;
+    const slash = id.lastIndexOf("/");
+    if (slash >= 0) {
+      const base = id.slice(slash + 1);
+      if (!(base in indexed)) {
+        indexed[base] = speed;
+      }
+    }
+  }
+  const changed = JSON.stringify(ratedSpeeds) !== JSON.stringify(indexed);
+  ratedSpeeds = indexed;
+  return changed;
+}
+
+function ratedSpeedFor(model: string): number | null {
+  const id = normalizeModelId(model);
+  if (Object.prototype.hasOwnProperty.call(ratedSpeeds, id)) {
+    return ratedSpeeds[id];
+  }
+  const slash = id.lastIndexOf("/");
+  if (slash >= 0) {
+    const base = id.slice(slash + 1);
+    if (Object.prototype.hasOwnProperty.call(ratedSpeeds, base)) {
+      return ratedSpeeds[base];
     }
   }
   return null;
 }
 
-/** The model of the newest message, for the per-model ceiling. */
+/** The model of the newest message, for the per-model rating. */
 function latestModelOf(state: ParseState): string {
   let model = "";
   let last = -1;
@@ -906,19 +938,20 @@ function latestModelOf(state: ParseState): string {
 }
 
 /**
- * Cap the displayed rates at the model's rated maximum.
+ * Cap the displayed rates at the configured rating for the model.
  *
  * Only the reported figures are capped; the raw numbers are what the pool and
  * the fit measured, and leaving them intact keeps the estimate honest for a
- * future model whose ceiling is higher or unknown. `capped` tells the UI that
- * at least one figure hit the ceiling, so the tooltip can say the model is
- * emitting at its maximum rather than presenting the cap as a measurement.
+ * model whose rating is higher or unset. `rateCapped` tells the UI that at
+ * least one figure hit the rating, so the tooltip can say the transcript's
+ * token units overstate the model's speed rather than presenting the cap as a
+ * measurement.
  */
 function capDecodeToModel(
   estimate: DecodeEstimate,
   model: string,
 ): DecodeEstimate {
-  const ceiling = decodeCeilingForModel(model);
+  const ceiling = ratedSpeedFor(model);
   if (ceiling === null) {
     return { ...estimate, rateCeiling: null, rateCapped: false };
   }

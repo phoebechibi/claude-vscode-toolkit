@@ -345,6 +345,7 @@ descriptions, is in [docs/configuration.md](docs/configuration.md#settings).
 | `claudeContextPanel.refreshIntervalIdle` | `5` | Seconds between refreshes while idle. |
 | `claudeContextPanel.claudeHome` | `~/.claude` | Claude config directory to read. |
 | `claudeContextPanel.showEstimates` | `true` | Show the estimated category breakdown in the Context view. |
+| `claudeContextPanel.ratedOutputSpeed` | `{}` | Rated output tok/s per model id (`{"deepseek-v4.1-flash": 220}`). A measured rate above the rating is shown at the rating; models without an entry are left alone. |
 | `claudeContextPanel.pricingFile` | `~/.claude/context-panel-pricing.json` | Third-party prices, USD per MTok, keyed by model id. |
 | `claudeContextPanel.pricingFetch` | `true` | Fetch a public model price list and cache it on disk (one HTTPS request per refresh period). |
 | `claudeContextPanel.pricingUrl` | `https://openrouter.ai/api/v1/models` | Endpoint used by `pricingFetch`. |

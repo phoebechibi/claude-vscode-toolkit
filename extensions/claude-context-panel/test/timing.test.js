@@ -16,7 +16,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { newParseState, parseIncremental } = require('./.artifacts/scanner.js');
+const { newParseState, parseIncremental, setRatedSpeeds } = require('./.artifacts/scanner.js');
 
 let fails = 0;
 const check = (name, ok, detail) => {
@@ -338,8 +338,9 @@ check(
 
 // A router's usage can count a stream higher than the model's own rating: the
 // API tokenizer and the model's tokenizer are not the same unit. The displayed
-// rate must be capped at the model's rated maximum, and the cap must be marked
-// so the tooltip can say the raw figures overstate it.
+// rate must be capped at the rating the user configured for that model, the
+// cap marked so the tooltip can explain it, and a different model with its own
+// rating must get its own cap — this is a setting, not a hard-coded table.
 const rated = path.join(dir, 'rated.jsonl');
 fs.writeFileSync(rated, '');
 {
@@ -360,11 +361,12 @@ fs.writeFileSync(rated, '');
       }) + 60000;
   }
 }
+setRatedSpeeds({ 'deepseek-v4.1-flash': 220 });
 const ra = newParseState(rated);
 parseIncremental(ra);
 const rad = ra.timing.decode;
 check(
-  'a rate above the model\'s rating is capped',
+  'a rate above the configured rating is capped',
   rad.rate !== null && rad.rate <= 220 && rad.rateCapped === true && rad.rateCeiling === 220,
   JSON.stringify({ rate: rad.rate, ceiling: rad.rateCeiling, capped: rad.rateCapped }),
 );
@@ -373,11 +375,23 @@ check(
   rad.latestRate !== null && rad.latestRate <= 220 && rad.windowRate !== null && rad.windowRate <= 220,
   'latest=' + rad.latestRate + ' window=' + rad.windowRate,
 );
+// Switching models needs a settings line, not a code change: the same fixture
+// under a different id must not inherit deepseek's cap, and a rating for that
+// id must apply instead.
 check(
-  '…while a model without a known ceiling is left alone',
+  'a model without a rating is left alone',
   d.rateCapped === false && d.rateCeiling === null,
   JSON.stringify({ rate: d.rate, ceiling: d.rateCeiling, capped: d.rateCapped }),
 );
+setRatedSpeeds({ 'test-model': 90 });
+const re = newParseState(synth);
+parseIncremental(re);
+check(
+  'another model gets its own rating',
+  re.timing.decode.rateCeiling === 90 && re.timing.decode.rateCapped === true,
+  JSON.stringify({ rate: re.timing.decode.rate, ceiling: re.timing.decode.rateCeiling }),
+);
+setRatedSpeeds({});
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(fails === 0 ? '\nall timing checks passed' : '\n' + fails + ' timing check(s) failed');

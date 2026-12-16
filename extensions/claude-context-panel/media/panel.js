@@ -288,10 +288,10 @@
       return null;
     }
     return (
-      "Capped at the model's rated ~" +
+      "Capped at the rated ~" +
       d.rateCeiling +
-      " tok/s: the token counts here divide out faster than it can emit, " +
-      "so the raw figures overstate it."
+      " tok/s for this model (set in claudeContextPanel.ratedOutputSpeed): " +
+      "the gateway's token counts divide out faster than the model can emit."
     );
   }
 

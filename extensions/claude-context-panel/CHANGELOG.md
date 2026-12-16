@@ -4,6 +4,25 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.5] - 2026-12-17
+
+### Changed
+
+- **The rated speed is a setting, not a table in the code.** 0.41.4 capped
+  deepseek-v4.1-flash at 220 tok/s with a hard-coded rule, which cannot answer
+  "what if I switch models". The new `claudeContextPanel.ratedOutputSpeed`
+  setting maps any model id to its rated output speed in tok/s — e.g.
+  `{"deepseek-v4.1-flash": 220}` — and the cap follows the session's served
+  model. Models without an entry show their measured rate unchanged, so a new
+  model needs one settings line, not an extension release.
+
+### Fixed
+
+- **The cap now follows the model that actually served the session.** It was
+  keyed on a hard-coded name pattern; it is now looked up per session from the
+  configured map, with provider-prefixed ids (`group/model`) matching their
+  bare id.
+
 ## [0.41.4] - 2026-12-17
 
 ### Fixed

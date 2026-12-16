@@ -14,6 +14,7 @@ import {
   lastUsageOf,
   newParseState,
   parseIncremental,
+  setRatedSpeeds,
   sessionsForCwd,
   transcriptTitle,
   pidAlive,
@@ -4818,6 +4819,17 @@ class PanelViewProvider implements vscode.WebviewViewProvider {
       this.state = null;
       this.subagents.reset();
       this.log("pricing table changed; reparsing for new costs");
+    }
+
+    // The rated output speeds cap the displayed rate figures; like prices they
+    // are read per message at ingest, so a settings change needs a reparse.
+    const rated = vscode.workspace
+      .getConfiguration(CFG)
+      .get<Record<string, number>>("ratedOutputSpeed", {});
+    if (setRatedSpeeds(rated)) {
+      this.state = null;
+      this.subagents.reset();
+      this.log("rated output speeds changed; reparsing for new caps");
     }
 
     const cwd =

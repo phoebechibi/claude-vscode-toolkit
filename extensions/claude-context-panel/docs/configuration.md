@@ -634,6 +634,7 @@ through a modal confirmation and then a terminal.
 | `claudeContextPanel.refreshIntervalIdle` | `5` | Seconds between refreshes while idle |
 | `claudeContextPanel.claudeHome` | `~/.claude` | Claude config directory |
 | `claudeContextPanel.showEstimates` | `true` | Show the estimated category breakdown |
+| `claudeContextPanel.ratedOutputSpeed` | `{}` | Rated output tok/s per model id, e.g. `{"deepseek-v4.1-flash": 220}`. The transcript's tokens come from the gateway's tokenizer; a measured rate above the rating is shown at the rating, and models without an entry show their measured rate. |
 | `claudeContextPanel.pricingFile` | `~/.claude/context-panel-pricing.json` | Third-party prices, USD per MTok, keyed by model id |
 | `claudeContextPanel.pricingFetch` | `true` | Fetch a public model price list and cache it on disk (one HTTPS request per refresh period) |
 | `claudeContextPanel.pricingUrl` | OpenRouter models API | Endpoint used by `pricingFetch` |
