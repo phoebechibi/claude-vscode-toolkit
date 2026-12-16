@@ -107,7 +107,12 @@ to matter.
 
 Both come from requests that timed their own thinking — the same measurement
 Response prefers. Latest Rate is the newest such request; Recent (10) pools
-thinking tokens over thinking time across the last ten requests. A session that
+thinking tokens over thinking time across the last ten requests. A thinking
+interval shorter than half a second is not trusted: some providers deliver a
+buffered thinking block in one burst, which records a span of a few
+milliseconds for a real token count and would read as thousands of tokens per
+second. Those requests are skipped, and the newest one that measured a
+believable interval is quoted instead. A session that
 has not made that measurement yet — a new conversation, or a model that reports
 no thinking tokens — is not left blank: the newest request's end-to-end rate,
 the window's end-to-end rate and the session's output-over-request-time are

@@ -342,7 +342,7 @@
             " prompt excluded).",
         );
       } else {
-        lines.push("Measured from the newest request's own thinking time.");
+        lines.push("Measured from the newest request that timed its thinking.");
       }
       lines.push("Follows a slowdown request by request; the session figure does not.");
     }

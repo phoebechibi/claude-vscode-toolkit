@@ -5,7 +5,7 @@
 // actually emitting. These fixtures encode both shapes so a future change that
 // quietly goes back to `output / request time` fails here.
 //
-// The live figures (Latest Rate, 10 Step Window) come only from requests that
+// The live figures (Latest Rate, Recent (10)) come only from requests that
 // timed their own thinking. A per-request correction fitted from prompt size
 // was implemented and removed: on real sessions it explained seconds of the
 // request that were not prefill at all, and no fixture could tell the two
@@ -291,6 +291,50 @@ check(
   JSON.stringify({ latest: tid.latestRate, e2e: tid.latestEndToEnd }),
 );
 check('…and no window', tid.windowRate === null, String(tid.windowRate));
+
+// A provider that buffers streamed deltas records a collapsed thinking span:
+// the newest requests carry real thinking_tokens but a thinkingDurationMs of a
+// couple of hundred milliseconds, which reads as thousands of tokens per
+// second. The live figures must skip those timers instead of quoting them,
+// falling back to the newest request that measured a believable interval.
+const bursty = path.join(dir, 'bursty.jsonl');
+fs.writeFileSync(bursty, '');
+{
+  const RATE = 100;
+  let at = Date.parse('2026-08-01T00:00:00Z');
+  for (let i = 0; i < 30; i++) {
+    const out = 400 + i * 20;
+    const thinkTokens = Math.round(out * 0.8);
+    const collapsed = i >= 27; // last three timers arrive in a burst
+    at =
+      request(bursty, {
+        at,
+        out,
+        overheadMs: 4000,
+        streamMs: Math.round((out / RATE) * 1000),
+        thinkMs: collapsed ? 200 : Math.round((thinkTokens / RATE) * 1000),
+        thinkTokens,
+      }) + 60000;
+  }
+}
+const bu = newParseState(bursty);
+parseIncremental(bu);
+const bud = bu.timing.decode;
+check(
+  'a collapsed thinking timer is not quoted as the newest rate',
+  bud.latestRate !== null && near(bud.latestRate, 100, 8),
+  String(bud.latestRate),
+);
+check(
+  '…nor pooled into the window',
+  bud.windowRate !== null && near(bud.windowRate, 100, 8),
+  'window=' + bud.windowRate + ' samples=' + bud.windowSamples,
+);
+check(
+  '…nor into the session measurement',
+  bud.rate !== null && near(bud.rate, 100, 8) && bud.source === 'thinking',
+  bud.source + ' ' + bud.rate,
+);
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(fails === 0 ? '\nall timing checks passed' : '\n' + fails + ' timing check(s) failed');

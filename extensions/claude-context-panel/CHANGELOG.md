@@ -4,6 +4,21 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.3] - 2026-12-16
+
+### Fixed
+
+- **Absurd rate rows on providers that buffer thinking deltas.** A real session
+  reported `Latest Rate ~753 tok/s`, `Recent (10) ~329` against a model that
+  actually emits at ~300 tok/s. The transcript's `thinkingDurationMs` is the
+  span between streamed thinking deltas, and a provider that delivers a whole
+  block in one burst records that span as a millisecond or two while
+  `thinking_tokens` stays the real count — 1 ms for 77 tokens was common. A
+  thinking interval shorter than half a second is now treated as unmeasured:
+  Latest Rate quotes the newest request that measured a believable interval,
+  and the window and session pool skip the collapsed ones. The same session
+  now reads ~389 / ~309 / ~294, in line with its own regression (~305).
+
 ## [0.41.2] - 2026-12-15
 
 ### Changed

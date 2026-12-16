@@ -853,6 +853,20 @@ export const DECODE_WINDOW = 10;
  */
 const DECODE_MIN_OUTPUT = 100;
 
+/**
+ * Shortest `thinkingDurationMs` a thinking sample must carry to be believed.
+ *
+ * The field is not always a wall-clock: a provider that buffers streamed
+ * deltas delivers a whole thinking block in a burst, and the recorded span
+ * collapses to a millisecond or two while `thinking_tokens` stays the real
+ * count. A real session recorded 1 ms for 77 thinking tokens and 166 ms for
+ * 125 — rates of 753 tok/s and worse from the newest request, against a
+ * session whose own regression and long thinking blocks both said ~300. A
+ * block that took at least half a second is long enough for a burst not to
+ * dominate its span; shorter intervals are treated as unmeasured and skipped.
+ */
+const DECODE_THINK_MIN_MS = 500;
+
 
 /** One completed request, as the timing estimators see it. */
 interface TimingSample {
@@ -1015,9 +1029,10 @@ function fitSessionRate(
  * A request's decode rate, measured where the transcript measured it.
  *
  * `output_tokens_details.thinking_tokens` over `thinkingDurationMs` is the
- * CLI's own wall-clock timing of emission: for a request that streamed a
- * reasoning block, it is the time the model spent producing tokens, with no
- * prompt processing and no queueing in it. Nothing else in the transcript can
+ * CLI's own timing of the thinking stream: for a request that streamed a
+ * reasoning block, it is the time the model spent producing those tokens, with
+ * no prompt processing in it — but only when the interval is long enough to
+ * trust (see `DECODE_THINK_MIN_MS`). Nothing else in the transcript can
  * be turned into a per-request rate — subtracting a modelled prefill was tried
  * at length, and on real sessions the correction was consistently larger than
  * the effect it was meant to remove (the interval from the request record to
@@ -1031,7 +1046,11 @@ function fitSessionRate(
  * covers every request.
  */
 function inferDecode(sample: TimingSample): { rate: number } | null {
-  if (sample.thinkMs <= 0 || sample.thinkTok < 100 || sample.out < DECODE_MIN_OUTPUT) {
+  if (
+    sample.thinkMs < DECODE_THINK_MIN_MS ||
+    sample.thinkTok < 100 ||
+    sample.out < DECODE_MIN_OUTPUT
+  ) {
     return null;
   }
   const rate = sample.thinkTok / (sample.thinkMs / 1000);
@@ -1151,7 +1170,7 @@ function thinkingDecodeRate(
   let ms = 0;
   let samples = 0;
   for (const entry of state.messages.values()) {
-    if (entry.thinkMs > 0 && entry.thinkTok > 0) {
+    if (entry.thinkMs >= DECODE_THINK_MIN_MS && entry.thinkTok > 0) {
       tok += entry.thinkTok;
       ms += entry.thinkMs;
       samples++;
