@@ -1082,6 +1082,12 @@ const THINKING_MIN_SAMPLES = 20;
  * median over the last `DECODE_WINDOW` such requests, because one request's
  * residual after prefill is still an estimate and a median of ten drops the
  * noise without losing a real slowdown.
+ *
+ * "Latest" is bounded to the same `DECODE_WINDOW` requests the window covers: a
+ * provider can stop reporting thinking tokens mid-session (one real session ran
+ * 185 requests without a single one), and a measurement from three hours ago
+ * labelled as the newest rate is worse than saying the newest request was not
+ * measured. Past the bound the end-to-end fallback takes over and says so.
  */
 function withLatestAndWindow(
   estimate: DecodeEstimate,
@@ -1094,7 +1100,11 @@ function withLatestAndWindow(
   // interval: an abstract rate is less convincing than "8.5s of thinking".
   let latestSec = 0;
   let latestDecodeSec = 0;
-  for (let i = samples.length - 1; i >= 0; i--) {
+  // A measured sample older than the window is not "the latest rate": the
+  // provider has stopped measuring, and quoting an old figure as the newest
+  // one would describe a speed the session is no longer demonstrating.
+  const latestFloor = Math.max(0, samples.length - DECODE_WINDOW);
+  for (let i = samples.length - 1; i >= latestFloor; i--) {
     const inferred = inferDecode(samples[i]);
     if (inferred) {
       latestRate = inferred.rate;

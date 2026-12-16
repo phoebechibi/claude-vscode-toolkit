@@ -336,6 +336,44 @@ check(
   bud.source + ' ' + bud.rate,
 );
 
+// A provider that stops reporting thinking tokens mid-session: the last forty
+// requests carry no thinking count at all. A measured rate from before the
+// change is not "the latest" — quoting it would describe a speed from an hour
+// ago as the current one — so Latest Rate falls back to the newest request's
+// end-to-end figure and says it did.
+const wentQuiet = path.join(dir, 'went-quiet.jsonl');
+fs.writeFileSync(wentQuiet, '');
+{
+  const RATE = 100;
+  let at = Date.parse('2026-09-01T00:00:00Z');
+  for (let i = 0; i < 60; i++) {
+    const out = 600 + (i % 7) * 90;
+    const measured = i < 20;
+    at =
+      request(wentQuiet, {
+        at,
+        out,
+        overheadMs: 4000,
+        streamMs: Math.round((out / RATE) * 1000),
+        thinkMs: measured ? 3000 : 0,
+        thinkTokens: measured ? 300 : 0,
+      }) + 60000;
+  }
+}
+const wq = newParseState(wentQuiet);
+parseIncremental(wq);
+const wqd = wq.timing.decode;
+check(
+  'a measurement older than the window is not called the latest rate',
+  wqd.latestEndToEnd === true,
+  JSON.stringify({ latest: wqd.latestRate, e2e: wqd.latestEndToEnd }),
+);
+check(
+  '…and the newest request’s own figure is quoted instead',
+  wqd.latestRate !== null && !near(wqd.latestRate, 100, 10),
+  String(wqd.latestRate),
+);
+
 
 
 fs.rmSync(dir, { recursive: true, force: true });
