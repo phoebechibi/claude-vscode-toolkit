@@ -323,8 +323,6 @@ function emptyTiming(): TimingStats {
       windowRate: null,
       windowSamples: 0,
       windowEndToEnd: null,
-      rateCeiling: null,
-      rateCapped: false,
     },
     speedSamples: 0,
   };
@@ -869,105 +867,6 @@ const DECODE_MIN_OUTPUT = 100;
  */
 const DECODE_THINK_MIN_MS = 500;
 
-/**
- * Rated output speeds, in tokens/s, keyed by normalised model id.
- *
- * The transcript's token counts come from whatever tokenizer the serving
- * gateway used, and a router in front of a third-party model can count ~1.3x
- * more tokens for the same stream than the model's own units. No arrival time
- * can exceed the model's physical emission rate, so a measured figure above
- * the model's rating is a unit mismatch, not a fast model.
- *
- * The rating is not knowable from the transcript and differs per model, so it
- * is configuration, not a table in this file: the `ratedOutputSpeed` setting
- * supplies it, and a model without an entry is shown at its measured rate.
- * That way switching models needs one settings line, not a code change.
- */
-let ratedSpeeds: Record<string, number> = {};
-
-export function setRatedSpeeds(next: Record<string, number>): boolean {
-  // Index provider-prefixed ids (`vendor/model`) under both the full and the
-  // bare id: a transcript records whatever the API served, while a user is
-  // likely to write the model's plain name.
-  const indexed: Record<string, number> = {};
-  for (const [rawId, speed] of Object.entries(next ?? {})) {
-    if (typeof speed !== "number" || !(speed > 0)) {
-      continue;
-    }
-    const id = normalizeModelId(rawId);
-    indexed[id] = speed;
-    const slash = id.lastIndexOf("/");
-    if (slash >= 0) {
-      const base = id.slice(slash + 1);
-      if (!(base in indexed)) {
-        indexed[base] = speed;
-      }
-    }
-  }
-  const changed = JSON.stringify(ratedSpeeds) !== JSON.stringify(indexed);
-  ratedSpeeds = indexed;
-  return changed;
-}
-
-function ratedSpeedFor(model: string): number | null {
-  const id = normalizeModelId(model);
-  if (Object.prototype.hasOwnProperty.call(ratedSpeeds, id)) {
-    return ratedSpeeds[id];
-  }
-  const slash = id.lastIndexOf("/");
-  if (slash >= 0) {
-    const base = id.slice(slash + 1);
-    if (Object.prototype.hasOwnProperty.call(ratedSpeeds, base)) {
-      return ratedSpeeds[base];
-    }
-  }
-  return null;
-}
-
-/** The model of the newest message, for the per-model rating. */
-function latestModelOf(state: ParseState): string {
-  let model = "";
-  let last = -1;
-  for (const entry of state.messages.values()) {
-    if (entry.model && entry.lastTs > last) {
-      last = entry.lastTs;
-      model = entry.model;
-    }
-  }
-  return model;
-}
-
-/**
- * Cap the displayed rates at the configured rating for the model.
- *
- * Only the reported figures are capped; the raw numbers are what the pool and
- * the fit measured, and leaving them intact keeps the estimate honest for a
- * model whose rating is higher or unset. `rateCapped` tells the UI that at
- * least one figure hit the rating, so the tooltip can say the transcript's
- * token units overstate the model's speed rather than presenting the cap as a
- * measurement.
- */
-function capDecodeToModel(
-  estimate: DecodeEstimate,
-  model: string,
-): DecodeEstimate {
-  const ceiling = ratedSpeedFor(model);
-  if (ceiling === null) {
-    return { ...estimate, rateCeiling: null, rateCapped: false };
-  }
-  const cap = (x: number | null): number | null =>
-    x !== null && x > ceiling ? ceiling : x;
-  const rate = cap(estimate.rate);
-  const latestRate = cap(estimate.latestRate);
-  const windowRate = cap(estimate.windowRate);
-  const capped =
-    (estimate.rate !== null && rate !== estimate.rate) ||
-    (estimate.latestRate !== null && latestRate !== estimate.latestRate) ||
-    (estimate.windowRate !== null && windowRate !== estimate.windowRate);
-  return { ...estimate, rate, latestRate, windowRate, rateCeiling: ceiling, rateCapped: capped };
-}
-
-
 /** One completed request, as the timing estimators see it. */
 interface TimingSample {
   /** Output tokens. */
@@ -1023,8 +922,6 @@ function fitDecodeRate(
     windowRate: null,
     windowSamples: 0,
     windowEndToEnd: null,
-    rateCeiling: null,
-    rateCapped: false,
   };
   if (samples.length === 0) {
     return empty;
@@ -1261,8 +1158,6 @@ function withLatestAndWindow(
     windowRate,
     windowSamples,
     windowEndToEnd: windowSec > 0 ? windowOut / windowSec : null,
-    rateCeiling: null,
-    rateCapped: false,
   };
 }
 
@@ -1458,12 +1353,6 @@ function recomputeTiming(state: ParseState): void {
   } else {
     state.timing.decode = { ...fitted, source: "none" };
   }
-  // The transcript's token counts are the API tokenizer's, not necessarily the
-  // model's; a rate above the model's rating is capped before it is shown.
-  state.timing.decode = capDecodeToModel(
-    state.timing.decode,
-    latestModelOf(state),
-  );
 
   // thinkingDurationMs is diagnostic only: it is sparse and is not wall-clock
   // generation time. Count each deduped message once, taking the largest value

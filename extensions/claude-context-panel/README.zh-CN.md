@@ -174,7 +174,6 @@ transcript 必须已存在：至少要启动过一个 Claude Code 会话，才�
 | `claudeContextPanel.refreshIntervalIdle` | `5` | 空闲时的刷新间隔（秒）。 |
 | `claudeContextPanel.claudeHome` | `~/.claude` | 要读取的 Claude 配置目录。 |
 | `claudeContextPanel.showEstimates` | `true` | 在 Context 视图中显示估算的分类拆分。 |
-| `claudeContextPanel.ratedOutputSpeed` | `{}` | 按模型 id 配置额定输出速度（tok/s，如 `{"deepseek-v4.1-flash": 220}`）。transcript 的 token 数来自网关的分词器；实测速率高于额定值时按额定值显示，未配置的模型按实测值显示。 |
 | `claudeContextPanel.pricingFile` | `~/.claude/context-panel-pricing.json` | 第三方价格（USD / MTok），按模型 id 索引。 |
 | `claudeContextPanel.pricingFetch` | `true` | 拉取公开的模型价格表并缓存到磁盘（每个刷新周期一次 HTTPS 请求）。 |
 | `claudeContextPanel.pricingUrl` | `https://openrouter.ai/api/v1/models` | `pricingFetch` 使用的接口地址。 |

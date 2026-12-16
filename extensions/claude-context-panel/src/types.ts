@@ -228,18 +228,6 @@ export interface DecodeEstimate {
   windowSamples: number;
   /** Output ÷ request time over the same window, for comparison. */
   windowEndToEnd: number | null;
-  /**
-   * The served model's rated output speed, tok/s, when configured.
-   *
-   * The transcript's token counts come from the gateway's tokenizer, which can
-   * count a stream higher than the model's own rating; a figure above the
-   * rating is a unit mismatch, so the UI shows it at the rating rather than
-   * quoting an impossible number. Set via the `ratedOutputSpeed` setting —
-   * it is a property of the model you are routing to, not of this extension.
-   */
-  rateCeiling: number | null;
-  /** True when at least one displayed rate was capped at `rateCeiling`. */
-  rateCapped: boolean;
 }
 
 /** Timing metrics derived from record timestamps. */

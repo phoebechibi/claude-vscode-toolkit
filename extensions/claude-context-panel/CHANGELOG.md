@@ -4,6 +4,26 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.6] - 2026-12-17
+
+### Removed
+
+- **The rated-speed cap is gone.** Capping a rate needs a model's rated speed,
+  and nobody should have to type one: it is not in the transcript, it changes
+  with every model switch, and a setting that must be maintained to make a
+  number look plausible is not a feature. 0.41.5's `ratedOutputSpeed` setting
+  and the cap behind it are removed; the rows report what the transcript
+  measures.
+
+  Where that exceeds the model's own units, it is the serving gateway's
+  tokenizer showing through — a real session measured ~295–305 tok/s on a
+  model rated at ~220, with the thinking pool, the regression and the
+  statusline-style response window all agreeing. Every transcript-based tool
+  shares that limitation; hook-based tools such as llm-speed-bench avoid it
+  only by reporting turn-level `tokens ÷ total seconds`, which includes prompt
+  processing and understates decode. The measurement doc explains this rather
+  than the UI hiding it behind a clamp.
+
 ## [0.41.5] - 2026-12-17
 
 ### Changed

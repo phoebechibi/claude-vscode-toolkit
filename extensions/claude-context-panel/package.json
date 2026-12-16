@@ -2,7 +2,7 @@
 	"name": "claude-context-panel",
 	"displayName": "Claude Cockpit",
 	"description": "A cockpit for Claude Code: live context-window usage, turn stats and cost, subagents, workflow runs and background tasks, following the active tab. Editors manage subagents, skills, MCP servers, hooks, slash commands, and installed plugins plus marketplace catalogues.",
-	"version": "0.41.5",
+	"version": "0.41.6",
 	"publisher": "phoebechibi",
 	"license": "MIT",
 	"author": {
@@ -170,15 +170,6 @@
 					"type": "boolean",
 					"default": true,
 					"description": "Show the estimated 6-way context category breakdown"
-				},
-				"claudeContextPanel.ratedOutputSpeed": {
-					"type": "object",
-					"default": {},
-					"additionalProperties": {
-						"type": "number",
-						"minimum": 1
-					},
-					"markdownDescription": "Rated output speed in tokens/s per model id, e.g. `{\"deepseek-v4.1-flash\": 220}`. The transcript's token counts come from the serving gateway's tokenizer, which can count a stream higher than the model's own units; a measured rate above the rating is shown at the rating, and the tooltip says so. Models without an entry show their measured rate unchanged."
 				},
 				"claudeContextPanel.pricingFile": {
 					"type": "string",

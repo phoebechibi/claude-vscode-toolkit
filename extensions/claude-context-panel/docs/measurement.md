@@ -128,25 +128,17 @@ itself, and nothing in the timestamps separates the two. The correction ended
 up explaining seconds that were never prefill and overstating the rate, and a
 live speed that is wrong is worse than none.
 
-A rate can also come out above the model's physical maximum, and then the
-number is capped at that model's rated speed. The token counts in the
-transcript are the serving gateway's, not the model's own: a router in front of
-a third-party model counts with its own tokenizer, and on a real
-`deepseek-v4.1-flash` session every estimator — the thinking pool, the
-regression, and the response-window method used by the coralline statusline —
-agreed on ~295–305 tok/s where the model is rated at ~220. Since no arrival
-time can exceed the model's emission rate, the displayed figure is clamped at
-the rating and the tooltip says the transcript's counts overstate it. The
-rating is not something the transcript can supply, so it is the
-`claudeContextPanel.ratedOutputSpeed` setting
-(`{"deepseek-v4.1-flash": 220}`): a model without an entry is shown at its
-measured rate, so switching models costs one settings line rather than an
-extension release. This is the same compromise other transcript-based tools
-make; for Claude Code, hook-based tools such as llm-speed-bench can only
-report turn-level `tokens ÷ total seconds`, which understates decode because
-it includes prompt processing, and statusline tools that do report a decode
-rate rely on the thinking block's recorded duration the same way this panel
-does.
+A figure above the model's rated output speed means the token counts are
+not the model's own units: the serving gateway counts with its own tokenizer,
+and on a real `deepseek-v4.1-flash` session every estimator — the thinking
+pool, the regression, and the response-window method used by the coralline
+statusline — agreed on ~295–305 tok/s where the model is rated at ~220. The
+panel reports what the transcript measures and does not clamp it: the rating
+is not in the transcript, it changes with every model switch, and a number
+maintained by hand to look plausible is not a measurement. This is the same
+behaviour as every other transcript-based tool; hook-based tools such as
+llm-speed-bench avoid it only by reporting turn-level `tokens ÷ total
+seconds`, which includes prompt processing and understates decode.
 
 **Tokens** is the whole session's consumption: every request's uncached input,
 output, cache read and cache write, plus the subagent transcripts the session
