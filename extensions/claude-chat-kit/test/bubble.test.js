@@ -266,21 +266,17 @@ const buttonOf = (ctx, kind) => ctx.actions.querySelector('[data-ccf-userbtn="' 
       'flex-direction:column;align-items:flex-end') &&
     bubbleCss.includes('margin-left:auto'),
     bubbleCss.slice(0, 160));
-  // The new look keeps its own prompt document at the official full width.
-  // A right-hugging bubble was dropped: the document's text is a
-  // shrink-wrapped block span where fit-content resolves to min-content (one
-  // CJK character per line), and the host remaps its containers, so a
-  // max-content hug could not be trusted. Full width always lays out.
-  check('the new look prompt keeps the official full width',
-    bubbleCss.includes(
-      "body[data-look='new'] [data-transcript-message][class*='userMessageContainer_'][class]" +
-      ":not([data-ccf-summary]) > div{width:100%;max-width:none;margin-left:0"),
-    'new-look prompt rule');
+  // The new look keeps the official prompt layout exactly as shipped (2.1.348
+  // draws your messages as right-hugging bubbles). chat-kit must not restyle
+  // the document's width or alignment — only the official sticky header goes.
+  check('the new look prompt leaves the official width alone',
+    !/userMessageContainer_[^{]*> div\{width:/.test(bubbleCss) &&
+      !/data-sender\][^{]*\{position:static\}/.test(bubbleCss),
+    'no width or sender overrides');
   check('the new look prompt does not float pinned',
     /body\[data-look='new'\][^{]*userMessageContainer_[^{]*\{position:relative;top:auto!important;background-image:none\}/.test(bubbleCss) &&
-      /body\[data-look='new'\][^{]*> \[data-pinned-line\]\{display:none!important\}/.test(bubbleCss) &&
-      /userMessageContainer_[^{]*> div > \[data-sender\]\{position:static\}/.test(bubbleCss),
-    'row, pinned-line and sender rules');
+      /body\[data-look='new'\][^{]*> \[data-pinned-line\]\{display:none!important\}/.test(bubbleCss),
+    'row and pinned-line rules');
   // A prompt long enough to fold carries [data-folds][data-tall], and the host
   // then offsets the row upward with a `top` written for its `position:sticky`
   // header (`calc(var(--pinned-height) + 20px - var(--header-height))`). The

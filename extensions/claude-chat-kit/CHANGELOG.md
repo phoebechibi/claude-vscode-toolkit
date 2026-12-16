@@ -7,6 +7,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.51] - 2026-12-16
+
+### Changed
+
+- **New look: the prompt is left exactly as the official build draws it.**
+  Claude Code 2.1.348 turns your messages into right-hugging bubbles
+  (`[data-bubble]`: 85% max width, `fit-content`, `margin-left:auto`, with
+  selected code, terminal output and browser tabs as chips inside). chat-kit
+  used to force the new-look prompt back to full width, which overrode that
+  bubble and left it flush left. That width override is gone, along with the
+  `position:static` override on the sender line. The only new-look prompt rule
+  that remains is the one this extension exists for: the row leaves the
+  official `position:sticky` header (and its gradient cap), `top:auto`
+  neutralises the pin offset, and the pinned one-line clone is hidden — so the
+  prompt scrolls with the conversation instead of floating pinned over the
+  reply.
+
+Patch generation is `gen104`; host case `v14`.
+
 ## [0.13.50] - 2026-12-15
 
 ### Fixed

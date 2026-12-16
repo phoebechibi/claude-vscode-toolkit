@@ -3452,19 +3452,14 @@
       "display:none}" +
       gate + "[data-ccf-bubble][data-ccf-expanded='1'] [data-ccf-bubble-box] > [class*='userMessage_']{" +
       "max-height:none;overflow:visible}";
-    // The new look keeps its own prompt chrome (a rounded document with a
-    // stamp and a sender line). Its prompt is left at the official full width;
-    // only the two layout facts the old look's layer used to fix come back:
-    // the row leaves the official sticky header (and its full-width gradient)
-    // so the prompt scrolls with the conversation instead of floating pinned
-    // over the reply, and the sender line is not sticky inside the document.
-    // A right-hugging bubble was tried here and dropped: the document's text
-    // is a shrink-wrapped block span, where `fit-content` resolves to
-    // min-content (one CJK character per line) and `max-content` alone could
-    // not be trusted across the host's remapped containers. Full width always
-    // lays out correctly. The row keeps position:relative: the host's action
-    // button and the stamp are absolute children that expect it as their
-    // containing block.
+    // The new look keeps its own prompt chrome untouched: the official layout,
+    // width, bubble geometry and sender line are left exactly as shipped (2.1.348
+    // draws your messages as right-hugging bubbles, and that is kept). The one
+    // thing chat-kit changes is the official sticky header: the prompt row
+    // leaves `position:sticky` (and its full-width gradient cap) so the prompt
+    // scrolls with the conversation instead of floating pinned over the reply.
+    // The row keeps position:relative: the host's action button and the stamp
+    // are absolute children that expect it as their containing block.
     var nrow = "body[data-look='new'] [data-transcript-message]" +
       "[class*='userMessageContainer_'][class]:not([data-ccf-summary])";
     style.textContent +=
@@ -3481,16 +3476,10 @@
       // that loads after ours would otherwise move the row again. `auto`, not
       // `0`: the row keeps the exact place the transcript gave it.
       nrow + "{position:relative;top:auto!important;background-image:none}" +
-      nrow + " > div{width:100%;max-width:none;margin-left:0}" +
       // The turn header portals a one-line clone of the prompt into the row
       // while it counts as pinned (`[data-pinned-line]`); with the row back
       // in flow that clone has nothing to pin to and only repeats the prompt.
-      nrow + " > [data-pinned-line]{display:none!important}" +
-      // The sender line is the one sticky box the new look paints inside the
-      // document (`top:var(--sender-top,-7px)`); pinned it reads as the
-      // bubble hovering above the conversation instead of scrolling with it.
-      nrow + " > div > [data-sender]{position:static}" +
-      nrow + " > div > [data-sender-fold]{position:static}";
+      nrow + " > [data-pinned-line]{display:none!important}";
     document.head.appendChild(style);
   }
 
