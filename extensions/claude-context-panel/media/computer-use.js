@@ -260,7 +260,7 @@
             function () {
               post({ type: "updateCli" });
             },
-            { primary: true, title: "Runs npm install -g agent-desktop@latest" },
+            { primary: true, title: "Runs npm install -g --prefix \"$HOME/.local\" agent-desktop@latest" },
           ),
         );
       } else {
@@ -283,7 +283,7 @@
           function () {
             post({ type: "installCli" });
           },
-          { title: "Runs npm install -g agent-desktop" },
+          { title: "Runs npm install -g --prefix \"$HOME/.local\" agent-desktop" },
         ),
       );
     } else {
@@ -294,13 +294,13 @@
           function () {
             post({ type: "installCli" });
           },
-          { primary: true, title: "Runs npm install -g agent-desktop" },
+          { primary: true, title: "Runs npm install -g --prefix \"$HOME/.local\" agent-desktop" },
         ),
       );
     }
     var desc = state.cli
       ? state.cli.path
-      : "Run npm install -g agent-desktop, then press Refresh.";
+      : "Run npm install -g --prefix \"$HOME/.local\" agent-desktop, then press Refresh.";
     if (state.busy === "checkUpdate") {
       desc = "Checking npm…";
     } else if (state.latest && state.latest.error && state.cli) {

@@ -7,9 +7,10 @@
  * Clicking a plugin opens a detail page that lists what the plugin ships —
  * agents, skills, MCP servers, commands and hooks — grouped and read-only.
  *
- * The panel manages the installed/on-off layer only. Install and Add
- * marketplace hand the CLI command to a background terminal, so downloads,
- * trust prompts and cache writes stay in Claude Code itself.
+ * The panel manages the installed/on-off layer only. Install, Update,
+ * Uninstall, Add marketplace and Remove run the `claude plugin` CLI directly
+ * and wait for its JSON result, so downloads, trust checks and cache writes
+ * stay in Claude Code itself and errors come back to this panel.
  *
  * host -> webview : { type: "state", view, scope, scopes, installed,
  *                     marketplace, marketplaces, errors, installing,
@@ -561,17 +562,22 @@
 
   function pluginToggle(p) {
     var toggle = el("button", "toggle" + (p.enabled ? " on" : ""));
-    toggle.title =
-      (p.enabled ? "Enabled" : "Disabled") +
-      (p.inherited ? " (no entry in this scope)" : " (set in this scope)") +
-      " — click to " +
-      (p.enabled ? "disable" : "enable") +
-      " for " +
-      state.scope +
-      " scope (writes enabledPlugins to " +
-      pluginSettingsFile() +
-      ")";
+    toggle.title = p.missing
+      ? "The plugin's install directory is missing; reinstall or uninstall it."
+      : (p.enabled ? "Enabled" : "Disabled") +
+        (p.inherited ? " (no entry in this scope)" : " (set in this scope)") +
+        " — click to " +
+        (p.enabled ? "disable" : "enable") +
+        " for " +
+        state.scope +
+        " scope (writes enabledPlugins to " +
+        pluginSettingsFile() +
+        ")";
     toggle.setAttribute("aria-pressed", p.enabled ? "true" : "false");
+    if (p.missing) {
+      toggle.disabled = true;
+      return toggle;
+    }
     toggle.addEventListener("click", function () {
       post({
         type: "setPluginEnabled",
@@ -586,6 +592,14 @@
   /** The key the host uses for an in-flight action at one tier. */
   function pluginActionKey(p) {
     return p.installScope + ":" + p.spec;
+  }
+
+  /** "missing" chip for a stale registry record whose install directory is gone. */
+  function missingChip() {
+    var c = el("span", "chip warn", "files missing");
+    c.title =
+      "The registry record exists but its install directory is missing. Reinstall from the marketplace to repair it, or Uninstall to remove the stale record.";
+    return c;
   }
 
   /** "→ v1.2.0" chip, paired with the installed version chip. */
@@ -663,7 +677,9 @@
     var pending = state.removing.indexOf(key) >= 0;
     var title = pending
       ? "Uninstalling " + p.spec + "…"
-      : "Uninstall " + p.spec + " from " + p.installScope + " scope";
+      : p.missing
+        ? "Remove the stale " + p.spec + " record from " + p.installScope + " scope"
+        : "Uninstall " + p.spec + " from " + p.installScope + " scope";
     var act = function () {
       if (pending) {
         return;
@@ -718,6 +734,9 @@
       " scope" +
       (p.installPath ? " in " + p.installPath : "");
     title.appendChild(scopeChip);
+    if (p.missing) {
+      title.appendChild(missingChip());
+    }
 
     if (p.inherited) {
       var from = p.effectiveFrom || "default";
@@ -763,7 +782,7 @@
         null,
         "Installing…",
         function () {},
-        "Waiting for the Claude Code CLI in the background terminal; the panel updates when it finishes.",
+        "Waiting for the Claude Code CLI; the panel updates when it finishes.",
         true,
       );
       pending.disabled = true;
@@ -779,9 +798,7 @@
       function () {
         post({ type: "installPlugin", spec: p.spec, scope: "user" });
       },
-      "Runs claude plugin install " +
-        p.spec +
-        " --scope user in a background terminal",
+      "Runs claude plugin install " + p.spec + " --scope user",
       true,
     );
   }
@@ -905,6 +922,9 @@
         " scope" +
         (p.installPath ? " in " + p.installPath : "");
       title.appendChild(scopeChip);
+      if (p.missing) {
+        title.appendChild(missingChip());
+      }
       if (p.inherited) {
         var from = p.effectiveFrom || "default";
         var inh = chip(
@@ -952,7 +972,11 @@
         metaRow(
           dl,
           "State",
-          p.enabled ? "enabled" : "disabled",
+          p.missing
+            ? "files missing"
+            : p.enabled
+              ? "enabled"
+              : "disabled",
         );
       } else {
         metaRow(dl, "State", p.installed ? "installed" : "not installed");
@@ -965,6 +989,13 @@
       metaRow(dl, "Source", details.remote, true);
     } else if (root) {
       metaRow(dl, "Path", root, true);
+    }
+    if (installed && p.missing) {
+      metaRow(
+        dl,
+        "Install directory",
+        "Missing from disk. Reinstall from the marketplace or uninstall the stale record.",
+      );
     }
     body.appendChild(dl);
 
@@ -1523,7 +1554,7 @@
         "p",
         "modal-hint",
         state.addingMarketplace
-          ? "Adding in the background terminal — waiting for the Claude Code CLI to finish."
+          ? "Adding with the Claude Code CLI — waiting for it to finish."
           : "Drag a file or folder here, or choose a directory.",
       ),
     );
@@ -1586,8 +1617,8 @@
    * Persistent, non-dismissable banner while the CLI runs.
    *
    * The transient flash below reports outcomes; this one explains why the
-   * Install / Add controls are locked, so the wait is visible even though the
-   * background terminal is not on screen.
+   * Install / Add controls are locked, so the wait is visible while the CLI
+   * runs.
    */
   function renderPendingBanner() {
     var label;
@@ -1630,7 +1661,7 @@
     banner.appendChild(el("span", "spinner"));
     banner.appendChild(el("span", null, label));
     banner.appendChild(
-      el("span", "save-pending-hint", "Waiting for the Claude Code CLI in the background terminal; this updates when it finishes."),
+      el("span", "save-pending-hint", "Waiting for the Claude Code CLI; this updates when it finishes."),
     );
     return banner;
   }
@@ -1859,7 +1890,7 @@
             "close",
             "Removing…",
             function () {},
-            "Waiting for the Claude Code CLI in the background terminal.",
+            "Waiting for the Claude Code CLI.",
           );
           removing.disabled = true;
           removing.classList.add("pending");
@@ -1873,9 +1904,7 @@
               function () {
                 post({ type: "removeMarketplace", name: group.key });
               },
-              "Runs claude plugin marketplace remove " +
-                group.key +
-                " in a background terminal",
+              "Runs claude plugin marketplace remove " + group.key,
             ),
           );
         }
@@ -1906,7 +1935,7 @@
             "This tab is locked to the user tier: Install and Add marketplace run with --scope user, so they apply to every project.",
             "Marketplace registrations live in ~/.claude/plugins/known_marketplaces.json and are shared by every project; deleting a project's settings file does not unregister one. Remove runs the CLI's removal across all settings scopes.",
             "Catalogues come from those registrations; refresh re-reads them from disk.",
-            "Install, Add marketplace and Remove run in background terminals; their buttons stay locked and this panel re-reads the result when the command finishes. Open the named terminal if the CLI asks for confirmation.",
+            "Install, Update, Uninstall, Add marketplace and Remove run the Claude Code CLI directly; their buttons stay locked until it finishes and errors are reported here.",
             "Only install or add marketplaces you trust: their code can run with your permissions.",
           ],
           state.errors,

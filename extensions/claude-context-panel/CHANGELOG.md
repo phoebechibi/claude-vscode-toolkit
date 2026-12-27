@@ -4,6 +4,42 @@ All notable changes to this extension are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.41.8] - 2026-12-28
+
+### Fixed
+
+- **Browser Use and Computer Use survive nvm Node upgrades.** Both CLIs were
+  looked up behind nvm's per-version bin directories, and the install/update
+  commands put new binaries into the active nvm version's bin, so upgrading or
+  removing that Node version made the CLIs disappear or left a copy the panel
+  could not find. The shared executable lookup now probes the
+  version-independent `~/.local/bin` before nvm's newest-first directories,
+  install/update commands write to `npm install -g --prefix "$HOME/.local"`,
+  and the browser download runs `agent-browser install` on the resolved CLI
+  path, so a terminal without `~/.local/bin` on PATH still finds the CLI.
+- **Plugins editor actions run the Claude Code CLI directly.** Install,
+  Update, Uninstall, Add marketplace and Remove used to type `claude plugin`
+  into a hidden background terminal and wait for shell integration or a
+  three-minute timeout; without shell integration the controls stayed locked
+  and uninstall/remove appeared to fail. They now run the CLI as a child
+  process with `--json`, read its own result and error, and unlock when it
+  exits. The child environment strips Claude Code session markers so a
+  marketplace command source can run outside the session; a
+  `command_source_refused` result shows the exact command and sha256 in a
+  second confirmation and retries with `--accept-command` only when approved.
+- **Stale plugin install records stay visible and removable.** A registry
+  entry whose `installPath` no longer exists was filtered out of the Plugins
+  tab, so it could neither be uninstalled nor repaired. Such records are now
+  listed with a `files missing` chip, their toggle is disabled, and
+  Uninstall removes the stale entry through the CLI; reinstalling from the
+  Marketplace tab repairs the missing files, while the Marketplace no longer
+  marks a broken install as installed.
+- **Removing a marketplace says what the CLI actually does.** The removal
+  modal claimed plugins installed from it stay installed; `claude plugin
+  marketplace remove` also uninstalls those plugins and deletes their saved
+  options, secrets and data. The modal and docs now state that side effect,
+  and the success message reports how many plugins were uninstalled.
+
 ## [0.41.7] - 2026-12-17
 
 ### Fixed

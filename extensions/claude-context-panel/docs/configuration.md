@@ -444,7 +444,11 @@ after a plugin operation finishes.
   Project and local records only count in the workspace they were installed
   for (`projectPath`), so one project's local install is never listed in
   another project's view. The Subagents, Skills and MCP tabs and the context
-  estimate use the same rule.
+  estimate use the same rule. A record whose `installPath` is missing or no
+  longer exists on disk stays listed with a `files missing` chip (with the
+  toggle disabled) so it can be uninstalled through the CLI or repaired by
+  reinstalling from the Marketplace tab; the Marketplace tab does not mark it
+  installed.
 - **Clicking a plugin** (in either tab) opens a read-only detail page: the full
   description and install facts, then one group per component kind — Subagents,
   Skills, MCP servers, Commands, Hooks. Each item shows its name, description
@@ -468,47 +472,54 @@ after a plugin operation finishes.
   offering Install. Registrations are global (`known_marketplaces.json`), so
   every project sees every registered marketplace even though the declaration
   lives in one scope's settings; each group header has **Remove**, which runs
-  `claude plugin marketplace remove <name>` (from every scope) in a background
-  terminal.
-  A marketplace whose manifest cannot be read still gets a header with count 0
-  so it can be removed.
+  `claude plugin marketplace remove <name>` across every scope. The CLI's
+  removal also uninstalls every plugin installed from that marketplace and
+  removes their saved options, secrets and data where it can, and the
+  confirmation modal says so before running. A marketplace whose manifest
+  cannot be read still gets a header with count 0 so it can be removed.
 - **Add marketplace** opens a modal with one source field (GitHub repo, git
   URL, file, or directory), a drag-and-drop target, and **Choose directory**.
-  Submitting runs `claude plugin marketplace add <source> --scope user` in a
-  background terminal; the CLI performs the clone/fetch, validation and
-  registration. The terminal is created without focus; open the named
-  **Add marketplace** terminal if the CLI asks for confirmation. The form locks
-  while it runs and the catalogue re-reads when the command finishes; Refresh
-  is there if you ran the CLI yourself.
+  Submitting runs `claude plugin marketplace add <source> --scope user`
+  directly as a child process; the CLI performs the clone/fetch, validation
+  and registration. The form locks while it runs and the catalogue re-reads
+  when the command finishes; a failure stays in the modal with the CLI's own
+  message and failure code. Refresh is there if you ran the CLI yourself.
 - **Install** does not reimplement the fetcher. It asks for confirmation, then
-  starts a background terminal and runs
-  `claude plugin install <name>@<marketplace> --scope user`, so the CLI
-  performs the download, trust checks and cache writes itself. The terminal
-  does not take focus; open the named **Install** terminal if the CLI asks for
-  confirmation. The button shows a locked "Installing…" until the command
-  exits, then the list re-reads from disk; the same applies to **Update**,
-  **Uninstall**, **Add marketplace** and **Remove**.
+  runs `claude plugin install <name>@<marketplace> --scope user` as a child
+  process and reads the CLI's `--json` result, so the CLI performs the
+  download, trust checks and cache writes itself. The extension strips its own
+  Claude Code session environment variables from the child so a marketplace
+  command source can run outside the session. A command-source install that
+  the CLI refuses (`command_source_refused`) shows the exact command and
+  `shownCommand.sha256` in a second modal; approving re-runs with
+  `--accept-command <sha>`, declining reports the refusal. The button shows a
+  locked "Installing…" until the process exits, then the panel reports the
+  CLI's message or error and re-reads from disk; the same direct-run path
+  applies to **Update**, **Uninstall**, **Add marketplace** and **Remove**.
 - **Update** appears only when the marketplace offers a version greater than
   the installed one. The card shows the target as a `→ vX.Y.Z` chip beside the
   installed `vX.Y.Z`, and both the card and the detail page get an **Update**
   button. The host recomputes the comparison from disk before asking, so a
   stale webview cannot start a pointless update; the modal names both versions,
-  then `claude plugin update <name>@<marketplace> --scope <tier>` runs in a
-  background terminal at the tier the plugin was installed at. The control
-  stays locked as "Updating…" until the command exits, and the result reminds
-  you to start a new session. Versions are compared only when both sides are
-  version-shaped: a plugin installed as a commit sha, and a marketplace entry
-  with no version (and no source manifest to read one from), show no button
-  rather than a false one.
+  then runs `claude plugin update <name>@<marketplace> --scope <tier>` at the
+  tier the plugin was installed at (with the same command-source acceptance
+  step when needed). The control stays locked as "Updating…" until the process
+  exits, and the result reminds you to start a new session. Versions are
+  compared only when both sides are version-shaped: a plugin installed as a
+  commit sha, and a marketplace entry with no version (and no source manifest
+  to read one from), show no button rather than a false one. A stale record
+  whose files are missing shows no Update button.
 - **Uninstall** on an installed plugin's card and detail page asks once in a
   modal that names the install path and tier, then runs
-  `claude plugin uninstall <name>@<marketplace> --scope <tier>` in a background
-  terminal — the tier is the one the plugin was installed at (`user`,
-  `project` or `local`), not the toolbar's current view. The CLI removes the
-  plugin's files, its registry entry and its persistent data directory (use
-  `--keep-data` from the CLI to preserve that directory). The control stays
-  locked as "Uninstalling…" until the command exits and the list re-reads the
-  registry; cancelling the modal releases it without touching disk.
+  `claude plugin uninstall <name>@<marketplace> --scope <tier>` directly — the
+  tier is the one the plugin was installed at (`user`, `project` or `local`),
+  not the toolbar's current view. The CLI removes the plugin's files, its
+  registry entry and its persistent data directory (use `--keep-data` from the
+  CLI to preserve that directory); a stale record whose install directory is
+  gone is removed the same way, which is why it stays listed. The control
+  stays locked as "Uninstalling…" until the process exits and the list
+  re-reads the registry; cancelling the modal releases it without touching
+  disk.
 - **Configuration** — an installed plugin that declares `userConfig` in its
   manifest gets a card at the bottom of its detail page. Each field shows
   **User** when a value is stored (or **Default** for the manifest's own
@@ -540,15 +551,19 @@ default. It is wired as **a skill plus the CLI**, deliberately not as an MCP
 server: `agent-desktop mcp` would expose all of its commands as tools in every
 session.
 
-- **CLI** — found as `agent-desktop` under the usual Node install roots (nvm,
-  Homebrew, `/usr/local/bin`, `~/.local/bin`) and then `PATH`, because a VS
-  Code launched from the Dock does not inherit nvm. Version and grants come
-  from the CLI's own `version` and `status` JSON. **Install** hands
-  `npm install -g agent-desktop` to a terminal. **Check** fetches the npm
-  `latest` document — the only network request the page makes, and only when
-  pressed — and a newer release turns the button into **Update**, which
-  confirms and runs `npm install -g agent-desktop@latest` in a terminal. The
-  skill is bundled inside the binary, so it updates with it.
+- **CLI** — found as `agent-desktop` under `~/.local/bin` first, then
+  nvm/Homebrew/`/usr/local/bin` and `PATH`, because a VS Code launched from the
+  Dock does not inherit nvm and an nvm Node upgrade deletes the old version's
+  global binaries. Version and grants come from the CLI's own `version` and
+  `status` JSON. **Install** runs
+  `npm install -g --prefix "$HOME/.local" agent-desktop` in a terminal.
+  **Check** fetches the npm `latest` document — the only network request the
+  page makes, and only when pressed — and a newer release turns the button
+  into **Update**, which confirms and runs
+  `npm install -g --prefix "$HOME/.local" agent-desktop@latest` in a terminal.
+  Installing into the version-independent `~/.local` prefix keeps the CLI
+  through later nvm Node upgrades. The skill is bundled inside the binary, so
+  it updates with it.
 - **Grants** — Accessibility, Screen Recording and Automation are reported by
   the CLI from the perspective of the app that launches it. On a page opened
   in VS Code, that is VS Code; the page says so instead of implying a helper
@@ -593,18 +608,19 @@ command at a time. It deliberately has one fewer card than Computer Use,
 because the subject has one fewer thing to wire: there is no MCP server and no
 OS grant, and no desktop app either. The facts it reports are:
 
-- **CLI** — `agent-browser`, looked up in the Node bin directories
-  (`~/.nvm/versions/node/<version>/bin` on a machine installed through nvm),
-  then `~/.local/bin` and `PATH`. The version is the first line of
+- **CLI** — `agent-browser`, looked up in `~/.local/bin` first, then
+  `~/.npm-global/bin`, nvm's per-version directories (newest first) and
+  `PATH`, so a surviving `~/.local` install wins over an nvm copy and an nvm
+  Node upgrade cannot hide it. The version is the first line of
   `agent-browser --version`, with the product name stripped. **Check** asks npm
   for the newest release and **Update** runs
-  `npm install -g agent-browser@latest`; **Install** runs
-  `npm install -g agent-browser`.
+  `npm install -g --prefix "$HOME/.local" agent-browser@latest`; **Install**
+  runs `npm install -g --prefix "$HOME/.local" agent-browser`.
 - **Browser** — `agent-browser doctor --offline --quick --json`, which probes
-  Chrome for Testing (what `agent-browser install` downloads) and then the
-  system Chrome. The row shows whichever one `doctor` reports, and a **Download**
-  button appears when none is installed. **Sessions** is the CLI's own
-  `session list`: live session names, or "None".
+  Chrome for Testing (what **Download** fetches through the resolved CLI's
+  `install` command) and then the system Chrome. The row shows whichever one
+  `doctor` reports, and a **Download** button appears when none is installed.
+  **Sessions** is the CLI's own `session list`: live session names, or "None".
 - **Skill** — `agent-browser` in `~/.claude/skills`, or in `~/.agents/skills`
   when the skills directory is shared (the switch description says so when it
   is), installed by the skills.sh installer. Unlike Computer Use the skill
@@ -624,7 +640,9 @@ The skill is listed read-only under a **Browser Use** group in the Skills tab,
 and the host refuses a toggle or delete aimed at its name even from a stale
 webview — the same rule as Computer Use. Nothing on the page downloads or
 executes anything silently: installs, updates and the skill installer all go
-through a modal confirmation and then a terminal.
+through a modal confirmation and then a terminal. The download command runs
+the absolute path of the CLI the page resolved, so a terminal without that
+directory on PATH still finds it.
 
 ## Settings
 

@@ -40,11 +40,14 @@ export const AGENT_DESKTOP_DOCS_URL =
 
 const SKILLS_REPO = "https://github.com/vercel-labs/agent-desktop";
 
-/** The npm package is the only documented install path. */
-export const AGENT_DESKTOP_INSTALL_COMMAND = "npm install -g agent-desktop";
+/** The npm package is the only documented install path. Installed into the
+ *  version-independent `~/.local` prefix so an nvm Node upgrade does not
+ *  remove it with the old Node version's global packages. */
+export const AGENT_DESKTOP_INSTALL_COMMAND =
+  'npm install -g --prefix "$HOME/.local" agent-desktop';
 
 export const AGENT_DESKTOP_UPDATE_COMMAND =
-  "npm install -g agent-desktop@latest";
+  'npm install -g --prefix "$HOME/.local" agent-desktop@latest';
 
 /** One permission, as the CLI reports it. `null` means unreadable. */
 export type GrantState = boolean | null;

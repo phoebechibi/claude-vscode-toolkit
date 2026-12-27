@@ -175,15 +175,25 @@ prompt and subagent handlers; the Commands tab writes plain `.md` files under
 `/frontend:component`). Both tabs also list what
 enabled plugins ship — commands and hooks grouped under their plugin —
 read-only, because a plugin update replaces those files. The plugin editor
-installs, uninstalls and adds marketplaces by running the `claude plugin` CLI
-in a background terminal rather than reimplementing the fetcher; an installed
+installs, updates, uninstalls and adds or removes marketplaces by running the
+`claude plugin` CLI directly from the extension and reading its `--json`
+result, rather than reimplementing the fetcher or depending on a background
+terminal; failures come back to the panel with the CLI's own message and
+failure code, and every button unlocks when the process exits. An installed
 plugin's card and detail page offer **Uninstall**, which asks once (naming the
-install path and tier) and removes it from the tier it was installed at. When
-the marketplace reports a newer version than the installed one, the card shows
-that version beside the current one and an **Update** button, which re-checks
-the marketplace, confirms the version change and runs `claude plugin update`
-at the installed tier. Versions are compared only when both are version-shaped,
-so a commit-sha install shows no button rather than a false one.
+install path and tier) and removes it from the tier it was installed at.
+Registry records whose install directory has gone missing stay listed with a
+`files missing` chip so they can be uninstalled or repaired by reinstalling.
+When the marketplace reports a newer version than the installed one, the card
+shows that version beside the current one and an **Update** button, which
+re-checks the marketplace, confirms the version change and runs
+`claude plugin update` at the installed tier. Versions are compared only when
+both are version-shaped, so a commit-sha install shows no button rather than a
+false one. A plugin installed by a marketplace command source first shows the
+command and its hash in a confirmation modal and is accepted through the
+CLI's `--accept-command` only when you approve it. **Remove** on a marketplace
+runs the CLI's removal across every scope, which also uninstalls the plugins
+installed from it and deletes their saved options, secrets and data.
 Clicking a plugin opens a detail page grouping the subagents, skills, MCP
 servers, commands and hooks it ships. An
 installed plugin that declares `userConfig` also gets a Configuration card at
@@ -204,6 +214,11 @@ override Claude Code obeys. A `Grant` or `Unknown` pill runs the CLI's own
 to add and walks the missing grants one at a time. Automation (Apple Events)
 is granted per app on first use, so it gets a row only when macOS actually
 refused it rather than a third pill that looks like a switch. **Check** asks npm for the newest release and **Update** installs it.
+The CLI is looked up in `~/.local/bin` first and then nvm's per-version
+directories (newest first), and **Install** / **Update** run
+`npm install -g --prefix "$HOME/.local" agent-desktop` and
+`npm install -g --prefix "$HOME/.local" agent-desktop@latest`, so upgrading or
+removing an nvm Node version does not take the CLI with it.
 Nothing is downloaded or granted silently. The `agent-desktop` skill stays listed read-only under a **Computer
 Use** group in the Skills tab, without a second switch.
 
@@ -214,8 +229,12 @@ at a time — an accessibility snapshot in, a `@e1` ref back. It reports the
 `agent-browser` CLI (path and version), the browser `agent-browser doctor`
 says it will drive (Chrome for Testing its own `install` downloads, or the
 system Chrome it finds), and the live sessions its own `session list` names.
-There is no desktop app: **Install** runs `npm install -g agent-browser`, and
-**Download** runs `agent-browser install`. The switch writes Claude Code's own
+There is no desktop app: **Install** runs
+`npm install -g --prefix "$HOME/.local" agent-browser`, **Update** uses
+`agent-browser@latest` with the same prefix, and **Download** runs
+`agent-browser install` using the CLI path the page resolved. The CLI lookup probes
+`~/.local/bin` before nvm's per-version directories, so an nvm Node upgrade
+does not hide the binary. The switch writes Claude Code's own
 `skillOverrides` entry rather than touching the skill files: the directory is
 shared with every other agent on the machine and the skills.sh installer can
 recreate it, so removing it would be both wider than Claude Code and undone by
@@ -388,7 +407,9 @@ Outbound network calls are limited to three explicit, non-session-data paths:
   `agent-desktop` / `agent-browser` package version when you open the Computer
   Use or Browser Use editors.
 
-No session transcript, code, or credential ever leaves the machine.
+No session transcript, code, or credential ever leaves the machine (running
+an action in the Plugins editor lets the Claude Code CLI it invokes make that
+CLI's own marketplace and plugin download requests).
 
 ## Compatibility
 

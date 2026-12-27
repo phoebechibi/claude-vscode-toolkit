@@ -268,7 +268,7 @@
             function () {
               post({ type: "updateCli" });
             },
-            { primary: true, title: "Runs npm install -g agent-browser@latest" },
+            { primary: true, title: "Runs npm install -g --prefix \"$HOME/.local\" agent-browser@latest" },
           ),
         );
       } else {
@@ -290,11 +290,11 @@
           function () {
             post({ type: "installCli" });
           },
-          { primary: true, title: "Runs npm install -g agent-browser" },
+          { primary: true, title: "Runs npm install -g --prefix \"$HOME/.local\" agent-browser" },
         ),
       );
     }
-    var desc = state.cli ? state.cli.path : "Run npm install -g agent-browser, then press Refresh.";
+    var desc = state.cli ? state.cli.path : "Run npm install -g --prefix \"$HOME/.local\" agent-browser, then press Refresh.";
     if (state.busy === "checkUpdate") {
       desc = "Checking npm…";
     } else if (state.latest && state.latest.error && state.cli) {

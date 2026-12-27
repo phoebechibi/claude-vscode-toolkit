@@ -76,6 +76,10 @@ function nvmBinDirs(): string[] {
 /**
  * Find a command in the places a GUI-launched VS Code does not inherit, then in
  * PATH. `extraDirs` come first so a caller can prefer a specific install.
+ *
+ * The version-independent `~/.local/bin` comes before nvm's per-version bin
+ * dirs: a provider installed there survives `nvm uninstall` of the Node version
+ * that happened to be active when it was installed.
  */
 export function findExecutable(
   name: string,
@@ -85,10 +89,11 @@ export function findExecutable(
     process.platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
   const dirs = [
     ...extraDirs,
+    path.join(os.homedir(), ".local", "bin"),
+    path.join(os.homedir(), ".npm-global", "bin"),
     ...nvmBinDirs(),
     "/opt/homebrew/bin",
     "/usr/local/bin",
-    path.join(os.homedir(), ".local", "bin"),
     ...(process.env.PATH ?? "").split(path.delimiter),
   ];
   const seen = new Set<string>();

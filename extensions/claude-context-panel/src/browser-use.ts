@@ -1,6 +1,4 @@
 import * as https from "node:https";
-import * as os from "os";
-import * as path from "path";
 import {
   clearSkillOverride,
   setSkillOverride,
@@ -47,14 +45,17 @@ export const AGENT_BROWSER_REPO_URL =
 export const AGENT_BROWSER_DOCS_URL = "https://agent-browser.dev";
 
 /** The install the docs list first; the binary is a native per-platform
- *  package, so a global install links it on the first run. */
-export const AGENT_BROWSER_INSTALL_COMMAND = "npm install -g agent-browser";
+ *  package, so a global install links it on the first run. Installed into the
+ *  version-independent `~/.local` prefix so an nvm Node upgrade does not
+ *  remove it with the old Node version's global packages. */
+export const AGENT_BROWSER_INSTALL_COMMAND =
+  'npm install -g --prefix "$HOME/.local" agent-browser';
 
 /** Chrome for Testing downloads on the first `install`, after the package. */
 export const AGENT_BROWSER_BROWSER_INSTALL_COMMAND = "agent-browser install";
 
 export const AGENT_BROWSER_UPDATE_COMMAND =
-  "npm install -g agent-browser@latest";
+  'npm install -g --prefix "$HOME/.local" agent-browser@latest';
 
 /** The skills.sh repo the installer reads. */
 const SKILLS_REPO = "https://github.com/vercel-labs/agent-browser";
@@ -110,14 +111,12 @@ export interface AgentBrowserState {
  *
  * A global npm install writes it into the Node bin directory — on this machine
  * `~/.nvm/versions/node/<version>/bin`, which a GUI-launched VS Code often does
- * not see — so the usual roots are probed explicitly before PATH, the same way
- * the Computer Use page finds its provider CLI.
+ * not see and which an nvm Node upgrade deletes — so the shared lookup probes
+ * the version-independent `~/.local/bin` first, then nvm newest-first, the
+ * usual roots and PATH.
  */
 export function findAgentBrowserCli(): string | null {
-  return findExecutable("agent-browser", [
-    path.join(os.homedir(), ".local", "bin"),
-    path.join(os.homedir(), ".npm-global", "bin"),
-  ]);
+  return findExecutable("agent-browser");
 }
 
 /** `agent-browser --version` prints e.g. "agent-browser 0.45.0". The page
@@ -282,7 +281,7 @@ export async function checkAgentBrowserCli(): Promise<string> {
   const bin = findAgentBrowserCli();
   if (!bin) {
     throw new Error(
-      "agent-browser is not on PATH. Run npm install -g agent-browser, then press Check.",
+      `agent-browser is not on PATH. Run ${AGENT_BROWSER_INSTALL_COMMAND}, then press Check.`,
     );
   }
   const [version, browser] = await Promise.all([
@@ -292,7 +291,7 @@ export async function checkAgentBrowserCli(): Promise<string> {
   if (!browser) {
     return (
       "agent-browser answered, but no browser is installed. " +
-      "Run agent-browser install."
+      `Run "${bin}" install.`
     );
   }
   return `${version ? `agent-browser ${version}` : "agent-browser"} answered; ${

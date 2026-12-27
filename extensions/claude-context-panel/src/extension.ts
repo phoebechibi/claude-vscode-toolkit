@@ -103,6 +103,11 @@ import {
   mergePluginDetails,
   readRemotePluginDetails,
 } from "./plugin-remote";
+import {
+  commandSourceAcceptance,
+  runClaudePlugin,
+  type PluginCliResult,
+} from "./plugin-cli";
 import type {
   BackgroundTask,
   ContextSources,
@@ -1849,9 +1854,11 @@ type PluginView = "installed" | "marketplace";
  * marketplace catalogues), they are installed rather than authored, and the
  * marketplace catalogue is large enough to deserve its own tab.
  *
- * The panel only manages the installed/on-off layer. Installing and adding a
- * marketplace hand the CLI command to a background terminal, so downloads,
- * trust checks and cache writes stay in the CLI where they belong.
+ * The panel only manages the installed/on-off layer. Install, update,
+ * uninstall and marketplace add/remove run the `claude plugin` CLI directly as
+ * a child process and read its `--json` result, so downloads, trust checks and
+ * cache writes stay in the CLI where they belong and the panel reports the
+ * CLI's own error instead of waiting on a background terminal.
  */
 class PluginEditor {
   private static current: PluginEditor | null = null;
@@ -2033,7 +2040,7 @@ class PluginEditor {
 
   private isPluginInstalled(spec: string): boolean {
     return listInstalledPlugins(this.workspaceCwd(), this.viewScope()).some(
-      (p) => p.spec === spec,
+      (p) => p.spec === spec && !p.missing,
     );
   }
 
@@ -2064,68 +2071,6 @@ class PluginEditor {
   }
 
   /**
-   * Hold a control locked until the CLI command it launched finishes.
-   *
-   * Shell integration reports the exit code the moment the process ends, which
-   * is the only reliable "done" signal while the command is still painting the
-   * terminal. Profiles without shell integration never fire that event, so the
-   * same watcher also polls `isDone` — the registry change the command makes —
-   * and a timeout unlocks the panel if neither arrives.
-   */
-  private watchTerminal(
-    terminal: vscode.Terminal,
-    match: (commandLine: string) => boolean,
-    isDone: () => boolean,
-    onFinish: (ok: boolean) => void,
-  ): void {
-    let settled = false;
-    let pollTimer: NodeJS.Timeout | undefined;
-    let timeoutTimer: NodeJS.Timeout | undefined;
-    let shellSub: vscode.Disposable | undefined;
-
-    const settle = (ok: boolean): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      if (pollTimer) {
-        clearTimeout(pollTimer);
-      }
-      if (timeoutTimer) {
-        clearTimeout(timeoutTimer);
-      }
-      shellSub?.dispose();
-      onFinish(ok);
-    };
-
-    const poll = (): void => {
-      if (settled) {
-        return;
-      }
-      if (isDone()) {
-        settle(true);
-        return;
-      }
-      pollTimer = setTimeout(poll, 1200);
-    };
-
-    shellSub = vscode.window.onDidEndTerminalShellExecution((e) => {
-      if (settled || e.terminal !== terminal) {
-        return;
-      }
-      const line = e.execution.commandLine?.value ?? "";
-      if (!match(line)) {
-        return;
-      }
-      // Give the CLI a moment to flush the files it wrote on exit.
-      setTimeout(() => settle(e.exitCode === 0 || isDone()), 400);
-    });
-
-    pollTimer = setTimeout(poll, 1200);
-    timeoutTimer = setTimeout(() => settle(isDone()), 3 * 60 * 1000);
-  }
-
-  /**
    * The CLI can write its registry a moment after the process exits. Re-read
    * a few times so the list settles without the user pressing Refresh.
    */
@@ -2135,141 +2080,87 @@ class PluginEditor {
     }
   }
 
-  private finishInstall(spec: string, ok: boolean): void {
-    if (!this.installing.delete(spec) || this.disposed) {
-      return;
-    }
-    const installed = this.isPluginInstalled(spec);
-    this.log(
-      `${ok ? "finished" : "did not confirm"} installing ${spec}` +
-        (installed ? " (installed)" : ""),
-    );
-    void this.panel.webview.postMessage({
-      type: ok || installed ? "operationDone" : "operationError",
-      kind: "install",
-      spec,
-      message: installed
-        ? `Installed ${spec}.`
-        : ok
-          ? `Installing ${spec} finished. Use Refresh if it does not appear.`
-          : `Installing ${spec} did not finish. Open the "Install ${spec}" terminal to see the error.`,
-    });
-    this.pushState();
-    this.refreshSoon();
-    CustomizeLauncherProvider.refreshBadge();
+  /** Collapse the CLI's multi-line human output into one flash line. */
+  private oneLine(text: string): string {
+    return text.replace(/\s+/g, " ").trim();
   }
 
-  private finishUninstall(
-    spec: string,
-    scope: PluginInstallScope,
-    ok: boolean,
+  /** One CLI failure line: its own message plus the machine failureCode. */
+  private cliFailure(result: PluginCliResult): string {
+    const code =
+      result.result && typeof result.result.failureCode === "string"
+        ? ` [${result.result.failureCode}]`
+        : "";
+    const message =
+      this.oneLine(result.message) ||
+      "The Claude Code CLI reported a failure.";
+    return `${message}${code}`;
+  }
+
+  /** Run one `claude plugin ...` command directly and log its result. */
+  private async runPluginCommand(
+    args: string[],
+    cwd: string,
+  ): Promise<PluginCliResult> {
+    this.log(`running: claude plugin ${args.join(" ")}`);
+    const result = await runClaudePlugin(args, { cwd });
+    this.log(
+      `claude plugin ${args.slice(0, 2).join(" ")} ` +
+        `${result.ok ? "ok" : "failed"}: ${this.oneLine(result.message)}`,
+    );
+    return result;
+  }
+
+  /**
+   * A command-source refusal names the exact command and hash the CLI will run
+   * for this plugin and marketplace catalogue. Show that command to the user
+   * once; only an explicit acceptance re-runs the same plugin command with
+   * `--accept-command <sha>`. Returns the retried result, or null when the
+   * user declines (or the refusal carries no shownCommand).
+   */
+  private async acceptShownCommand(
+    args: string[],
+    cwd: string,
+    refused: PluginCliResult,
+    title: string,
+  ): Promise<PluginCliResult | null> {
+    const shown = commandSourceAcceptance(refused.result);
+    if (!shown) {
+      return null;
+    }
+    const approval = await vscode.window.showWarningMessage(
+      title,
+      {
+        modal: true,
+        detail:
+          "This marketplace installs the plugin by running a command on this machine:\n\n" +
+          `${shown.command}\n\n` +
+          "Only accept commands you trust. Accepting runs it for this plugin and the marketplace catalogue it was shown for; " +
+          "if either changed since, the CLI refuses and shows the command again.",
+      },
+      "Run command",
+    );
+    if (approval !== "Run command") {
+      return null;
+    }
+    return this.runPluginCommand(
+      [...args, "--accept-command", shown.sha256],
+      cwd,
+    );
+  }
+
+  private finishPluginOperation(
+    type: "operationDone" | "operationError",
+    payload: {
+      kind: "install" | "update" | "uninstall" | "marketplace";
+      spec?: string;
+      message: string;
+    },
   ): void {
-    const key = `${scope}:${spec}`;
-    if (!this.uninstalling.delete(key) || this.disposed) {
+    if (this.disposed) {
       return;
     }
-    const gone = !this.isPluginInstalledAt(spec, scope);
-    this.log(
-      `${ok ? "finished" : "did not confirm"} uninstalling ${spec} (${scope})` +
-        (gone ? " (removed)" : ""),
-    );
-    void this.panel.webview.postMessage({
-      type: ok || gone ? "operationDone" : "operationError",
-      kind: "uninstall",
-      spec,
-      message: gone
-        ? `Uninstalled ${spec}.`
-        : ok
-          ? `Uninstalling ${spec} finished. Use Refresh if it still appears.`
-          : `Uninstalling ${spec} did not finish. Open the "Uninstall ${spec}" terminal to see the error.`,
-    });
-    this.pushState();
-    this.refreshSoon();
-    CustomizeLauncherProvider.refreshBadge();
-  }
-
-  private finishUpdate(
-    spec: string,
-    scope: PluginInstallScope,
-    fromVersion: string | undefined,
-    ok: boolean,
-  ): void {
-    const key = `${scope}:${spec}`;
-    if (!this.updating.delete(key) || this.disposed) {
-      return;
-    }
-    const now = this.installedVersionAt(spec, scope);
-    const changed = !!now && now !== fromVersion;
-    this.log(
-      `${ok ? "finished" : "did not confirm"} updating ${spec} (${scope})` +
-        (changed ? ` -> ${now}` : ""),
-    );
-    void this.panel.webview.postMessage({
-      type: ok || changed ? "operationDone" : "operationError",
-      kind: "update",
-      spec,
-      message: changed
-        ? `Updated ${spec} to ${now}. Start a new session to apply it.`
-        : ok
-          ? `Updating ${spec} finished; it is still ${now ?? "at its previous version"}. Use Refresh if the marketplace moved.`
-          : `Updating ${spec} did not finish. Open the "Update ${spec}" terminal to see the error.`,
-    });
-    this.pushState();
-    this.refreshSoon();
-    CustomizeLauncherProvider.refreshBadge();
-  }
-
-  private finishMarketplace(
-    source: string,
-    before: Set<string>,
-    ok: boolean,
-  ): void {
-    if (this.addingMarketplace === null || this.disposed) {
-      return;
-    }
-    this.addingMarketplace = null;
-    const added = listMarketplacePlugins().marketplaces.some(
-      (m) => !before.has(m.name),
-    );
-    this.log(
-      `${ok ? "finished" : "did not confirm"} adding marketplace ${source}` +
-        (added ? " (added)" : ""),
-    );
-    void this.panel.webview.postMessage({
-      type: ok || added ? "operationDone" : "operationError",
-      kind: "marketplace",
-      message: added
-        ? `Added marketplace ${source}.`
-        : ok
-          ? `Adding ${source} finished. Use Refresh if it does not appear.`
-          : `Adding the marketplace ${source} did not finish. Open the "Add marketplace" terminal to see the error.`,
-    });
-    this.pushState();
-    this.refreshSoon();
-    CustomizeLauncherProvider.refreshBadge();
-  }
-
-  private finishRemoveMarketplace(name: string, ok: boolean): void {
-    if (this.removingMarketplace !== name || this.disposed) {
-      return;
-    }
-    this.removingMarketplace = null;
-    const gone = !listMarketplacePlugins().marketplaces.some(
-      (m) => m.name === name,
-    );
-    this.log(
-      `${ok ? "finished" : "did not confirm"} removing marketplace ${name}` +
-        (gone ? " (removed)" : ""),
-    );
-    void this.panel.webview.postMessage({
-      type: ok || gone ? "operationDone" : "operationError",
-      kind: "marketplace",
-      message: gone
-        ? `Removed marketplace ${name}.`
-        : ok
-          ? `Removing ${name} finished. Use Refresh if it still appears.`
-          : `Removing the marketplace ${name} did not finish. Open the "Remove ${name}" terminal to see the error.`,
-    });
+    void this.panel.webview.postMessage({ type, ...payload });
     this.pushState();
     this.refreshSoon();
     CustomizeLauncherProvider.refreshBadge();
@@ -2326,9 +2217,12 @@ class PluginEditor {
           );
           // An installed copy is authoritative: the marketplace checkout can
           // lag behind the version the CLI actually installed. The unscoped
-          // lookup finds installs that the selected tier does not list.
+          // lookup finds installs that the selected tier does not list. A stale
+          // record's missing directory falls through to the marketplace copy.
           const installRoot =
-            installed?.installPath ?? installedPluginPath(spec) ?? "";
+            (installed && !installed.missing ? installed.installPath : "") ||
+            installedPluginPath(spec) ||
+            "";
           const root = installRoot || market?.sourcePath || "";
           if (root && fs.existsSync(root)) {
             const details = readPluginDetails(root);
@@ -2393,6 +2287,12 @@ class PluginEditor {
             fail(`No installed plugin named ${spec} in ${scope} scope`);
             return;
           }
+          if (installed.missing) {
+            fail(
+              `${spec}'s install directory is missing; reinstall it from the marketplace or uninstall the stale record.`,
+            );
+            return;
+          }
           const file = setPluginEnabled(cwd, scope, spec, enabled);
           this.log(
             `${enabled ? "enabled" : "disabled"} plugin ${spec} (${scope}, ${file})`,
@@ -2405,10 +2305,12 @@ class PluginEditor {
           const spec = String(msg.spec || "");
           // Options live at the user tier regardless of where the plugin is
           // installed, so look beyond the selected tier as the detail page did.
+          const listed = listInstalledPlugins(cwd, this.viewScope()).find(
+            (p) => p.spec === spec,
+          );
           const root =
-            listInstalledPlugins(cwd, this.viewScope()).find(
-              (p) => p.spec === spec,
-            )?.installPath ?? installedPluginPath(spec);
+            (listed && !listed.missing ? listed.installPath : "") ||
+            installedPluginPath(spec);
           if (!root) {
             void webview.postMessage({
               type: "pluginConfigError",
@@ -2446,7 +2348,7 @@ class PluginEditor {
 
         case "installPlugin": {
           const spec = String(msg.spec || "");
-          // The spec becomes part of a shell command; keep it to the characters
+          // The spec becomes part of a CLI argument; keep it to the characters
           // plugin ids actually use.
           if (!/^[A-Za-z0-9._@/-]+$/.test(spec)) {
             fail("Invalid plugin id.");
@@ -2478,9 +2380,8 @@ class PluginEditor {
               {
                 modal: true,
                 detail:
-                  `Runs "claude plugin install ${spec} --scope user" in a background terminal. ` +
-                  "A plugin ships code that can run with your permissions; only install ones you trust. " +
-                  `If the CLI asks for confirmation, open the "Install ${spec}" terminal from the terminal list.`,
+                  `Runs "claude plugin install ${spec} --scope user". ` +
+                  "A plugin ships code that can run with your permissions; only install ones you trust.",
               },
               "Install",
             );
@@ -2491,33 +2392,56 @@ class PluginEditor {
             this.pushState();
             return;
           }
-          const terminal = vscode.window.createTerminal({
-            name: `Install ${spec}`,
-          });
-          // No show(): the install runs in the background so it does not pull
-          // the terminal panel over the editor. The button stays locked and
-          // the named terminal remains available if the CLI asks a question.
-          this.log(`installing plugin ${spec} (user) in a background terminal`);
           this.installing.add(spec);
           this.pushState();
-          // Watch before sending: a command that exits immediately (already
-          // installed, bad spec) must still unlock the button.
-          this.watchTerminal(
-            terminal,
-            (line) => line.includes("plugin install") && line.includes(spec),
-            () => this.isPluginInstalled(spec),
-            (ok) => this.finishInstall(spec, ok),
-          );
-          terminal.sendText(
-            `claude plugin install '${spec}' --scope user`,
-            true,
-          );
+          try {
+            let result = await this.runPluginCommand(
+              ["plugin", "install", spec, "--scope", "user"],
+              cwd,
+            );
+            if (!result.ok && commandSourceAcceptance(result.result)) {
+              const retried = await this.acceptShownCommand(
+                ["plugin", "install", spec, "--scope", "user"],
+                cwd,
+                result,
+                `Install ${spec}?`,
+              );
+              result = retried ?? {
+                ok: false,
+                result: result.result,
+                message:
+                  "The command source was not accepted, so nothing was installed.",
+              };
+            }
+            this.installing.delete(spec);
+            if (result.ok) {
+              const installed = this.isPluginInstalled(spec);
+              this.log(`installed plugin ${spec} (user)${installed ? "" : " (not in registry)"}`);
+              this.finishPluginOperation("operationDone", {
+                kind: "install",
+                spec,
+                message: installed
+                  ? `Installed ${spec}.`
+                  : `Installing ${spec} finished. Use Refresh if it does not appear.`,
+              });
+            } else {
+              const message = `Could not install ${spec}: ${this.cliFailure(result)}`;
+              this.log(message);
+              this.finishPluginOperation("operationError", {
+                kind: "install",
+                spec,
+                message,
+              });
+            }
+          } finally {
+            this.installing.delete(spec);
+            this.pushState();
+          }
           break;
         }
 
         case "updatePlugin": {
           const spec = String(msg.spec || "");
-          // Same shell-safety rule as install/uninstall.
           if (!/^[A-Za-z0-9._@/-]+$/.test(spec)) {
             fail("Invalid plugin id.");
             return;
@@ -2545,6 +2469,12 @@ class PluginEditor {
             fail(`No plugin named ${spec} installed at ${scope} scope.`);
             return;
           }
+          if (installed.missing) {
+            fail(
+              `${spec} has no installed files to update at ${scope} scope; reinstall it from the marketplace.`,
+            );
+            return;
+          }
           const toVersion = installed.updateTo;
           if (!toVersion) {
             fail(`${spec} has no comparable update at ${scope} scope.`);
@@ -2567,45 +2497,80 @@ class PluginEditor {
                 modal: true,
                 detail:
                   `Installed ${installed.version ?? "version unknown"}; ${installed.marketplace} offers ${toVersion}.\n\n` +
-                  `Runs "claude plugin update ${spec} --scope ${scope}" in a background terminal. ` +
-                  "An update replaces the plugin's files; start a new session to apply it. " +
-                  `If the CLI asks for confirmation, open the "Update ${spec}" terminal from the terminal list.`,
+                  `Runs "claude plugin update ${spec} --scope ${scope}". ` +
+                  "An update replaces the plugin's files; start a new session to apply it.",
               },
               "Update",
             );
-          } finally {
-            if (approval !== "Update") {
-              this.updating.delete(key);
-            }
+          } catch (e) {
+            this.updating.delete(key);
+            throw e;
           }
           if (approval !== "Update") {
+            this.updating.delete(key);
             this.pushState();
             return;
           }
-          const terminal = vscode.window.createTerminal({
-            name: `Update ${spec}`,
-          });
-          // No show(): the update runs in the background, same as install.
-          this.log(
-            `updating plugin ${spec} (${scope}) in a background terminal`,
-          );
-          this.watchTerminal(
-            terminal,
-            (line) => line.includes("plugin update") && line.includes(spec),
-            () => this.installedVersionAt(spec, scope) !== installed.version,
-            (ok) => this.finishUpdate(spec, scope, installed.version, ok),
-          );
-          terminal.sendText(
-            `claude plugin update '${spec}' --scope ${scope}`,
-            true,
-          );
+          try {
+            const args = ["plugin", "update", spec, "--scope", scope];
+            let result = await this.runPluginCommand(args, cwd);
+            if (!result.ok && commandSourceAcceptance(result.result)) {
+              const retried = await this.acceptShownCommand(
+                args,
+                cwd,
+                result,
+                `Update ${spec}?`,
+              );
+              result = retried ?? {
+                ok: false,
+                result: result.result,
+                message:
+                  "The command source was not accepted, so nothing was updated.",
+              };
+            }
+            this.updating.delete(key);
+            if (result.ok) {
+              const now = this.installedVersionAt(spec, scope);
+              const updateOutcome =
+                typeof result.result?.updateOutcome === "string"
+                  ? result.result.updateOutcome
+                  : "";
+              const newVersion =
+                typeof result.result?.newVersion === "string"
+                  ? result.result.newVersion
+                  : now;
+              const changed =
+                updateOutcome === "updated" ||
+                (!!now && now !== installed.version);
+              this.log(
+                `updated plugin ${spec} (${scope})` +
+                  (changed ? ` -> ${newVersion ?? now}` : " (already up to date)"),
+              );
+              this.finishPluginOperation("operationDone", {
+                kind: "update",
+                spec,
+                message: changed
+                  ? `Updated ${spec} to ${newVersion ?? now}. Start a new session to apply it.`
+                  : `Updating ${spec} finished; it is still ${now ?? installed.version ?? "at its previous version"}.`,
+              });
+            } else {
+              const message = `Could not update ${spec}: ${this.cliFailure(result)}`;
+              this.log(message);
+              this.finishPluginOperation("operationError", {
+                kind: "update",
+                spec,
+                message,
+              });
+            }
+          } finally {
+            this.updating.delete(key);
+            this.pushState();
+          }
           break;
         }
 
         case "uninstallPlugin": {
           const spec = String(msg.spec || "");
-          // Same shell-safety rule as installPlugin: the spec is interpolated
-          // into a command line, so only the characters plugin ids use.
           if (!/^[A-Za-z0-9._@/-]+$/.test(spec)) {
             fail("Invalid plugin id.");
             return;
@@ -2642,44 +2607,62 @@ class PluginEditor {
           this.pushState();
           let approval: string | undefined;
           try {
+            const pathDetail = installed.missing
+              ? installed.installPath
+                ? `The registered install directory ${installed.installPath} is missing; this removes its stale registry entry. `
+                : "The registry record has no install directory; this removes its stale registry entry. "
+              : `This removes ${installed.installPath} and its registry entry. `;
             approval = await vscode.window.showWarningMessage(
               `Uninstall ${spec}?`,
               {
                 modal: true,
                 detail:
-                  `Runs "claude plugin uninstall ${spec} --scope ${scope}" in a background terminal. ` +
-                  `This removes ${installed.installPath} and its registry entry, and the CLI also removes the plugin's persistent data directory unless it is run with --keep-data. ` +
-                  `If the CLI asks for confirmation, open the "Uninstall ${spec}" terminal from the terminal list.`,
+                  `Runs "claude plugin uninstall ${spec} --scope ${scope}". ` +
+                  pathDetail +
+                  "The CLI also removes the plugin's persistent data directory unless it is run with --keep-data.",
               },
               "Uninstall",
             );
-          } finally {
-            if (approval !== "Uninstall") {
-              this.uninstalling.delete(key);
-            }
+          } catch (e) {
+            this.uninstalling.delete(key);
+            throw e;
           }
           if (approval !== "Uninstall") {
+            this.uninstalling.delete(key);
             this.pushState();
             return;
           }
-          const terminal = vscode.window.createTerminal({
-            name: `Uninstall ${spec}`,
-          });
-          // No show(): the uninstall runs in the background so it does not
-          // pull the terminal panel over the editor, same as install.
-          this.log(
-            `uninstalling plugin ${spec} (${scope}) in a background terminal`,
-          );
-          this.watchTerminal(
-            terminal,
-            (line) => line.includes("plugin uninstall") && line.includes(spec),
-            () => !this.isPluginInstalledAt(spec, scope),
-            (ok) => this.finishUninstall(spec, scope, ok),
-          );
-          terminal.sendText(
-            `claude plugin uninstall '${spec}' --scope ${scope}`,
-            true,
-          );
+          try {
+            const result = await this.runPluginCommand(
+              ["plugin", "uninstall", spec, "--scope", scope],
+              cwd,
+            );
+            this.uninstalling.delete(key);
+            if (result.ok) {
+              const gone = !this.isPluginInstalledAt(spec, scope);
+              this.log(
+                `uninstalled plugin ${spec} (${scope})${gone ? "" : " (still in registry)"}`,
+              );
+              this.finishPluginOperation("operationDone", {
+                kind: "uninstall",
+                spec,
+                message: gone
+                  ? `Uninstalled ${spec}.`
+                  : `Uninstalling ${spec} finished. Use Refresh if it still appears.`,
+              });
+            } else {
+              const message = `Could not uninstall ${spec}: ${this.cliFailure(result)}`;
+              this.log(message);
+              this.finishPluginOperation("operationError", {
+                kind: "uninstall",
+                spec,
+                message,
+              });
+            }
+          } finally {
+            this.uninstalling.delete(key);
+            this.pushState();
+          }
           break;
         }
 
@@ -2714,39 +2697,43 @@ class PluginEditor {
             fail("A marketplace is already being added.");
             return;
           }
-          // Single-quote for the shell so paths with spaces survive; the
-          // escape sequence is the POSIX way to embed a quote.
-          const quoted = `'${source.replace(/'/g, `'\\''`)}'`;
-          const before = new Set(
-            listMarketplacePlugins().marketplaces.map((m) => m.name),
-          );
-          const terminal = vscode.window.createTerminal({
-            name: "Add marketplace",
-          });
-          // See installPlugin: run in the background, keep the terminal in the
-          // list for a trust/confirmation prompt.
-          this.log(`adding marketplace ${source} (user) in a background terminal`);
           this.addingMarketplace = source;
           this.pushState();
-          this.watchTerminal(
-            terminal,
-            (line) => line.includes("marketplace") && line.includes("add"),
-            () =>
-              listMarketplacePlugins().marketplaces.some(
-                (m) => !before.has(m.name),
-              ),
-            (ok) => this.finishMarketplace(source, before, ok),
-          );
-          terminal.sendText(
-            `claude plugin marketplace add ${quoted} --scope user`,
-            true,
-          );
+          try {
+            const result = await this.runPluginCommand(
+              ["plugin", "marketplace", "add", source, "--scope", "user"],
+              cwd,
+            );
+            this.addingMarketplace = null;
+            if (result.ok) {
+              const added =
+                typeof result.result?.marketplace === "string" &&
+                result.result.marketplace;
+              this.log(`added marketplace ${source}${added ? ` (${added})` : ""}`);
+              this.finishPluginOperation("operationDone", {
+                kind: "marketplace",
+                message: added
+                  ? `Added marketplace ${added}.`
+                  : `Added marketplace ${source}.`,
+              });
+            } else {
+              const message = `Could not add marketplace ${source}: ${this.cliFailure(result)}`;
+              this.log(message);
+              this.finishPluginOperation("operationError", {
+                kind: "marketplace",
+                message,
+              });
+            }
+          } finally {
+            this.addingMarketplace = null;
+            this.pushState();
+          }
           break;
         }
 
         case "removeMarketplace": {
           const name = String(msg.name || "").trim();
-          // The name becomes part of a shell command; marketplace names use
+          // The name becomes part of a CLI argument; marketplace names use
           // this alphabet.
           if (!/^[A-Za-z0-9._-]+$/.test(name)) {
             fail("Invalid marketplace name.");
@@ -2762,38 +2749,61 @@ class PluginEditor {
             fail("A marketplace is already being removed.");
             return;
           }
-          const approval = await vscode.window.showWarningMessage(
-            `Remove marketplace ${name}?`,
-            {
-              modal: true,
-              detail:
-                `Runs "claude plugin marketplace remove ${name}" in a background terminal. ` +
-                "This removes the registration from every settings scope; plugins installed from it stay installed.",
-            },
-            "Remove",
-          );
-          if (approval !== "Remove") {
-            return;
-          }
-          const terminal = vscode.window.createTerminal({
-            name: `Remove ${name}`,
-          });
-          this.log(`removing marketplace ${name} in a background terminal`);
           this.removingMarketplace = name;
           this.pushState();
-          this.watchTerminal(
-            terminal,
-            (line) =>
-              line.includes("marketplace") &&
-              line.includes("remove") &&
-              line.includes(name),
-            () =>
-              !listMarketplacePlugins().marketplaces.some(
-                (m) => m.name === name,
-              ),
-            (ok) => this.finishRemoveMarketplace(name, ok),
-          );
-          terminal.sendText(`claude plugin marketplace remove '${name}'`, true);
+          let approval: string | undefined;
+          try {
+            approval = await vscode.window.showWarningMessage(
+              `Remove marketplace ${name}?`,
+              {
+                modal: true,
+                detail:
+                  `Runs "claude plugin marketplace remove ${name}". ` +
+                  "This removes the registration from every settings scope and also uninstalls every plugin installed from it, deleting their saved options, secrets and data where the CLI can. " +
+                  "To use a plugin again, add the marketplace back and reinstall it.",
+              },
+              "Remove",
+            );
+          } catch (e) {
+            this.removingMarketplace = null;
+            throw e;
+          }
+          if (approval !== "Remove") {
+            this.removingMarketplace = null;
+            this.pushState();
+            return;
+          }
+          try {
+            const result = await this.runPluginCommand(
+              ["plugin", "marketplace", "remove", name],
+              cwd,
+            );
+            this.removingMarketplace = null;
+            if (result.ok) {
+              this.log(`removed marketplace ${name}`);
+              const detail = this.oneLine(result.message);
+              const removedMatch = detail.match(
+                /also uninstalled (\d+) plugins?/i,
+              );
+              const removedCount = removedMatch ? Number(removedMatch[1]) : 0;
+              this.finishPluginOperation("operationDone", {
+                kind: "marketplace",
+                message: removedCount
+                  ? `Removed marketplace ${name} and uninstalled ${removedCount} plugin${removedCount === 1 ? "" : "s"} from it.`
+                  : `Removed marketplace ${name}.`,
+              });
+            } else {
+              const message = `Could not remove marketplace ${name}: ${this.cliFailure(result)}`;
+              this.log(message);
+              this.finishPluginOperation("operationError", {
+                kind: "marketplace",
+                message,
+              });
+            }
+          } finally {
+            this.removingMarketplace = null;
+            this.pushState();
+          }
           break;
         }
 
@@ -2801,16 +2811,28 @@ class PluginEditor {
           break;
       }
     } catch (e) {
-      // A throw before the terminal takes over must not leave the control
-      // locked: the webview paints `updating`/`removing` from the state
-      // pushed above.
+      // A throw before the direct CLI call must not leave the control locked:
+      // the webview paints `updating`/`removing` from the state pushed above.
       const key = `${String(msg?.scope || "")}:${String(msg?.spec || "")}`;
+      if (msg?.type === "installPlugin") {
+        this.installing.delete(String(msg?.spec || ""));
+        this.approving.delete(String(msg?.spec || ""));
+        this.pushState();
+      }
       if (msg?.type === "uninstallPlugin") {
         this.uninstalling.delete(key);
         this.pushState();
       }
       if (msg?.type === "updatePlugin") {
         this.updating.delete(key);
+        this.pushState();
+      }
+      if (msg?.type === "addMarketplace") {
+        this.addingMarketplace = null;
+        this.pushState();
+      }
+      if (msg?.type === "removeMarketplace") {
+        this.removingMarketplace = null;
         this.pushState();
       }
       fail(String(e));
@@ -3636,22 +3658,20 @@ class BrowserUseEditor {
             this.setFlash("agent-browser is not on PATH.", "error");
             break;
           }
+          const quoted = `'${bin.replace(/'/g, `'\\''`)}'`;
           const approval = await vscode.window.showWarningMessage(
             "Download a browser for agent-browser?",
             {
               modal: true,
               detail:
-                "Runs agent-browser install in a terminal — it downloads Chrome for Testing (about 200 MB). A system Chrome is also used when one is already installed.",
+                `Runs ${quoted} install in a terminal — it downloads Chrome for Testing (about 200 MB). A system Chrome is also used when one is already installed.`,
             },
             "Download",
           );
           if (approval !== "Download") {
             return;
           }
-          this.runInTerminal(
-            "agent-browser install",
-            `'${bin.replace(/'/g, `'\\''`)}' install`,
-          );
+          this.runInTerminal("agent-browser install", `${quoted} install`);
           this.setFlash(
             "Download started in a terminal. Press Refresh when it finishes.",
             "ok",

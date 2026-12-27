@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Node suite for the timing figures. No VS Code needed: scanner.ts is compiled
-# to test/.artifacts, and every transcript it reads is written to a temporary
-# directory, so nothing here touches ~/.claude or the real state db.
+# Node suites for the timing figures and the plugin tooling. No VS Code needed:
+# the modules under test compile to test/.artifacts, and every transcript or
+# config they read is written to a temporary directory, so nothing here touches
+# ~/.claude or the real state db.
 #
 #   bash test/run.sh            # everything
 #   bash test/run.sh timing     # only suites whose name matches "timing"
@@ -14,6 +15,10 @@ ESBUILD="../node_modules/.bin/esbuild"
 
 "$ESBUILD" ../src/scanner.ts --format=cjs --platform=node --bundle \
   --outfile=.artifacts/scanner.js --log-level=error || exit 1
+"$ESBUILD" ../src/plugin-cli.ts --format=cjs --platform=node --bundle \
+  --outfile=.artifacts/plugin-cli.js --log-level=error || exit 1
+"$ESBUILD" ../src/plugin-config.ts --format=cjs --platform=node --bundle \
+  --outfile=.artifacts/plugin-config.js --log-level=error || exit 1
 
 filter="${1:-}"
 fail=0

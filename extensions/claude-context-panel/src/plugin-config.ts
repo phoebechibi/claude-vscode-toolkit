@@ -14,8 +14,8 @@ import { readJsonFile, readJsonForWrite, writeJsonAtomic } from "./json-file";
  *   <settings>/enabledPlugins                  on/off, per settings scope
  *
  * Plugin *installation* is deliberately not rewritten here: it fetches and
- * caches files, which is the CLI's job. The panel lists and toggles, and an
- * install button hands the command to a visible terminal.
+ * caches files, which is the CLI's job. The panel lists and toggles, and the
+ * plugin editor runs `claude plugin` commands directly.
  */
 
 /** The settings tiers the toolbar's scope selector edits. */
@@ -139,6 +139,12 @@ export interface InstalledPlugin {
   description: string;
   installScope: PluginInstallScope;
   installPath: string;
+  /**
+   * The registry record exists but its install directory is missing or gone.
+   * Such a stale record is still listed so it can be uninstalled through the
+   * CLI (which removes the record by spec and scope).
+   */
+  missing: boolean;
   /** Effective state for this project. */
   enabled: boolean;
   /**
@@ -1102,11 +1108,9 @@ export function listInstalledPlugins(
     }
     const installPath =
       typeof record.installPath === "string" ? record.installPath : "";
-    if (!installPath || !fs.existsSync(installPath)) {
-      continue;
-    }
+    const missing = !installPath || !fs.existsSync(installPath);
     const { name, marketplace } = splitSpec(spec);
-    const manifest = readManifest(installPath);
+    const manifest = missing ? {} : readManifest(installPath);
     const installScope: PluginInstallScope =
       record.scope === "project" || record.scope === "local" ? record.scope : "user";
     // A user install is on by default; project and local installs need an
@@ -1123,11 +1127,14 @@ export function listInstalledPlugins(
       description: typeof manifest.description === "string" ? manifest.description : "",
       installScope,
       installPath,
+      missing,
       enabled,
       inScope: typeof own === "boolean" ? own : null,
       inherited: typeof own !== "boolean",
       effectiveFrom: effectiveFrom[spec] ?? "default",
-      components: componentsOf(installPath, manifest),
+      components: missing
+        ? { agents: 0, skills: 0, commands: 0, mcpServers: 0, hooks: 0 }
+        : componentsOf(installPath, manifest),
     });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -1171,13 +1178,17 @@ export function listMarketplacePlugins(): {
   const known = readJsonFile(path.join(root, "known_marketplaces.json"));
   const installedMap = readJsonFile(path.join(root, "installed_plugins.json"))?.plugins ?? {};
   // The Marketplace tab is user-tier only: its Install writes --scope user, so
-  // "installed" means a user install. Project/local copies are managed from
-  // the Plugins tab and must not hide the Install button here.
+  // "installed" means a user install whose files still exist. A stale record
+  // does not hide Install: reinstalling repairs its missing files.
   const installed = new Set(
     Object.keys(installedMap).filter((spec) =>
-      pluginRecords((installedMap as Record<string, unknown>)[spec]).some(
-        (r) => recordScope(r) === "user",
-      ),
+      pluginRecords((installedMap as Record<string, unknown>)[spec]).some((r) => {
+        if (recordScope(r) !== "user") {
+          return false;
+        }
+        const p = typeof r.installPath === "string" ? r.installPath : "";
+        return !!p && fs.existsSync(p);
+      }),
     ),
   );
   const catalog =
@@ -1297,6 +1308,11 @@ export function listPlugins(
   }
   return {
     installed: listInstalledPlugins(cwd, scope).map((p) => {
+      if (p.missing) {
+        // Update needs files to compare/install over; repair a stale record
+        // by reinstalling from the marketplace instead.
+        return p;
+      }
       const available = latest.get(p.spec);
       const cmp = comparePluginVersions(available, p.version);
       return cmp !== null && cmp > 0 && available
