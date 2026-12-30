@@ -142,6 +142,6 @@
     "typescript": "^7.0.2"
   },
   "overrides": {
-    "minimatch": "^11.0.13"
+    "minimatch": "^11.0.31"
   }
 }
