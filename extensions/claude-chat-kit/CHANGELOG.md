@@ -7,6 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.52] - 2027-01-01
+
+### Fixed
+
+- **Opening a Bash row now opens the host's own command fold too.** New-look
+  builds fold a Bash call behind their own "N lines, command and output"
+  control and hide the record with the `hidden` attribute. chat-kit keeps a
+  second fold in front of the same record, so opening the row cleared only
+  ours and the record stayed hidden until the host's control was clicked as
+  well. The two now move together in both directions: opening or closing a
+  row clicks the host's control when its state differs, and clicking the
+  host's control opens or closes the row. In-conversation find also opens a
+  host-folded record before measuring a hit.
+
+Patch generation is `gen105`; host case `v14`.
+
 ## [0.13.51] - 2026-12-16
 
 ### Changed

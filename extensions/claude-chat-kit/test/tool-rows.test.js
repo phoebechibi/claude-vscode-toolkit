@@ -46,13 +46,25 @@ class Elem {
   setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'class') this.className = String(v); }
   removeAttribute(k) { delete this.attrs[k]; }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  addEventListener(t, f) { (this.handlers[t] = this.handlers[t] || []).push(f); }
+  addEventListener(t, f, cap) { (this.handlers[(cap ? 'capture:' : '') + t] = this.handlers[(cap ? 'capture:' : '') + t] || []).push(f); }
   dispatch(t, ev) {
     const e = ev || {};
     e.preventDefault = () => {};
     e.stopPropagation = () => {};
     if (!e.target) e.target = this;
     for (const f of (this.handlers[t] || []).slice()) f(e);
+  }
+  click() {
+    const path = [];
+    for (let n = this; n; n = n.parentNode) path.unshift(n);
+    const e = { target: this, bubbles: true, preventDefault: () => {}, stopPropagation: () => {} };
+    for (const n of path) {
+      for (const f of ((n.handlers && n.handlers['capture:click']) || []).slice()) f(e);
+    }
+    for (let i = path.length - 1; i >= 0; i--) {
+      const hs = path[i].handlers && path[i].handlers.click;
+      for (const f of (hs || []).slice()) f(e);
+    }
   }
   querySelector(sel) { return walk(this, (n) => n !== this && matches(n, sel))[0] || null; }
   querySelectorAll(sel) { return walk(this, (n) => n !== this && matches(n, sel)); }
@@ -294,6 +306,65 @@ const styles = (ctx) => ctx.document.head.children.map((c) => c._text || '').joi
   check('a channel switch forgets what the old session had open',
     twinC.root.getAttribute('data-ccf-tool') === '0',
     twinC.root.getAttribute('data-ccf-tool'));
+
+  // ---- the host's own command fold moves together with our row ------------
+  // New-look Bash rows carry a host fold control ("N lines, command and
+  // output") that hides the record with `hidden`. Opening our row alone used
+  // to leave that attribute set, so the record stayed invisible until the
+  // host's control was clicked too.
+  const hostRow = toolRow({ name: 'Bash', rows: [
+    { label: 'IN', text: 'npm test' },
+    { label: 'OUT', text: 'ok' },
+  ] });
+  const foldCtl = new Elem('div', 'secondaryLine_mLrg7g');
+  foldCtl.setAttribute('role', 'button');
+  foldCtl.setAttribute('aria-expanded', 'false');
+  const foldContent = new Elem('span', 'content_mLrg7g');
+  const foldMark = new Elem('span');
+  foldMark.setAttribute('data-command-fold', '');
+  foldMark.textContent = '12 lines';
+  foldContent.appendChild(foldMark);
+  foldCtl.appendChild(foldContent);
+  hostRow.root.insertBefore(foldCtl, hostRow.body);
+  hostRow.body.setAttribute('hidden', '');
+  hostRow.body.setAttribute('data-command-shut', '');
+  let hostOpen = false;
+  foldCtl.addEventListener('click', () => {
+    hostOpen = !hostOpen;
+    foldCtl.setAttribute('aria-expanded', hostOpen ? 'true' : 'false');
+    if (hostOpen) {
+      hostRow.body.removeAttribute('hidden');
+      hostRow.body.removeAttribute('data-command-shut');
+    } else {
+      hostRow.body.setAttribute('hidden', '');
+      hostRow.body.setAttribute('data-command-shut', '');
+    }
+  });
+  const hostCtx = scenario([hostRow]);
+  hostCtx.timers.intervals[0]();
+  check('the host command fold starts shut and our row starts folded',
+    !hostOpen && hostRow.root.getAttribute('data-ccf-tool') === '0');
+
+  hostRow.summary.dispatch('click', { target: hostRow.summary });
+  check('opening our row also opens the host command fold',
+    hostRow.root.getAttribute('data-ccf-tool') === '1' && hostOpen &&
+    foldCtl.getAttribute('aria-expanded') === 'true' &&
+    !hostRow.body.getAttribute('hidden'),
+    'hostOpen=' + hostOpen + ' aria=' + foldCtl.getAttribute('aria-expanded'));
+  hostRow.summary.dispatch('click', { target: hostRow.summary });
+  check('closing our row also closes the host command fold',
+    hostRow.root.getAttribute('data-ccf-tool') === '0' && !hostOpen &&
+    hostRow.body.getAttribute('hidden') !== null);
+
+  foldCtl.click();
+  check('clicking the host fold opens our row too',
+    hostOpen && hostRow.root.getAttribute('data-ccf-tool') === '1' &&
+    hostRow.summary.attrs['aria-expanded'] === 'true',
+    'hostOpen=' + hostOpen + ' tool=' + hostRow.root.getAttribute('data-ccf-tool'));
+  foldCtl.click();
+  check('clicking the host fold again folds our row back',
+    !hostOpen && hostRow.root.getAttribute('data-ccf-tool') === '0' &&
+    hostRow.summary.attrs['aria-expanded'] === 'false');
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);

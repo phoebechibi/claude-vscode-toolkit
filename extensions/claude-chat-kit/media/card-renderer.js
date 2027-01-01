@@ -1701,7 +1701,8 @@
   // header, leave a one-line preview of what it did, and let a click open the
   // full record. Rows still running have no body yet and stay as they are.
   var TOOL_ATTR = "data-ccf-tool";
-  var TOOL = { open: Object.create(null), order: [], styled: false };
+  var TOOL_WIRED = "data-ccf-fold-wired";
+  var TOOL = { open: Object.create(null), order: [], styled: false, syncing: false };
 
   function toolStyles() {
     if (TOOL.styled) return;
@@ -1798,6 +1799,60 @@
     while (TOOL.order.length > 300) delete TOOL.open[TOOL.order.shift()];
   }
 
+  // New-look builds give a Bash call its own fold: a "N lines, command and
+  // output" control (marked by data-command-fold on its label, with the
+  // control carrying aria-expanded) that hides the record with the `hidden`
+  // attribute. Our fold keeps its state in TOOL.open and hides the record with
+  // a style rule, so the two must move together: opening our row alone leaves
+  // the host's `hidden` in place, and the host's own click leaves our rule
+  // hiding the record. The markers are data attributes, not minified names.
+  function hostFoldControl(root) {
+    if (!root || !root.querySelectorAll) return null;
+    var marks;
+    try { marks = root.querySelectorAll("[data-command-fold]"); } catch (e) { return null; }
+    for (var i = 0; i < marks.length; i++) {
+      var n = marks[i];
+      while (n && n !== root) {
+        if (n.getAttribute && n.getAttribute("aria-expanded") !== null) return n;
+        n = n.parentNode;
+      }
+    }
+    return null;
+  }
+
+  function hostFoldTarget(target, root) {
+    for (var n = target; n && n !== root; n = n.parentNode) {
+      if (!n.getAttribute || n.getAttribute("aria-expanded") === null) continue;
+      if (n.querySelector && n.querySelector("[data-command-fold]")) return n;
+    }
+    return null;
+  }
+
+  function hostFoldOpen(ctl) {
+    return !!ctl && ctl.getAttribute("aria-expanded") === "true";
+  }
+
+  function syncHostFold(root, open) {
+    var ctl = hostFoldControl(root);
+    if (!ctl || hostFoldOpen(ctl) === !!open) return false;
+    TOOL.syncing = true;
+    try {
+      if (typeof ctl.click === "function") ctl.click();
+      else if (ctl.dispatchEvent && typeof Event === "function") {
+        ctl.dispatchEvent(new Event("click", { bubbles: true }));
+      }
+    } finally {
+      TOOL.syncing = false;
+    }
+    return true;
+  }
+
+  function toggleToolRow(root, summary, sig) {
+    var next = root.getAttribute(TOOL_ATTR) !== "1";
+    setToolOpen(root, summary, sig, next);
+    syncHostFold(root, next);
+  }
+
   function applyToolRow(root, summary, body) {
     var sig = toolSignature(summary, body);
     var open = TOOL.open[sig] === true;
@@ -1809,20 +1864,35 @@
 
     summary.setAttribute("role", "button");
     summary.tabIndex = 0;
+    if (root.getAttribute(TOOL_WIRED) !== "1") {
+      root.setAttribute(TOOL_WIRED, "1");
+      // Capture so aria-expanded still holds the state the click is about to
+      // leave: the host's own handler (React's bubble delegation) has not run.
+      root.addEventListener("click", function (ev) {
+        if (TOOL.syncing) return;
+        var ctl = hostFoldTarget(ev && ev.target, root);
+        if (!ctl || !root.querySelector) return;
+        var rowSummary = root.querySelector("[class*='toolSummary_']");
+        if (!rowSummary) return;
+        setToolOpen(root, rowSummary,
+          toolSignature(rowSummary, toolBodyOf(rowSummary)), !hostFoldOpen(ctl));
+      }, true);
+    }
     summary.addEventListener("click", function (ev) {
       // Let the row's own controls (a secondary line, a link) do their job.
       var t = ev && ev.target;
       if (t && t.closest && t.closest("a,[role='button']:not([class*='toolSummary_'])")) return;
       if (ev && ev.preventDefault) ev.preventDefault();
-      setToolOpen(root, summary, sig, root.getAttribute(TOOL_ATTR) !== "1");
+      toggleToolRow(root, summary, sig);
     });
     summary.addEventListener("keydown", function (ev) {
       if (ev.key === "Enter" || ev.key === " ") {
         if (ev.preventDefault) ev.preventDefault();
-        setToolOpen(root, summary, sig, root.getAttribute(TOOL_ATTR) !== "1");
+        toggleToolRow(root, summary, sig);
       }
     });
     setToolOpen(root, summary, sig, open);
+    syncHostFold(root, open);
   }
 
   // ---- how long each tool took -------------------------------------------
@@ -3922,6 +3992,7 @@
   function openable(node) {
     if (!node || node.nodeType !== 1) return false;
     if (node.getAttribute && node.getAttribute(TOOL_ATTR) === "0") return true;
+    if (node.hasAttribute && node.hasAttribute("data-command-shut")) return true;
     if (node.hasAttribute && node.hasAttribute(HIST_ATTR)) return true;
     if (node.tagName === "DETAILS" && node.open === false) return true;
     if (node.className && String(node.className).indexOf("cc-folded") >= 0) return true;
@@ -4058,7 +4129,24 @@
     var body = toolBodyOf(summary);
     if (!body) return false;
     setToolOpen(root, summary, toolSignature(summary, body), true);
+    syncHostFold(root, true);
     return true;
+  }
+
+  // A hit inside a host-folded Bash record may sit in a row we already
+  // consider open (our state survived a re-render) while the host's own
+  // command fold is shut; walking up to the row finds its control.
+  function expandHostFold(node) {
+    var el = node && node.nodeType === 3 ? node.parentNode : node;
+    for (var n = el, depth = 0; n && depth < 12; n = n.parentNode, depth++) {
+      if (!n.querySelectorAll) continue;
+      var ctl = hostFoldControl(n);
+      if (!ctl) continue;
+      if (!n.querySelector || !n.querySelector("[class*='toolSummary_']")) continue;
+      syncHostFold(n, true);
+      return true;
+    }
+    return false;
   }
 
   function expandFoldedCode(node) {
@@ -4117,6 +4205,7 @@
       root = null;
     }
     if (root) expandToolRowAt(root);
+    expandHostFold(el);
     expandFoldedCode(el);
     var hist = null;
     try {
