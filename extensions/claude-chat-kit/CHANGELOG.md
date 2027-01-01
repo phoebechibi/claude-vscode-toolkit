@@ -7,6 +7,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.53] - 2027-01-01
+
+### Fixed
+
+- **Thinking-only folds and prose rows now carry a gutter glyph.** The new
+  look's "Thought for 1s" row is a focus fold whose fold holds no tool call,
+  so the counted sentence and the sentence-family table both skipped it and
+  the gutter stayed bare; it now gets the brain glyph the thinking block row
+  already carries, while keeping the host's own label. Assistant messages
+  that are only text — the narration lines between tool calls, and plain
+  replies in the classic look — also had no tool name, thinking toggle or
+  fold to classify them and stayed mark-less; they now get a speech-bubble
+  glyph. The new look's full-width reply rows (`data-says`) have no gutter
+  of their own and stay bare.
+
+Patch generation is `gen106`; host case `v14`.
+
 ## [0.13.52] - 2027-01-01
 
 ### Fixed

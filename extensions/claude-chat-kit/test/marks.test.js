@@ -382,6 +382,37 @@ function newLookFoldRow(fold) {
   return { row, label, part, lines, failed };
 }
 
+// A thinking-only focus fold row: the host's `aot` prints "Thought for Ns"
+// when the fold holds no tool_use (thinkingOnly), and the row is the same
+// focus-fold-row div with the fold on its React fiber.
+function thinkingFoldRow(fold) {
+  const row = new Elem('div', 'timelineMessage_x focusFoldRow_x');
+  row.setAttribute('data-testid', 'focus-fold-row');
+  const label = new Elem('label');
+  label.textContent = 'Thought for 1s';
+  row.appendChild(label);
+  row['__reactFiber$test'] = {
+    memoizedProps: { fold },
+    return: null,
+  };
+  return { row, label };
+}
+
+// A prose row: an assistant message that is only text, so the host renders
+// the markdown root and no tool name, thinking toggle or fold. New-look reply
+// rows add [data-says] (and drop their gutter); narration rows do not.
+function proseRow(attr) {
+  const row = new Elem('div', 'timelineMessage_x message_x dotSuccess_x');
+  row.setAttribute('data-testid', 'assistant-message');
+  if (attr) row.setAttribute(attr, '');
+  const root = new Elem('span', 'root_x');
+  const p = new Elem('p');
+  p.textContent = '好，提交 Wave 1（含 1.1 / 1.2）';
+  root.appendChild(p);
+  row.appendChild(root);
+  return { row, root, p };
+}
+
 function scenario(parts) {
   const body = new Elem('body');
   const head = new Elem('head');
@@ -643,6 +674,42 @@ const settle = (ctx) => { ctx.timers.intervals[0](); ctx.settle(); };
   check('every node React rendered is still deletable after the sentence',
     deletion === null,
     deletion && deletion.message);
+
+  // ---- thinking-only folds and prose rows get matching glyphs -------------
+  // The new-look "Thought for 1s" row is a focus fold row whose fold holds no
+  // tool_use: foldSentence returned null and sentenceMark had no family word
+  // to match, so the row kept a bare gutter. A prose row (assistant message
+  // that is only text) likewise had no tool name, thinking toggle or fold.
+  // The thinking fold gets the brain, the prose row the speech bubble.
+  const thought = thinkingFoldRow({
+    messages: [{
+      msg: { type: 'assistant', content: [{ content: { type: 'thinking', thinking: 'hmm' } }] },
+    }],
+    toolCallCount: 0,
+    errorCount: 0,
+    thinkingOnly: true,
+    thinkingMillis: 1000,
+  });
+  const say = proseRow();
+  const reply = proseRow('data-says');
+  const ctx4 = scenario([thought.row, say.row, reply.row]);
+  ctx4.intersectAll();
+  ctx4.runFrames();
+  check('a thinking-only fold row gets the brain glyph and keeps its label',
+    thought.row.dataset.ccRow === 'think' &&
+    marks(thought.row).length === 1 &&
+    marks(thought.row)[0].dataset.ccKind === 'think' &&
+    thought.label.textContent === 'Thought for 1s',
+    thought.row.dataset.ccRow + ' / ' + marks(thought.row).length + ' / ' +
+      thought.label.textContent);
+  check('a prose row gets the speech-bubble glyph',
+    say.row.dataset.ccRow === 'say' &&
+    marks(say.row).length === 1 &&
+    marks(say.row)[0].dataset.ccKind === 'say',
+    say.row.dataset.ccRow + ' / ' + marks(say.row).length);
+  check('a new-look reply row (data-says) has no gutter and stays bare',
+    !reply.row.dataset.ccRow && marks(reply.row).length === 0,
+    reply.row.dataset.ccRow);
 
   console.log(fails ? '\n' + fails + ' FAILURES' : '\nall checks passed');
   process.exit(fails ? 1 : 0);

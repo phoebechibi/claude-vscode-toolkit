@@ -109,7 +109,9 @@ the bars grow inward from that edge.
 The gutter marks on each row say what ran, not only whether it finished: a
 terminal for a command, a page for a read, `+` for a write, a pencil for an
 edit, a lens for a search, a bot for a subagent, a globe for the web, a box for
-a skill, a list for todos, and a brain for thinking. Failure and running states
+a skill, a list for todos, a brain for thinking (including a thinking-only
+fold such as *Thought for 1s*), and a speech bubble for the assistant's prose
+rows. Failure and running states
 outrank the kind mark — red `×` for failed and a spinning blue mark while
 running — because a failed row must say so first. A collapsed run of tool calls
 is summarised as a sentence (`Read 5 files, searched 2 patterns, found files`),

@@ -516,8 +516,9 @@ function injectStyle(): void {
 
 // A tool row's mark says *what* ran, not only whether it finished. The tool
 // name exists only as text in the host's markup, so `tagToolRows` writes a
-// `data-cc-tool` attribute onto each row (and `data-cc-row="think"` onto
-// thinking rows) and the attribute rules in MARK_CSS draw the matching glyph.
+// `data-cc-tool` attribute onto each row (and `data-cc-row` — "think" for a
+// thinking row, "say" for a prose row — onto the rows with no tool name) and
+// the attribute rules in MARK_CSS draw the matching glyph.
 //
 // Precedence in MARK_CSS, by specificity then sheet order: failure, warning
 // and running win over everything — a failed row must say so before it says
@@ -659,6 +660,40 @@ function tagToolRows(scope: ParentNode): void {
     if (row.dataset.ccTool) refreshMark(row);
     else markRow(row);
   }
+  // Prose rows: an assistant message that is only text — a narration line in
+  // the new look, a plain reply in the old one — has no tool name and no
+  // thinking block to classify it. Give it the speech-bubble glyph instead of
+  // leaving the gutter empty. New-look reply rows carry [data-says] and have
+  // no gutter of their own (the host hides the dot and the rail and pulls the
+  // text left), so a glyph there would sit on the text: those stay bare.
+  const msgs = collect(scope, MESSAGE_SELECTOR);
+  if (isElementNode(scope) && matchesSel(scope as Element, MESSAGE_SELECTOR)) {
+    msgs.unshift(scope as unknown as Element);
+  }
+  for (let i = 0; i < msgs.length; i++) {
+    const row = msgs[i] as HTMLElement;
+    if (!row.dataset) continue;
+    if (row.dataset.ccTool || row.dataset.ccRow) continue;
+    if (row.getAttribute("data-says") !== null) continue;
+    if (!matchesSel(row, TIMELINE_ROW)) continue;
+    if (
+      row.querySelector(
+        TOOL_NAME_SELECTOR + "," + THINK_ROW_SELECTOR + "," +
+          FOLD_ROW_SELECTOR + "," + MESSAGE_SELECTOR,
+      )
+    ) continue;
+    let prose = false;
+    const spans = row.querySelectorAll("span[class]");
+    for (let s = 0; s < spans.length && !prose; s++) {
+      const span = spans[s];
+      if (ROOT_CLASS.test(span.className || "") && (span.textContent || "").trim()) {
+        prose = true;
+      }
+    }
+    if (!prose) continue;
+    row.dataset.ccRow = "say";
+    markRow(row);
+  }
   // Fold rows: the counted sentence. Two host variants share the treatment —
   // the focus fold row (data-testid) and the collapsed "Explored" header.
   // The collapsed header's fold list lives on an ancestor and is indexed by
@@ -700,6 +735,9 @@ const MARK_ICONS: Record<string, string[]> = {
   // stroke set as the rest (Lucide "plug").
   mcp: ["M12 22v-5", "M9 8V2", "M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"],
   think: ["M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z", "M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z", "M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"],
+  // Prose: the assistant's own words, a speech bubble with two lines (Lucide
+  // "message-square-text").
+  say: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", "M13 8H7", "M17 12H7"],
   err: ["M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20Z", "m15 9-6 6", "m9 9 6 6"],
   warn: ["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 20h16a2 2 0 0 0 1.73-2Z", "M12 9v4", "M12 17h.01"],
   run: ["M21 12a9 9 0 1 1-6.219-8.56"],
@@ -945,6 +983,18 @@ function sentenceMark(row: HTMLElement): void {
   const label = row.querySelector("label");
   const text = (label && label.textContent) || "";
   if (!text) return;
+  // A thinking-only fold prints no tool and no family word — the host's label
+  // is "Thought for 1s" / "Thinking…". It gets the same brain glyph its
+  // thinking block row carries instead of a bare gutter.
+  if (/^\s*(Thought\b|Thinking\b)/i.test(text)) {
+    if (row.dataset.ccRow === "think") {
+      refreshMark(row);
+      return;
+    }
+    row.dataset.ccRow = "think";
+    markRow(row);
+    return;
+  }
   let kind: string | null = null;
   let at = Infinity;
   for (const [re, key] of SENTENCE_FAMILY) {
